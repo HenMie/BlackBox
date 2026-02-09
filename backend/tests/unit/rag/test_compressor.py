@@ -1,0 +1,162 @@
+"""Tests for app.services.rag.compressor – rolling memory compression."""
+
+import uuid
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from app.services.rag.compressor import (
+    compress_world_anchor,
+    compress_character_dynamics,
+)
+from tests.conftest import USER_ID, CHAR_ID
+
+
+# ── compress_world_anchor ────────────────────────────────────────────────
+
+
+class TestCompressWorldAnchor:
+    @pytest.mark.asyncio
+    async def test_skips_when_below_limit(self):
+        """No compression when recent_life_track is within the character limit."""
+        record = MagicMock()
+        record.recent_life_track = "Short track"
+        record.version = 1
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none.return_value = record
+        db.execute = AsyncMock(return_value=result_mock)
+
+        compressed = await compress_world_anchor(db, USER_ID, CHAR_ID, max_life_track_chars=500)
+
+        assert compressed is False
+        db.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_skips_when_no_record(self):
+        """Returns False when no MemoryWorldAnchor record exists."""
+        db = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none.return_value = None
+        db.execute = AsyncMock(return_value=result_mock)
+
+        compressed = await compress_world_anchor(db, USER_ID, CHAR_ID)
+        assert compressed is False
+
+    @pytest.mark.asyncio
+    async def test_skips_when_life_track_is_none(self):
+        """Returns False when recent_life_track is None."""
+        record = MagicMock()
+        record.recent_life_track = None
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none.return_value = record
+        db.execute = AsyncMock(return_value=result_mock)
+
+        compressed = await compress_world_anchor(db, USER_ID, CHAR_ID)
+        assert compressed is False
+
+    @pytest.mark.asyncio
+    @patch("app.services.rag.compressor._summarize", new_callable=AsyncMock)
+    async def test_triggers_above_500_chars(self, mock_summarize):
+        """Compression fires when recent_life_track exceeds 500 chars."""
+        long_text = "A" * 600
+        record = MagicMock()
+        record.recent_life_track = long_text
+        record.version = 1
+
+        mock_summarize.return_value = "compressed"
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none.return_value = record
+        db.execute = AsyncMock(return_value=result_mock)
+
+        compressed = await compress_world_anchor(db, USER_ID, CHAR_ID, max_life_track_chars=500)
+
+        assert compressed is True
+        mock_summarize.assert_awaited_once()
+        assert record.recent_life_track == "compressed"
+        assert record.version == 2
+        db.commit.assert_awaited_once()
+
+
+# ── compress_character_dynamics ──────────────────────────────────────────
+
+
+class TestCompressCharacterDynamics:
+    @pytest.mark.asyncio
+    async def test_skips_short_dynamics(self):
+        """Records with dynamics under the limit are not compressed."""
+        char_record = MagicMock()
+        char_record.recent_dynamics = "Short"
+        char_record.version = 1
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = [char_record]
+        result_mock.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result_mock)
+
+        count = await compress_character_dynamics(db, USER_ID, CHAR_ID, max_dynamics_chars=300)
+        assert count == 0
+        db.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    @patch("app.services.rag.compressor._summarize", new_callable=AsyncMock)
+    async def test_compresses_above_300_chars(self, mock_summarize):
+        """Records exceeding max_dynamics_chars are compressed."""
+        long_dynamics = "B" * 400
+        char_record = MagicMock()
+        char_record.recent_dynamics = long_dynamics
+        char_record.version = 1
+
+        mock_summarize.return_value = "summary"
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = [char_record]
+        result_mock.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result_mock)
+
+        count = await compress_character_dynamics(db, USER_ID, CHAR_ID, max_dynamics_chars=300)
+
+        assert count == 1
+        assert char_record.recent_dynamics == "summary"
+        assert char_record.version == 2
+        db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    @patch("app.services.rag.compressor._summarize", new_callable=AsyncMock)
+    async def test_multiple_records_partial_compression(self, mock_summarize):
+        """Only records exceeding the limit are compressed; others are left alone."""
+        short_record = MagicMock()
+        short_record.recent_dynamics = "short"
+        short_record.version = 1
+
+        long_record = MagicMock()
+        long_record.recent_dynamics = "C" * 400
+        long_record.version = 3
+
+        mock_summarize.return_value = "compressed"
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = [short_record, long_record]
+        result_mock.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result_mock)
+
+        count = await compress_character_dynamics(db, USER_ID, CHAR_ID, max_dynamics_chars=300)
+
+        assert count == 1
+        # short_record untouched
+        assert short_record.recent_dynamics == "short"
+        assert short_record.version == 1
+        # long_record compressed
+        assert long_record.recent_dynamics == "compressed"
+        assert long_record.version == 4

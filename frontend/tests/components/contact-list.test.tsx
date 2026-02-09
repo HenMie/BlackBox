@@ -1,0 +1,120 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ContactList } from "@/components/contact-list";
+import type { Character } from "@/hooks/use-characters";
+import type { Conversation } from "@/stores/chat-store";
+
+// Mock framer-motion
+vi.mock("@/components/motion", () => ({
+  FadeIn: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+// Mock CharacterDialog (complex dialog component)
+vi.mock("@/components/character-dialog", () => ({
+  CharacterDialog: () => null,
+}));
+
+// Character hook mock data
+const mockCharacters: Character[] = [
+  {
+    id: "char-1",
+    name: "Alice",
+    avatar_url: null,
+    persona: "A friendly AI",
+    is_default: true,
+    embedding_model: null,
+    embedding_dim: 1536,
+    memory_recall_enabled: true,
+    memory_write_enabled: true,
+    prompt_template_id: null,
+    diary_template_id: null,
+    moment_template_id: null,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "char-2",
+    name: "Bob",
+    avatar_url: null,
+    persona: "A wise AI",
+    is_default: false,
+    embedding_model: null,
+    embedding_dim: 1536,
+    memory_recall_enabled: true,
+    memory_write_enabled: true,
+    prompt_template_id: null,
+    diary_template_id: null,
+    moment_template_id: null,
+    created_at: "2026-01-02T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+  },
+];
+
+vi.mock("@/hooks/use-characters", () => ({
+  useCharacters: () => ({
+    characters: mockCharacters,
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+  }),
+}));
+
+const mockConversations: Conversation[] = [
+  {
+    id: "conv-1",
+    character_id: "char-1",
+    title: "Chat with Alice",
+    status: "active",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-02-01T12:00:00Z",
+  },
+];
+
+const mockSelectConversation = vi.fn();
+const mockCreateConversation = vi.fn();
+const mockLoadConversations = vi.fn();
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      conversations: mockConversations,
+      currentConversationId: null,
+      loadConversations: mockLoadConversations,
+      selectConversation: mockSelectConversation,
+      createConversation: mockCreateConversation,
+    }),
+}));
+
+describe("ContactList", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders character list", () => {
+    render(<ContactList />);
+
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText("Bob")).toBeInTheDocument();
+  });
+
+  it("calls onSelectConversation when a contact is clicked", async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    mockSelectConversation.mockResolvedValue(undefined);
+
+    render(<ContactList onSelectConversation={onSelect} />);
+
+    // Click on Alice (who has conv-1)
+    await user.click(screen.getByText("Alice"));
+
+    expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
+    expect(onSelect).toHaveBeenCalledWith("conv-1");
+  });
+
+  it("shows conversation title as preview text", () => {
+    render(<ContactList />);
+
+    expect(screen.getByText("Chat with Alice")).toBeInTheDocument();
+  });
+});

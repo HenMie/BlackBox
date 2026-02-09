@@ -1,0 +1,178 @@
+"""Tests for the auth router (register, login, refresh)."""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.exc import IntegrityError
+
+from app.main import app
+from app.db import get_db
+from app.models.user import User
+
+from tests.conftest import USER_ID
+
+
+# ---------------------------------------------------------------------------
+# Auth-specific client (no get_current_user override -- public endpoints)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def mock_db_auth():
+    """Return a fully-mocked AsyncSession for auth tests."""
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    session.rollback = AsyncMock()
+    session.flush = AsyncMock()
+    session.close = AsyncMock()
+    session.add = MagicMock()
+    session.delete = AsyncMock()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    result.rowcount = 0
+    session.execute = AsyncMock(return_value=result)
+    return session
+
+
+@pytest.fixture
+async def auth_client(mock_db_auth):
+    """httpx AsyncClient that overrides only get_db (auth endpoints are public)."""
+
+    async def _override_db():
+        yield mock_db_auth
+
+    app.dependency_overrides[get_db] = _override_db
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+def _make_user_for_login(**overrides) -> User:
+    """Create a User with a real bcrypt hash for login tests."""
+    from app.auth import hash_password
+
+    defaults = dict(
+        id=USER_ID,
+        email="test@example.com",
+        password_hash=hash_password("correct-password"),
+        display_name="Test User",
+        timezone="UTC",
+        status="active",
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    user = User()
+    for k, v in defaults.items():
+        setattr(user, k, v)
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Tests
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_register_success(auth_client, mock_db_auth):
+    """POST /api/v1/auth/register with valid data returns 201 and tokens."""
+
+    # After commit + refresh, the user object gets an id assigned.
+    def _refresh_side_effect(obj):
+        obj.id = USER_ID
+
+    mock_db_auth.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    resp = await auth_client.post("/api/v1/auth/register", json={
+        "email": "new@example.com",
+        "password": "strongpassword123",
+        "display_name": "New User",
+    })
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert "access_token" in data
+    assert "refresh_token" in data
+    assert data["token_type"] == "bearer"
+
+
+@pytest.mark.asyncio
+async def test_register_duplicate_email(auth_client, mock_db_auth):
+    """POST /api/v1/auth/register with duplicate email returns 409."""
+    mock_db_auth.commit = AsyncMock(side_effect=IntegrityError("dup", {}, None))
+
+    resp = await auth_client.post("/api/v1/auth/register", json={
+        "email": "existing@example.com",
+        "password": "strongpassword123",
+    })
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Email already registered"
+
+
+@pytest.mark.asyncio
+async def test_register_short_password(auth_client):
+    """POST /api/v1/auth/register with short password returns 422."""
+    resp = await auth_client.post("/api/v1/auth/register", json={
+        "email": "new@example.com",
+        "password": "short",
+    })
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_login_success(auth_client, mock_db_auth):
+    """POST /api/v1/auth/login with correct credentials returns tokens."""
+    user = _make_user_for_login()
+
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db_auth.execute = AsyncMock(return_value=result)
+
+    resp = await auth_client.post("/api/v1/auth/login", json={
+        "email": "test@example.com",
+        "password": "correct-password",
+    })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "access_token" in data
+    assert "refresh_token" in data
+
+
+@pytest.mark.asyncio
+async def test_login_wrong_password(auth_client, mock_db_auth):
+    """POST /api/v1/auth/login with wrong password returns 401."""
+    user = _make_user_for_login()
+
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db_auth.execute = AsyncMock(return_value=result)
+
+    resp = await auth_client.post("/api/v1/auth/login", json={
+        "email": "test@example.com",
+        "password": "wrong-password",
+    })
+
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Invalid credentials"
+
+
+@pytest.mark.asyncio
+async def test_login_nonexistent_user(auth_client, mock_db_auth):
+    """POST /api/v1/auth/login with unknown email returns 401."""
+    # Default mock returns None for scalar_one_or_none
+    resp = await auth_client.post("/api/v1/auth/login", json={
+        "email": "nobody@example.com",
+        "password": "somepassword",
+    })
+
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Invalid credentials"

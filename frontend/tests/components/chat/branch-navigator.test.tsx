@@ -1,0 +1,77 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import { BranchNavigator } from "@/components/chat/branch-navigator";
+import type { Message } from "@/stores/chat-store";
+
+// We need to mock the chat store
+const mockGetBranches = vi.fn();
+const mockSwitchBranch = vi.fn();
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({
+      getBranches: mockGetBranches,
+      switchBranch: mockSwitchBranch,
+    }),
+}));
+
+function makeMessage(id: string): Message {
+  return {
+    id,
+    conversation_id: "conv-1",
+    parent_id: "parent-1",
+    regen_group_id: null,
+    role: "assistant",
+    content: `message ${id}`,
+    is_active: true,
+    is_deleted: false,
+    metadata: null,
+    media: [],
+    created_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+describe("BranchNavigator", () => {
+  it("renders nothing when only 1 sibling", async () => {
+    mockGetBranches.mockResolvedValue([makeMessage("msg-1")]);
+
+    const { container } = render(
+      <BranchNavigator
+        conversationId="conv-1"
+        parentId="parent-1"
+        currentMessageId="msg-1"
+      />,
+    );
+
+    // Wait for the async getBranches to resolve
+    await waitFor(() => {
+      expect(mockGetBranches).toHaveBeenCalledWith("conv-1", "parent-1");
+    });
+
+    // With only 1 sibling, the component returns null
+    expect(container.innerHTML).toBe("");
+  });
+
+  it("shows prev/next buttons when multiple siblings", async () => {
+    const siblings = [makeMessage("msg-1"), makeMessage("msg-2"), makeMessage("msg-3")];
+    mockGetBranches.mockResolvedValue(siblings);
+
+    render(
+      <BranchNavigator
+        conversationId="conv-1"
+        parentId="parent-1"
+        currentMessageId="msg-2"
+      />,
+    );
+
+    // Wait for the siblings to load and render
+    await waitFor(() => {
+      // Should show "2/3" (current is msg-2, index 1, so 1+1=2 out of 3)
+      expect(screen.getByText("2/3")).toBeInTheDocument();
+    });
+
+    // Should have prev and next buttons
+    const buttons = screen.getAllByRole("button");
+    expect(buttons.length).toBe(2); // prev and next
+  });
+});

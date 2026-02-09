@@ -1,0 +1,238 @@
+"""Shared test fixtures for the BlackBox backend test suite."""
+
+import os
+import sys
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+from types import ModuleType
+
+# CRITICAL: Set environment variables BEFORE any app imports.
+# This prevents real DB/Redis connections at import time.
+# Must use os.environ[] (not setdefault) to override .env file values.
+os.environ["DATABASE_URL"] = "postgresql+asyncpg://test:test@localhost:5432/test_blackbox"
+os.environ["REDIS_URL"] = "redis://localhost:6379/15"
+os.environ["SECRET_KEY"] = "test-secret-key-for-testing-only"
+os.environ["ENCRYPTION_KEY"] = ""
+os.environ["STORAGE_PATH"] = "/tmp/blackbox-test-storage"
+
+# Inject a fake 'magic' module into sys.modules.
+# python-magic hangs on Windows when libmagic DLL is missing.
+if "magic" not in sys.modules:
+    _fake_magic = ModuleType("magic")
+    _fake_magic.from_file = MagicMock(return_value="application/octet-stream")
+    _fake_magic.from_buffer = MagicMock(return_value="application/octet-stream")
+    _fake_magic.Magic = MagicMock
+    sys.modules["magic"] = _fake_magic
+
+# Clear the lru_cache to force reload with test settings
+from app.config import get_settings
+get_settings.cache_clear()
+
+# Mock redis at module level before any imports use it
+import app.redis
+app.redis.redis_client = AsyncMock()
+
+# Mock the TaskIQ broker to prevent Redis connection
+import app.taskiq_broker
+app.taskiq_broker.broker = MagicMock()
+
+# Now safe to import app modules
+import pytest
+
+from app.models.user import User
+from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation, Message
+from app.models.memory import (
+    MemoryWorldAnchor,
+    MemoryMentalState,
+    MemoryCharacter,
+    MemoryTask,
+    MemoryChatSummary,
+    MemoryEvent,
+)
+
+
+# ---------------------------------------------------------------------------
+# Fixed IDs for deterministic tests
+# ---------------------------------------------------------------------------
+USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+CHAR_ID = uuid.UUID("00000000-0000-0000-0000-000000000002")
+CONV_ID = uuid.UUID("00000000-0000-0000-0000-000000000003")
+MSG_ID = uuid.UUID("00000000-0000-0000-0000-000000000004")
+
+
+# ---------------------------------------------------------------------------
+# Mock AsyncSession
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def mock_db():
+    """Return a fully-mocked AsyncSession."""
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    session.rollback = AsyncMock()
+    session.flush = AsyncMock()
+    session.close = AsyncMock()
+    session.add = MagicMock()
+    session.delete = AsyncMock()
+    # .execute() returns a mock Result
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+    result.rowcount = 0
+    session.execute = AsyncMock(return_value=result)
+    return session
+
+
+# ---------------------------------------------------------------------------
+# Mock User
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def mock_user():
+    """Return a User object with fixed attributes."""
+    user = User()
+    user.id = USER_ID
+    user.email = "test@example.com"
+    user.password_hash = "$2b$12$fakehashfortest"
+    user.display_name = "Test User"
+    user.timezone = "UTC"
+    user.status = "active"
+    user.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    user.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return user
+
+
+# ---------------------------------------------------------------------------
+# Mock Redis
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def mock_redis():
+    """Return a mocked Redis client."""
+    r = AsyncMock()
+    r.set = AsyncMock()
+    r.get = AsyncMock(return_value=None)
+    r.exists = AsyncMock(return_value=0)
+    r.delete = AsyncMock()
+    return r
+
+
+# ---------------------------------------------------------------------------
+# httpx AsyncClient with dependency overrides
+# ---------------------------------------------------------------------------
+@pytest.fixture
+async def client(mock_db, mock_user):
+    """httpx AsyncClient that overrides get_db and get_current_user."""
+    from httpx import ASGITransport, AsyncClient
+    from app.main import app
+    from app.db import get_db
+    from app.deps import get_current_user
+
+    async def _override_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+# ---------------------------------------------------------------------------
+# Factory helpers
+# ---------------------------------------------------------------------------
+def make_character(**overrides) -> AICharacter:
+    defaults = dict(
+        id=CHAR_ID,
+        user_id=USER_ID,
+        name="Test Character",
+        avatar_url=None,
+        persona="A helpful assistant",
+        is_default=False,
+        embedding_model=None,
+        embedding_dim=4096,
+        memory_recall_enabled=True,
+        memory_write_enabled=True,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    char = AICharacter()
+    for k, v in defaults.items():
+        setattr(char, k, v)
+    return char
+
+
+def make_conversation(**overrides) -> Conversation:
+    defaults = dict(
+        id=CONV_ID,
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        title="Test Conversation",
+        status="active",
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    conv = Conversation()
+    for k, v in defaults.items():
+        setattr(conv, k, v)
+    return conv
+
+
+def make_message(**overrides) -> Message:
+    defaults = dict(
+        id=MSG_ID,
+        conversation_id=CONV_ID,
+        parent_id=None,
+        regen_group_id=None,
+        role="user",
+        content="Hello world",
+        is_active=True,
+        is_deleted=False,
+        metadata_=None,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    msg = Message()
+    for k, v in defaults.items():
+        setattr(msg, k, v)
+    return msg
+
+
+def make_world_anchor(**overrides) -> MemoryWorldAnchor:
+    defaults = dict(
+        id=uuid.uuid4(),
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        content={"setting": "modern city"},
+        recent_life_track="User went to school",
+        version=1,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    obj = MemoryWorldAnchor()
+    for k, v in defaults.items():
+        setattr(obj, k, v)
+    return obj
+
+
+def make_mental_state(**overrides) -> MemoryMentalState:
+    defaults = dict(
+        id=uuid.uuid4(),
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        content={"mood": "happy"},
+        version=1,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    obj = MemoryMentalState()
+    for k, v in defaults.items():
+        setattr(obj, k, v)
+    return obj

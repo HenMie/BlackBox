@@ -1,0 +1,160 @@
+"""Tests for app.services.llm.gateway – ModelPolicy.resolve adapter resolution."""
+
+import uuid
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.services.llm.gateway import ModelPolicy
+from app.services.llm.openai_adapter import OpenAIAdapter
+from app.services.llm.gemini_adapter import GeminiAdapter
+from app.services.llm.claude_adapter import ClaudeAdapter
+from tests.conftest import USER_ID
+
+
+def _make_profile(provider: str, model: str, task_type: str, config: dict | None = None):
+    """Build a mock UserModelProfile."""
+    p = MagicMock()
+    p.provider = provider
+    p.model = model
+    p.task_type = task_type
+    p.config = config
+    return p
+
+
+def _make_credential(provider: str, encrypted_key: str = "enc-key-123"):
+    """Build a mock UserProviderCredential."""
+    c = MagicMock()
+    c.provider = provider
+    c.encrypted_key = encrypted_key
+    c.is_valid = True
+    return c
+
+
+def _build_db(profile, credential):
+    """Build a mock db whose execute() returns profile then credential."""
+    db = AsyncMock()
+    call_count = 0
+
+    async def _execute(stmt):
+        nonlocal call_count
+        call_count += 1
+        result = MagicMock()
+        if call_count == 1:
+            result.scalar_one_or_none.return_value = profile
+        else:
+            result.scalar_one_or_none.return_value = credential
+        return result
+
+    db.execute = AsyncMock(side_effect=_execute)
+    return db
+
+
+class TestModelPolicyResolve:
+    @pytest.mark.asyncio
+    async def test_resolve_openai_adapter(self):
+        """Resolves an OpenAI profile to an OpenAIAdapter with correct model and key."""
+        profile = _make_profile("openai", "gpt-4o", "main_chat")
+        credential = _make_credential("openai")
+        db = _build_db(profile, credential)
+        decrypt_fn = lambda x: f"decrypted-{x}"
+
+        adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=decrypt_fn)
+
+        assert isinstance(adapter, OpenAIAdapter)
+        assert adapter.model == "gpt-4o"
+        assert adapter.api_key == "decrypted-enc-key-123"
+
+    @pytest.mark.asyncio
+    async def test_resolve_deepseek_via_openai_custom_base_url(self):
+        """DeepSeek is used via OpenAI adapter with custom base_url config."""
+        profile = _make_profile(
+            "openai", "deepseek-chat", "main_chat",
+            config={"base_url": "https://api.deepseek.com"},
+        )
+        credential = _make_credential("openai")
+        db = _build_db(profile, credential)
+
+        adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+        assert isinstance(adapter, OpenAIAdapter)
+        assert adapter.model == "deepseek-chat"
+        assert adapter.base_url == "https://api.deepseek.com/v1"
+
+    @pytest.mark.asyncio
+    async def test_resolve_gemini_adapter(self):
+        """Resolves a Gemini profile to a GeminiAdapter."""
+        profile = _make_profile("gemini", "gemini-pro", "main_chat")
+        credential = _make_credential("gemini")
+        db = _build_db(profile, credential)
+
+        adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+        assert isinstance(adapter, GeminiAdapter)
+
+    @pytest.mark.asyncio
+    async def test_image_only_provider_rejects_non_image_task(self):
+        """NovelAI (image-only) raises ValueError for non-image_generation tasks."""
+        profile = _make_profile("novelai", "nai-v3", "main_chat")
+        credential = _make_credential("novelai")
+        db = _build_db(profile, credential)
+
+        with pytest.raises(ValueError, match="only supports image_generation"):
+            await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+    @pytest.mark.asyncio
+    async def test_no_embed_provider_rejects_embedding(self):
+        """Claude raises ValueError for embedding task_type."""
+        profile = _make_profile("claude", "claude-3-opus", "embedding")
+        credential = _make_credential("claude")
+        db = _build_db(profile, credential)
+
+        with pytest.raises(ValueError, match="does not support embedding"):
+            await ModelPolicy.resolve(db, USER_ID, "embedding", decrypt_fn=lambda x: x)
+
+    @pytest.mark.asyncio
+    async def test_missing_profile_raises(self):
+        """ValueError when no UserModelProfile exists for the task_type."""
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = None
+        db.execute = AsyncMock(return_value=result)
+
+        with pytest.raises(ValueError, match="No model configured"):
+            await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+    @pytest.mark.asyncio
+    async def test_missing_credential_raises(self):
+        """ValueError when no valid API key exists for the provider."""
+        profile = _make_profile("openai", "gpt-4o", "main_chat")
+        db = AsyncMock()
+        call_count = 0
+
+        async def _execute(stmt):
+            nonlocal call_count
+            call_count += 1
+            result = MagicMock()
+            if call_count == 1:
+                result.scalar_one_or_none.return_value = profile
+            else:
+                result.scalar_one_or_none.return_value = None  # no credential
+            return result
+
+        db.execute = AsyncMock(side_effect=_execute)
+
+        with pytest.raises(ValueError, match="No valid API key"):
+            await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+    @pytest.mark.asyncio
+    async def test_custom_base_url_from_config(self):
+        """Custom base_url in profile.config overrides the default."""
+        profile = _make_profile(
+            "openai", "gpt-4o", "main_chat",
+            config={"base_url": "https://custom.api.com/v1"},
+        )
+        credential = _make_credential("openai")
+        db = _build_db(profile, credential)
+
+        adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+        assert adapter.base_url == "https://custom.api.com/v1"

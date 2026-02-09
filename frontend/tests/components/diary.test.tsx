@@ -1,0 +1,110 @@
+import { describe, it, expect, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+// Override next-intl mock for DiaryCalendar since it uses t.raw("weekdays")
+// which must return an array.
+vi.mock("next-intl", () => ({
+  useTranslations: () => {
+    const t = (key: string) => key;
+    t.rich = (key: string) => key;
+    t.raw = (key: string) => {
+      if (key === "weekdays") return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      return key;
+    };
+    return t;
+  },
+  useLocale: () => "zh-CN",
+  useFormatter: () => ({
+    dateTime: (d: Date) => d.toISOString(),
+    number: (n: number) => String(n),
+  }),
+}));
+
+import { DiaryCalendar, DiaryEntryView } from "@/components/diary";
+
+describe("DiaryCalendar", () => {
+  const defaultProps = {
+    diaryDates: ["2026-02-05", "2026-02-10"],
+    selectedDate: null,
+    onSelectDate: vi.fn(),
+    onMonthChange: vi.fn(),
+  };
+
+  it("renders month header with year and month", () => {
+    render(<DiaryCalendar {...defaultProps} />);
+
+    // useTranslations mock returns the key, so t("yearMonth", { year, month }) => "yearMonth"
+    expect(screen.getByText("yearMonth")).toBeInTheDocument();
+  });
+
+  it("highlights dates with diary entries", () => {
+    render(<DiaryCalendar {...defaultProps} />);
+
+    // Day 5 should have the diary dot indicator (bg-primary/10 class since it has a diary entry)
+    const day5Button = screen.getByRole("button", { name: "5" });
+    expect(day5Button).toBeInTheDocument();
+    // The button for a date with an entry should have special styling
+    expect(day5Button.className).toContain("bg-primary");
+
+    // Day 15 should not have diary styling
+    const day15Button = screen.getByRole("button", { name: "15" });
+    expect(day15Button).toBeInTheDocument();
+    expect(day15Button.className).not.toContain("bg-primary/10");
+  });
+
+  it("calls onSelectDate when date clicked", async () => {
+    const user = userEvent.setup();
+    const onSelectDate = vi.fn();
+    render(<DiaryCalendar {...defaultProps} onSelectDate={onSelectDate} />);
+
+    const day10Button = screen.getByRole("button", { name: "10" });
+    await user.click(day10Button);
+
+    expect(onSelectDate).toHaveBeenCalledWith("2026-02-10");
+  });
+});
+
+describe("DiaryEntryView", () => {
+  it("shows loading spinner when loading", () => {
+    render(
+      <DiaryEntryView entry={null} loading={true} selectedDate="2026-02-10" />,
+    );
+
+    // tc("loading") => "loading"
+    expect(screen.getByText("loading")).toBeInTheDocument();
+  });
+
+  it("shows entry content when loaded", () => {
+    const entry = {
+      entry_date: "2026-02-10",
+      content: "Today was a productive day.",
+      created_at: "2026-02-10T23:00:00Z",
+    };
+
+    render(
+      <DiaryEntryView entry={entry} loading={false} selectedDate="2026-02-10" />,
+    );
+
+    expect(screen.getByText("2026-02-10")).toBeInTheDocument();
+    expect(screen.getByText("Today was a productive day.")).toBeInTheDocument();
+  });
+
+  it("shows placeholder when no entry and no date selected", () => {
+    render(
+      <DiaryEntryView entry={null} loading={false} selectedDate={null} />,
+    );
+
+    // t("selectDate") => "selectDate"
+    expect(screen.getByText("selectDate")).toBeInTheDocument();
+  });
+
+  it("shows no-entry message when date selected but no entry", () => {
+    render(
+      <DiaryEntryView entry={null} loading={false} selectedDate="2026-02-15" />,
+    );
+
+    // t("noEntry", { date: "2026-02-15" }) => "noEntry"
+    expect(screen.getByText("noEntry")).toBeInTheDocument();
+  });
+});

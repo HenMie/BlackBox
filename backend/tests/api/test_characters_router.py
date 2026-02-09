@@ -1,0 +1,119 @@
+"""Tests for the characters router."""
+
+import uuid
+from unittest.mock import MagicMock
+
+import pytest
+
+from tests.conftest import USER_ID, CHAR_ID, make_character
+
+
+@pytest.mark.asyncio
+async def test_create_character(client, mock_db):
+    """POST /api/v1/characters creates a character and returns 201."""
+
+    def _refresh_side_effect(obj):
+        obj.id = CHAR_ID
+        from datetime import datetime, timezone
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.is_default = False
+        obj.memory_recall_enabled = True
+        obj.memory_write_enabled = True
+        obj.embedding_model = None
+        obj.embedding_dim = 4096
+
+    from unittest.mock import AsyncMock
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    resp = await client.post("/api/v1/characters", json={
+        "name": "Alice",
+        "persona": "A friendly companion",
+    })
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["name"] == "Alice"
+    assert data["persona"] == "A friendly companion"
+    assert "id" in data
+
+
+@pytest.mark.asyncio
+async def test_list_characters(client, mock_db):
+    """GET /api/v1/characters returns a list of characters."""
+    chars = [make_character(name="Char1"), make_character(name="Char2", id=uuid.uuid4())]
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=chars)))
+    mock_db.execute = MagicMock(return_value=result)
+    from unittest.mock import AsyncMock
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get("/api/v1/characters")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 2
+    assert data[0]["name"] == "Char1"
+
+
+@pytest.mark.asyncio
+async def test_get_character(client, mock_db):
+    """GET /api/v1/characters/{id} returns a single character."""
+    char = make_character()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    from unittest.mock import AsyncMock
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get(f"/api/v1/characters/{CHAR_ID}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["name"] == "Test Character"
+
+
+@pytest.mark.asyncio
+async def test_get_character_not_found(client, mock_db):
+    """GET /api/v1/characters/{id} returns 404 when not found."""
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    from unittest.mock import AsyncMock
+    mock_db.execute = AsyncMock(return_value=result)
+
+    fake_id = uuid.uuid4()
+    resp = await client.get(f"/api/v1/characters/{fake_id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Character not found"
+
+
+@pytest.mark.asyncio
+async def test_delete_character(client, mock_db):
+    """DELETE /api/v1/characters/{id} returns 204."""
+    char = make_character()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    from unittest.mock import AsyncMock
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.delete(f"/api/v1/characters/{CHAR_ID}")
+
+    assert resp.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_update_memory_toggles(client, mock_db):
+    """PATCH /api/v1/characters/{id}/memory-toggles updates toggles."""
+    char = make_character(memory_recall_enabled=True, memory_write_enabled=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    from unittest.mock import AsyncMock
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}/memory-toggles",
+        json={"memory_recall_enabled": False},
+    )
+
+    assert resp.status_code == 200
+    assert char.memory_recall_enabled is False

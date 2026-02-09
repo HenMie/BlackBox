@@ -1,0 +1,239 @@
+"""Unit tests for app.services.moments -- publish_moment, generate_ai_reply."""
+
+import uuid
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from app.services.moments import (
+    publish_moment,
+    generate_ai_reply,
+    generate_moment_content,
+    vectorize_moment,
+    _split_text,
+    _DEFAULT_MOMENT_PROMPT,
+    _DEFAULT_REPLY_PROMPT,
+)
+
+from tests.conftest import USER_ID, CHAR_ID
+
+
+# ---------------------------------------------------------------------------
+# _split_text (pure helper)
+# ---------------------------------------------------------------------------
+
+class TestSplitText:
+    def test_short_text_not_split(self):
+        text = "Short text"
+        chunks = _split_text(text, max_chunk=500)
+        assert chunks == ["Short text"]
+
+    def test_long_text_split_at_sentences(self):
+        # Each "sentence" is ~20 chars, so 40 sentences = ~800 chars > 500
+        text = ("This is a sentence about my day today。") * 40  # > 500 chars
+        chunks = _split_text(text, max_chunk=500)
+        assert len(chunks) > 1
+        for chunk in chunks:
+            # Each chunk should not wildly exceed max_chunk
+            assert len(chunk) <= 600  # Some tolerance for sentence boundaries
+
+    def test_empty_text(self):
+        assert _split_text("") == []
+
+    def test_single_long_sentence(self):
+        """A single sentence > max_chunk should still be returned."""
+        text = "a" * 600
+        chunks = _split_text(text, max_chunk=500)
+        assert len(chunks) == 1
+        assert chunks[0] == text
+
+
+# ---------------------------------------------------------------------------
+# publish_moment
+# ---------------------------------------------------------------------------
+
+class TestPublishMoment:
+    @pytest.mark.asyncio
+    async def test_full_pipeline(self, mock_db):
+        """publish_moment should: generate content, store moment, vectorize."""
+        mock_db.refresh = AsyncMock(return_value=None)
+
+        # Make the added moment have an id after refresh
+        def _set_moment_id(m):
+            m.id = uuid.uuid4()
+        mock_db.refresh = AsyncMock(side_effect=_set_moment_id)
+
+        with (
+            patch("app.services.moments.generate_moment_content", new_callable=AsyncMock, return_value="A nice day!"),
+            patch("app.services.moments.vectorize_moment", new_callable=AsyncMock, return_value=2),
+        ):
+            result = await publish_moment(mock_db, USER_ID, CHAR_ID, trigger_type="random")
+
+        assert result["status"] == "ok"
+        assert "moment_id" in result
+        assert result["chunks_stored"] == 2
+        mock_db.add.assert_called_once()
+        mock_db.commit.assert_awaited()
+
+    @pytest.mark.asyncio
+    async def test_trigger_type_passed(self, mock_db):
+        """The trigger_type should be stored on the moment object."""
+        def _set_moment_id(m):
+            m.id = uuid.uuid4()
+        mock_db.refresh = AsyncMock(side_effect=_set_moment_id)
+
+        with (
+            patch("app.services.moments.generate_moment_content", new_callable=AsyncMock, return_value="Content"),
+            patch("app.services.moments.vectorize_moment", new_callable=AsyncMock, return_value=0),
+        ):
+            result = await publish_moment(mock_db, USER_ID, CHAR_ID, trigger_type="event")
+
+        added_obj = mock_db.add.call_args[0][0]
+        assert added_obj.trigger_type == "event"
+
+
+# ---------------------------------------------------------------------------
+# generate_moment_content
+# ---------------------------------------------------------------------------
+
+class TestGenerateMomentContent:
+    @pytest.mark.asyncio
+    async def test_calls_llm(self, mock_db):
+        mock_mem_ctx = MagicMock()
+        mock_mem_ctx.to_prompt_text.return_value = "Some memory"
+
+        mock_adapter = AsyncMock()
+        mock_resp = MagicMock()
+        mock_resp.content = "Feeling happy today!"
+        mock_adapter.generate = AsyncMock(return_value=mock_resp)
+
+        with (
+            patch("app.services.moments.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
+            patch("app.services.moments.ModelPolicy") as mock_policy,
+        ):
+            mock_policy.resolve = AsyncMock(return_value=mock_adapter)
+            content = await generate_moment_content(mock_db, USER_ID, CHAR_ID)
+
+        assert content == "Feeling happy today!"
+        mock_adapter.generate.assert_awaited_once()
+
+        # Verify system prompt is the default moment prompt
+        messages = mock_adapter.generate.call_args[0][0]
+        assert messages[0].role == "system"
+        assert messages[0].content == _DEFAULT_MOMENT_PROMPT
+
+    @pytest.mark.asyncio
+    async def test_no_memory_uses_fallback(self, mock_db):
+        mock_mem_ctx = MagicMock()
+        mock_mem_ctx.to_prompt_text.return_value = ""
+
+        mock_adapter = AsyncMock()
+        mock_resp = MagicMock()
+        mock_resp.content = "Just a normal day."
+        mock_adapter.generate = AsyncMock(return_value=mock_resp)
+
+        with (
+            patch("app.services.moments.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
+            patch("app.services.moments.ModelPolicy") as mock_policy,
+        ):
+            mock_policy.resolve = AsyncMock(return_value=mock_adapter)
+            content = await generate_moment_content(mock_db, USER_ID, CHAR_ID)
+
+        messages = mock_adapter.generate.call_args[0][0]
+        user_msg = messages[1].content
+        assert "没有特别的记忆记录" in user_msg
+
+
+# ---------------------------------------------------------------------------
+# generate_ai_reply
+# ---------------------------------------------------------------------------
+
+class TestGenerateAiReply:
+    @pytest.mark.asyncio
+    async def test_generates_reply(self, mock_db):
+        mock_adapter = AsyncMock()
+        mock_resp = MagicMock()
+        mock_resp.content = "Thank you for your comment!"
+        mock_adapter.generate = AsyncMock(return_value=mock_resp)
+
+        with patch("app.services.moments.ModelPolicy") as mock_policy:
+            mock_policy.resolve = AsyncMock(return_value=mock_adapter)
+            reply = await generate_ai_reply(
+                mock_db, USER_ID, CHAR_ID,
+                moment_content="Nice day today!",
+                user_comment="Looks great!",
+            )
+
+        assert reply == "Thank you for your comment!"
+        mock_adapter.generate.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_reply_uses_correct_prompt(self, mock_db):
+        mock_adapter = AsyncMock()
+        mock_resp = MagicMock()
+        mock_resp.content = "Reply"
+        mock_adapter.generate = AsyncMock(return_value=mock_resp)
+
+        with patch("app.services.moments.ModelPolicy") as mock_policy:
+            mock_policy.resolve = AsyncMock(return_value=mock_adapter)
+            await generate_ai_reply(
+                mock_db, USER_ID, CHAR_ID,
+                moment_content="My post",
+                user_comment="Nice!",
+            )
+
+        messages = mock_adapter.generate.call_args[0][0]
+        assert messages[0].role == "system"
+        assert messages[0].content == _DEFAULT_REPLY_PROMPT
+        assert messages[1].role == "user"
+        assert "My post" in messages[1].content
+        assert "Nice!" in messages[1].content
+
+
+# ---------------------------------------------------------------------------
+# vectorize_moment
+# ---------------------------------------------------------------------------
+
+class TestVectorizeMoment:
+    @pytest.mark.asyncio
+    async def test_stores_vector(self, mock_db):
+        moment_id = uuid.uuid4()
+        content = "A short moment."
+
+        with (
+            patch("app.services.moments.embed_texts", new_callable=AsyncMock, return_value=[[0.1, 0.2]]),
+            patch("app.services.moments.score_importance", return_value=0.7),
+        ):
+            stored = await vectorize_moment(mock_db, USER_ID, CHAR_ID, content, moment_id)
+
+        assert stored == 1
+        added_obj = mock_db.add.call_args[0][0]
+        assert added_obj.source_type == "moment"
+        assert f"[moment:{moment_id}]" in added_obj.content
+
+    @pytest.mark.asyncio
+    async def test_importance_floor_at_05(self, mock_db):
+        """Moment vectors should have importance >= 0.5."""
+        moment_id = uuid.uuid4()
+
+        with (
+            patch("app.services.moments.embed_texts", new_callable=AsyncMock, return_value=[[0.1]]),
+            patch("app.services.moments.score_importance", return_value=0.2),
+        ):
+            await vectorize_moment(mock_db, USER_ID, CHAR_ID, "text", moment_id)
+
+        added_obj = mock_db.add.call_args[0][0]
+        assert added_obj.importance >= 0.5
+
+    @pytest.mark.asyncio
+    async def test_empty_content(self, mock_db):
+        """Empty content still results in a single chunk (empty string).
+
+        The function does not skip empty strings; it embeds them.
+        """
+        with (
+            patch("app.services.moments.embed_texts", new_callable=AsyncMock, return_value=[[0.0]]),
+            patch("app.services.moments.score_importance", return_value=0.5),
+        ):
+            result = await vectorize_moment(mock_db, USER_ID, CHAR_ID, "", uuid.uuid4())
+        assert result == 1  # [""] is one chunk

@@ -1,0 +1,148 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { api, ApiError } from "@/lib/api";
+
+describe("api", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    localStorage.clear();
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+  });
+
+  function mockFetchResponse(body: unknown, status = 200) {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: status >= 200 && status < 300,
+      status,
+      json: () => Promise.resolve(body),
+    });
+  }
+
+  it("attaches Authorization header from localStorage", async () => {
+    localStorage.setItem("blackbox_access_token", "my-token");
+    mockFetchResponse({ result: "ok" });
+
+    await api("/v1/test");
+
+    const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const headers = call[1].headers as Headers;
+    expect(headers.get("Authorization")).toBe("Bearer my-token");
+  });
+
+  it("skips Authorization header when skipAuth is true", async () => {
+    localStorage.setItem("blackbox_access_token", "my-token");
+    mockFetchResponse({ result: "ok" });
+
+    await api("/v1/test", { skipAuth: true });
+
+    const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const headers = call[1].headers as Headers;
+    expect(headers.get("Authorization")).toBeNull();
+  });
+
+  it("auto-sets Content-Type to application/json for string body", async () => {
+    mockFetchResponse({ ok: true });
+
+    await api("/v1/test", {
+      method: "POST",
+      body: JSON.stringify({ hello: "world" }),
+    });
+
+    const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const headers = call[1].headers as Headers;
+    expect(headers.get("Content-Type")).toBe("application/json");
+  });
+
+  it("does not auto-set Content-Type for non-string body", async () => {
+    const formData = new FormData();
+    formData.append("file", "data");
+    mockFetchResponse({ ok: true });
+
+    await api("/v1/test", {
+      method: "POST",
+      body: formData,
+    });
+
+    const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const headers = call[1].headers as Headers;
+    expect(headers.get("Content-Type")).toBeNull();
+  });
+
+  it("retries on 401 with token refresh", async () => {
+    localStorage.setItem("blackbox_access_token", "old-token");
+    localStorage.setItem("blackbox_refresh_token", "refresh-token");
+
+    // First call: 401
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ detail: "Unauthorized" }),
+    });
+    // Refresh call: success
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          access_token: "new-access",
+          refresh_token: "new-refresh",
+        }),
+    });
+    // Retry call: success
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ data: "success" }),
+    });
+
+    const result = await api<{ data: string }>("/v1/protected");
+    expect(result.data).toBe("success");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+
+    // Verify the retry used the new token
+    const retryCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[2];
+    const retryHeaders = retryCall[1].headers as Headers;
+    expect(retryHeaders.get("Authorization")).toBe("Bearer new-access");
+  });
+
+  it("throws ApiError on non-ok response", async () => {
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 422,
+      json: () => Promise.resolve({ detail: "Validation Error" }),
+    });
+
+    await expect(api("/v1/bad")).rejects.toThrow(ApiError);
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ detail: "Server Error" }),
+    });
+
+    try {
+      await api("/v1/bad2");
+      expect.unreachable("Should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      expect((err as ApiError).status).toBe(500);
+      expect((err as ApiError).message).toBe("Server Error");
+    }
+  });
+
+  it("returns undefined on 204 response", async () => {
+    // Need a 204 that is ok. But wait: 204 is ok status (2xx), so res.ok = true
+    // and the function checks res.status === 204 AFTER the ok check.
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 204,
+      json: () => Promise.resolve(null),
+    });
+
+    const result = await api("/v1/delete-something", { method: "DELETE" });
+    expect(result).toBeUndefined();
+  });
+});

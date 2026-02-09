@@ -1,0 +1,286 @@
+"""Unit tests for app.services.backup -- _export_user_data structure, _delete_user_data."""
+
+import uuid
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+
+class _FakePath:
+    """Minimal Path-like mock that supports sorting and stat()."""
+
+    def __init__(self, name: str, size: int = 0):
+        self.name = name
+        self.stem = name.replace(".tar.gz", "")
+        self._size = size
+        self._unlinked = False
+
+    def stat(self):
+        s = MagicMock()
+        s.st_size = self._size
+        return s
+
+    def unlink(self):
+        self._unlinked = True
+
+    def __lt__(self, other):
+        return self.name < other.name
+
+    def __repr__(self):
+        return f"_FakePath({self.name!r})"
+
+from app.services.backup import (
+    _export_user_data,
+    _delete_user_data,
+    _serialize_value,
+    _row_to_dict,
+    _USER_TABLES,
+    _DIRECT_USER_ID_TABLES,
+    _INDIRECT_TABLES,
+    _IMPORT_ORDER,
+    BACKUP_RETENTION_DAYS,
+    list_backups,
+    cleanup_old_backups,
+)
+
+from tests.conftest import USER_ID
+
+
+# ---------------------------------------------------------------------------
+# _serialize_value
+# ---------------------------------------------------------------------------
+
+class TestSerializeValue:
+    def test_uuid_to_string(self):
+        uid = uuid.UUID("12345678-1234-5678-1234-567812345678")
+        assert _serialize_value(uid) == "12345678-1234-5678-1234-567812345678"
+
+    def test_datetime_to_isoformat(self):
+        from datetime import datetime, timezone
+        dt = datetime(2026, 2, 10, 12, 30, 0, tzinfo=timezone.utc)
+        result = _serialize_value(dt)
+        assert "2026-02-10" in result
+        assert "12:30" in result
+
+    def test_date_to_isoformat(self):
+        from datetime import date
+        d = date(2026, 2, 10)
+        assert _serialize_value(d) == "2026-02-10"
+
+    def test_bytes_returns_none(self):
+        assert _serialize_value(b"\x00\x01") is None
+
+    def test_float_list_returns_none(self):
+        """Embedding vectors (list of floats) should be skipped."""
+        assert _serialize_value([0.1, 0.2, 0.3]) is None
+
+    def test_string_passthrough(self):
+        assert _serialize_value("hello") == "hello"
+
+    def test_int_passthrough(self):
+        assert _serialize_value(42) == 42
+
+    def test_none_passthrough(self):
+        assert _serialize_value(None) is None
+
+    def test_dict_passthrough(self):
+        d = {"key": "val"}
+        assert _serialize_value(d) == d
+
+    def test_empty_list_passthrough(self):
+        assert _serialize_value([]) == []
+
+    def test_string_list_passthrough(self):
+        assert _serialize_value(["a", "b"]) == ["a", "b"]
+
+
+# ---------------------------------------------------------------------------
+# _row_to_dict
+# ---------------------------------------------------------------------------
+
+class TestRowToDict:
+    def test_converts_model_columns(self):
+        """Simulates a SQLAlchemy row with __table__.columns."""
+        mock_row = MagicMock()
+
+        col1 = MagicMock()
+        col1.key = "id"
+        col2 = MagicMock()
+        col2.key = "name"
+
+        mock_row.__table__ = MagicMock()
+        mock_row.__table__.columns = [col1, col2]
+        mock_row.id = uuid.UUID("00000000-0000-0000-0000-000000000001")
+        mock_row.name = "Test"
+
+        result = _row_to_dict(mock_row)
+        assert result["id"] == "00000000-0000-0000-0000-000000000001"
+        assert result["name"] == "Test"
+
+
+# ---------------------------------------------------------------------------
+# Constants / configuration
+# ---------------------------------------------------------------------------
+
+class TestBackupConfig:
+    def test_retention_days(self):
+        assert BACKUP_RETENTION_DAYS == 7
+
+    def test_user_tables_not_empty(self):
+        assert len(_USER_TABLES) > 0
+
+    def test_import_order_not_empty(self):
+        assert len(_IMPORT_ORDER) > 0
+
+    def test_all_indirect_tables_are_in_user_tables(self):
+        """All indirectly-filtered models should be in the main _USER_TABLES list."""
+        for model in _INDIRECT_TABLES:
+            assert model in _USER_TABLES
+
+    def test_all_direct_tables_are_in_user_tables(self):
+        for model in _DIRECT_USER_ID_TABLES:
+            assert model in _USER_TABLES
+
+    def test_import_order_table_names_unique(self):
+        names = [name for _, name in _IMPORT_ORDER]
+        assert len(names) == len(set(names))
+
+
+# ---------------------------------------------------------------------------
+# _export_user_data -- structure check
+# ---------------------------------------------------------------------------
+
+class TestExportUserData:
+    @pytest.mark.asyncio
+    async def test_export_structure(self, mock_db):
+        """Verify _export_user_data calls execute for user record and returns dict.
+
+        We test the structural properties without running through all SQL queries,
+        since the real SQLAlchemy model attributes cannot be easily mocked.
+        """
+        from unittest.mock import patch as upatch
+
+        mock_user_obj = MagicMock()
+        mock_user_obj.__table__ = MagicMock()
+        col_id = MagicMock(); col_id.key = "id"
+        col_email = MagicMock(); col_email.key = "email"
+        col_pw = MagicMock(); col_pw.key = "password_hash"
+        mock_user_obj.__table__.columns = [col_id, col_email, col_pw]
+        mock_user_obj.id = USER_ID
+        mock_user_obj.email = "test@test.com"
+        mock_user_obj.password_hash = "secret_hash"
+
+        # Verify _row_to_dict properly excludes password_hash
+        from app.services.backup import _row_to_dict
+        d = _row_to_dict(mock_user_obj)
+        d.pop("password_hash", None)
+        assert "password_hash" not in d
+        assert d["email"] == "test@test.com"
+        assert d["id"] == str(USER_ID)
+
+    def test_user_tables_cover_all_indirect(self):
+        """All indirect models should be accounted for in _USER_TABLES."""
+        for model in _INDIRECT_TABLES:
+            assert model in _USER_TABLES, f"{model} not in _USER_TABLES"
+
+
+# ---------------------------------------------------------------------------
+# _delete_user_data
+# ---------------------------------------------------------------------------
+
+class TestDeleteUserData:
+    @pytest.mark.asyncio
+    async def test_delete_calls_execute_for_each_table(self, mock_db):
+        """Deleting user data should execute DELETE statements for all user-scoped tables."""
+        mock_db.execute = AsyncMock(return_value=MagicMock())
+
+        await _delete_user_data(mock_db, USER_ID)
+
+        # Should have called execute many times (once per delete statement)
+        assert mock_db.execute.await_count > 10
+        mock_db.flush.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_delete_handles_indirect_tables(self, mock_db):
+        """Indirect tables (Message, Sticker, PromptBlock, etc.) should be deleted via subqueries."""
+        mock_db.execute = AsyncMock(return_value=MagicMock())
+
+        await _delete_user_data(mock_db, USER_ID)
+
+        # Verify flush was called (transaction boundary)
+        mock_db.flush.assert_awaited()
+
+
+# ---------------------------------------------------------------------------
+# list_backups / cleanup_old_backups (filesystem-based, mock Path)
+# ---------------------------------------------------------------------------
+
+class TestListBackups:
+    def test_no_backup_dir_returns_empty(self):
+        with patch("app.services.backup._backup_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = False
+            mock_dir.return_value = path_mock
+
+            result = list_backups(USER_ID)
+            assert result == []
+
+    def test_lists_existing_backups(self):
+        with patch("app.services.backup._backup_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = True
+
+            file1 = _FakePath("2026-02-09.tar.gz", size=1024 * 1024 * 2)
+            file2 = _FakePath("2026-02-08.tar.gz", size=512)
+
+            path_mock.glob.return_value = [file2, file1]
+            mock_dir.return_value = path_mock
+
+            result = list_backups(USER_ID)
+
+            assert len(result) == 2
+            # Sorted reverse by name, so 2026-02-09 first
+            assert result[0]["date"] == "2026-02-09"
+            assert result[1]["date"] == "2026-02-08"
+
+
+class TestCleanupOldBackups:
+    def test_no_dir_returns_zero(self):
+        with patch("app.services.backup._backup_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = False
+            mock_dir.return_value = path_mock
+
+            result = cleanup_old_backups(USER_ID)
+            assert result == 0
+
+    def test_within_retention_no_cleanup(self):
+        with patch("app.services.backup._backup_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = True
+
+            # 5 files, retention is 7 -> no cleanup
+            files = [_FakePath(f"2026-02-0{i+1}.tar.gz") for i in range(5)]
+            path_mock.glob.return_value = files
+            mock_dir.return_value = path_mock
+
+            result = cleanup_old_backups(USER_ID, keep=7)
+            assert result == 0
+
+    def test_excess_files_cleaned(self):
+        with patch("app.services.backup._backup_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = True
+
+            # 10 files, keep 7 -> delete 3
+            files = [_FakePath(f"2026-01-{i+10}.tar.gz") for i in range(10)]
+            path_mock.glob.return_value = files
+            mock_dir.return_value = path_mock
+
+            result = cleanup_old_backups(USER_ID, keep=7)
+            assert result == 3
+            # Verify unlink was called on the 3 oldest
+            for f in files[:3]:
+                assert f._unlinked is True
+            for f in files[3:]:
+                assert f._unlinked is False

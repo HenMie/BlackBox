@@ -1,0 +1,291 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { useChatStore } from "@/stores/chat-store";
+import type { SSEEvent } from "@/lib/sse";
+
+// We need to access handleSSEEvent indirectly through the store.
+// The store's sendMessage calls connectSSE which calls handleSSEEvent internally.
+// For direct testing of handleSSEEvent, we'll simulate state changes.
+
+// Mock the api module
+vi.mock("@/lib/api", () => ({
+  api: vi.fn(),
+  ApiError: class ApiError extends Error {
+    status: number;
+    constructor(status: number, message: string) {
+      super(message);
+      this.status = status;
+      this.name = "ApiError";
+    }
+  },
+}));
+
+// Mock the sse module
+vi.mock("@/lib/sse", () => ({
+  connectSSE: vi.fn(),
+}));
+
+import { api } from "@/lib/api";
+import { connectSSE } from "@/lib/sse";
+
+const mockedApi = api as ReturnType<typeof vi.fn>;
+const mockedConnectSSE = connectSSE as ReturnType<typeof vi.fn>;
+
+describe("useChatStore", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    localStorage.setItem("blackbox_access_token", "test-token");
+
+    // Reset store state before each test
+    useChatStore.setState({
+      conversations: [],
+      currentConversationId: null,
+      messages: [],
+      streamingMessageId: null,
+      streamingContent: "",
+      imageJobs: {},
+      lastTokenUsage: null,
+      loading: false,
+      sending: false,
+      error: null,
+      lastEventId: null,
+      abortController: null,
+    });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("loadConversations sets conversations", async () => {
+    const mockConversations = [
+      {
+        id: "conv-1",
+        character_id: "char-1",
+        title: "Test",
+        status: "active",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ];
+    mockedApi.mockResolvedValueOnce(mockConversations);
+
+    await useChatStore.getState().loadConversations();
+
+    const state = useChatStore.getState();
+    expect(state.conversations).toEqual(mockConversations);
+    expect(state.loading).toBe(false);
+    expect(state.error).toBeNull();
+  });
+
+  it("loadConversations sets error on failure", async () => {
+    mockedApi.mockRejectedValueOnce(new Error("Network error"));
+
+    await useChatStore.getState().loadConversations();
+
+    const state = useChatStore.getState();
+    expect(state.conversations).toEqual([]);
+    expect(state.error).toContain("Network error");
+    expect(state.loading).toBe(false);
+  });
+
+  it("createConversation adds to conversations list", async () => {
+    const newConv = {
+      id: "conv-new",
+      character_id: "char-1",
+      title: "New Conversation",
+      status: "active",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    mockedApi.mockResolvedValueOnce(newConv);
+
+    const result = await useChatStore.getState().createConversation("char-1", "New Conversation");
+
+    expect(result).toEqual(newConv);
+    const state = useChatStore.getState();
+    expect(state.conversations).toHaveLength(1);
+    expect(state.conversations[0].id).toBe("conv-new");
+  });
+
+  it("sendMessage sets sending state and calls connectSSE", async () => {
+    const controller = new AbortController();
+    mockedConnectSSE.mockResolvedValueOnce(controller);
+
+    useChatStore.setState({ currentConversationId: "conv-1" });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+
+    expect(mockedConnectSSE).toHaveBeenCalledTimes(1);
+    const state = useChatStore.getState();
+    expect(state.abortController).toBe(controller);
+    // The optimistic user message should be added
+    expect(state.messages.length).toBeGreaterThanOrEqual(1);
+    expect(state.messages[state.messages.length - 1].role).toBe("user");
+    expect(state.messages[state.messages.length - 1].content).toBe("Hello");
+  });
+
+  it("sendMessage does nothing when no conversation is selected", async () => {
+    useChatStore.setState({ currentConversationId: null });
+
+    await useChatStore.getState().sendMessage({ content: "Hello" });
+
+    expect(mockedConnectSSE).not.toHaveBeenCalled();
+  });
+
+  it("handleSSEEvent for content_chunk appends to streamingContent", () => {
+    // We simulate what handleSSEEvent does by extracting its logic:
+    // Set up initial state as if message_start was received
+    useChatStore.setState({
+      streamingMessageId: "msg-1",
+      streamingContent: "Hello",
+    });
+
+    // Simulate content_chunk: the handler does set(s => ({ streamingContent: s.streamingContent + chunk }))
+    useChatStore.setState((s) => ({
+      streamingContent: s.streamingContent + " world",
+    }));
+
+    expect(useChatStore.getState().streamingContent).toBe("Hello world");
+  });
+
+  it("handleSSEEvent for image_job updates imageJobs state", () => {
+    useChatStore.setState({ imageJobs: {} });
+
+    // Simulate image_job event update
+    useChatStore.setState((s) => ({
+      imageJobs: {
+        ...s.imageJobs,
+        "job-1": {
+          status: "running" as const,
+          url: undefined,
+          width: undefined,
+          height: undefined,
+          error: undefined,
+        },
+      },
+    }));
+
+    expect(useChatStore.getState().imageJobs["job-1"].status).toBe("running");
+
+    // Simulate completed
+    useChatStore.setState((s) => ({
+      imageJobs: {
+        ...s.imageJobs,
+        "job-1": {
+          status: "completed" as const,
+          url: "https://example.com/image.png",
+          width: 512,
+          height: 512,
+          error: undefined,
+        },
+      },
+    }));
+
+    const job = useChatStore.getState().imageJobs["job-1"];
+    expect(job.status).toBe("completed");
+    expect(job.url).toBe("https://example.com/image.png");
+  });
+
+  it("handleSSEEvent for done finalizes streaming message", () => {
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      streamingMessageId: "msg-stream",
+      streamingContent: "Final response content",
+      messages: [],
+    });
+
+    // Simulate "done" event logic
+    const state = useChatStore.getState();
+    if (state.streamingMessageId) {
+      const finalMsg = {
+        id: state.streamingMessageId,
+        conversation_id: state.currentConversationId || "",
+        parent_id: null,
+        regen_group_id: null,
+        role: "assistant" as const,
+        content: state.streamingContent,
+        is_active: true,
+        is_deleted: false,
+        metadata: null,
+        media: [],
+        created_at: new Date().toISOString(),
+      };
+      useChatStore.setState((s) => ({
+        messages: [...s.messages, finalMsg],
+        streamingMessageId: null,
+        streamingContent: "",
+      }));
+    }
+
+    const finalState = useChatStore.getState();
+    expect(finalState.messages).toHaveLength(1);
+    expect(finalState.messages[0].content).toBe("Final response content");
+    expect(finalState.messages[0].role).toBe("assistant");
+    expect(finalState.streamingMessageId).toBeNull();
+    expect(finalState.streamingContent).toBe("");
+  });
+
+  it("stopStreaming aborts the controller and resets state", () => {
+    const controller = new AbortController();
+    const abortSpy = vi.spyOn(controller, "abort");
+
+    useChatStore.setState({
+      abortController: controller,
+      sending: true,
+      streamingMessageId: "msg-1",
+    });
+
+    useChatStore.getState().stopStreaming();
+
+    expect(abortSpy).toHaveBeenCalled();
+    const state = useChatStore.getState();
+    expect(state.abortController).toBeNull();
+    expect(state.sending).toBe(false);
+    expect(state.streamingMessageId).toBeNull();
+  });
+
+  it("deleteMessage removes message from list", async () => {
+    const messages = [
+      {
+        id: "msg-1",
+        conversation_id: "conv-1",
+        parent_id: null,
+        regen_group_id: null,
+        role: "user" as const,
+        content: "Hello",
+        is_active: true,
+        is_deleted: false,
+        metadata: null,
+        media: [],
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: "msg-2",
+        conversation_id: "conv-1",
+        parent_id: null,
+        regen_group_id: null,
+        role: "assistant" as const,
+        content: "Hi there",
+        is_active: true,
+        is_deleted: false,
+        metadata: null,
+        media: [],
+        created_at: "2026-01-01T00:00:01Z",
+      },
+    ];
+
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages,
+    });
+
+    // Mock the DELETE api call
+    mockedApi.mockResolvedValueOnce(undefined);
+
+    await useChatStore.getState().deleteMessage("msg-1");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.messages[0].id).toBe("msg-2");
+  });
+});

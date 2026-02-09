@@ -1,0 +1,195 @@
+import { http, HttpResponse } from "msw";
+
+const API = "/api";
+
+// ---------- Shared mock data ----------
+
+export const mockCharacter = {
+  id: "00000000-0000-0000-0000-000000000002",
+  user_id: "00000000-0000-0000-0000-000000000001",
+  name: "Test Character",
+  avatar_url: null,
+  persona: "A helpful assistant",
+  is_default: false,
+  embedding_model: null,
+  embedding_dim: 4096,
+  memory_recall_enabled: true,
+  memory_write_enabled: true,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+export const mockConversation = {
+  id: "00000000-0000-0000-0000-000000000003",
+  character_id: mockCharacter.id,
+  title: "Test Conversation",
+  status: "active",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+export const mockMessage = {
+  id: "00000000-0000-0000-0000-000000000004",
+  conversation_id: mockConversation.id,
+  parent_id: null,
+  regen_group_id: null,
+  role: "user",
+  content: "Hello world",
+  is_active: true,
+  is_deleted: false,
+  metadata: null,
+  media: [],
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+export const mockCredential = {
+  id: "00000000-0000-0000-0000-000000000010",
+  provider: "openai",
+  key_hint: "sk-...abc",
+  is_valid: true,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+export const mockDiaryEntry = {
+  id: "00000000-0000-0000-0000-000000000020",
+  user_id: "00000000-0000-0000-0000-000000000001",
+  character_id: mockCharacter.id,
+  entry_date: "2026-01-15",
+  content: "Today was a good day.",
+  scope: "chat",
+  created_at: "2026-01-15T02:00:00Z",
+};
+
+export const mockMoment = {
+  id: "00000000-0000-0000-0000-000000000030",
+  user_id: "00000000-0000-0000-0000-000000000001",
+  character_id: mockCharacter.id,
+  content: "Just had an interesting conversation!",
+  trigger_type: "random",
+  published_at: "2026-01-15T10:00:00Z",
+  media: [],
+  interactions: [],
+  like_count: 3,
+  comment_count: 1,
+  user_liked: false,
+};
+
+export const mockMediaAsset = {
+  id: "00000000-0000-0000-0000-000000000040",
+  filename: "photo.jpg",
+  mime_type: "image/jpeg",
+  file_size: 102400,
+  checksum: "abc123",
+  width: 800,
+  height: 600,
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+// ---------- Handlers ----------
+
+export const handlers = [
+  // Auth
+  http.post(`${API}/v1/auth/login`, () =>
+    HttpResponse.json({
+      access_token: "mock-access-token",
+      refresh_token: "mock-refresh-token",
+      user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", display_name: "Test" },
+    })
+  ),
+  http.post(`${API}/v1/auth/register`, () =>
+    HttpResponse.json({
+      access_token: "mock-access-token",
+      refresh_token: "mock-refresh-token",
+      user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", display_name: "Test" },
+    })
+  ),
+  http.post(`${API}/v1/auth/refresh`, () =>
+    HttpResponse.json({
+      access_token: "mock-new-access-token",
+      refresh_token: "mock-new-refresh-token",
+    })
+  ),
+
+  // Characters
+  http.get(`${API}/v1/characters`, () =>
+    HttpResponse.json([mockCharacter])
+  ),
+  http.post(`${API}/v1/characters`, () =>
+    HttpResponse.json(mockCharacter, { status: 201 })
+  ),
+
+  // Conversations
+  http.get(`${API}/v1/conversations`, () =>
+    HttpResponse.json([mockConversation])
+  ),
+  http.post(`${API}/v1/conversations`, () =>
+    HttpResponse.json(mockConversation, { status: 201 })
+  ),
+  http.get(`${API}/v1/conversations/:id/messages`, () =>
+    HttpResponse.json([mockMessage])
+  ),
+
+  // Memory
+  http.get(`${API}/v1/memory/:table/:characterId`, () =>
+    HttpResponse.json([{ id: "mem-1", content: { key: "val" }, version: 1 }])
+  ),
+
+  // Media
+  http.get(`${API}/v1/media`, () => HttpResponse.json([mockMediaAsset])),
+  http.post(`${API}/v1/media/upload`, () =>
+    HttpResponse.json(mockMediaAsset, { status: 201 })
+  ),
+  http.delete(`${API}/v1/media/:id`, () => new HttpResponse(null, { status: 204 })),
+
+  // Stickers
+  http.get(`${API}/v1/stickers/packs`, () => HttpResponse.json([])),
+  http.get(`${API}/v1/stickers/search`, () => HttpResponse.json([])),
+
+  // Providers
+  http.get(`${API}/v1/providers/credentials`, () =>
+    HttpResponse.json([mockCredential])
+  ),
+
+  // Model config
+  http.get(`${API}/v1/settings/models`, () => HttpResponse.json([])),
+
+  // Prompts
+  http.get(`${API}/v1/prompts/templates`, () => HttpResponse.json([])),
+
+  // Diary
+  http.get(`${API}/v1/diary`, ({ request }) => {
+    const url = new URL(request.url);
+    const date = url.searchParams.get("date");
+    if (date === "2026-01-15") return HttpResponse.json(mockDiaryEntry);
+    return new HttpResponse(null, { status: 404 });
+  }),
+  http.get(`${API}/v1/diary/dates`, () =>
+    HttpResponse.json({ dates: ["2026-01-15", "2026-01-20"] })
+  ),
+
+  // Moments
+  http.get(`${API}/v1/moments/feed`, () =>
+    HttpResponse.json({
+      moments: [mockMoment],
+      next_cursor: null,
+    })
+  ),
+  http.post(`${API}/v1/moments/:id/like`, () =>
+    HttpResponse.json({ liked: true })
+  ),
+  http.post(`${API}/v1/moments/:id/comment`, () =>
+    HttpResponse.json({ id: "cmt-1", content: "Nice!" })
+  ),
+
+  // Token usage
+  http.get(`${API}/v1/usage/tokens/history`, () =>
+    HttpResponse.json([])
+  ),
+  http.get(`${API}/v1/usage/tokens/summary`, () =>
+    HttpResponse.json([])
+  ),
+
+  // Backup
+  http.get(`${API}/v1/data/backups`, () => HttpResponse.json({ backups: [] })),
+];
