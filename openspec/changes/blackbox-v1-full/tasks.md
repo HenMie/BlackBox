@@ -6,7 +6,7 @@
 - [x] 1.4 编写 `docker-compose.yml`: postgres (pgvector), redis, backend, frontend, named volumes
 - [x] 1.5 配置 Alembic 数据库迁移: `alembic init`, 连接 PostgreSQL, 启用 pgvector 扩展
 - [x] 1.6 编写 `.env.example` 文档化所有环境变量 (DATABASE_URL, REDIS_URL, SECRET_KEY 等)
-- [ ] 1.7 验证 `docker compose up -d` 全部服务启动正常
+- [x] 1.7 验证 `docker compose up -d` 全部服务启动正常
 
 ## 2. 用户认证 (user-auth)
 
@@ -16,14 +16,14 @@
 - [x] 2.4 实现 JWT 滑动刷新 `POST /api/v1/auth/refresh`: RT 旋转, Redis 黑名单 (`used_rt:{jti}` TTL=7d), 重放检测
 - [x] 2.5 实现 FastAPI 依赖注入 `get_current_user`: 解析 JWT, 注入 user_id 到所有受保护端点
 - [x] 2.6 编写认证中间件: 所有 `/api/v1/*` 端点 (除 auth) 强制 JWT 验证
-- [ ] 2.7 前端: 登录/注册页面 (`/auth/login`, `/auth/register`), token 存储 (httpOnly cookie 或 localStorage), axios 拦截器自动刷新
+- [x] 2.7 前端: 登录/注册页面 (`/auth/login`, `/auth/register`), token 存储 (httpOnly cookie 或 localStorage), axios 拦截器自动刷新
 
 ## 3. AI 人物管理 (ai-characters)
 
-- [ ] 3.1 创建 SQLAlchemy 模型: `ai_characters` 表 (含 embedding_model, embedding_dim, memory_recall_enabled, memory_write_enabled)
-- [ ] 3.2 实现人物 CRUD API: 创建/读取/更新/删除, CASCADE 删除关联数据
-- [ ] 3.3 实现 embedding 维度锁定逻辑: 首次 embedding 时设置 dim, 后续校验一致性
-- [ ] 3.4 前端: 人物选择器 (侧边栏), 人物创建/编辑对话框
+- [x] 3.1 创建 SQLAlchemy 模型: `ai_characters` 表 (含 embedding_model, embedding_dim, memory_recall_enabled, memory_write_enabled)
+- [x] 3.2 实现人物 CRUD API: 创建/读取/更新/删除, CASCADE 删除关联数据
+- [x] 3.3 实现 embedding 维度锁定逻辑: 首次 embedding 时设置 dim, 后续校验一致性
+- [x] 3.4 前端: 人物选择器 (侧边栏), 人物创建/编辑对话框
 
 ## 4. 数据库 Schema 全量迁移
 
@@ -36,7 +36,7 @@
 - [x] 4.7 Alembic 迁移: token_usage_ledger, token_usage_daily, async_jobs
 - [x] 4.8 Alembic 迁移: user_provider_credentials, user_model_profiles, external_data_sources
 - [x] 4.9 Alembic 迁移: chat_memory_vectors (pgvector), 联合索引 idx_cmv_user_char
-- [ ] 4.10 验证所有迁移可正向/反向执行
+- [x] 4.10 验证所有迁移可正向/反向执行
 
 ## 5. 记忆表 CRUD + 冲突机制 (memory-tables, memory-conflict, memory-toggles)
 
