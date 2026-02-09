@@ -128,35 +128,35 @@
 
 ## 14. AI 日记 (ai-diary)
 
-- [ ] 14.1 实现日记生成 TaskIQ 定时任务: 凌晨 02:00 (用户时区), 检查前日互动
-- [ ] 14.2 实现日记 LLM 生成: 读取记忆上下文 → diary scope 模板 → 生成内容
-- [ ] 14.3 实现日记内容并入记忆: 向量化 + 存储到 chat_memory_vectors (source_type=diary)
-- [ ] 14.4 实现日记 API: GET /api/v1/diary?date= , GET /api/v1/diary/list?from=&to=
-- [ ] 14.5 前端: DiaryCalendar (日历导航 + 高亮有日记的日期), DiaryEntry (阅读页)
+- [x] 14.1 实现日记生成 TaskIQ 定时任务: 凌晨 02:00 (用户时区), 检查前日互动
+- [x] 14.2 实现日记 LLM 生成: 读取记忆上下文 → diary scope 模板 → 生成内容
+- [x] 14.3 实现日记内容并入记忆: 向量化 + 存储到 chat_memory_vectors (source_type=diary)
+- [x] 14.4 实现日记 API: GET /api/v1/diary?date= , GET /api/v1/diary/list?from=&to=
+- [x] 14.5 前端: DiaryCalendar (日历导航 + 高亮有日记的日期), DiaryEntry (阅读页)
 
 ## 15. AI 朋友圈 (ai-moments)
 
-- [ ] 15.1 实现朋友圈发布 TaskIQ 任务: 随机概率 + 事件触发, LLM 生成内容
-- [ ] 15.2 实现朋友圈互动 API: 点赞/评论, AI 自动回复评论
-- [ ] 15.3 实现朋友圈内容并入记忆: 向量化 + 存储 (source_type=moment)
-- [ ] 15.4 实现 Feed API: GET /api/v1/moments/feed?cursor= (cursor-based 分页)
-- [ ] 15.5 前端: MomentsFeed (TanStack Virtual 无限滚动), MomentCard (动态卡片 + 互动)
+- [x] 15.1 实现朋友圈发布 TaskIQ 任务: 随机概率 + 事件触发, LLM 生成内容
+- [x] 15.2 实现朋友圈互动 API: 点赞/评论, AI 自动回复评论
+- [x] 15.3 实现朋友圈内容并入记忆: 向量化 + 存储 (source_type=moment)
+- [x] 15.4 实现 Feed API: GET /api/v1/moments/feed?cursor= (cursor-based 分页)
+- [x] 15.5 前端: MomentsFeed (TanStack Virtual 无限滚动), MomentCard (动态卡片 + 互动)
 
 ## 16. Token 追踪 (token-tracking)
 
-- [ ] 16.1 实现 token_usage_ledger 自动记录: LLM Gateway 每次调用后写入
-- [ ] 16.2 实现每日汇总 TaskIQ 任务: 聚合 ledger → token_usage_daily
-- [ ] 16.3 实现用量 API: GET /api/v1/usage/tokens/history, GET /api/v1/usage/tokens/summary
-- [ ] 16.4 前端: TokenDisplay (聊天页可开关), 用量历史图表 (设置页)
+- [x] 16.1 实现 token_usage_ledger 自动记录: LLM Gateway 每次调用后写入
+- [x] 16.2 实现每日汇总 TaskIQ 任务: 聚合 ledger → token_usage_daily
+- [x] 16.3 实现用量 API: GET /api/v1/usage/tokens/history, GET /api/v1/usage/tokens/summary
+- [x] 16.4 前端: TokenDisplay (聊天页可开关), 用量历史图表 (设置页)
 
 ## 17. 用户备份 (user-backup)
 
-- [ ] 17.1 实现每日自动备份 TaskIQ 任务: 导出用户数据 + 文件 → tar.gz
-- [ ] 17.2 实现 7 天滚动清理: 新备份成功后删除超过 7 天的旧备份
-- [ ] 17.3 实现备份列表 API: 返回可用备份 (日期 + 大小)
-- [ ] 17.4 实现手动恢复 API: 选择备份 → 解包恢复 → 恢复期间只读
-- [ ] 17.5 实现手动导出/导入 API: POST /api/v1/data/export, POST /api/v1/data/import
-- [ ] 17.6 前端: 备份管理 UI (备份列表 + 恢复按钮 + 导出/导入)
+- [x] 17.1 实现每日自动备份 TaskIQ 任务: 导出用户数据 + 文件 → tar.gz
+- [x] 17.2 实现 7 天滚动清理: 新备份成功后删除超过 7 天的旧备份
+- [x] 17.3 实现备份列表 API: 返回可用备份 (日期 + 大小)
+- [x] 17.4 实现手动恢复 API: 选择备份 → 解包恢复 → 恢复期间只读
+- [x] 17.5 实现手动导出/导入 API: POST /api/v1/data/export, POST /api/v1/data/import
+- [x] 17.6 前端: 备份管理 UI (备份列表 + 恢复按钮 + 导出/导入)
 
 ## 18. 前端核心 UI + 响应式
 

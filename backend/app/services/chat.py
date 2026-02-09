@@ -303,11 +303,13 @@ async def stream_chat_response(
 
         # Record token usage to ledger (16.1)
         content_len = len(assistant_msg.content or "")
+        est_completion = content_len // 4  # rough estimate for streaming
         usage_info = UsageInfo(
             provider=adapter.provider,
             model=adapter.model,
             task_type="main_chat",
-            completion_tokens=content_len // 4,  # rough estimate for streaming
+            completion_tokens=est_completion,
+            total_tokens=est_completion,  # prompt unknown in streaming; at least count completion
         )
         try:
             await record_usage(db, user_id, usage_info, conversation_id=conversation.id)
@@ -319,6 +321,7 @@ async def stream_chat_response(
         yield _sse_event("token_usage", {
             "provider": adapter.provider,
             "model": adapter.model,
+            "completion_tokens": est_completion,
         }, event_id=str(event_seq))
 
     except Exception as e:

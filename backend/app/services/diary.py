@@ -245,8 +245,6 @@ async def diary_cron_task() -> dict:
     For each user, uses their configured timezone to determine if it's 02:00 local time.
     Generates diary for all their characters for the previous day.
     """
-    import zoneinfo
-
     results = []
     async with async_session() as db:
         # Find all active users

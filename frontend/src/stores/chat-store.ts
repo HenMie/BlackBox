@@ -65,6 +65,9 @@ interface ChatState {
   // 生图任务状态
   imageJobs: Record<string, ImageJobState>;
 
+  // Token 用量 (最近一次 LLM 调用)
+  lastTokenUsage: { provider: string; model: string; completion_tokens?: number } | null;
+
   // UI 状态
   loading: boolean;
   sending: boolean;
@@ -93,6 +96,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streamingMessageId: null,
   streamingContent: "",
   imageJobs: {},
+  lastTokenUsage: null,
   loading: false,
   sending: false,
   error: null,
@@ -292,7 +296,13 @@ function handleSSEEvent(
       break;
     }
     case "token_usage": {
-      // 可在此记录使用量，暂不处理
+      set({
+        lastTokenUsage: {
+          provider: event.data.provider as string,
+          model: event.data.model as string,
+          completion_tokens: event.data.completion_tokens as number | undefined,
+        },
+      });
       break;
     }
     case "error": {

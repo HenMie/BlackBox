@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,8 @@ import {
   type Credential,
   type ValidateResult,
 } from "@/hooks/use-providers";
+import { TokenUsageChart } from "@/components/token-usage-chart";
+import { useBackups, type BackupInfo } from "@/hooks/use-backup";
 
 export default function SettingsPage() {
   return (
@@ -42,6 +44,18 @@ export default function SettingsPage() {
           <Button variant="outline">Manage Templates</Button>
         </Link>
       </section>
+      <Separator />
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-lg font-medium">Token Usage</h2>
+          <p className="text-sm text-muted-foreground">
+            Track your LLM token consumption over time.
+          </p>
+        </div>
+        <TokenUsageChart />
+      </section>
+      <Separator />
+      <BackupManagementSection />
     </div>
   );
 }
@@ -323,6 +337,141 @@ function TaskTypeRow({
           </Button>
         </div>
         {error && <p className="text-xs text-destructive mt-1">{error}</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ── Backup Management ─────────────────────────────────────────────
+
+function BackupManagementSection() {
+  const { backups, loading, refresh, restore, startExport, importData } = useBackups();
+  const [actionMsg, setActionMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  async function handleRestore(filename: string) {
+    if (!confirm(`Restore from ${filename}? This will replace ALL your current data.`)) return;
+    setBusy(true);
+    setActionMsg("");
+    try {
+      const result = await restore(filename);
+      setActionMsg(result.message);
+      refresh();
+    } catch (err) {
+      setActionMsg(err instanceof ApiError ? err.message : "Restore failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleExport() {
+    setBusy(true);
+    setActionMsg("");
+    try {
+      const result = await startExport();
+      setActionMsg(`Export started (Job: ${result.job_id}). Check back shortly to download.`);
+    } catch (err) {
+      setActionMsg(err instanceof ApiError ? err.message : "Export failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!confirm("Import will REPLACE all your current data. Continue?")) {
+      e.target.value = "";
+      return;
+    }
+    setBusy(true);
+    setActionMsg("");
+    try {
+      const result = await importData(file);
+      setActionMsg(result.message);
+      refresh();
+    } catch (err) {
+      setActionMsg(err instanceof ApiError ? err.message : "Import failed");
+    } finally {
+      setBusy(false);
+      e.target.value = "";
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium">Data & Backups</h2>
+        <p className="text-sm text-muted-foreground">
+          Daily automatic backups are retained for 7 days. You can also manually export or import your data.
+        </p>
+      </div>
+
+      <div className="flex gap-2">
+        <Button variant="outline" size="sm" onClick={handleExport} disabled={busy}>
+          {busy ? "..." : "Export Data"}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={busy}
+        >
+          Import Data
+        </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".tar.gz,.tgz"
+          className="hidden"
+          onChange={handleImport}
+        />
+      </div>
+
+      {actionMsg && (
+        <p className="text-sm text-muted-foreground">{actionMsg}</p>
+      )}
+
+      {loading ? (
+        <p className="text-sm text-muted-foreground">Loading backups...</p>
+      ) : backups.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No backups available yet.</p>
+      ) : (
+        <div className="space-y-2">
+          {backups.map((b) => (
+            <BackupRow
+              key={b.filename}
+              backup={b}
+              onRestore={() => handleRestore(b.filename)}
+              disabled={busy}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function BackupRow({
+  backup,
+  onRestore,
+  disabled,
+}: {
+  backup: BackupInfo;
+  onRestore: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <Card>
+      <CardContent className="flex items-center justify-between py-3 px-4">
+        <div className="flex items-center gap-3">
+          <span className="text-sm font-medium">{backup.date}</span>
+          <Badge variant="secondary" className="text-xs">{backup.size_human}</Badge>
+        </div>
+        <Button variant="outline" size="sm" onClick={onRestore} disabled={disabled}>
+          Restore
+        </Button>
       </CardContent>
     </Card>
   );
