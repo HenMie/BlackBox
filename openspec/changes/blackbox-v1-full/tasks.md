@@ -10,12 +10,12 @@
 
 ## 2. 用户认证 (user-auth)
 
-- [ ] 2.1 创建 SQLAlchemy 模型: `users` 表 (id, email, password_hash, display_name, timezone, status)
-- [ ] 2.2 实现注册 API `POST /api/v1/auth/register`: bcrypt cost=12, email 唯一校验, 返回 JWT pair
-- [ ] 2.3 实现登录 API `POST /api/v1/auth/login`: 验证密码, 返回 access+refresh token
-- [ ] 2.4 实现 JWT 滑动刷新 `POST /api/v1/auth/refresh`: RT 旋转, Redis 黑名单 (`used_rt:{jti}` TTL=7d), 重放检测
-- [ ] 2.5 实现 FastAPI 依赖注入 `get_current_user`: 解析 JWT, 注入 user_id 到所有受保护端点
-- [ ] 2.6 编写认证中间件: 所有 `/api/v1/*` 端点 (除 auth) 强制 JWT 验证
+- [x] 2.1 创建 SQLAlchemy 模型: `users` 表 (id, email, password_hash, display_name, timezone, status)
+- [x] 2.2 实现注册 API `POST /api/v1/auth/register`: bcrypt cost=12, email 唯一校验, 返回 JWT pair
+- [x] 2.3 实现登录 API `POST /api/v1/auth/login`: 验证密码, 返回 access+refresh token
+- [x] 2.4 实现 JWT 滑动刷新 `POST /api/v1/auth/refresh`: RT 旋转, Redis 黑名单 (`used_rt:{jti}` TTL=7d), 重放检测
+- [x] 2.5 实现 FastAPI 依赖注入 `get_current_user`: 解析 JWT, 注入 user_id 到所有受保护端点
+- [x] 2.6 编写认证中间件: 所有 `/api/v1/*` 端点 (除 auth) 强制 JWT 验证
 - [ ] 2.7 前端: 登录/注册页面 (`/auth/login`, `/auth/register`), token 存储 (httpOnly cookie 或 localStorage), axios 拦截器自动刷新
 
 ## 3. AI 人物管理 (ai-characters)
@@ -27,15 +27,15 @@
 
 ## 4. 数据库 Schema 全量迁移
 
-- [ ] 4.1 Alembic 迁移: 6 张记忆表 (world_anchor, mental_state, characters, tasks, chat_summaries, events) + version 字段
-- [ ] 4.2 Alembic 迁移: memory_visibility_config, memory_audit_log
-- [ ] 4.3 Alembic 迁移: conversations, messages (含 parent_id, regen_group_id, is_active), message_media
-- [ ] 4.4 Alembic 迁移: media_assets, sticker_packs, stickers
-- [ ] 4.5 Alembic 迁移: ai_diary_entries, ai_moments, ai_moment_media, ai_moment_interactions
-- [ ] 4.6 Alembic 迁移: prompt_templates, prompt_blocks
-- [ ] 4.7 Alembic 迁移: token_usage_ledger, token_usage_daily, async_jobs
-- [ ] 4.8 Alembic 迁移: user_provider_credentials, user_model_profiles, external_data_sources
-- [ ] 4.9 Alembic 迁移: chat_memory_vectors (pgvector), 联合索引 idx_cmv_user_char
+- [x] 4.1 Alembic 迁移: 6 张记忆表 (world_anchor, mental_state, characters, tasks, chat_summaries, events) + version 字段
+- [x] 4.2 Alembic 迁移: memory_visibility_config, memory_audit_log
+- [x] 4.3 Alembic 迁移: conversations, messages (含 parent_id, regen_group_id, is_active), message_media
+- [x] 4.4 Alembic 迁移: media_assets, sticker_packs, stickers
+- [x] 4.5 Alembic 迁移: ai_diary_entries, ai_moments, ai_moment_media, ai_moment_interactions
+- [x] 4.6 Alembic 迁移: prompt_templates, prompt_blocks
+- [x] 4.7 Alembic 迁移: token_usage_ledger, token_usage_daily, async_jobs
+- [x] 4.8 Alembic 迁移: user_provider_credentials, user_model_profiles, external_data_sources
+- [x] 4.9 Alembic 迁移: chat_memory_vectors (pgvector), 联合索引 idx_cmv_user_char
 - [ ] 4.10 验证所有迁移可正向/反向执行
 
 ## 5. 记忆表 CRUD + 冲突机制 (memory-tables, memory-conflict, memory-toggles)
