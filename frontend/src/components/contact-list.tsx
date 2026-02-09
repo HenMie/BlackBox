@@ -181,7 +181,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
           const isActive = item.latestConv?.id === currentConversationId;
           return (
             <FadeIn key={item.character.id} delay={i * 0.03}>
-              <button
+              <div
                 onClick={() => handleSelect(item)}
                 className={cn(
                   "group/contact flex w-full items-center gap-3 px-4 py-3 transition-colors cursor-pointer",
@@ -235,7 +235,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
                 >
                   <Pencil className="size-3.5" />
                 </button>
-              </button>
+              </div>
             </FadeIn>
           );
         })}

@@ -7,7 +7,6 @@ import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Dialog,
   DialogContent,
@@ -35,7 +34,6 @@ export function CharacterDialog({
   const router = useRouter();
   const [name, setName] = useState(character?.name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(character?.avatar_url ?? "");
-  const [persona, setPersona] = useState(character?.persona ?? "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -46,7 +44,6 @@ export function CharacterDialog({
   const resetForm = () => {
     setName(character?.name ?? "");
     setAvatarUrl(character?.avatar_url ?? "");
-    setPersona(character?.persona ?? "");
     setError("");
     setCreatedId(null);
   };
@@ -63,7 +60,6 @@ export function CharacterDialog({
           body: JSON.stringify({
             name,
             avatar_url: avatarUrl || null,
-            persona: persona || null,
           }),
         });
       } else {
@@ -72,7 +68,6 @@ export function CharacterDialog({
           body: JSON.stringify({
             name,
             avatar_url: avatarUrl || null,
-            persona: persona || null,
           }),
         });
         setCreatedId(created.id);
@@ -149,16 +144,6 @@ export function CharacterDialog({
               placeholder={t("avatarUrlPlaceholder")}
               value={avatarUrl}
               onChange={(e) => setAvatarUrl(e.target.value)}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="char-persona">{t("persona")}</Label>
-            <Textarea
-              id="char-persona"
-              placeholder={t("personaPlaceholder")}
-              rows={4}
-              value={persona}
-              onChange={(e) => setPersona(e.target.value)}
             />
           </div>
           <DialogFooter>
