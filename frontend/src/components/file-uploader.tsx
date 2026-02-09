@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Upload, X, FileIcon, ImageIcon, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,7 @@ export function FileUploader({
   maxSizeMB = 50,
   className,
 }: FileUploaderProps) {
+  const t = useTranslations("upload");
   const { upload, uploading, error } = useMediaUpload();
   const [dragOver, setDragOver] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
@@ -51,7 +53,7 @@ export function FileUploader({
         setPreview(null);
       }
     },
-    [upload, onUploaded, maxSizeMB]
+    [upload, onUploaded, maxSizeMB, preview]
   );
 
   const handleDrop = useCallback(
@@ -84,9 +86,10 @@ export function FileUploader({
           <Loader2 className="size-8 animate-spin text-muted-foreground" />
         ) : preview ? (
           <div className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={preview}
-              alt="Preview"
+              alt={t("previewAlt")}
               className="max-h-32 rounded-md object-contain"
             />
           </div>
@@ -94,10 +97,10 @@ export function FileUploader({
           <>
             <Upload className="size-8 text-muted-foreground" />
             <p className="text-sm text-muted-foreground">
-              Drop file here or click to browse
+              {t("dropOrClick")}
             </p>
             <p className="text-xs text-muted-foreground/70">
-              Max {maxSizeMB}MB
+              {t("maxSize", { size: maxSizeMB })}
             </p>
           </>
         )}

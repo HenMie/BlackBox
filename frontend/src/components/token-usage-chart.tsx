@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { useTokenSummary, type TokenUsageSummary } from "@/hooks/use-token-usage";
+import { useTokenSummary } from "@/hooks/use-token-usage";
 
 /**
  * Token usage history chart for the settings page.
@@ -10,6 +11,27 @@ import { useTokenSummary, type TokenUsageSummary } from "@/hooks/use-token-usage
  */
 export function TokenUsageChart() {
   const { summary, loading, error, fetch } = useTokenSummary();
+  const t = useTranslations("settings.tokenChart");
+  const tTask = useTranslations("settings.taskTypes");
+  const tc = useTranslations("common");
+  const locale = useLocale();
+
+  const getTaskTypeLabel = (taskType: string) => {
+    switch (taskType) {
+      case "main_chat":
+        return tTask("main_chat");
+      case "embedding":
+        return tTask("embedding");
+      case "memory_analysis":
+        return tTask("memory_analysis");
+      case "image_generation":
+        return tTask("image_generation");
+      case "vision":
+        return tTask("vision");
+      default:
+        return taskType;
+    }
+  };
 
   useEffect(() => {
     // Load last 30 days
@@ -43,17 +65,17 @@ export function TokenUsageChart() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm">Token Usage (Last 30 Days)</CardTitle>
+        <CardTitle className="text-sm">{t("title")}</CardTitle>
         <CardDescription className="text-xs">
-          Total: {totalTokens.toLocaleString()} tokens
+          {t("total", { tokens: totalTokens.toLocaleString(locale) })}
           {totalCost > 0 && ` / $${totalCost.toFixed(4)}`}
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {loading && <p className="text-sm text-muted-foreground">Loading...</p>}
+        {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
         {error && <p className="text-sm text-destructive">{error}</p>}
         {!loading && dailyData.length === 0 && (
-          <p className="text-sm text-muted-foreground">No usage data yet.</p>
+          <p className="text-sm text-muted-foreground">{t("noData")}</p>
         )}
         {dailyData.length > 0 && (
           <div className="flex items-end gap-px h-32">
@@ -61,7 +83,7 @@ export function TokenUsageChart() {
               <div
                 key={d.date}
                 className="flex-1 min-w-[4px] group relative"
-                title={`${d.date}: ${d.tokens.toLocaleString()} tokens`}
+                title={t("barTitle", { date: d.date, tokens: d.tokens.toLocaleString(locale) })}
               >
                 <div
                   className="w-full rounded-t-sm bg-primary/70 transition-colors group-hover:bg-primary"
@@ -81,7 +103,7 @@ export function TokenUsageChart() {
         {/* Breakdown by task type */}
         {summary.length > 0 && (
           <div className="mt-4 space-y-1">
-            <p className="text-xs font-medium text-muted-foreground">By Task Type</p>
+            <p className="text-xs font-medium text-muted-foreground">{t("byTaskType")}</p>
             {Object.entries(
               summary.reduce<Record<string, number>>((acc, r) => {
                 acc[r.task_type] = (acc[r.task_type] || 0) + r.total_tokens;
@@ -89,8 +111,8 @@ export function TokenUsageChart() {
               }, {}),
             ).map(([type, tokens]) => (
               <div key={type} className="flex justify-between text-xs">
-                <span>{type}</span>
-                <span className="font-mono">{tokens.toLocaleString()}</span>
+                <span>{getTaskTypeLabel(type)}</span>
+                <span className="font-mono">{tokens.toLocaleString(locale)}</span>
               </div>
             ))}
           </div>

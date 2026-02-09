@@ -49,11 +49,11 @@ export default function SettingsPage() {
     <AppLayout>
     <PageTransition>
     <div className="flex h-full flex-col">
-      <div className="border-b px-4 py-3 shrink-0">
-        <h1 className="text-lg font-semibold">{t("title")}</h1>
+      <div className="border-b px-4 pt-4 pb-3 shrink-0">
+        <h1 className="text-xl font-bold">{t("title")}</h1>
       </div>
       <div className="flex-1 overflow-y-auto">
-    <div className="mx-auto max-w-2xl space-y-8 p-6">
+    <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
       <LanguageSection />
       <Separator />
       <ProviderCredentialsSection />
@@ -277,7 +277,7 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
           type="password"
           value={apiKey}
           onChange={(e) => setApiKey(e.target.value)}
-          placeholder="sk-..."
+          placeholder={t("apiKeyPlaceholder")}
         />
       </div>
       <Button type="submit" disabled={saving || !provider || !apiKey}>
@@ -412,7 +412,7 @@ function TaskTypeRow({
             <Input
               value={model}
               onChange={(e) => setModel(e.target.value)}
-              placeholder="e.g. gpt-4o, gemini-2.0-flash"
+              placeholder={t("modelPlaceholder")}
             />
           </div>
           <Button size="sm" onClick={handleSave} disabled={saving || !dirty || !provider || !model}>

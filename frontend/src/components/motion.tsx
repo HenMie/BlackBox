@@ -1,7 +1,6 @@
 "use client";
 
-import { motion, type HTMLMotionProps } from "framer-motion";
-import { forwardRef } from "react";
+import { motion } from "framer-motion";
 
 // Page transition wrapper
 export function PageTransition({ children }: { children: React.ReactNode }) {

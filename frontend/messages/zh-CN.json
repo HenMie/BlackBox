@@ -14,30 +14,34 @@
     "saving": "保存中...",
     "creating": "创建中...",
     "adding": "添加中...",
+    "close": "关闭",
     "invalidJson": "无效的 JSON",
     "saveFailed": "保存失败",
     "createFailed": "创建失败",
     "validationFailed": "验证失败"
   },
   "nav": {
-    "chat": "聊天",
+    "chat": "消息",
+    "social": "社交",
     "diary": "日记",
     "moments": "动态",
     "settings": "设置",
     "logout": "退出登录",
     "newChat": "新对话",
-    "untitled": "未命名"
+    "untitled": "未命名",
+    "backToList": "返回"
   },
   "auth": {
     "login": "登录",
-    "loginDesc": "登录你的 BlackBox 账号",
+    "loginDesc": "登录你的黑匣子账号",
     "email": "邮箱",
+    "emailPlaceholder": "you@example.com",
     "password": "密码",
     "signingIn": "登录中...",
     "signIn": "登录",
     "noAccount": "还没有账号？",
     "register": "注册",
-    "registerDesc": "创建一个新的 BlackBox 账号",
+    "registerDesc": "创建一个新的黑匣子账号",
     "displayName": "显示名称",
     "passwordHint": "至少 8 个字符",
     "creatingAccount": "创建账号中...",
@@ -53,7 +57,10 @@
     "regenerate": "重新生成",
     "startNewChat": "开始新对话...",
     "selectOrStart": "选择一个对话或开始新聊天",
-    "newChat": "新对话"
+    "newChat": "新对话",
+    "generatingImage": "正在生成图片...",
+    "imageGenerationFailed": "图片生成失败",
+    "generatedImageAlt": "AI 生成图片"
   },
   "character": {
     "title": "角色",
@@ -61,6 +68,7 @@
     "newCharacter": "新建角色",
     "name": "名称",
     "avatarUrl": "头像 URL",
+    "avatarUrlPlaceholder": "https://...",
     "persona": "人设",
     "personaPlaceholder": "描述这个角色的性格...",
     "saveChanges": "保存更改",
@@ -91,7 +99,31 @@
     "noEntry": "{date} 没有日记"
   },
   "moments": {
-    "noMoments": "暂无动态"
+    "noMoments": "暂无动态",
+    "likes": "{count} 次赞",
+    "viewOneComment": "查看 1 条评论",
+    "viewAllComments": "查看全部 {count} 条评论",
+    "actorYou": "你",
+    "addComment": "添加评论...",
+    "post": "发布",
+    "timeJustNow": "刚刚",
+    "timeMinutes": "{count} 分钟前",
+    "timeHours": "{count} 小时前",
+    "timeDays": "{count} 天前"
+  },
+  "social": {
+    "title": "社交",
+    "moments": "动态",
+    "diary": "日记",
+    "noCharacter": "请先创建一个角色"
+  },
+  "contacts": {
+    "title": "消息",
+    "noConversations": "暂无对话",
+    "noCharacters": "请先创建角色",
+    "lastMessage": "暂无消息",
+    "newChat": "新对话",
+    "searchPlaceholder": "搜索角色..."
   },
   "settings": {
     "title": "设置",
@@ -103,6 +135,7 @@
     "test": "测试",
     "provider": "提供商",
     "apiKey": "API 密钥",
+    "apiKeyPlaceholder": "sk-...",
     "deleteKeyConfirm": "删除 {provider} API 密钥？",
     "failedToAddKey": "添加密钥失败",
     "modelAssignment": "模型分配",
@@ -110,12 +143,20 @@
     "addKeyFirst": "请先在上方添加 API 密钥。",
     "loadingModelConfig": "加载模型配置中...",
     "model": "模型",
+    "modelPlaceholder": "例如：gpt-4o，gemini-2.0-flash",
     "current": "当前",
     "promptTemplates": "提示词模板",
     "promptTemplatesDesc": "使用拖拽块设计和管理提示词模板。",
     "manageTemplates": "管理模板",
     "tokenUsage": "Token 用量",
     "tokenUsageDesc": "追踪你的 LLM Token 消耗。",
+    "tokenChart": {
+      "title": "Token 用量（近 30 天）",
+      "total": "总计：{tokens} tokens",
+      "noData": "暂无用量数据。",
+      "byTaskType": "按任务类型",
+      "barTitle": "{date}：{tokens} tokens"
+    },
     "dataBackups": "数据与备份",
     "dataBackupsDesc": "每日自动备份保留 7 天。你也可以手动导出或导入数据。",
     "exportData": "导出数据",
@@ -146,6 +187,7 @@
     "noTemplates": "还没有模板，创建一个开始吧。",
     "newPromptTemplate": "新建提示词模板",
     "templateName": "名称",
+    "templateNamePlaceholder": "例如：主聊天提示词",
     "scope": "作用域",
     "failedToCreate": "创建失败",
     "deleteConfirm": "删除模板 \"{name}\"？",
@@ -153,6 +195,56 @@
       "chat": "聊天",
       "diary": "日记",
       "moment": "动态"
+    },
+    "editor": {
+      "fields": {
+        "role": "角色",
+        "title": "标题",
+        "priority": "优先级（0-100）",
+        "content": "内容"
+      },
+      "roleOptions": {
+        "system": "系统",
+        "user": "用户",
+        "assistant": "助手"
+      },
+      "insertVariable": "插入变量...",
+      "previewTitle": "预览",
+      "render": "渲染",
+      "refresh": "刷新",
+      "previewHint": "点击渲染预览拼装后的提示词。",
+      "trimmed": "已裁剪",
+      "deleteBlockConfirm": "删除这个块？",
+      "newBlockTitle": "新块",
+      "blocksTitle": "块（{count}）",
+      "saving": "保存中...",
+      "addBlock": "添加块",
+      "noBlocks": "还没有块，点击“添加块”开始。"
     }
+  },
+  "stickers": {
+    "searchPlaceholder": "搜索贴纸...",
+    "loading": "加载中...",
+    "noFound": "未找到贴纸",
+    "noStickers": "暂无贴纸",
+    "packNamePlaceholder": "分组名称",
+    "addSticker": "添加贴纸",
+    "noStickersInPack": "该分组还没有贴纸。",
+    "selectOrCreatePack": "请选择一个贴纸分组或新建分组。",
+    "addStickerDialogTitle": "添加贴纸",
+    "imageUploaded": "图片已上传",
+    "label": "标签",
+    "labelPlaceholder": "例如：开心猫咪",
+    "triggerKeywords": "触发关键词（逗号分隔）",
+    "triggerKeywordsPlaceholder": "例如：开心, 猫咪, 可爱",
+    "emotionTags": "情绪标签（逗号分隔）",
+    "emotionTagsPlaceholder": "例如：喜悦, 兴奋",
+    "adding": "添加中...",
+    "add": "添加"
+  },
+  "upload": {
+    "previewAlt": "预览",
+    "dropOrClick": "拖拽文件到这里，或点击浏览",
+    "maxSize": "最大 {size}MB"
   }
 }

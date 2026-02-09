@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { Smile, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,6 +21,7 @@ interface StickerPickerProps {
 }
 
 export function StickerPicker({ onSelect, className }: StickerPickerProps) {
+  const t = useTranslations("stickers");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const { packs, loading: packsLoading } = useStickerPacks();
@@ -84,7 +86,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
           <div className="flex items-center gap-2 border-b p-2">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <Input
-              placeholder="Search stickers..."
+              placeholder={t("searchPlaceholder")}
               value={query}
               onChange={(e) => handleSearch(e.target.value)}
               className="h-7 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
@@ -117,10 +119,10 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
               <div className="flex h-full items-center justify-center p-4">
                 <p className="text-sm text-muted-foreground">
                   {packsLoading || searching
-                    ? "Loading..."
+                    ? t("loading")
                     : query.trim()
-                      ? "No stickers found"
-                      : "No stickers yet"}
+                      ? t("noFound")
+                      : t("noStickers")}
                 </p>
               </div>
             ) : (
@@ -132,6 +134,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
                     title={sticker.label}
                     className="group relative aspect-square overflow-hidden rounded-md transition-colors hover:bg-muted"
                   >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={getMediaUrl(sticker.media_asset_id)}
                       alt={sticker.label}

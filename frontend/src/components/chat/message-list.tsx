@@ -47,6 +47,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
 
+  // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: displayMessages.length,
     getScrollElement: () => parentRef.current,
@@ -84,7 +85,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   return (
     <div
       ref={parentRef}
-      className="flex-1 overflow-y-auto"
+      className="flex-1 overflow-y-auto bg-background"
       onScroll={handleScroll}
     >
       <div

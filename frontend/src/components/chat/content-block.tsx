@@ -66,6 +66,7 @@ export function ContentBlock({ content, media, imageJobs }: ContentBlockProps) {
               rel="noopener noreferrer"
               className="block overflow-hidden rounded-md"
             >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={getMediaUrl(img.media_asset_id)}
                 alt={img.filename}

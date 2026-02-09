@@ -1,6 +1,6 @@
 {
-  "name": "BlackBox",
-  "short_name": "BlackBox",
+  "name": "黑匣子",
+  "short_name": "黑匣子",
   "description": "AI companion with long-term memory",
   "start_url": "/",
   "display": "standalone",

@@ -16,16 +16,22 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-export const metadata: Metadata = {
-  title: "BlackBox",
-  description: "AI companion with long-term memory",
-  manifest: "/manifest.json",
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "default",
-    title: "BlackBox",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getLocale();
+  const isZh = locale === "zh-CN";
+  const appName = isZh ? "黑匣子" : "BlackBox";
+
+  return {
+    title: appName,
+    description: isZh ? "拥有长期记忆的 AI 陪伴应用" : "AI companion with long-term memory",
+    manifest: "/manifest.json",
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: appName,
+    },
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -33,8 +39,8 @@ export const viewport: Viewport = {
   maximumScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
-    { media: "(prefers-color-scheme: dark)", color: "#2a2520" },
+    { media: "(prefers-color-scheme: light)", color: "#f4f4f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#1e1a16" },
   ],
 };
 

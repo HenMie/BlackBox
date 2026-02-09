@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Loader2, ImageIcon, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -20,13 +21,13 @@ interface ImageGenPlaceholderProps {
  * then replaces with the actual image when completed.
  */
 export function ImageGenPlaceholder({
-  jobId,
   status,
   url,
   width,
   height,
   error,
 }: ImageGenPlaceholderProps) {
+  const t = useTranslations("chat");
   const [imageLoaded, setImageLoaded] = useState(false);
 
   if (status === "completed" && url) {
@@ -37,9 +38,10 @@ export function ImageGenPlaceholder({
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           </div>
         )}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={`${API_BASE}${url}`}
-          alt="AI generated image"
+          alt={t("generatedImageAlt")}
           width={width}
           height={height}
           className={cn(
@@ -56,7 +58,7 @@ export function ImageGenPlaceholder({
     return (
       <div className="my-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
         <AlertCircle className="h-4 w-4 shrink-0" />
-        <span>{error || "Image generation failed"}</span>
+        <span>{error || t("imageGenerationFailed")}</span>
       </div>
     );
   }
@@ -66,7 +68,7 @@ export function ImageGenPlaceholder({
     <div className="my-2 flex items-center gap-2 rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
       <Loader2 className="h-4 w-4 animate-spin" />
       <ImageIcon className="h-4 w-4" />
-      <span>Generating image...</span>
+      <span>{t("generatingImage")}</span>
     </div>
   );
 }

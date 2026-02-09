@@ -138,7 +138,7 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
   }, []);
 
   return (
-    <div className={cn("border-t bg-background", className)}>
+    <div className={cn("border-t border-border bg-background/70 glass", className)}>
       {/* Attachment Preview Area */}
       {attachments.length > 0 && (
         <div className="flex flex-wrap gap-2 border-b px-3 py-2">
@@ -149,6 +149,7 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
             >
               {att.type === "image" || att.type === "sticker" ? (
                 <div className="relative h-16 w-16 overflow-hidden rounded-md border bg-muted">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={getMediaUrl(att.asset.id)}
                     alt={att.asset.filename}
@@ -205,18 +206,18 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
         />
 
         {/* TipTap Editor */}
-        <div className="min-w-0 flex-1 rounded-xl border bg-muted/30 transition-colors focus-within:border-primary">
+        <div className="min-w-0 flex-1 rounded-2xl border bg-muted/40 transition-all focus-within:border-primary focus-within:bg-muted/60 focus-within:shadow-sm">
           <EditorContent editor={editor} />
         </div>
 
         {/* Send button */}
         <Button
           size="icon"
-          className="shrink-0"
+          className="shrink-0 rounded-full h-10 w-10 shadow-sm"
           onClick={handleSend}
           disabled={disabled || uploading}
         >
-          <Send className="size-5" />
+          <Send className="size-4" />
         </Button>
       </div>
     </div>

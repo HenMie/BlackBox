@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { MomentCard } from "@/components/moment-card";

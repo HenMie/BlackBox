@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import {
   DndContext,
   closestCenter,
@@ -18,7 +19,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Trash2, Eye, EyeOff, ChevronDown, ChevronUp } from "lucide-react";
+import { GripVertical, Plus, Trash2, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -67,6 +68,7 @@ function SortableBlock({
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string) => void;
 }) {
+  const t = useTranslations("prompts.editor");
   const [expanded, setExpanded] = useState(false);
   const {
     attributes,
@@ -122,7 +124,7 @@ function SortableBlock({
         <CardContent className="px-3 pb-3 pt-0 space-y-3">
           <div className="grid grid-cols-3 gap-2">
             <div className="space-y-1">
-              <Label className="text-xs">Role</Label>
+              <Label className="text-xs">{t("fields.role")}</Label>
               <Select
                 value={block.role}
                 onValueChange={(v) => onUpdate(block.id, { role: v })}
@@ -131,14 +133,14 @@ function SortableBlock({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="system">system</SelectItem>
-                  <SelectItem value="user">user</SelectItem>
-                  <SelectItem value="assistant">assistant</SelectItem>
+                  <SelectItem value="system">{t("roleOptions.system")}</SelectItem>
+                  <SelectItem value="user">{t("roleOptions.user")}</SelectItem>
+                  <SelectItem value="assistant">{t("roleOptions.assistant")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Title</Label>
+              <Label className="text-xs">{t("fields.title")}</Label>
               <Input
                 className="h-8 text-xs"
                 value={block.title}
@@ -146,7 +148,7 @@ function SortableBlock({
               />
             </div>
             <div className="space-y-1">
-              <Label className="text-xs">Priority (0-100)</Label>
+              <Label className="text-xs">{t("fields.priority")}</Label>
               <Input
                 className="h-8 text-xs"
                 type="number"
@@ -161,7 +163,7 @@ function SortableBlock({
           </div>
           <div className="space-y-1">
             <div className="flex items-center justify-between">
-              <Label className="text-xs">Content</Label>
+              <Label className="text-xs">{t("fields.content")}</Label>
               <VariableInjector
                 onInsert={(variable) => {
                   onUpdate(block.id, {
@@ -185,10 +187,11 @@ function SortableBlock({
 // --- Variable Injector ---
 
 function VariableInjector({ onInsert }: { onInsert: (variable: string) => void }) {
+  const t = useTranslations("prompts.editor");
   return (
     <Select onValueChange={(v) => onInsert(v)}>
       <SelectTrigger className="h-6 w-[160px] text-xs">
-        <SelectValue placeholder="Insert variable..." />
+        <SelectValue placeholder={t("insertVariable")} />
       </SelectTrigger>
       <SelectContent>
         {VARIABLE_NAMESPACES.map((ns) =>
@@ -206,26 +209,25 @@ function VariableInjector({ onInsert }: { onInsert: (variable: string) => void }
 // --- Prompt Preview ---
 
 function PromptPreview({
-  templateId,
   rendered,
   loading,
   onRefresh,
 }: {
-  templateId: string;
   rendered: RenderedBlock[] | null;
   loading: boolean;
   onRefresh: () => void;
 }) {
+  const t = useTranslations("prompts.editor");
   if (!rendered) {
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-medium">Preview</h3>
+          <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
           <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
-            {loading ? "..." : "Render"}
+            {loading ? "..." : t("render")}
           </Button>
         </div>
-        <p className="text-xs text-muted-foreground">Click Render to preview assembled prompt.</p>
+        <p className="text-xs text-muted-foreground">{t("previewHint")}</p>
       </div>
     );
   }
@@ -233,9 +235,9 @@ function PromptPreview({
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium">Preview</h3>
+        <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
         <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
-          {loading ? "..." : "Refresh"}
+          {loading ? "..." : t("refresh")}
         </Button>
       </div>
       <div className="space-y-2 max-h-96 overflow-y-auto">
@@ -246,7 +248,7 @@ function PromptPreview({
                 <Badge variant="outline" className="text-xs">{block.role}</Badge>
                 <span className="text-xs font-medium">{block.title}</span>
                 {block.trimmed && (
-                  <Badge variant="destructive" className="text-xs">Trimmed</Badge>
+                  <Badge variant="destructive" className="text-xs">{t("trimmed")}</Badge>
                 )}
               </div>
               <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
@@ -269,6 +271,7 @@ export default function PromptCanvas({
   template: TemplateWithBlocks;
   onRefresh: () => void;
 }) {
+  const t = useTranslations("prompts.editor");
   const [blocks, setBlocks] = useState<PromptBlock[]>(template.blocks);
   const [preview, setPreview] = useState<RenderedBlock[] | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -324,7 +327,7 @@ export default function PromptCanvas({
   }
 
   async function handleDeleteBlock(id: string) {
-    if (!confirm("Delete this block?")) return;
+    if (!confirm(t("deleteBlockConfirm"))) return;
     setBlocks((prev) => prev.filter((b) => b.id !== id));
     try {
       await deleteBlock(id);
@@ -337,7 +340,7 @@ export default function PromptCanvas({
   async function handleAddBlock() {
     try {
       const newBlock = await createBlock(template.id, {
-        title: "New Block",
+        title: t("newBlockTitle"),
         content: "",
         order_no: blocks.length,
       });
@@ -366,13 +369,13 @@ export default function PromptCanvas({
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium">
-            Blocks ({blocks.length})
+            {t("blocksTitle", { count: blocks.length })}
             {saving && (
-              <span className="ml-2 text-xs text-muted-foreground">Saving...</span>
+              <span className="ml-2 text-xs text-muted-foreground">{t("saving")}</span>
             )}
           </h3>
           <Button variant="outline" size="sm" onClick={handleAddBlock}>
-            <Plus className="size-3 mr-1" /> Add Block
+            <Plus className="size-3 mr-1" /> {t("addBlock")}
           </Button>
         </div>
 
@@ -398,7 +401,7 @@ export default function PromptCanvas({
 
         {blocks.length === 0 && (
           <p className="text-sm text-muted-foreground text-center py-8">
-            No blocks yet. Click &quot;Add Block&quot; to get started.
+            {t("noBlocks")}
           </p>
         )}
       </div>
@@ -406,7 +409,6 @@ export default function PromptCanvas({
       {/* Right: Preview */}
       <div>
         <PromptPreview
-          templateId={template.id}
           rendered={preview}
           loading={previewLoading}
           onRefresh={handlePreview}

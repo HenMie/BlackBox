@@ -106,15 +106,23 @@ For Windows users, this repo includes one-click scripts at the project root:
 start-dev.bat
 ```
 
-- Automatically detects and stops previously started local dev environment
+- Uses a unified PowerShell orchestrator (`scripts/dev-orchestrator.ps1`)
+- Stops existing dev processes tracked by state file and target ports (3000/8000)
 - Starts Docker infra (`postgres` + `redis`) using `docker-compose.dev.yml`
 - Waits for Postgres readiness and runs Alembic migrations
-- Launches backend and frontend in separate terminal windows
+- Starts backend/frontend and runs health checks
+- Automatically rolls back (stop + cleanup) if startup fails
 
 Stop everything with:
 
 ```bat
 stop-dev.bat
+```
+
+Check runtime status with:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Status
 ```
 
 Notes:

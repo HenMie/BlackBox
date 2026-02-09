@@ -1,0 +1,621 @@
+[CmdletBinding()]
+param(
+  [Parameter(Position = 0)]
+  [ValidateSet("Start", "Stop", "Status")]
+  [string]$Action = "Status"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+if (Get-Variable -Name "PSNativeCommandUseErrorActionPreference" -ErrorAction SilentlyContinue) {
+  $PSNativeCommandUseErrorActionPreference = $false
+}
+
+$script:ScriptDir = Split-Path -Path $PSCommandPath -Parent
+$script:RootDir = [System.IO.Path]::GetFullPath((Join-Path $script:ScriptDir ".."))
+$script:RootDirNormalized = [System.IO.Path]::GetFullPath($script:RootDir).TrimEnd("\")
+
+$script:BackendDir = Join-Path $script:RootDir "backend"
+$script:FrontendDir = Join-Path $script:RootDir "frontend"
+$script:ComposeFile = Join-Path $script:RootDir "docker-compose.dev.yml"
+$script:PythonExe = Join-Path $script:BackendDir ".venv\Scripts\python.exe"
+$script:RunDir = Join-Path $script:RootDir ".zcf\run"
+$script:StateFile = Join-Path $script:RunDir "dev-pids.json"
+$script:LockFile = Join-Path $script:RunDir "dev-orchestrator.lock"
+$script:NextLockFile = Join-Path $script:FrontendDir ".next\dev\lock"
+
+function Write-Step {
+  param([string]$Message)
+  Write-Host "[Step] $Message"
+}
+
+function Ensure-RunDirectory {
+  if (-not (Test-Path -Path $script:RunDir)) {
+    New-Item -Path $script:RunDir -ItemType Directory -Force | Out-Null
+  }
+}
+
+function Read-JsonFile {
+  param([string]$Path)
+
+  if (-not (Test-Path -Path $Path)) {
+    return $null
+  }
+
+  $raw = Get-Content -Path $Path -Raw -ErrorAction SilentlyContinue
+  if ([string]::IsNullOrWhiteSpace($raw)) {
+    return $null
+  }
+
+  try {
+    return $raw | ConvertFrom-Json
+  } catch {
+    return $null
+  }
+}
+
+function Enter-OrchestratorLock {
+  Ensure-RunDirectory
+
+  if (Test-Path -Path $script:LockFile) {
+    $existingLock = Read-JsonFile -Path $script:LockFile
+    $isStale = $true
+
+    if ($null -ne $existingLock -and $null -ne $existingLock.pid) {
+      $existingPid = [int]$existingLock.pid
+      $existingProcess = Get-Process -Id $existingPid -ErrorAction SilentlyContinue
+      if ($null -ne $existingProcess) {
+        $isStale = $false
+      }
+    }
+
+    if (-not $isStale) {
+      throw "Another dev-orchestrator instance is running (PID=$($existingLock.pid))."
+    }
+
+    Remove-Item -Path $script:LockFile -Force -ErrorAction SilentlyContinue
+  }
+
+  $lockData = [ordered]@{
+    pid = $PID
+    action = $Action
+    createdAt = (Get-Date).ToString("o")
+  }
+  $lockData | ConvertTo-Json | Set-Content -Path $script:LockFile -Encoding UTF8
+}
+
+function Exit-OrchestratorLock {
+  if (Test-Path -Path $script:LockFile) {
+    Remove-Item -Path $script:LockFile -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Assert-CommandAvailable {
+  param(
+    [string]$Command,
+    [string]$ErrorMessage
+  )
+
+  if (-not (Get-Command $Command -ErrorAction SilentlyContinue)) {
+    throw $ErrorMessage
+  }
+}
+
+function Assert-Prerequisites {
+  if (-not (Test-Path -Path $script:ComposeFile)) {
+    throw "Missing docker-compose.dev.yml: $script:ComposeFile"
+  }
+  if (-not (Test-Path -Path $script:PythonExe)) {
+    throw "Missing backend virtual environment python: $script:PythonExe"
+  }
+  if (-not (Test-Path -Path (Join-Path $script:FrontendDir "package.json"))) {
+    throw "Missing frontend/package.json."
+  }
+  if (-not (Test-Path -Path (Join-Path $script:BackendDir "alembic.ini"))) {
+    throw "Missing backend/alembic.ini."
+  }
+
+  Assert-CommandAvailable -Command "docker" -ErrorMessage "Docker CLI not found. Please install Docker Desktop and ensure docker is in PATH."
+  & docker compose version > $null 2>&1
+  if ($LASTEXITCODE -ne 0) {
+    throw "docker compose is unavailable. Please enable Docker Compose v2."
+  }
+  Assert-CommandAvailable -Command "npm" -ErrorMessage "npm not found. Please install Node.js 20+."
+}
+
+function Invoke-DockerCompose {
+  param(
+    [string[]]$ComposeArgs,
+    [switch]$IgnoreFailure
+  )
+
+  & docker compose -f $script:ComposeFile @ComposeArgs
+  if ($LASTEXITCODE -ne 0 -and -not $IgnoreFailure) {
+    throw ("docker compose {0} failed with code {1}" -f ($ComposeArgs -join " "), $LASTEXITCODE)
+  }
+}
+
+function Add-ProcessCandidate {
+  param(
+    [hashtable]$Map,
+    [int]$TargetPid,
+    [string]$Role,
+    [string]$Reason,
+    [string]$CommandLine
+  )
+
+  if ($TargetPid -le 0) {
+    return
+  }
+
+  if (-not $Map.ContainsKey($TargetPid)) {
+    $Map[$TargetPid] = [ordered]@{
+      pid = $TargetPid
+      role = "unknown"
+      reasons = New-Object "System.Collections.Generic.List[string]"
+      commandLine = $CommandLine
+    }
+  }
+
+  $entry = $Map[$TargetPid]
+  if (-not [string]::IsNullOrWhiteSpace($Role) -and $entry.role -eq "unknown") {
+    $entry.role = $Role
+  }
+  if (-not [string]::IsNullOrWhiteSpace($Reason)) {
+    [void]$entry.reasons.Add($Reason)
+  }
+  if ([string]::IsNullOrWhiteSpace([string]$entry.commandLine) -and -not [string]::IsNullOrWhiteSpace($CommandLine)) {
+    $entry.commandLine = $CommandLine
+  }
+}
+
+function Get-ListeningPidsByPort {
+  param([int]$Port)
+
+  $pids = New-Object "System.Collections.Generic.HashSet[int]"
+  $netstatOutput = & netstat -ano -p tcp
+
+  foreach ($line in $netstatOutput) {
+    $trimmed = $line.Trim()
+    if (-not $trimmed.StartsWith("TCP")) {
+      continue
+    }
+
+    $parts = $trimmed -split "\s+"
+    if ($parts.Count -lt 5) {
+      continue
+    }
+
+    $localAddress = $parts[1]
+    $state = $parts[3]
+    $pidText = $parts[4]
+
+    if ($localAddress -notmatch ":(\d+)$") {
+      continue
+    }
+
+    if ([int]$Matches[1] -ne $Port) {
+      continue
+    }
+
+    if ($state -notin @("LISTENING", "LISTEN", "侦听")) {
+      continue
+    }
+
+    $pidValue = 0
+    if ([int]::TryParse($pidText, [ref]$pidValue)) {
+      [void]$pids.Add($pidValue)
+    }
+  }
+
+  return @($pids | ForEach-Object { [int]$_ })
+}
+
+function Get-RepoOwnedDevProcesses {
+  $map = @{}
+
+  foreach ($port in @(3000, 8000)) {
+    $listenerPids = Get-ListeningPidsByPort -Port $port
+    foreach ($listenerPid in $listenerPids) {
+      $role = if ($port -eq 8000) { "backend" } elseif ($port -eq 3000) { "frontend" } else { "" }
+      Add-ProcessCandidate -Map $map -TargetPid ([int]$listenerPid) -Role $role -Reason ("port-" + $port) -CommandLine ""
+    }
+  }
+
+  foreach ($trackedPid in (Get-StateFilePids)) {
+    $running = Get-Process -Id ([int]$trackedPid) -ErrorAction SilentlyContinue
+    if ($null -eq $running) {
+      continue
+    }
+    Add-ProcessCandidate -Map $map -TargetPid ([int]$trackedPid) -Role "unknown" -Reason "state-file" -CommandLine ""
+  }
+
+  return @($map.Values)
+}
+
+function Get-StateFilePids {
+  $state = Read-JsonFile -Path $script:StateFile
+  $result = New-Object "System.Collections.Generic.List[int]"
+
+  if ($null -eq $state) {
+    return @($result)
+  }
+
+  foreach ($key in @("backend", "frontend")) {
+    $entry = $state.$key
+    if ($null -ne $entry -and $null -ne $entry.pid) {
+      [void]$result.Add([int]$entry.pid)
+    }
+  }
+
+  return @($result)
+}
+
+function Save-StateFile {
+  param(
+    [System.Diagnostics.Process]$BackendProcess,
+    [System.Diagnostics.Process]$FrontendProcess
+  )
+
+  Ensure-RunDirectory
+
+  $timestamp = (Get-Date).ToString("o")
+  $state = [ordered]@{
+    version = 1
+    root = $script:RootDirNormalized
+    updatedAt = $timestamp
+    backend = [ordered]@{
+      pid = $BackendProcess.Id
+      command = "uvicorn app.main:app --reload --host 0.0.0.0 --port 8000"
+      startedAt = $timestamp
+    }
+    frontend = [ordered]@{
+      pid = $FrontendProcess.Id
+      command = "npm run dev"
+      startedAt = $timestamp
+    }
+  }
+
+  $state | ConvertTo-Json -Depth 5 | Set-Content -Path $script:StateFile -Encoding UTF8
+}
+
+function Remove-StateFile {
+  if (Test-Path -Path $script:StateFile) {
+    Remove-Item -Path $script:StateFile -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Stop-ProcessTree {
+  param(
+    [int]$TargetPid,
+    [string]$Reason
+  )
+
+  if ($TargetPid -le 0) {
+    return
+  }
+
+  $exists = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
+  if ($null -eq $exists) {
+    return
+  }
+
+  Stop-Process -Id $TargetPid -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 250
+
+  $afterStop = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
+  if ($null -eq $afterStop) {
+    Write-Host ("[Info] Stopped PID {0} ({1})" -f $TargetPid, $Reason)
+    return
+  }
+
+  cmd /c "taskkill /PID $TargetPid /T /F >nul 2>nul"
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host ("[Info] Stopped PID {0} ({1})" -f $TargetPid, $Reason)
+    return
+  }
+
+  $stillRunning = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
+  if ($null -eq $stillRunning) {
+    Write-Host ("[Info] PID {0} already exited ({1})" -f $TargetPid, $Reason)
+  } else {
+    Write-Host ("[Warn] Failed to stop PID {0} ({1})" -f $TargetPid, $Reason)
+  }
+}
+
+function Clear-NextLockIfSafe {
+  if (-not (Test-Path -Path $script:NextLockFile)) {
+    return
+  }
+
+  $frontendProcesses = Get-RepoOwnedDevProcesses | Where-Object { $_.role -eq "frontend" }
+  if ($frontendProcesses.Count -eq 0) {
+    Remove-Item -Path $script:NextLockFile -Force -ErrorAction SilentlyContinue
+    Write-Host "[Info] Removed stale Next.js lock file."
+  } else {
+    Write-Host "[Info] Skip removing Next.js lock file because frontend process still exists."
+  }
+}
+
+function Assert-DevPortsAvailable {
+  foreach ($port in @(3000, 8000)) {
+    $listenerPids = Get-ListeningPidsByPort -Port $port
+    if (@($listenerPids).Count -gt 0) {
+      $pidList = ($listenerPids | Sort-Object -Unique) -join ","
+      throw ("Port {0} is still occupied by PID(s): {1}" -f $port, $pidList)
+    }
+  }
+}
+
+function Stop-DevEnvironment {
+  Write-Host "[BlackBox] Stopping development environment..."
+
+  $pidReasons = @{}
+  $trackedPids = Get-StateFilePids
+  foreach ($trackedPid in $trackedPids) {
+    $pidReasons[$trackedPid] = "state-file"
+  }
+
+  $matchedProcesses = Get-RepoOwnedDevProcesses
+  foreach ($proc in $matchedProcesses) {
+    $reason = "scan:" + (($proc.reasons | Select-Object -Unique) -join ",")
+    $pidReasons[[int]$proc.pid] = $reason
+  }
+
+  if ($pidReasons.Count -eq 0) {
+    Write-Host "[Info] No target backend/frontend process found."
+  } else {
+    foreach ($targetPid in ($pidReasons.Keys | Sort-Object -Unique)) {
+      Stop-ProcessTree -TargetPid ([int]$targetPid) -Reason $pidReasons[$targetPid]
+    }
+  }
+
+  $remaining = Get-RepoOwnedDevProcesses
+  foreach ($proc in $remaining) {
+    Write-Host ("[Warn] PID {0} still exists after stop attempt." -f $proc.pid)
+  }
+
+  if (Get-Command docker -ErrorAction SilentlyContinue) {
+    Write-Step "Stopping Docker infra..."
+    Invoke-DockerCompose -ComposeArgs @("down") -IgnoreFailure
+  } else {
+    Write-Host "[Warn] Docker CLI not found, skip container shutdown."
+  }
+
+  Remove-StateFile
+  Clear-NextLockIfSafe
+  Write-Host "[Done] Development environment stopped."
+}
+
+function Wait-PostgresReady {
+  for ($i = 1; $i -le 20; $i++) {
+    & docker compose -f $script:ComposeFile exec -T postgres pg_isready -U blackbox > $null 2>&1
+    if ($LASTEXITCODE -eq 0) {
+      Write-Host "[Info] Postgres is ready."
+      return
+    }
+    Write-Host ("[Wait] Postgres not ready, retrying {0}/20..." -f $i)
+    Start-Sleep -Seconds 2
+  }
+  throw "Postgres did not become ready in time."
+}
+
+function Test-HttpReady {
+  param(
+    [string]$Url,
+    [int]$TimeoutSec = 3
+  )
+
+  try {
+    $response = Invoke-WebRequest -Uri $Url -Method Get -TimeoutSec $TimeoutSec -UseBasicParsing -MaximumRedirection 0 -ErrorAction Stop
+    return [PSCustomObject]@{
+      Ready = $true
+      Message = ("HTTP " + [int]$response.StatusCode)
+    }
+  } catch {
+    $webResponse = $_.Exception.Response
+    if ($null -ne $webResponse) {
+      $status = 0
+      try {
+        $status = [int]$webResponse.StatusCode
+      } catch {
+        $status = 0
+      }
+      if ($status -gt 0) {
+        return [PSCustomObject]@{
+          Ready = $true
+          Message = ("HTTP " + $status)
+        }
+      }
+      return [PSCustomObject]@{
+        Ready = $true
+        Message = "HTTP response received"
+      }
+    }
+    return [PSCustomObject]@{
+      Ready = $false
+      Message = $_.Exception.Message
+    }
+  }
+}
+
+function Wait-HttpReady {
+  param(
+    [string]$Name,
+    [string]$Url,
+    [int]$MaxAttempts = 20,
+    [int]$DelaySeconds = 2
+  )
+
+  for ($i = 1; $i -le $MaxAttempts; $i++) {
+    $check = Test-HttpReady -Url $Url
+    if ($check.Ready) {
+      Write-Host ("[Info] {0} ready: {1}" -f $Name, $check.Message)
+      return
+    }
+
+    Write-Host ("[Wait] {0} not ready ({1}/{2}): {3}" -f $Name, $i, $MaxAttempts, $check.Message)
+    Start-Sleep -Seconds $DelaySeconds
+  }
+
+  throw ("{0} health check failed: {1}" -f $Name, $Url)
+}
+
+function Start-BackendProcess {
+  Write-Step "Starting backend process..."
+  $backend = Start-Process -FilePath $script:PythonExe `
+    -ArgumentList @("-m", "uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000") `
+    -WorkingDirectory $script:BackendDir `
+    -PassThru
+
+  if ($null -eq $backend) {
+    throw "Failed to start backend process."
+  }
+
+  Write-Host ("[Info] Backend PID: {0}" -f $backend.Id)
+  return $backend
+}
+
+function Start-FrontendProcess {
+  Write-Step "Starting frontend process..."
+  $npmCommand = Get-Command "npm.cmd" -ErrorAction SilentlyContinue
+  if ($null -eq $npmCommand) {
+    $npmCommand = Get-Command "npm" -ErrorAction SilentlyContinue
+  }
+  if ($null -eq $npmCommand) {
+    throw "npm command not found."
+  }
+
+  $frontend = Start-Process -FilePath $npmCommand.Source `
+    -ArgumentList @("run", "dev") `
+    -WorkingDirectory $script:FrontendDir `
+    -PassThru
+
+  if ($null -eq $frontend) {
+    throw "Failed to start frontend process."
+  }
+
+  Write-Host ("[Info] Frontend PID: {0}" -f $frontend.Id)
+  return $frontend
+}
+
+function Start-DevEnvironment {
+  Write-Host "[BlackBox] Starting development environment..."
+
+  Assert-Prerequisites
+
+  Write-Step "Stopping existing development environment..."
+  Stop-DevEnvironment
+  Assert-DevPortsAvailable
+
+  Write-Step "Starting Docker infra (Postgres + Redis)..."
+  Invoke-DockerCompose -ComposeArgs @("up", "-d")
+
+  Write-Step "Waiting for Postgres to be ready..."
+  Wait-PostgresReady
+
+  Write-Step "Running database migrations..."
+  Push-Location $script:BackendDir
+  try {
+    & $script:PythonExe -m alembic upgrade head
+    if ($LASTEXITCODE -ne 0) {
+      throw ("Migration failed with code " + $LASTEXITCODE)
+    }
+  } finally {
+    Pop-Location
+  }
+
+  Clear-NextLockIfSafe
+
+  $backendProcess = $null
+  $frontendProcess = $null
+
+  try {
+    $backendProcess = Start-BackendProcess
+    Start-Sleep -Seconds 1
+    $frontendProcess = Start-FrontendProcess
+
+    Save-StateFile -BackendProcess $backendProcess -FrontendProcess $frontendProcess
+
+    Write-Step "Running health checks..."
+    Wait-HttpReady -Name "Backend" -Url "http://localhost:8000/docs" -MaxAttempts 20 -DelaySeconds 2
+    Wait-HttpReady -Name "Frontend" -Url "http://localhost:3000" -MaxAttempts 30 -DelaySeconds 2
+
+    Write-Host "[Done] Development environment started."
+    Write-Host "  Backend:  http://localhost:8000"
+    Write-Host "  Frontend: http://localhost:3000"
+    Write-Host "[Tip] Run stop-dev.bat to stop everything."
+  } catch {
+    Write-Host ("[Error] Startup failed: {0}" -f $_.Exception.Message)
+    Write-Step "Rolling back partial startup..."
+    Stop-DevEnvironment
+    throw
+  }
+}
+
+function Show-Status {
+  Write-Host "[BlackBox] Development environment status"
+
+  $state = Read-JsonFile -Path $script:StateFile
+  if ($null -eq $state) {
+    Write-Host "[Info] State file: not found."
+  } else {
+    Write-Host ("[Info] State file updatedAt: {0}" -f $state.updatedAt)
+    foreach ($key in @("backend", "frontend")) {
+      $entry = $state.$key
+      if ($null -ne $entry -and $null -ne $entry.pid) {
+        $running = Get-Process -Id ([int]$entry.pid) -ErrorAction SilentlyContinue
+        $status = if ($null -ne $running) { "running" } else { "not-running" }
+        Write-Host ("[Info] {0}: pid={1}, status={2}" -f $key, $entry.pid, $status)
+      }
+    }
+  }
+
+  $matchedProcesses = Get-RepoOwnedDevProcesses
+  if ($matchedProcesses.Count -eq 0) {
+    Write-Host "[Info] Target dev processes: none."
+  } else {
+    Write-Host "[Info] Target dev processes:"
+    foreach ($proc in ($matchedProcesses | Sort-Object pid)) {
+      $reasons = ($proc.reasons | Select-Object -Unique) -join ","
+      Write-Host ("  - pid={0}, role={1}, reason={2}" -f $proc.pid, $proc.role, $reasons)
+    }
+  }
+
+  foreach ($port in @(3000, 8000)) {
+    $listenerPids = Get-ListeningPidsByPort -Port $port
+    if (@($listenerPids).Count -eq 0) {
+      Write-Host ("[Info] Port {0}: not listening." -f $port)
+      continue
+    }
+
+    foreach ($listenerPid in $listenerPids) {
+      $ownerProcess = Get-Process -Id ([int]$listenerPid) -ErrorAction SilentlyContinue
+      $name = if ($null -ne $ownerProcess) { $ownerProcess.ProcessName } else { "unknown" }
+      Write-Host ("[Info] Port {0}: pid={1}, process={2}" -f $port, $listenerPid, $name)
+    }
+  }
+
+  if (Get-Command docker -ErrorAction SilentlyContinue) {
+    Write-Host "[Info] Docker compose services:"
+    Invoke-DockerCompose -ComposeArgs @("ps") -IgnoreFailure
+  }
+}
+
+try {
+  Enter-OrchestratorLock
+
+  switch ($Action) {
+    "Start" { Start-DevEnvironment }
+    "Stop" { Stop-DevEnvironment }
+    "Status" { Show-Status }
+    default { throw ("Unsupported action: " + $Action) }
+  }
+
+  exit 0
+} catch {
+  Write-Host ("[Error] {0}" -f $_.Exception.Message)
+  exit 1
+} finally {
+  Exit-OrchestratorLock
+}

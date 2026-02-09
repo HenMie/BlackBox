@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
+import { MessageSquare } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,47 +57,60 @@ export default function LoginPage() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-2xl">{t("login")}</CardTitle>
-        <CardDescription>{t("loginDesc")}</CardDescription>
+    <Card className="glass-panel shadow-2xl shadow-black/20">
+      <CardHeader className="text-center space-y-3 pb-2">
+        <div className="flex justify-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10">
+            <MessageSquare className="size-6 text-primary" />
+          </div>
+        </div>
+        <div>
+          <CardTitle className="text-xl font-bold">{t("login")}</CardTitle>
+          <CardDescription className="mt-1">{t("loginDesc")}</CardDescription>
+        </div>
       </CardHeader>
       <form onSubmit={handleSubmit}>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-2">
           {error && (
-            <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
               {error}
             </div>
           )}
           <div className="space-y-2">
-            <Label htmlFor="email">{t("email")}</Label>
+            <Label htmlFor="email" className="text-sm font-medium">{t("email")}</Label>
             <Input
               id="email"
               type="email"
-              placeholder="you@example.com"
+              placeholder={t("emailPlaceholder")}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
+              className="h-11 rounded-xl"
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="password">{t("password")}</Label>
+            <Label htmlFor="password" className="text-sm font-medium">{t("password")}</Label>
             <Input
               id="password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
+              className="h-11 rounded-xl"
             />
           </div>
         </CardContent>
-        <CardFooter className="flex flex-col gap-3">
-          <Button type="submit" className="w-full" disabled={loading}>
+        <CardFooter className="flex flex-col gap-4 pt-2">
+          <Button
+            type="submit"
+            className="w-full h-11 rounded-xl font-semibold shadow-sm"
+            disabled={loading}
+          >
             {loading ? t("signingIn") : t("signIn")}
           </Button>
           <p className="text-sm text-muted-foreground">
             {t("noAccount")}{" "}
-            <Link href="/auth/register" className="text-primary underline">
+            <Link href="/auth/register" className="text-primary font-medium hover:underline">
               {t("register")}
             </Link>
           </p>

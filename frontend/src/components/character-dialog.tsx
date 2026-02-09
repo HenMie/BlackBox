@@ -114,7 +114,7 @@ export function CharacterDialog({
             <Input
               id="char-avatar"
               type="url"
-              placeholder="https://..."
+              placeholder={t("avatarUrlPlaceholder")}
               value={avatarUrl}
               onChange={(e) => setAvatarUrl(e.target.value)}
             />

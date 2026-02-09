@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Plus, Trash2, Package } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +23,7 @@ import {
 import { getMediaUrl, type MediaAsset } from "@/hooks/use-media";
 
 export function StickerGrid() {
+  const t = useTranslations("stickers");
   const { packs, createPack, deletePack } = useStickerPacks();
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [newPackName, setNewPackName] = useState("");
@@ -43,7 +45,7 @@ export function StickerGrid() {
       <div className="flex w-48 shrink-0 flex-col gap-2">
         <div className="flex gap-1">
           <Input
-            placeholder="Pack name"
+            placeholder={t("packNamePlaceholder")}
             value={newPackName}
             onChange={(e) => setNewPackName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleCreatePack()}
@@ -94,20 +96,21 @@ export function StickerGrid() {
               <h3 className="text-lg font-semibold">{activePack.name}</h3>
               <Button size="sm" onClick={() => setAddStickerOpen(true)}>
                 <Plus className="size-4" />
-                Add Sticker
+                {t("addSticker")}
               </Button>
             </div>
 
             {activePack.stickers.length === 0 ? (
               <div className="flex flex-1 items-center justify-center">
                 <p className="text-sm text-muted-foreground">
-                  No stickers in this pack yet.
+                  {t("noStickersInPack")}
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-4 gap-3 sm:grid-cols-6 md:grid-cols-8">
                 {activePack.stickers.map((sticker) => (
                   <Card key={sticker.id} className="group relative overflow-hidden p-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={getMediaUrl(sticker.media_asset_id)}
                       alt={sticker.label}
@@ -139,7 +142,7 @@ export function StickerGrid() {
         ) : (
           <div className="flex flex-1 items-center justify-center">
             <p className="text-sm text-muted-foreground">
-              Select a sticker pack or create a new one.
+              {t("selectOrCreatePack")}
             </p>
           </div>
         )}
@@ -160,6 +163,7 @@ interface AddStickerDialogProps {
 }
 
 function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) {
+  const t = useTranslations("stickers");
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [keywords, setKeywords] = useState("");
@@ -196,7 +200,7 @@ function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) 
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add Sticker</DialogTitle>
+          <DialogTitle>{t("addStickerDialogTitle")}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <FileUploader
@@ -204,42 +208,42 @@ function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) 
             onUploaded={(asset: MediaAsset) => setMediaAssetId(asset.id)}
           />
           {mediaAssetId && (
-            <p className="text-xs text-muted-foreground">Image uploaded</p>
+            <p className="text-xs text-muted-foreground">{t("imageUploaded")}</p>
           )}
           <div className="space-y-2">
-            <Label htmlFor="sticker-label">Label</Label>
+            <Label htmlFor="sticker-label">{t("label")}</Label>
             <Input
               id="sticker-label"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               required
               maxLength={100}
-              placeholder="e.g. happy cat"
+              placeholder={t("labelPlaceholder")}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="sticker-keywords">Trigger Keywords (comma-separated)</Label>
+            <Label htmlFor="sticker-keywords">{t("triggerKeywords")}</Label>
             <Input
               id="sticker-keywords"
               value={keywords}
               onChange={(e) => setKeywords(e.target.value)}
               maxLength={500}
-              placeholder="e.g. happy, cat, cute"
+              placeholder={t("triggerKeywordsPlaceholder")}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="sticker-emotions">Emotion Tags (comma-separated)</Label>
+            <Label htmlFor="sticker-emotions">{t("emotionTags")}</Label>
             <Input
               id="sticker-emotions"
               value={emotions}
               onChange={(e) => setEmotions(e.target.value)}
               maxLength={500}
-              placeholder="e.g. joy, excitement"
+              placeholder={t("emotionTagsPlaceholder")}
             />
           </div>
           <DialogFooter>
             <Button type="submit" disabled={saving || !mediaAssetId || !label.trim()}>
-              {saving ? "Adding..." : "Add"}
+              {saving ? t("adding") : t("add")}
             </Button>
           </DialogFooter>
         </form>

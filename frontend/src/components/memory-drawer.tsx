@@ -103,7 +103,6 @@ function MemoryTableEditor({
             key={record.id}
             record={record}
             tableName={tableName}
-            characterId={characterId}
             onSaved={refresh}
           />
         ))}
@@ -116,12 +115,10 @@ function MemoryTableEditor({
 function RecordEditor({
   record,
   tableName,
-  characterId,
   onSaved,
 }: {
   record: MemoryRecord;
   tableName: MemoryTableKey;
-  characterId: string;
   onSaved: () => void;
 }) {
   const [value, setValue] = useState(JSON.stringify(record.content ?? {}, null, 2));

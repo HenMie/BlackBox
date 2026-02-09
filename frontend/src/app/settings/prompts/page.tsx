@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { isAuthenticated } from "@/lib/auth";
 import { AppLayout } from "@/components/app-layout";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { Plus, Trash2, ArrowLeft } from "lucide-react";
-import { api, ApiError } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import {
   useTemplates,
   useTemplate,
@@ -136,6 +136,7 @@ function TemplateRow({
   const [deleting, setDeleting] = useState(false);
   const t = useTranslations("prompts");
   const tc = useTranslations("common");
+  const scopeLabels = t.raw("scopes") as Record<string, string>;
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
@@ -166,7 +167,9 @@ function TemplateRow({
       <CardContent className="flex items-center justify-between py-3 px-4">
         <div className="flex items-center gap-3">
           <span className="font-medium text-sm">{template.name}</span>
-          <Badge variant="outline" className="text-xs">{template.scope}</Badge>
+          <Badge variant="outline" className="text-xs">
+            {scopeLabels[template.scope] ?? template.scope}
+          </Badge>
           {template.is_active && (
             <Badge variant="secondary" className="text-xs">{tc("active")}</Badge>
           )}
@@ -231,7 +234,7 @@ function CreateTemplateForm({
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Main Chat Prompt"
+            placeholder={t("templateNamePlaceholder")}
           />
         </div>
         <div className="space-y-2">
@@ -272,7 +275,9 @@ function TemplateEditor({
   const { template, loading, refresh } = useTemplate(templateId);
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState("");
+  const t = useTranslations("prompts");
   const tc = useTranslations("common");
+  const scopeLabels = t.raw("scopes") as Record<string, string>;
 
   if (loading || !template) {
     return (
@@ -325,7 +330,7 @@ function TemplateEditor({
             {template.name}
           </h1>
         )}
-        <Badge variant="outline">{template.scope}</Badge>
+        <Badge variant="outline">{scopeLabels[template.scope] ?? template.scope}</Badge>
         {template.is_active && <Badge variant="secondary">{tc("active")}</Badge>}
       </div>
 

@@ -1,50 +1,60 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   MessageSquare,
-  BookOpen,
   Users,
   Settings,
-  Plus,
-  PanelLeftClose,
-  PanelLeft,
   LogOut,
+  ChevronLeft,
 } from "lucide-react";
 import { isAuthenticated, clearTokens } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { CharacterDialog } from "@/components/character-dialog";
-import { useCharacters, type Character } from "@/hooks/use-characters";
-import { useChatStore, type Conversation } from "@/stores/chat-store";
-import { api } from "@/lib/api";
 
-// ── Navigation Items ──────────────────────────────────────────────
+// ── Tab Navigation Items ─────────────────────────────────────────
 
-const NAV_ITEMS = [
-  { path: "/", icon: MessageSquare, labelKey: "chat" },
-  { path: "/diary", icon: BookOpen, labelKey: "diary" },
-  { path: "/moments", icon: Users, labelKey: "moments" },
-  { path: "/settings", icon: Settings, labelKey: "settings" },
+const TAB_ITEMS = [
+  { id: "messages", path: "/", icon: MessageSquare, labelKey: "chat" },
+  { id: "social", path: "/social", icon: Users, labelKey: "social" },
+  { id: "settings", path: "/settings", icon: Settings, labelKey: "settings" },
 ] as const;
+
+type TabId = (typeof TAB_ITEMS)[number]["id"];
 
 // ── AppLayout ─────────────────────────────────────────────────────
 
 interface AppLayoutProps {
   children: React.ReactNode;
+  /** Content shown in the left panel on desktop (e.g., ContactList) */
+  leftPanel?: React.ReactNode;
+  /** Whether to show back button on mobile (for chat view) */
+  mobileShowBack?: boolean;
+  /** Mobile back handler */
+  onMobileBack?: () => void;
+  /** Title for mobile header */
+  mobileTitle?: string;
+  /** Avatar for mobile chat header */
+  mobileAvatar?: { src?: string; fallback: string };
+  /** Hide bottom tab bar on mobile (e.g., in chat view) */
+  hideBottomNav?: boolean;
 }
 
-export function AppLayout({ children }: AppLayoutProps) {
+export function AppLayout({
+  children,
+  leftPanel,
+  mobileShowBack,
+  onMobileBack,
+  mobileTitle,
+  mobileAvatar,
+  hideBottomNav,
+}: AppLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const t = useTranslations("nav");
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -56,104 +66,88 @@ export function AppLayout({ children }: AppLayoutProps) {
     return null;
   }
 
+  const activeTab = getActiveTab(pathname);
+
   return (
-    <div className="flex h-dvh bg-background">
-      {/* Desktop Sidebar */}
+    <div className="relative flex h-dvh bg-background overflow-hidden">
+      {/* Ambient warm glow background — z-0 so it stays behind content */}
+      <div className="pointer-events-none absolute inset-0 z-0 dark:block hidden">
+        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[600px] w-[900px] rounded-full bg-[oklch(0.20_0.03_45)] blur-[180px] opacity-60" />
+        <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[oklch(0.16_0.02_30)] blur-[150px] opacity-40" />
+      </div>
+
+      {/* ── Desktop Layout ─────────────────────── */}
+
+      {/* Desktop Left Panel — Glass, relative z-10 to sit above glow */}
       <aside
         className={cn(
-          "hidden md:flex flex-col border-r bg-sidebar text-sidebar-foreground transition-[width] duration-200",
-          sidebarOpen ? "w-64" : "w-14"
+          "relative z-10 hidden md:flex flex-col border-r border-sidebar-border bg-sidebar glass text-sidebar-foreground",
+          leftPanel ? "w-[340px]" : "w-14"
         )}
       >
-        <SidebarContent
-          collapsed={!sidebarOpen}
-          onToggle={() => setSidebarOpen(!sidebarOpen)}
-          pathname={pathname}
-        />
+        {leftPanel ? (
+          <DesktopLeftPanelWithContent
+            activeTab={activeTab}
+          >
+            {leftPanel}
+          </DesktopLeftPanelWithContent>
+        ) : (
+          <DesktopTabSidebar activeTab={activeTab} />
+        )}
       </aside>
 
-      {/* Main Content */}
-      <main className="flex flex-1 flex-col min-w-0 pb-14 md:pb-0">
-        {children}
+      {/* ── Main Content ─────────────────────── */}
+      <main className="relative z-10 flex flex-1 flex-col min-w-0">
+        {/* Mobile Header (for chat view with back button) */}
+        {mobileShowBack && (
+          <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-background/80 glass-sm">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onMobileBack}
+              className="h-9 w-9 shrink-0"
+            >
+              <ChevronLeft className="size-5" />
+            </Button>
+            {mobileAvatar && (
+              <Avatar className="h-8 w-8">
+                <AvatarImage src={mobileAvatar.src} />
+                <AvatarFallback className="text-xs bg-primary/10 text-primary">
+                  {mobileAvatar.fallback}
+                </AvatarFallback>
+              </Avatar>
+            )}
+            {mobileTitle && (
+              <span className="text-sm font-semibold truncate">{mobileTitle}</span>
+            )}
+          </div>
+        )}
+
+        {/* Content */}
+        <div className={cn("flex flex-1 flex-col min-h-0", !hideBottomNav && "pb-14 md:pb-0")}>
+          {children}
+        </div>
       </main>
 
-      {/* Mobile Bottom Navigation */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden items-center justify-around border-t bg-background/95 backdrop-blur-sm safe-area-pb">
-        {NAV_ITEMS.map((item) => {
-          const isActive =
-            item.path === "/"
-              ? pathname === "/"
-              : pathname.startsWith(item.path);
-          return (
-            <button
-              key={item.path}
-              onClick={() => router.push(item.path)}
-              className={cn(
-                "flex flex-col items-center gap-0.5 px-3 py-2 text-xs transition-colors",
-                isActive
-                  ? "text-primary"
-                  : "text-muted-foreground active:text-primary"
-              )}
-            >
-              <item.icon className="size-5" />
-              <span>{t(item.labelKey)}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* ── Mobile Bottom Tab Bar ─────────────── */}
+      {!hideBottomNav && (
+        <MobileBottomNav activeTab={activeTab} />
+      )}
     </div>
   );
 }
 
-// ── Sidebar Content ───────────────────────────────────────────────
+// ── Desktop Left Panel with Content ──────────────────────────────
 
-function SidebarContent({
-  collapsed,
-  onToggle,
-  pathname,
+function DesktopLeftPanelWithContent({
+  activeTab,
+  children,
 }: {
-  collapsed: boolean;
-  onToggle: () => void;
-  pathname: string;
+  activeTab: TabId;
+  children: React.ReactNode;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
-  const tChar = useTranslations("character");
-  const { characters, refresh: refreshChars } = useCharacters();
-  const conversations = useChatStore((s) => s.conversations);
-  const currentConversationId = useChatStore((s) => s.currentConversationId);
-  const loadConversations = useChatStore((s) => s.loadConversations);
-  const selectConversation = useChatStore((s) => s.selectConversation);
-  const createConversation = useChatStore((s) => s.createConversation);
-  const [selectedCharId, setSelectedCharId] = useState<string | null>(null);
-  const [charDialogOpen, setCharDialogOpen] = useState(false);
-
-  useEffect(() => {
-    loadConversations();
-  }, [loadConversations]);
-
-  useEffect(() => {
-    if (characters.length > 0 && !selectedCharId) {
-      setSelectedCharId(characters[0].id);
-    }
-  }, [characters, selectedCharId]);
-
-  const handleNewChat = useCallback(async () => {
-    if (!selectedCharId) return;
-    const conv = await createConversation(selectedCharId);
-    router.push("/");
-    selectConversation(conv.id);
-  }, [selectedCharId, createConversation, selectConversation, router]);
-
-  const handleSelectConversation = useCallback(
-    (conv: Conversation) => {
-      selectConversation(conv.id);
-      if (pathname !== "/") {
-        router.push("/");
-      }
-    },
-    [selectConversation, router, pathname]
-  );
 
   const handleLogout = useCallback(() => {
     clearTokens();
@@ -161,152 +155,140 @@ function SidebarContent({
   }, [router]);
 
   return (
-    <>
-      {/* Header */}
-      <div className={cn("flex items-center gap-2 px-3 h-12 shrink-0", collapsed && "justify-center")}>
-        {!collapsed && <span className="text-sm font-semibold truncate">BlackBox</span>}
-        <div className={cn("flex items-center gap-1", !collapsed && "ml-auto")}>
-          <ThemeToggle />
-          <Button variant="ghost" size="icon" onClick={onToggle} className="h-9 w-9">
-            {collapsed ? <PanelLeft className="size-4" /> : <PanelLeftClose className="size-4" />}
-          </Button>
-        </div>
-      </div>
-      <Separator />
-
-      {/* Character Selector */}
-      {!collapsed && (
-        <div className="px-3 py-2 space-y-1">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{tChar("title")}</span>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => setCharDialogOpen(true)}
-              className="h-5 w-5"
-            >
-              <Plus className="size-3" />
-            </Button>
-          </div>
-          <div className="space-y-0.5">
-            {characters.map((char) => (
-              <button
-                key={char.id}
-                onClick={() => setSelectedCharId(char.id)}
-                className={cn(
-                  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-sidebar-accent",
-                  selectedCharId === char.id && "bg-sidebar-accent"
-                )}
-              >
-                <Avatar className="h-6 w-6">
-                  <AvatarImage src={char.avatar_url ?? undefined} />
-                  <AvatarFallback className="text-xs">{char.name[0]?.toUpperCase()}</AvatarFallback>
-                </Avatar>
-                <span className="truncate">{char.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-      {collapsed && characters.length > 0 && (
-        <div className="flex flex-col items-center gap-1 py-2">
-          {characters.slice(0, 3).map((char) => (
-            <button
-              key={char.id}
-              onClick={() => setSelectedCharId(char.id)}
-              title={char.name}
-            >
-              <Avatar className={cn("h-7 w-7 ring-offset-2", selectedCharId === char.id && "ring-2 ring-sidebar-ring")}>
-                <AvatarImage src={char.avatar_url ?? undefined} />
-                <AvatarFallback className="text-xs">{char.name[0]?.toUpperCase()}</AvatarFallback>
-              </Avatar>
-            </button>
-          ))}
-        </div>
-      )}
-      <Separator />
-
-      {/* New Chat */}
-      <div className={cn("px-2 py-2", collapsed && "flex justify-center")}>
-        <Button
-          variant="outline"
-          size={collapsed ? "icon" : "sm"}
-          className={cn(!collapsed && "w-full justify-start gap-2")}
-          onClick={handleNewChat}
-        >
-          <Plus className="size-4" />
-          {!collapsed && <span>{t("newChat")}</span>}
-        </Button>
-      </div>
-
-      {/* Conversation List */}
-      <ScrollArea className="flex-1">
-        <div className={cn("space-y-0.5", collapsed ? "px-1 py-1" : "px-2 py-1")}>
-          {conversations
-            .filter((c) => !selectedCharId || c.character_id === selectedCharId)
-            .map((conv) => (
-              <button
-                key={conv.id}
-                onClick={() => handleSelectConversation(conv)}
-                className={cn(
-                  "flex w-full items-center rounded-md text-sm transition-colors hover:bg-sidebar-accent",
-                  collapsed ? "justify-center p-2" : "gap-2 px-2 py-1.5",
-                  currentConversationId === conv.id && "bg-sidebar-accent"
-                )}
-                title={conv.title || t("untitled")}
-              >
-                <MessageSquare className="size-4 shrink-0" />
-                {!collapsed && (
-                  <span className="truncate">{conv.title || t("untitled")}</span>
-                )}
-              </button>
-            ))}
-        </div>
-      </ScrollArea>
-
-      {/* Navigation */}
-      <Separator />
-      <div className={cn("space-y-0.5 py-1", collapsed ? "px-1" : "px-2")}>
-        {NAV_ITEMS.filter((item) => item.path !== "/").map((item) => {
-          const isActive = pathname.startsWith(item.path);
+    <div className="flex h-full">
+      {/* Vertical icon nav rail */}
+      <div className="flex flex-col items-center w-14 shrink-0 py-3 gap-1.5 border-r border-sidebar-border">
+        {TAB_ITEMS.map((item) => {
+          const isActive = item.id === activeTab;
           return (
             <button
-              key={item.path}
+              key={item.id}
               onClick={() => router.push(item.path)}
               className={cn(
-                "flex w-full items-center rounded-md text-sm transition-colors hover:bg-sidebar-accent",
-                collapsed ? "justify-center p-2" : "gap-2 px-2 py-1.5",
-                isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
+                "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
+                isActive
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
               )}
               title={t(item.labelKey)}
             >
-              <item.icon className="size-4 shrink-0" />
-              {!collapsed && <span>{t(item.labelKey)}</span>}
+              <item.icon className="size-[18px]" />
             </button>
           );
         })}
-      </div>
 
-      {/* Footer */}
-      <Separator />
-      <div className={cn("flex items-center px-3 py-2 shrink-0", collapsed && "justify-center px-1")}>
-        <Button
-          variant="ghost"
-          size={collapsed ? "icon" : "sm"}
-          className={cn(!collapsed && "w-full justify-start gap-2 text-muted-foreground")}
+        <div className="flex-1" />
+
+        <ThemeToggle />
+        <button
           onClick={handleLogout}
+          className="flex items-center justify-center w-10 h-10 rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors cursor-pointer"
+          title={t("logout")}
         >
-          <LogOut className="size-4" />
-          {!collapsed && <span>{t("logout")}</span>}
-        </Button>
+          <LogOut className="size-[18px]" />
+        </button>
       </div>
 
-      <CharacterDialog
-        open={charDialogOpen}
-        onOpenChange={setCharDialogOpen}
-        character={null}
-        onSaved={refreshChars}
-      />
-    </>
+      {/* Panel content (e.g., ContactList) */}
+      <div className="flex-1 min-h-0 min-w-0">
+        {children}
+      </div>
+    </div>
   );
+}
+
+// ── Desktop Tab Sidebar (narrow, no left panel content) ──────────
+
+function DesktopTabSidebar({
+  activeTab,
+}: {
+  activeTab: TabId;
+}) {
+  const router = useRouter();
+  const t = useTranslations("nav");
+
+  const handleLogout = useCallback(() => {
+    clearTokens();
+    router.replace("/auth/login");
+  }, [router]);
+
+  return (
+    <div className="flex flex-col items-center py-3 gap-1.5">
+      {TAB_ITEMS.map((item) => {
+        const isActive = item.id === activeTab;
+        return (
+          <button
+            key={item.id}
+            onClick={() => router.push(item.path)}
+            className={cn(
+              "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
+              isActive
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+            )}
+            title={t(item.labelKey)}
+          >
+            <item.icon className="size-[18px]" />
+          </button>
+        );
+      })}
+
+      <div className="flex-1" />
+
+      <ThemeToggle />
+      <button
+        onClick={handleLogout}
+        className="flex items-center justify-center w-10 h-10 rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors cursor-pointer"
+        title={t("logout")}
+      >
+        <LogOut className="size-[18px]" />
+      </button>
+    </div>
+  );
+}
+
+// ── Mobile Bottom Navigation ──────────────────────────────────────
+
+function MobileBottomNav({
+  activeTab,
+}: {
+  activeTab: TabId;
+}) {
+  const router = useRouter();
+  const t = useTranslations("nav");
+
+  return (
+    <nav className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden items-center justify-around border-t border-border bg-background/70 glass safe-area-pb">
+      {TAB_ITEMS.map((item) => {
+        const isActive = item.id === activeTab;
+        return (
+          <button
+            key={item.id}
+            onClick={() => router.push(item.path)}
+            className={cn(
+              "flex flex-col items-center gap-0.5 px-4 py-2 text-xs transition-colors cursor-pointer",
+              isActive
+                ? "text-primary"
+                : "text-muted-foreground active:text-primary"
+            )}
+          >
+            <item.icon className={cn("size-5", isActive && "stroke-[2.5]")} />
+            <span className={cn(isActive && "font-medium")}>{t(item.labelKey)}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+// ── Helpers ───────────────────────────────────────────────────────
+
+function getActiveTab(pathname: string): TabId {
+  if (pathname.startsWith("/social") || pathname.startsWith("/diary") || pathname.startsWith("/moments")) {
+    return "social";
+  }
+  if (pathname.startsWith("/settings")) {
+    return "settings";
+  }
+  return "messages";
 }
