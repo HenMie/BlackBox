@@ -210,6 +210,56 @@ async def delete_template(
     await db.commit()
 
 
+@router.post(
+    "/templates/{template_id}/duplicate",
+    response_model=TemplateWithBlocksResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_template(
+    template_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Deep-copy a template and all its blocks."""
+    src = await _get_user_template(db, user.id, template_id)
+    src_blocks = await _load_blocks(db, src.id)
+
+    new_tpl = PromptTemplate(
+        user_id=user.id,
+        character_id=None,
+        name=f"{src.name} (副本)",
+        scope=src.scope,
+        is_active=False,
+    )
+    db.add(new_tpl)
+    await db.flush()
+
+    new_blocks = []
+    for b in src_blocks:
+        nb = PromptBlock(
+            template_id=new_tpl.id,
+            role=b.role,
+            title=b.title,
+            content=b.content,
+            enabled=b.enabled,
+            order_no=b.order_no,
+            priority=b.priority,
+        )
+        db.add(nb)
+        new_blocks.append(nb)
+
+    await db.commit()
+    await db.refresh(new_tpl)
+    for nb in new_blocks:
+        await db.refresh(nb)
+
+    return TemplateWithBlocksResponse(
+        **{k: getattr(new_tpl, k) for k in TemplateResponse.model_fields if k != "bound_character_count"},
+        bound_character_count=0,
+        blocks=[BlockResponse.model_validate(nb) for nb in new_blocks],
+    )
+
+
 async def _deactivate_scope(
     db: AsyncSession,
     user_id: uuid.UUID,

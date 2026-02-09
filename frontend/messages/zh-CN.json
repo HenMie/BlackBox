@@ -217,6 +217,12 @@
     "scope": "作用域",
     "failedToCreate": "创建失败",
     "deleteConfirm": "删除模板 \"{name}\"？",
+    "duplicate": "复制",
+    "duplicateSuccess": "模板已复制",
+    "templateNotFound": "模板不存在",
+    "templateNotFoundDesc": "该模板可能已被删除。",
+    "boundCharacters": "绑定角色",
+    "noBoundCharacters": "暂无角色使用此模板",
     "scopes": {
       "chat": "聊天",
       "diary": "日记",
@@ -244,8 +250,23 @@
       "newBlockTitle": "新块",
       "blocksTitle": "块（{count}）",
       "saving": "保存中...",
+      "saved": "已保存",
+      "saveFailed": "保存失败",
       "addBlock": "添加块",
-      "noBlocks": "还没有块，点击“添加块”开始。"
+      "noBlocks": "还没有块，点击「添加块」开始。",
+      "emptyTitle": "还没有提示词块",
+      "emptyDescription": "添加第一个块来开始构建提示词模板。",
+      "addFirstBlock": "添加第一个块",
+      "expandAll": "全部展开",
+      "collapseAll": "全部折叠",
+      "enableAll": "全部启用",
+      "disableAll": "全部禁用",
+      "batchActions": "批量操作",
+      "stats": {
+        "totalChars": "总字符",
+        "estimatedTokens": "估算 Token",
+        "trimmedWarning": "部分块因超出 Token 预算被裁剪"
+      }
     }
   },
   "stickers": {

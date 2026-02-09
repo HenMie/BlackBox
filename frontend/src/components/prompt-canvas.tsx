@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import {
   DndContext,
@@ -19,12 +19,23 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Trash2, ChevronDown, ChevronUp } from "lucide-react";
+import {
+  GripVertical,
+  Plus,
+  Trash2,
+  ChevronDown,
+  ChevronUp,
+  ChevronsDown,
+  ChevronsUp,
+  FileText,
+  Check,
+  AlertCircle,
+  MoreHorizontal,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -35,8 +46,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   type PromptBlock,
   type TemplateWithBlocks,
+  type RenderPreviewResult,
   type RenderedBlock,
   createBlock,
   updateBlock,
@@ -57,19 +75,87 @@ const VARIABLE_NAMESPACES = [
   { ns: "custom", keys: [] },
 ];
 
+const VARIABLE_REGEX = /(\{\{[\w.]+\}\})/;
+const VARIABLE_REGEX_G = /(\{\{[\w.]+\}\})/g;
+
+// --- Save status type ---
+type SaveStatus = "idle" | "saving" | "saved" | "error";
+
+// --- Highlight Textarea ---
+
+function HighlightTextarea({
+  value,
+  onChange,
+  className,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  className?: string;
+}) {
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+
+  const handleScroll = useCallback(() => {
+    if (textareaRef.current && overlayRef.current) {
+      overlayRef.current.scrollTop = textareaRef.current.scrollTop;
+      overlayRef.current.scrollLeft = textareaRef.current.scrollLeft;
+    }
+  }, []);
+
+  const parts = value.split(VARIABLE_REGEX_G);
+
+  return (
+    <div className={`relative ${className ?? ""}`}>
+      {/* Highlight overlay */}
+      <div
+        ref={overlayRef}
+        className="absolute inset-0 pointer-events-none overflow-hidden whitespace-pre-wrap break-words text-xs font-mono p-2 leading-[1.625]"
+        aria-hidden
+      >
+        {parts.map((part, i) =>
+          VARIABLE_REGEX.test(part) ? (
+            <span
+              key={i}
+              className="bg-primary/20 text-primary rounded px-0.5"
+            >
+              {part}
+            </span>
+          ) : (
+            <span key={i} className="text-transparent">{part}</span>
+          )
+        )}
+      </div>
+      {/* Actual textarea */}
+      <textarea
+        ref={textareaRef}
+        className="relative z-10 w-full min-h-24 bg-transparent text-xs font-mono p-2 leading-[1.625] resize-y border rounded-md focus:outline-none focus:ring-1 focus:ring-ring caret-foreground"
+        style={{ color: "var(--foreground)" }}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={handleScroll}
+      />
+    </div>
+  );
+}
+
 // --- Sortable Block Item ---
 
 function SortableBlock({
   block,
+  expanded,
+  onToggleExpand,
   onUpdate,
   onDelete,
+  saveStatus,
 }: {
   block: PromptBlock;
+  expanded: boolean;
+  onToggleExpand: () => void;
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string) => void;
+  saveStatus: SaveStatus;
 }) {
   const t = useTranslations("prompts.editor");
-  const [expanded, setExpanded] = useState(false);
   const {
     attributes,
     listeners,
@@ -102,6 +188,18 @@ function SortableBlock({
         <Badge variant="secondary" className="text-xs">
           P{block.priority}
         </Badge>
+
+        {/* Save status indicator */}
+        {saveStatus === "saving" && (
+          <span className="text-xs text-muted-foreground animate-pulse">{t("saving")}</span>
+        )}
+        {saveStatus === "saved" && (
+          <Check className="size-3.5 text-green-500" />
+        )}
+        {saveStatus === "error" && (
+          <AlertCircle className="size-3.5 text-destructive" />
+        )}
+
         <Switch
           size="sm"
           checked={block.enabled}
@@ -109,7 +207,7 @@ function SortableBlock({
         />
         <button
           className="text-muted-foreground hover:text-foreground"
-          onClick={() => setExpanded(!expanded)}
+          onClick={onToggleExpand}
         >
           {expanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
         </button>
@@ -172,10 +270,9 @@ function SortableBlock({
                 }}
               />
             </div>
-            <Textarea
-              className="min-h-24 text-xs font-mono"
+            <HighlightTextarea
               value={block.content}
-              onChange={(e) => onUpdate(block.id, { content: e.target.value })}
+              onChange={(val) => onUpdate(block.id, { content: val })}
             />
           </div>
         </CardContent>
@@ -206,19 +303,20 @@ function VariableInjector({ onInsert }: { onInsert: (variable: string) => void }
   );
 }
 
-// --- Prompt Preview ---
+// --- Prompt Preview with Token Stats ---
 
 function PromptPreview({
-  rendered,
+  previewResult,
   loading,
   onRefresh,
 }: {
-  rendered: RenderedBlock[] | null;
+  previewResult: RenderPreviewResult | null;
   loading: boolean;
   onRefresh: () => void;
 }) {
   const t = useTranslations("prompts.editor");
-  if (!rendered) {
+
+  if (!previewResult) {
     return (
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -240,8 +338,24 @@ function PromptPreview({
           {loading ? "..." : t("refresh")}
         </Button>
       </div>
+
+      {/* Token Stats */}
+      <div className="flex flex-wrap gap-2">
+        <Badge variant="outline" className="text-xs">
+          {t("stats.totalChars")}: {previewResult.total_chars}
+        </Badge>
+        <Badge variant="outline" className="text-xs">
+          {t("stats.estimatedTokens")}: {previewResult.estimated_tokens}
+        </Badge>
+        {previewResult.trimmed && (
+          <Badge variant="destructive" className="text-xs">
+            {t("stats.trimmedWarning")}
+          </Badge>
+        )}
+      </div>
+
       <div className="space-y-2 max-h-96 overflow-y-auto">
-        {rendered.map((block) => (
+        {previewResult.rendered_blocks.map((block: RenderedBlock) => (
           <Card key={block.block_id} className={block.trimmed ? "opacity-50" : ""}>
             <CardContent className="p-3">
               <div className="flex items-center gap-2 mb-1">
@@ -262,6 +376,27 @@ function PromptPreview({
   );
 }
 
+// --- Empty State ---
+
+function EmptyBlocksState({ onAdd }: { onAdd: () => void }) {
+  const t = useTranslations("prompts.editor");
+  return (
+    <div className="flex flex-col items-center justify-center py-16 space-y-4">
+      <div className="rounded-full bg-muted p-4">
+        <FileText className="size-8 text-muted-foreground" />
+      </div>
+      <div className="text-center space-y-1">
+        <p className="text-sm font-medium">{t("emptyTitle")}</p>
+        <p className="text-xs text-muted-foreground">{t("emptyDescription")}</p>
+      </div>
+      <Button onClick={onAdd}>
+        <Plus className="size-4 mr-1" />
+        {t("addFirstBlock")}
+      </Button>
+    </div>
+  );
+}
+
 // --- Main PromptCanvas ---
 
 export default function PromptCanvas({
@@ -273,14 +408,34 @@ export default function PromptCanvas({
 }) {
   const t = useTranslations("prompts.editor");
   const [blocks, setBlocks] = useState<PromptBlock[]>(template.blocks);
-  const [preview, setPreview] = useState<RenderedBlock[] | null>(null);
+  const [preview, setPreview] = useState<RenderPreviewResult | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
-  const [saving, setSaving] = useState<string | null>(null);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+  const [saveStatuses, setSaveStatuses] = useState<Map<string, SaveStatus>>(new Map());
 
-  // Sync blocks when template changes
-  if (template.blocks !== blocks && template.id !== blocks[0]?.template_id) {
+  // Debounce refs
+  const pendingUpdates = useRef<Map<string, Partial<PromptBlock>>>(new Map());
+  const debounceTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  // Sync blocks when template changes externally
+  useEffect(() => {
     setBlocks(template.blocks);
-  }
+  }, [template]);
+
+  // Cleanup debounce timers and flush pending on unmount
+  useEffect(() => {
+    return () => {
+      // Flush all pending updates
+      for (const [blockId, data] of pendingUpdates.current.entries()) {
+        updateBlock(blockId, data).catch(() => {});
+      }
+      pendingUpdates.current.clear();
+      for (const timer of debounceTimers.current.values()) {
+        clearTimeout(timer);
+      }
+      debounceTimers.current.clear();
+    };
+  }, []);
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -288,6 +443,76 @@ export default function PromptCanvas({
       coordinateGetter: sortableKeyboardCoordinates,
     })
   );
+
+  // --- Save status helpers ---
+  function setSaveStatus(blockId: string, status: SaveStatus) {
+    setSaveStatuses((prev) => new Map(prev).set(blockId, status));
+    if (status === "saved") {
+      setTimeout(() => {
+        setSaveStatuses((prev) => {
+          const next = new Map(prev);
+          if (next.get(blockId) === "saved") next.delete(blockId);
+          return next;
+        });
+      }, 1500);
+    }
+  }
+
+  // --- Debounced update ---
+  async function flushUpdate(blockId: string) {
+    const data = pendingUpdates.current.get(blockId);
+    if (!data) return;
+    pendingUpdates.current.delete(blockId);
+
+    setSaveStatus(blockId, "saving");
+    try {
+      await updateBlock(blockId, data);
+      setSaveStatus(blockId, "saved");
+      onRefresh();
+    } catch {
+      setSaveStatus(blockId, "error");
+      // Revert to template blocks on error
+      setBlocks(template.blocks);
+    }
+  }
+
+  function handleUpdateBlock(id: string, data: Partial<PromptBlock>) {
+    // Optimistic update
+    setBlocks((prev) =>
+      prev.map((b) => (b.id === id ? { ...b, ...data } : b))
+    );
+
+    // For boolean toggles (enabled), send immediately
+    if ("enabled" in data && Object.keys(data).length === 1) {
+      setSaveStatus(id, "saving");
+      updateBlock(id, data)
+        .then(() => {
+          setSaveStatus(id, "saved");
+          onRefresh();
+        })
+        .catch(() => {
+          setSaveStatus(id, "error");
+          setBlocks(template.blocks);
+        });
+      return;
+    }
+
+    // Merge into pending
+    const existing = pendingUpdates.current.get(id) ?? {};
+    pendingUpdates.current.set(id, { ...existing, ...data });
+
+    // Reset debounce timer
+    const existingTimer = debounceTimers.current.get(id);
+    if (existingTimer) clearTimeout(existingTimer);
+
+    debounceTimers.current.set(
+      id,
+      setTimeout(() => {
+        debounceTimers.current.delete(id);
+        flushUpdate(id);
+      }, 500)
+    );
+  }
 
   async function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
@@ -309,26 +534,14 @@ export default function PromptCanvas({
     }
   }
 
-  async function handleUpdateBlock(id: string, data: Partial<PromptBlock>) {
-    // Optimistic update
-    setBlocks((prev) =>
-      prev.map((b) => (b.id === id ? { ...b, ...data } : b))
-    );
-
-    setSaving(id);
-    try {
-      await updateBlock(id, data);
-      onRefresh();
-    } catch {
-      setBlocks(template.blocks);
-    } finally {
-      setSaving(null);
-    }
-  }
-
   async function handleDeleteBlock(id: string) {
     if (!confirm(t("deleteBlockConfirm"))) return;
     setBlocks((prev) => prev.filter((b) => b.id !== id));
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     try {
       await deleteBlock(id);
       onRefresh();
@@ -345,6 +558,7 @@ export default function PromptCanvas({
         order_no: blocks.length,
       });
       setBlocks((prev) => [...prev, newBlock]);
+      setExpandedIds((prev) => new Set(prev).add(newBlock.id));
       onRefresh();
     } catch {
       // ignore
@@ -355,11 +569,47 @@ export default function PromptCanvas({
     setPreviewLoading(true);
     try {
       const result = await renderPreview({ template_id: template.id });
-      setPreview(result.rendered_blocks);
+      setPreview(result);
     } catch {
       setPreview(null);
     } finally {
       setPreviewLoading(false);
+    }
+  }
+
+  // --- Expand/Collapse all ---
+  function handleExpandAll() {
+    setExpandedIds(new Set(blocks.map((b) => b.id)));
+  }
+
+  function handleCollapseAll() {
+    setExpandedIds(new Set());
+  }
+
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  // --- Batch enable/disable ---
+  async function handleBatchToggle(enabled: boolean) {
+    // Optimistic update
+    setBlocks((prev) => prev.map((b) => ({ ...b, enabled })));
+
+    const results = await Promise.allSettled(
+      blocks.map((b) => updateBlock(b.id, { enabled }))
+    );
+
+    const anyFailed = results.some((r) => r.status === "rejected");
+    if (anyFailed) {
+      // Reload from server
+      onRefresh();
+    } else {
+      onRefresh();
     }
   }
 
@@ -370,46 +620,71 @@ export default function PromptCanvas({
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-medium">
             {t("blocksTitle", { count: blocks.length })}
-            {saving && (
-              <span className="ml-2 text-xs text-muted-foreground">{t("saving")}</span>
-            )}
           </h3>
-          <Button variant="outline" size="sm" onClick={handleAddBlock}>
-            <Plus className="size-3 mr-1" /> {t("addBlock")}
-          </Button>
+          <div className="flex items-center gap-1">
+            {blocks.length > 0 && (
+              <>
+                <Button variant="ghost" size="sm" onClick={handleExpandAll} title={t("expandAll")}>
+                  <ChevronsDown className="size-3.5" />
+                </Button>
+                <Button variant="ghost" size="sm" onClick={handleCollapseAll} title={t("collapseAll")}>
+                  <ChevronsUp className="size-3.5" />
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button variant="ghost" size="sm">
+                      <MoreHorizontal className="size-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onClick={() => handleBatchToggle(true)}>
+                      {t("enableAll")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => handleBatchToggle(false)}>
+                      {t("disableAll")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </>
+            )}
+            <Button variant="outline" size="sm" onClick={handleAddBlock}>
+              <Plus className="size-3 mr-1" /> {t("addBlock")}
+            </Button>
+          </div>
         </div>
 
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-        >
-          <SortableContext
-            items={blocks.map((b) => b.id)}
-            strategy={verticalListSortingStrategy}
+        {blocks.length === 0 ? (
+          <EmptyBlocksState onAdd={handleAddBlock} />
+        ) : (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handleDragEnd}
           >
-            {blocks.map((block) => (
-              <SortableBlock
-                key={block.id}
-                block={block}
-                onUpdate={handleUpdateBlock}
-                onDelete={handleDeleteBlock}
-              />
-            ))}
-          </SortableContext>
-        </DndContext>
-
-        {blocks.length === 0 && (
-          <p className="text-sm text-muted-foreground text-center py-8">
-            {t("noBlocks")}
-          </p>
+            <SortableContext
+              items={blocks.map((b) => b.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              {blocks.map((block) => (
+                <SortableBlock
+                  key={block.id}
+                  block={block}
+                  expanded={expandedIds.has(block.id)}
+                  onToggleExpand={() => toggleExpand(block.id)}
+                  onUpdate={handleUpdateBlock}
+                  onDelete={handleDeleteBlock}
+                  saveStatus={saveStatuses.get(block.id) ?? "idle"}
+                />
+              ))}
+            </SortableContext>
+          </DndContext>
         )}
       </div>
 
       {/* Right: Preview */}
       <div>
         <PromptPreview
-          rendered={preview}
+          previewResult={preview}
           loading={previewLoading}
           onRefresh={handlePreview}
         />

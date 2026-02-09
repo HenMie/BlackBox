@@ -217,6 +217,12 @@
     "scope": "Scope",
     "failedToCreate": "Failed to create",
     "deleteConfirm": "Delete template \"{name}\"?",
+    "duplicate": "Duplicate",
+    "duplicateSuccess": "Template duplicated",
+    "templateNotFound": "Template not found",
+    "templateNotFoundDesc": "This template may have been deleted.",
+    "boundCharacters": "Bound Characters",
+    "noBoundCharacters": "No characters using this template",
     "scopes": {
       "chat": "Chat",
       "diary": "Diary",
@@ -244,8 +250,23 @@
       "newBlockTitle": "New Block",
       "blocksTitle": "Blocks ({count})",
       "saving": "Saving...",
+      "saved": "Saved",
+      "saveFailed": "Save failed",
       "addBlock": "Add Block",
-      "noBlocks": "No blocks yet. Click \"Add Block\" to get started."
+      "noBlocks": "No blocks yet. Click \"Add Block\" to get started.",
+      "emptyTitle": "No prompt blocks yet",
+      "emptyDescription": "Add your first block to start building the prompt template.",
+      "addFirstBlock": "Add First Block",
+      "expandAll": "Expand All",
+      "collapseAll": "Collapse All",
+      "enableAll": "Enable All",
+      "disableAll": "Disable All",
+      "batchActions": "Batch Actions",
+      "stats": {
+        "totalChars": "Total characters",
+        "estimatedTokens": "Estimated tokens",
+        "trimmedWarning": "Some blocks trimmed due to token budget"
+      }
     }
   },
   "stickers": {

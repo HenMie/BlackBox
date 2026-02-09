@@ -197,6 +197,12 @@ export async function renderPreview(body: {
   });
 }
 
+export async function duplicateTemplate(id: string) {
+  return api<TemplateWithBlocks>(`/v1/prompts/templates/${id}/duplicate`, {
+    method: "POST",
+  });
+}
+
 export async function fetchBoundCharacters(
   templateId: string
 ): Promise<Array<{ id: string; name: string; avatar_url: string | null }>> {

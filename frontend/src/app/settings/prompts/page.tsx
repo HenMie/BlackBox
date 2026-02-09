@@ -26,41 +26,38 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { Plus, Trash2, ArrowLeft, Users } from "lucide-react";
+import { Plus, Trash2, Copy, Users } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import {
   useTemplates,
-  useTemplate,
   createTemplate,
   updateTemplate,
   deleteTemplate,
+  duplicateTemplate,
   type PromptTemplate,
 } from "@/hooks/use-prompts";
-import PromptCanvas from "@/components/prompt-canvas";
 
 const SCOPES = ["chat", "diary", "moment"] as const;
 
 export default function PromptsPage() {
   const router = useRouter();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated()) {
       router.replace("/auth/login");
+    } else {
+      setAuthed(true);
     }
   }, [router]);
 
-  if (!isAuthenticated()) return null;
+  if (!authed) return null;
 
   return (
     <AppLayout>
       <div className="flex h-full flex-col">
         <div className="flex-1 overflow-y-auto">
-          {selectedId ? (
-            <TemplateEditor templateId={selectedId} onBack={() => setSelectedId(null)} />
-          ) : (
-            <TemplateList onSelect={setSelectedId} />
-          )}
+          <TemplateList />
         </div>
       </div>
     </AppLayout>
@@ -69,7 +66,8 @@ export default function PromptsPage() {
 
 // --- Template List ---
 
-function TemplateList({ onSelect }: { onSelect: (id: string) => void }) {
+function TemplateList() {
+  const router = useRouter();
   const { templates, loading, refresh } = useTemplates();
   const [showCreate, setShowCreate] = useState(false);
   const t = useTranslations("prompts");
@@ -94,8 +92,7 @@ function TemplateList({ onSelect }: { onSelect: (id: string) => void }) {
             <CreateTemplateForm
               onCreated={(tpl) => {
                 setShowCreate(false);
-                refresh();
-                onSelect(tpl.id);
+                router.push(`/settings/prompts/${tpl.id}`);
               }}
             />
           </DialogContent>
@@ -115,7 +112,7 @@ function TemplateList({ onSelect }: { onSelect: (id: string) => void }) {
           <TemplateRow
             key={tpl.id}
             template={tpl}
-            onClick={() => onSelect(tpl.id)}
+            onClick={() => router.push(`/settings/prompts/${tpl.id}`)}
             onRefresh={refresh}
           />
         ))}
@@ -134,6 +131,7 @@ function TemplateRow({
   onRefresh: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const t = useTranslations("prompts");
   const tc = useTranslations("common");
   const scopeLabels = t.raw("scopes") as Record<string, string>;
@@ -162,6 +160,19 @@ function TemplateRow({
     }
   }
 
+  async function handleDuplicate(e: React.MouseEvent) {
+    e.stopPropagation();
+    setDuplicating(true);
+    try {
+      await duplicateTemplate(template.id);
+      onRefresh();
+    } catch {
+      // ignore
+    } finally {
+      setDuplicating(false);
+    }
+  }
+
   return (
     <Card className="cursor-pointer hover:border-primary/50 transition-colors" onClick={onClick}>
       <CardContent className="flex items-center justify-between py-3 px-4">
@@ -185,6 +196,14 @@ function TemplateRow({
             <span className="text-xs text-muted-foreground">{tc("active")}</span>
             <Switch size="sm" checked={template.is_active} />
           </div>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={handleDuplicate}
+            disabled={duplicating}
+          >
+            <Copy className="size-3.5" />
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -266,87 +285,5 @@ function CreateTemplateForm({
         </Button>
       </DialogFooter>
     </form>
-  );
-}
-
-// --- Template Editor (Canvas) ---
-
-function TemplateEditor({
-  templateId,
-  onBack,
-}: {
-  templateId: string;
-  onBack: () => void;
-}) {
-  const { template, loading, refresh } = useTemplate(templateId);
-  const [editingName, setEditingName] = useState(false);
-  const [nameValue, setNameValue] = useState("");
-  const t = useTranslations("prompts");
-  const tc = useTranslations("common");
-  const scopeLabels = t.raw("scopes") as Record<string, string>;
-
-  if (loading || !template) {
-    return (
-      <div className="mx-auto max-w-5xl p-6">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="size-4 mr-1" /> {tc("back")}
-        </Button>
-        <p className="text-sm text-muted-foreground mt-4">{tc("loading")}</p>
-      </div>
-    );
-  }
-
-  async function handleNameSave() {
-    if (!nameValue.trim() || !template) return;
-    try {
-      await updateTemplate(template.id, { name: nameValue.trim() });
-      refresh();
-    } catch {
-      // ignore
-    }
-    setEditingName(false);
-  }
-
-  return (
-    <div className="mx-auto max-w-5xl space-y-4 p-6">
-      <div className="flex items-center gap-3">
-        <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="size-4 mr-1" /> {tc("back")}
-        </Button>
-        {editingName ? (
-          <div className="flex items-center gap-2">
-            <Input
-              className="h-8 w-64"
-              value={nameValue}
-              onChange={(e) => setNameValue(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && handleNameSave()}
-              autoFocus
-            />
-            <Button size="sm" onClick={handleNameSave}>{tc("save")}</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditingName(false)}>{tc("cancel")}</Button>
-          </div>
-        ) : (
-          <h1
-            className="text-xl font-semibold cursor-pointer hover:text-primary"
-            onClick={() => {
-              setNameValue(template.name);
-              setEditingName(true);
-            }}
-          >
-            {template.name}
-          </h1>
-        )}
-        <Badge variant="outline">{scopeLabels[template.scope] ?? template.scope}</Badge>
-        {template.is_active && <Badge variant="secondary">{tc("active")}</Badge>}
-        {template.bound_character_count > 0 && (
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Users className="size-3" />
-            {template.bound_character_count}
-          </span>
-        )}
-      </div>
-
-      <PromptCanvas template={template} onRefresh={refresh} />
-    </div>
   );
 }
