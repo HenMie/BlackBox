@@ -98,12 +98,12 @@ npm run dev
 
 Frontend runs at http://localhost:3000 and proxies `/api/*` to the backend.
 
-### Windows One-Click Dev Scripts
+### Windows Dev Scripts
 
-For Windows users, this repo includes one-click scripts at the project root:
+For Windows users, use the PowerShell orchestrator directly:
 
-```bat
-start-dev.bat
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Start
 ```
 
 - Uses a unified PowerShell orchestrator (`scripts/dev-orchestrator.ps1`)
@@ -115,8 +115,8 @@ start-dev.bat
 
 Stop everything with:
 
-```bat
-stop-dev.bat
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Stop
 ```
 
 Check runtime status with:

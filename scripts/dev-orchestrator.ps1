@@ -544,7 +544,7 @@ function Start-DevEnvironment {
     Write-Host "[Done] Development environment started."
     Write-Host "  Backend:  http://localhost:8000"
     Write-Host "  Frontend: http://localhost:3000"
-    Write-Host "[Tip] Run stop-dev.bat to stop everything."
+    Write-Host "[Tip] Use action Stop to stop everything."
   } catch {
     Write-Host ("[Error] Startup failed: {0}" -f $_.Exception.Message)
     Write-Step "Rolling back partial startup..."
