@@ -26,5 +26,10 @@ taskiq-redis==1.0.*
 # HTTP Client
 httpx==0.28.*
 
+# File handling
+python-magic==0.4.*
+Pillow==11.*
+aiofiles==24.*
+
 # Utils
 python-dotenv==1.0.*

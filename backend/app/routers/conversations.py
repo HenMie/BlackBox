@@ -1,0 +1,337 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_db
+from app.deps import get_current_user
+from app.models.conversation import Conversation, Message
+from app.models.user import User
+from app.schemas.conversation import (
+    BranchSwitch,
+    ConversationCreate,
+    ConversationResponse,
+    ConversationUpdate,
+    MessageCreate,
+    MessageEdit,
+    MessageResponse,
+)
+from app.services.chat import deactivate_siblings, stream_chat_response
+
+router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
+
+
+# ---- helpers ----
+
+async def _get_user_conversation(
+    db: AsyncSession, user_id: uuid.UUID, conversation_id: uuid.UUID
+) -> Conversation:
+    result = await db.execute(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user_id,
+        )
+    )
+    conv = result.scalar_one_or_none()
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conv
+
+
+async def _get_user_message(
+    db: AsyncSession, user_id: uuid.UUID, message_id: uuid.UUID
+) -> Message:
+    result = await db.execute(
+        select(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Message.id == message_id,
+            Conversation.user_id == user_id,
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+    msg = result.scalar_one_or_none()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return msg
+
+
+async def _validate_parent(
+    db: AsyncSession, conversation_id: uuid.UUID, parent_id: uuid.UUID
+) -> Message:
+    result = await db.execute(
+        select(Message).where(
+            Message.id == parent_id,
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+    parent = result.scalar_one_or_none()
+    if not parent:
+        raise HTTPException(status_code=400, detail="parent_id not found in this conversation")
+    return parent
+
+
+def _streaming_response(generator):
+    return StreamingResponse(
+        generator,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
+# ==== 7.1 Conversation CRUD ====
+
+@router.post("", response_model=ConversationResponse, status_code=status.HTTP_201_CREATED)
+async def create_conversation(
+    body: ConversationCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conv = Conversation(
+        user_id=user.id,
+        character_id=body.character_id,
+        title=body.title,
+    )
+    db.add(conv)
+    await db.commit()
+    await db.refresh(conv)
+    return conv
+
+
+@router.get("", response_model=list[ConversationResponse])
+async def list_conversations(
+    status_filter: str = "active",
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    query = (
+        select(Conversation)
+        .where(Conversation.user_id == user.id)
+        .order_by(Conversation.updated_at.desc())
+    )
+    if status_filter in ("active", "archived"):
+        query = query.where(Conversation.status == status_filter)
+    result = await db.execute(query)
+    return result.scalars().all()
+
+
+@router.get("/{conversation_id}", response_model=ConversationResponse)
+async def get_conversation(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _get_user_conversation(db, user.id, conversation_id)
+
+
+@router.patch("/{conversation_id}", response_model=ConversationResponse)
+async def update_conversation(
+    conversation_id: uuid.UUID,
+    body: ConversationUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conv = await _get_user_conversation(db, user.id, conversation_id)
+    update_data = body.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(conv, key, value)
+    await db.commit()
+    await db.refresh(conv)
+    return conv
+
+
+# ==== 7.1 List messages ====
+
+@router.get("/{conversation_id}/messages", response_model=list[MessageResponse])
+async def list_messages(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_user_conversation(db, user.id, conversation_id)
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .order_by(Message.created_at)
+    )
+    return result.scalars().all()
+
+
+# ==== 7.2 + 7.3 Send message + SSE streaming ====
+
+@router.post("/{conversation_id}/messages")
+async def send_message(
+    conversation_id: uuid.UUID,
+    body: MessageCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conv = await _get_user_conversation(db, user.id, conversation_id)
+
+    # Validate parent_id if provided
+    if body.parent_id is not None:
+        await _validate_parent(db, conv.id, body.parent_id)
+
+    # Persist user message
+    user_msg = Message(
+        conversation_id=conv.id,
+        parent_id=body.parent_id,
+        role="user",
+        content=body.content,
+        is_active=True,
+    )
+    db.add(user_msg)
+    await db.commit()
+    await db.refresh(user_msg)
+
+    # Deactivate sibling user messages at the same branch point
+    if body.parent_id is not None:
+        await deactivate_siblings(db, body.parent_id, conv.id, user_msg.id)
+        await db.commit()
+
+    return _streaming_response(
+        stream_chat_response(db, user.id, conv, user_msg)
+    )
+
+
+# ==== 7.4 Branch switching ====
+
+@router.post("/{conversation_id}/branches/switch", response_model=MessageResponse)
+async def switch_branch(
+    conversation_id: uuid.UUID,
+    body: BranchSwitch,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_user_conversation(db, user.id, conversation_id)
+    msg = await _get_user_message(db, user.id, body.message_id)
+
+    if msg.conversation_id != conversation_id:
+        raise HTTPException(status_code=400, detail="Message does not belong to this conversation")
+
+    await deactivate_siblings(db, msg.parent_id, conversation_id, msg.id)
+    msg.is_active = True
+    await db.commit()
+    await db.refresh(msg)
+    return msg
+
+
+# ==== 7.4 List branches at a branch point ====
+
+@router.get("/{conversation_id}/branches", response_model=list[MessageResponse])
+async def list_branches(
+    conversation_id: uuid.UUID,
+    parent_id: uuid.UUID | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _get_user_conversation(db, user.id, conversation_id)
+    query = select(Message).where(
+        Message.conversation_id == conversation_id,
+        Message.is_deleted == False,  # noqa: E712
+    )
+    if parent_id:
+        query = query.where(Message.parent_id == parent_id)
+    else:
+        query = query.where(Message.parent_id.is_(None))
+    query = query.order_by(Message.created_at)
+    result = await db.execute(query)
+    return result.scalars().all()
+
+
+# ==== 7.5 Regenerate ====
+
+@router.post("/messages/{message_id}/regenerate")
+async def regenerate_message(
+    message_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    original = await _get_user_message(db, user.id, message_id)
+    if original.role != "assistant":
+        raise HTTPException(status_code=400, detail="Can only regenerate assistant messages")
+
+    conv = await _get_user_conversation(db, user.id, original.conversation_id)
+
+    # Assign regen group
+    regen_group = original.regen_group_id or uuid.uuid4()
+    if not original.regen_group_id:
+        original.regen_group_id = regen_group
+
+    # Deactivate the original
+    original.is_active = False
+    await db.commit()
+
+    # Find the parent (user) message
+    if not original.parent_id:
+        raise HTTPException(status_code=400, detail="Cannot regenerate: no parent message found")
+
+    result = await db.execute(
+        select(Message).where(Message.id == original.parent_id)
+    )
+    parent_msg = result.scalar_one_or_none()
+    if not parent_msg:
+        raise HTTPException(status_code=400, detail="Cannot regenerate: parent message not found")
+
+    return _streaming_response(
+        stream_chat_response(db, user.id, conv, parent_msg, regen_group_id=regen_group)
+    )
+
+
+# ==== 7.6 Edit message ====
+
+@router.patch("/messages/{message_id}")
+async def edit_message(
+    message_id: uuid.UUID,
+    body: MessageEdit,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    original = await _get_user_message(db, user.id, message_id)
+    if original.role != "user":
+        raise HTTPException(status_code=400, detail="Can only edit user messages")
+
+    conv = await _get_user_conversation(db, user.id, original.conversation_id)
+
+    # Deactivate original branch
+    original.is_active = False
+
+    # Create new user message at the same branch point
+    new_msg = Message(
+        conversation_id=original.conversation_id,
+        parent_id=original.parent_id,
+        role="user",
+        content=body.content,
+        is_active=True,
+    )
+    db.add(new_msg)
+    await db.commit()
+    await db.refresh(new_msg)
+
+    # Trigger new AI response on the new branch
+    return _streaming_response(
+        stream_chat_response(db, user.id, conv, new_msg)
+    )
+
+
+# ==== 7.6 Delete message (soft) ====
+
+@router.delete("/messages/{message_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_message(
+    message_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    msg = await _get_user_message(db, user.id, message_id)
+    msg.is_deleted = True
+    await db.commit()
