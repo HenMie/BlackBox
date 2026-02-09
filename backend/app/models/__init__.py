@@ -1,0 +1,50 @@
+from app.models.user import User
+from app.models.ai_character import AICharacter
+from app.models.memory import (
+    MemoryWorldAnchor,
+    MemoryMentalState,
+    MemoryCharacter,
+    MemoryTask,
+    MemoryChatSummary,
+    MemoryEvent,
+)
+from app.models.memory_config import MemoryVisibilityConfig, MemoryAuditLog
+from app.models.conversation import Conversation, Message, MessageMedia
+from app.models.media import MediaAsset, StickerPack, Sticker
+from app.models.social import AIDiaryEntry, AIMoment, AIMomentMedia, AIMomentInteraction
+from app.models.prompt import PromptTemplate, PromptBlock
+from app.models.token_usage import TokenUsageLedger, TokenUsageDaily, AsyncJob
+from app.models.provider import UserProviderCredential, UserModelProfile, ExternalDataSource
+from app.models.vector import ChatMemoryVector
+
+__all__ = [
+    "User",
+    "AICharacter",
+    "MemoryWorldAnchor",
+    "MemoryMentalState",
+    "MemoryCharacter",
+    "MemoryTask",
+    "MemoryChatSummary",
+    "MemoryEvent",
+    "MemoryVisibilityConfig",
+    "MemoryAuditLog",
+    "Conversation",
+    "Message",
+    "MessageMedia",
+    "MediaAsset",
+    "StickerPack",
+    "Sticker",
+    "AIDiaryEntry",
+    "AIMoment",
+    "AIMomentMedia",
+    "AIMomentInteraction",
+    "PromptTemplate",
+    "PromptBlock",
+    "TokenUsageLedger",
+    "TokenUsageDaily",
+    "AsyncJob",
+    "UserProviderCredential",
+    "UserModelProfile",
+    "ExternalDataSource",
+    "ChatMemoryVector",
+]
