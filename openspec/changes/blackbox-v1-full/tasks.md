@@ -57,7 +57,7 @@
 - [x] 6.6 实现 Gateway 路由工厂: ModelPolicy.resolve(user_id, task_type) → Adapter 实例
 - [x] 6.7 实现 Provider 凭证 API: 添加/删除/验证 API Key (AES-256-GCM 加密存储)
 - [x] 6.8 实现模型配置 API: GET/PATCH /api/v1/settings/models/:task_type
-- [ ] 6.9 前端: 设置页模型配置 UI (按 task_type 分配 provider+model)
+- [x] 6.9 前端: 设置页模型配置 UI (按 task_type 分配 provider+model)
 
 ## 7. 聊天核心 + SSE 流式 (chat-streaming)
 
@@ -67,9 +67,9 @@
 - [x] 7.4 实现对话分支: parent_id 树结构, regen_group_id, is_active 切换
 - [x] 7.5 实现消息重新生成 API: POST /api/v1/messages/:id/regenerate
 - [x] 7.6 实现消息编辑/删除 API: PATCH/DELETE /api/v1/messages/:id
-- [ ] 7.7 前端: MessageList (TanStack Virtual 虚拟滚动), MessageItem, ContentBlock 渲染工厂
-- [ ] 7.8 前端: SSE 客户端 (EventSource + 重连 + last_event_id), Zustand chatStore
-- [ ] 7.9 前端: BranchNavigator 分支切换 UI
+- [x] 7.7 前端: MessageList (TanStack Virtual 虚拟滚动), MessageItem, ContentBlock 渲染工厂
+- [x] 7.8 前端: SSE 客户端 (EventSource + 重连 + last_event_id), Zustand chatStore
+- [x] 7.9 前端: BranchNavigator 分支切换 UI
 
 ## 8. RAG 记忆管线 (rag-pipeline)
 
@@ -110,10 +110,10 @@
 
 ## 12. 表情包系统 (sticker-system)
 
-- [ ] 12.1 实现表情包 CRUD API: 创建包/添加贴纸/删除/搜索
-- [ ] 12.2 实现 AI 表情包匹配: 解析 [sticker:keyword] → trigger_keywords 匹配 → 返回最佳贴纸
-- [ ] 12.3 实现 AI 表情包识别: 用户发送贴纸 → 注入 label+emotion_tags 到上下文
-- [ ] 12.4 前端: StickerPicker (Popover 选择器), StickerGrid (管理页)
+- [x] 12.1 实现表情包 CRUD API: 创建包/添加贴纸/删除/搜索
+- [x] 12.2 实现 AI 表情包匹配: 解析 [sticker:keyword] → trigger_keywords 匹配 → 返回最佳贴纸
+- [x] 12.3 实现 AI 表情包识别: 用户发送贴纸 → 注入 label+emotion_tags 到上下文
+- [x] 12.4 前端: StickerPicker (Popover 选择器), StickerGrid (管理页)
 
 ## 13. 生图功能 (image-generation)
 

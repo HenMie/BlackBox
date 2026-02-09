@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_current_user
-from app.models.conversation import Conversation, Message
+from app.models.conversation import Conversation, Message, MessageMedia
+from app.models.media import Sticker, StickerPack
 from app.models.user import User
 from app.schemas.conversation import (
     BranchSwitch,
@@ -178,9 +179,31 @@ async def send_message(
 ):
     conv = await _get_user_conversation(db, user.id, conversation_id)
 
+    if not body.content and not body.sticker_id:
+        raise HTTPException(status_code=400, detail="Either content or sticker_id is required")
+
     # Validate parent_id if provided
     if body.parent_id is not None:
         await _validate_parent(db, conv.id, body.parent_id)
+
+    # Resolve sticker metadata if sending a sticker
+    sticker_meta: dict | None = None
+    sticker_media_asset_id: uuid.UUID | None = None
+    if body.sticker_id:
+        sticker_result = await db.execute(
+            select(Sticker)
+            .join(StickerPack, Sticker.pack_id == StickerPack.id)
+            .where(Sticker.id == body.sticker_id, StickerPack.user_id == user.id)
+        )
+        sticker = sticker_result.scalar_one_or_none()
+        if not sticker:
+            raise HTTPException(status_code=404, detail="Sticker not found")
+        sticker_meta = {
+            "sticker_id": str(sticker.id),
+            "sticker_label": sticker.label,
+            "sticker_emotions": sticker.emotion_tags,
+        }
+        sticker_media_asset_id = sticker.media_asset_id
 
     # Persist user message
     user_msg = Message(
@@ -189,10 +212,20 @@ async def send_message(
         role="user",
         content=body.content,
         is_active=True,
+        metadata_=sticker_meta,
     )
     db.add(user_msg)
     await db.commit()
     await db.refresh(user_msg)
+
+    # Attach sticker as message media
+    if sticker_media_asset_id:
+        db.add(MessageMedia(
+            message_id=user_msg.id,
+            media_asset_id=sticker_media_asset_id,
+            display_order=0,
+        ))
+        await db.commit()
 
     # Deactivate sibling user messages at the same branch point
     if body.parent_id is not None:

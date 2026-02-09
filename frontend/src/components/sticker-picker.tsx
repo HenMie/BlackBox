@@ -1,0 +1,150 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { Smile, Search } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
+import { useStickerPacks, useStickerSearch, type Sticker } from "@/hooks/use-stickers";
+import { getMediaUrl } from "@/hooks/use-media";
+
+interface StickerPickerProps {
+  onSelect: (sticker: Sticker) => void;
+  className?: string;
+}
+
+export function StickerPicker({ onSelect, className }: StickerPickerProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const { packs, loading: packsLoading } = useStickerPacks();
+  const { results: searchResults, searching, search } = useStickerSearch();
+  const [activePack, setActivePack] = useState<string | null>(null);
+  const [packStickers, setPackStickers] = useState<Sticker[]>([]);
+
+  // Load stickers for the selected pack
+  useEffect(() => {
+    if (!activePack) {
+      setPackStickers([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const { api } = await import("@/lib/api");
+        const data = await api<{ stickers: Sticker[] }>(`/v1/stickers/packs/${activePack}`);
+        if (!cancelled) setPackStickers(data.stickers);
+      } catch {
+        if (!cancelled) setPackStickers([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activePack]);
+
+  // Auto-select first pack
+  useEffect(() => {
+    if (packs.length > 0 && !activePack) {
+      setActivePack(packs[0].id);
+    }
+  }, [packs, activePack]);
+
+  const handleSearch = useCallback(
+    (value: string) => {
+      setQuery(value);
+      search(value);
+    },
+    [search]
+  );
+
+  const handleSelect = useCallback(
+    (sticker: Sticker) => {
+      onSelect(sticker);
+      setOpen(false);
+    },
+    [onSelect]
+  );
+
+  const stickersToShow = query.trim() ? searchResults : packStickers;
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" className={className}>
+          <Smile className="size-5" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-80 p-0">
+        <div className="flex flex-col">
+          {/* Search bar */}
+          <div className="flex items-center gap-2 border-b p-2">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <Input
+              placeholder="Search stickers..."
+              value={query}
+              onChange={(e) => handleSearch(e.target.value)}
+              className="h-7 border-0 bg-transparent p-0 text-sm shadow-none focus-visible:ring-0"
+            />
+          </div>
+
+          {/* Pack tabs */}
+          {!query.trim() && packs.length > 1 && (
+            <div className="flex gap-1 overflow-x-auto border-b px-2 py-1">
+              {packs.map((pack) => (
+                <button
+                  key={pack.id}
+                  onClick={() => setActivePack(pack.id)}
+                  className={cn(
+                    "shrink-0 rounded-md px-2 py-1 text-xs transition-colors",
+                    activePack === pack.id
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-muted"
+                  )}
+                >
+                  {pack.name}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Sticker grid */}
+          <ScrollArea className="h-60">
+            {stickersToShow.length === 0 ? (
+              <div className="flex h-full items-center justify-center p-4">
+                <p className="text-sm text-muted-foreground">
+                  {packsLoading || searching
+                    ? "Loading..."
+                    : query.trim()
+                      ? "No stickers found"
+                      : "No stickers yet"}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-4 gap-1 p-2">
+                {stickersToShow.map((sticker) => (
+                  <button
+                    key={sticker.id}
+                    onClick={() => handleSelect(sticker)}
+                    title={sticker.label}
+                    className="group relative aspect-square overflow-hidden rounded-md transition-colors hover:bg-muted"
+                  >
+                    <img
+                      src={getMediaUrl(sticker.media_asset_id)}
+                      alt={sticker.label}
+                      className="size-full object-contain p-1"
+                      loading="lazy"
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
+          </ScrollArea>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}

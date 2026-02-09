@@ -1,0 +1,194 @@
+"""Prompt template engine: variable resolver, assembler, and token budget trimmer."""
+from __future__ import annotations
+
+import re
+import uuid
+from dataclasses import dataclass, field
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.prompt import PromptBlock, PromptTemplate
+
+
+# ---------------------------------------------------------------------------
+# Variable resolver (9.3)
+# ---------------------------------------------------------------------------
+
+# Supported namespaces: system, api, memory, rag, chat, user, custom
+_VAR_PATTERN = re.compile(r"\{\{(\w+)\.(\w+)\}\}")
+
+
+def resolve_variables(text: str, context: dict[str, dict[str, str]]) -> str:
+    """Replace {{namespace.key}} placeholders with values from context.
+
+    Context structure: {"system": {"date": "2025-01-01"}, "user": {"name": "Alice"}, ...}
+    Unknown variables are left as-is.
+    """
+
+    def _replace(match: re.Match) -> str:
+        namespace = match.group(1)
+        key = match.group(2)
+        ns = context.get(namespace)
+        if ns is None:
+            return match.group(0)
+        return str(ns.get(key, match.group(0)))
+
+    return _VAR_PATTERN.sub(_replace, text)
+
+
+def extract_variables(text: str) -> list[tuple[str, str]]:
+    """Return all (namespace, key) pairs found in text."""
+    return _VAR_PATTERN.findall(text)
+
+
+# ---------------------------------------------------------------------------
+# Rendered block dataclass
+# ---------------------------------------------------------------------------
+
+@dataclass
+class RenderedBlock:
+    block_id: uuid.UUID
+    role: str
+    title: str
+    content: str
+    priority: int
+    order_no: int
+    trimmed: bool = False
+
+
+# ---------------------------------------------------------------------------
+# Token estimation (simple char-based, ~4 chars per token)
+# ---------------------------------------------------------------------------
+
+def estimate_tokens(text: str) -> int:
+    """Rough token estimate: ~4 characters per token for mixed CJK/Latin."""
+    return max(1, len(text) // 4)
+
+
+# ---------------------------------------------------------------------------
+# Prompt assembler (9.4) + Token budget trimmer (9.5)
+# ---------------------------------------------------------------------------
+
+def assemble_prompt(
+    blocks: list[PromptBlock],
+    context: dict[str, dict[str, str]] | None = None,
+    max_tokens: int | None = None,
+) -> list[RenderedBlock]:
+    """Assemble enabled blocks into rendered prompt, applying variable resolution and token trimming.
+
+    Steps:
+    1. Filter to enabled blocks only.
+    2. Sort by order_no.
+    3. Resolve variables in content.
+    4. If max_tokens set, trim from lowest priority blocks first.
+    """
+    context = context or {}
+
+    # Step 1 + 2: filter enabled, sort by order_no
+    enabled = sorted(
+        [b for b in blocks if b.enabled],
+        key=lambda b: b.order_no,
+    )
+
+    # Step 3: resolve variables
+    rendered = [
+        RenderedBlock(
+            block_id=b.id,
+            role=b.role,
+            title=b.title,
+            content=resolve_variables(b.content, context),
+            priority=b.priority,
+            order_no=b.order_no,
+        )
+        for b in enabled
+    ]
+
+    # Step 4: token budget trimming
+    if max_tokens is not None and max_tokens > 0:
+        rendered = trim_to_budget(rendered, max_tokens)
+
+    return rendered
+
+
+def trim_to_budget(
+    blocks: list[RenderedBlock],
+    max_tokens: int,
+) -> list[RenderedBlock]:
+    """Drop blocks from lowest priority first until total fits within budget."""
+    total = sum(estimate_tokens(b.content) for b in blocks)
+    if total <= max_tokens:
+        return blocks
+
+    # Sort by priority ascending (lowest = least important = trimmed first)
+    by_priority = sorted(enumerate(blocks), key=lambda x: x[1].priority)
+
+    removed_indices: set[int] = set()
+    for idx, block in by_priority:
+        if total <= max_tokens:
+            break
+        total -= estimate_tokens(block.content)
+        removed_indices.add(idx)
+        block.trimmed = True
+
+    # Return blocks in original order, excluding trimmed ones
+    return [b for i, b in enumerate(blocks) if i not in removed_indices]
+
+
+# ---------------------------------------------------------------------------
+# High-level helpers for chat integration
+# ---------------------------------------------------------------------------
+
+async def load_active_template_blocks(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID | None,
+    scope: str = "chat",
+) -> list[PromptBlock]:
+    """Load blocks from the active template for a given character + scope.
+
+    Priority: character-specific > user-global (character_id IS NULL).
+    """
+    # Try character-specific first
+    if character_id:
+        result = await db.execute(
+            select(PromptTemplate).where(
+                PromptTemplate.user_id == user_id,
+                PromptTemplate.character_id == character_id,
+                PromptTemplate.scope == scope,
+                PromptTemplate.is_active == True,  # noqa: E712
+            ).limit(1)
+        )
+        template = result.scalar_one_or_none()
+        if template:
+            return await _load_blocks(db, template.id)
+
+    # Fallback to user-global
+    result = await db.execute(
+        select(PromptTemplate).where(
+            PromptTemplate.user_id == user_id,
+            PromptTemplate.character_id.is_(None),
+            PromptTemplate.scope == scope,
+            PromptTemplate.is_active == True,  # noqa: E712
+        ).limit(1)
+    )
+    template = result.scalar_one_or_none()
+    if template:
+        return await _load_blocks(db, template.id)
+
+    return []
+
+
+async def _load_blocks(db: AsyncSession, template_id: uuid.UUID) -> list[PromptBlock]:
+    result = await db.execute(
+        select(PromptBlock)
+        .where(PromptBlock.template_id == template_id)
+        .order_by(PromptBlock.order_no)
+    )
+    return list(result.scalars().all())
+
+
+def rendered_blocks_to_text(blocks: list[RenderedBlock]) -> str:
+    """Concatenate rendered blocks into a single system prompt string."""
+    parts = [b.content for b in blocks if b.role == "system"]
+    return "\n\n".join(parts) if parts else ""

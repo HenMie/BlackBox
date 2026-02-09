@@ -1,0 +1,97 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+// --- Types ---
+
+export interface Credential {
+  id: string;
+  provider: string;
+  key_hint: string | null;
+  is_valid: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ModelProfile {
+  id: string;
+  task_type: string;
+  provider: string;
+  model: string;
+  config: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ValidateResult {
+  provider: string;
+  is_valid: boolean;
+  message: string;
+}
+
+// --- Provider Credentials ---
+
+export function useCredentials() {
+  const [credentials, setCredentials] = useState<Credential[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api<Credential[]>("/v1/providers/credentials");
+      setCredentials(data);
+    } catch {
+      setCredentials([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  return { credentials, loading, refresh };
+}
+
+// --- Model Profiles ---
+
+export const TASK_TYPES = [
+  { key: "main_chat", label: "Main Chat" },
+  { key: "embedding", label: "Embedding" },
+  { key: "memory_analysis", label: "Memory Analysis" },
+  { key: "image_generation", label: "Image Generation" },
+  { key: "vision", label: "Vision" },
+] as const;
+
+export const PROVIDERS = [
+  { key: "openai", label: "OpenAI" },
+  { key: "deepseek", label: "DeepSeek" },
+  { key: "gemini", label: "Gemini" },
+  { key: "claude", label: "Claude" },
+  { key: "novelai", label: "NovelAI" },
+] as const;
+
+export function useModelProfiles() {
+  const [profiles, setProfiles] = useState<ModelProfile[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api<ModelProfile[]>("/v1/settings/models");
+      setProfiles(data);
+    } catch {
+      setProfiles([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  return { profiles, loading, refresh };
+}

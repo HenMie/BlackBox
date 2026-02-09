@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+import { Pencil, RefreshCw, Trash2, Copy, Check } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { ContentBlock } from "./content-block";
+import { BranchNavigator } from "./branch-navigator";
+import type { Message } from "@/stores/chat-store";
+
+interface MessageItemProps {
+  message: Message;
+  isStreaming?: boolean;
+  streamingContent?: string;
+  conversationId: string;
+  onRegenerate?: (messageId: string) => void;
+  onEdit?: (messageId: string, content: string) => void;
+  onDelete?: (messageId: string) => void;
+}
+
+export function MessageItem({
+  message,
+  isStreaming,
+  streamingContent,
+  conversationId,
+  onRegenerate,
+  onEdit,
+  onDelete,
+}: MessageItemProps) {
+  const [editing, setEditing] = useState(false);
+  const [editContent, setEditContent] = useState(message.content || "");
+  const [copied, setCopied] = useState(false);
+
+  const isUser = message.role === "user";
+  const displayContent = isStreaming ? streamingContent : message.content;
+
+  function handleCopy() {
+    if (displayContent) {
+      navigator.clipboard.writeText(displayContent);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  }
+
+  function handleEditSubmit() {
+    if (editContent.trim() && onEdit) {
+      onEdit(message.id, editContent.trim());
+      setEditing(false);
+    }
+  }
+
+  function handleEditCancel() {
+    setEditContent(message.content || "");
+    setEditing(false);
+  }
+
+  return (
+    <div
+      className={cn(
+        "group flex gap-3 px-4 py-3",
+        isUser ? "flex-row-reverse" : "flex-row",
+      )}
+    >
+      {/* 头像 */}
+      <div
+        className={cn(
+          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-medium",
+          isUser
+            ? "bg-primary text-primary-foreground"
+            : "bg-muted text-muted-foreground",
+        )}
+      >
+        {isUser ? "U" : "AI"}
+      </div>
+
+      {/* 消息体 */}
+      <div
+        className={cn(
+          "flex max-w-[75%] flex-col gap-1",
+          isUser ? "items-end" : "items-start",
+        )}
+      >
+        {/* 分支导航器 */}
+        {message.parent_id && (
+          <BranchNavigator
+            conversationId={conversationId}
+            parentId={message.parent_id}
+            currentMessageId={message.id}
+          />
+        )}
+
+        {/* 内容气泡 */}
+        <div
+          className={cn(
+            "rounded-2xl px-4 py-2.5",
+            isUser
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted",
+          )}
+        >
+          {editing ? (
+            <div className="flex flex-col gap-2">
+              <Textarea
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                className="min-h-[60px] bg-background text-foreground"
+                autoFocus
+              />
+              <div className="flex gap-2">
+                <Button size="xs" onClick={handleEditSubmit}>
+                  保存并发送
+                </Button>
+                <Button size="xs" variant="ghost" onClick={handleEditCancel}>
+                  取消
+                </Button>
+              </div>
+            </div>
+          ) : isStreaming && !displayContent ? (
+            <div className="flex items-center gap-1">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-current" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-current [animation-delay:0.2s]" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-current [animation-delay:0.4s]" />
+            </div>
+          ) : (
+            <ContentBlock content={displayContent || ""} />
+          )}
+        </div>
+
+        {/* 操作按钮 */}
+        {!editing && !isStreaming && (
+          <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              onClick={handleCopy}
+              title="复制"
+            >
+              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            </Button>
+            {isUser && onEdit && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => setEditing(true)}
+                title="编辑"
+              >
+                <Pencil className="h-3 w-3" />
+              </Button>
+            )}
+            {!isUser && onRegenerate && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => onRegenerate(message.id)}
+                title="重新生成"
+              >
+                <RefreshCw className="h-3 w-3" />
+              </Button>
+            )}
+            {onDelete && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => onDelete(message.id)}
+                title="删除"
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

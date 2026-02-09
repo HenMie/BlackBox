@@ -81,6 +81,10 @@ export async function api<T = unknown>(
     throw new ApiError(res.status, error.detail || "Request failed");
   }
 
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
   return res.json();
 }
 

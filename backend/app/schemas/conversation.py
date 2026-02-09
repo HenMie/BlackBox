@@ -32,8 +32,9 @@ class ConversationResponse(BaseModel):
 # --- Messages ---
 
 class MessageCreate(BaseModel):
-    content: str = Field(..., min_length=1)
+    content: str | None = Field(None, min_length=1)
     parent_id: uuid.UUID | None = None
+    sticker_id: uuid.UUID | None = None
 
 
 class MessageEdit(BaseModel):
