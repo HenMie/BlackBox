@@ -1,0 +1,93 @@
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth import (
+    blacklist_refresh_token,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    hash_password,
+    is_refresh_token_used,
+    verify_password,
+)
+from app.db import get_db
+from app.models.user import User
+from app.schemas.auth import (
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenResponse,
+)
+
+DUMMY_HASH = hash_password("dummy-password-for-timing")
+
+router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+
+
+@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
+    user = User(
+        email=body.email.lower(),
+        password_hash=hash_password(body.password),
+        display_name=body.display_name,
+    )
+    db.add(user)
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=409, detail="Email already registered")
+    await db.refresh(user)
+
+    return TokenResponse(
+        access_token=create_access_token(str(user.id)),
+        refresh_token=create_refresh_token(str(user.id)),
+    )
+
+
+@router.post("/login", response_model=TokenResponse)
+async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
+    result = await db.execute(
+        select(User).where(User.email == body.email.lower())
+    )
+    user = result.scalar_one_or_none()
+
+    # 始终执行密码验证以防止时序攻击
+    password_valid = verify_password(
+        body.password, user.password_hash if user else DUMMY_HASH
+    )
+
+    if not user or not password_valid:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="Account disabled")
+
+    return TokenResponse(
+        access_token=create_access_token(str(user.id)),
+        refresh_token=create_refresh_token(str(user.id)),
+    )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh(body: RefreshRequest):
+    payload = decode_token(body.refresh_token)
+    if not payload or payload.get("type") != "refresh":
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+
+    jti = payload.get("jti")
+    if not jti:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+
+    if await is_refresh_token_used(jti):
+        raise HTTPException(status_code=401, detail="Token has been revoked")
+
+    await blacklist_refresh_token(jti)
+
+    user_id = payload["sub"]
+    return TokenResponse(
+        access_token=create_access_token(user_id),
+        refresh_token=create_refresh_token(user_id),
+    )
