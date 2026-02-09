@@ -1,7 +1,7 @@
 {
-  "timestamp": "2026-02-09T20:32:44+08:00",
+  "timestamp": "2026-02-10T04:04:07+08:00",
   "project": "BlackBox",
-  "description": "AI companion with long-term memory - full-stack web application",
+  "description": "AI companion with long-term memory - full-stack web application with RAG memory, multi-LLM gateway, streaming chat, image generation, social features, i18n, and backup/restore",
   "root_claude_md": "CLAUDE.md",
   "modules": [
     {
@@ -12,7 +12,9 @@
       "entry_files": [
         "backend/app/main.py",
         "backend/app/config.py",
-        "backend/app/db.py"
+        "backend/app/db.py",
+        "backend/app/taskiq_broker.py",
+        "backend/app/deps.py"
       ],
       "api_interfaces": [
         "backend/app/routers/auth.py",
@@ -23,7 +25,11 @@
         "backend/app/routers/stickers.py",
         "backend/app/routers/providers.py",
         "backend/app/routers/model_config.py",
-        "backend/app/routers/prompts.py"
+        "backend/app/routers/prompts.py",
+        "backend/app/routers/diary.py",
+        "backend/app/routers/moments.py",
+        "backend/app/routers/token_usage.py",
+        "backend/app/routers/backup.py"
       ],
       "models": [
         "backend/app/models/user.py",
@@ -46,15 +52,38 @@
         "backend/app/services/sticker.py",
         "backend/app/services/crypto.py",
         "backend/app/services/embedding.py",
-        "backend/app/services/llm/gateway.py",
+        "backend/app/services/image_gen.py",
+        "backend/app/services/diary.py",
+        "backend/app/services/moments.py",
+        "backend/app/services/backup.py",
+        "backend/app/services/token_usage.py",
         "backend/app/services/llm/base.py",
+        "backend/app/services/llm/gateway.py",
         "backend/app/services/llm/openai_adapter.py",
         "backend/app/services/llm/gemini_adapter.py",
         "backend/app/services/llm/claude_adapter.py",
         "backend/app/services/llm/novelai_adapter.py",
         "backend/app/services/rag/chunker.py",
         "backend/app/services/rag/embedding.py",
-        "backend/app/services/rag/retriever.py"
+        "backend/app/services/rag/retriever.py",
+        "backend/app/services/rag/trigger.py",
+        "backend/app/services/rag/scorer.py",
+        "backend/app/services/rag/compressor.py",
+        "backend/app/services/rag/writeback.py"
+      ],
+      "schemas": [
+        "backend/app/schemas/auth.py",
+        "backend/app/schemas/character.py",
+        "backend/app/schemas/conversation.py",
+        "backend/app/schemas/memory.py",
+        "backend/app/schemas/media.py",
+        "backend/app/schemas/sticker.py",
+        "backend/app/schemas/prompt.py",
+        "backend/app/schemas/provider.py",
+        "backend/app/schemas/diary.py",
+        "backend/app/schemas/moments.py",
+        "backend/app/schemas/token_usage.py",
+        "backend/app/schemas/backup.py"
       ],
       "migrations": [
         "backend/alembic/versions/0001_pgvector.py",
@@ -78,8 +107,8 @@
         "backend/alembic.ini"
       ],
       "coverage": {
-        "scanned_files": 56,
-        "estimated_total_files": 56,
+        "scanned_files": 75,
+        "estimated_total_files": 75,
         "percent": 100,
         "gaps": [
           "No test files exist",
@@ -103,19 +132,33 @@
         "frontend/src/lib/auth.ts"
       ],
       "components": [
+        "frontend/src/components/app-layout.tsx",
         "frontend/src/components/character-dialog.tsx",
         "frontend/src/components/character-sidebar.tsx",
-        "frontend/src/components/memory-hud.tsx",
-        "frontend/src/components/memory-drawer.tsx",
+        "frontend/src/components/contact-list.tsx",
+        "frontend/src/components/diary.tsx",
         "frontend/src/components/file-uploader.tsx",
         "frontend/src/components/image-lightbox.tsx",
+        "frontend/src/components/locale-switcher.tsx",
+        "frontend/src/components/memory-hud.tsx",
+        "frontend/src/components/memory-drawer.tsx",
+        "frontend/src/components/moment-card.tsx",
+        "frontend/src/components/moments-feed.tsx",
+        "frontend/src/components/motion.tsx",
+        "frontend/src/components/prompt-canvas.tsx",
         "frontend/src/components/sticker-picker.tsx",
         "frontend/src/components/sticker-grid.tsx",
-        "frontend/src/components/prompt-canvas.tsx",
+        "frontend/src/components/sw-registrar.tsx",
+        "frontend/src/components/theme-provider.tsx",
+        "frontend/src/components/theme-toggle.tsx",
+        "frontend/src/components/token-display.tsx",
+        "frontend/src/components/token-usage-chart.tsx",
+        "frontend/src/components/chat/chat-input.tsx",
         "frontend/src/components/chat/content-block.tsx",
         "frontend/src/components/chat/message-item.tsx",
         "frontend/src/components/chat/message-list.tsx",
         "frontend/src/components/chat/branch-navigator.tsx",
+        "frontend/src/components/chat/image-gen-placeholder.tsx",
         "frontend/src/components/chat/index.ts"
       ],
       "hooks": [
@@ -124,7 +167,11 @@
         "frontend/src/hooks/use-media.ts",
         "frontend/src/hooks/use-providers.ts",
         "frontend/src/hooks/use-stickers.ts",
-        "frontend/src/hooks/use-prompts.ts"
+        "frontend/src/hooks/use-prompts.ts",
+        "frontend/src/hooks/use-diary.ts",
+        "frontend/src/hooks/use-moments.ts",
+        "frontend/src/hooks/use-token-usage.ts",
+        "frontend/src/hooks/use-backup.ts"
       ],
       "stores": [
         "frontend/src/stores/chat-store.ts"
@@ -133,8 +180,16 @@
         "frontend/src/app/page.tsx",
         "frontend/src/app/auth/login/page.tsx",
         "frontend/src/app/auth/register/page.tsx",
+        "frontend/src/app/social/page.tsx",
+        "frontend/src/app/diary/page.tsx",
+        "frontend/src/app/moments/page.tsx",
         "frontend/src/app/settings/page.tsx",
         "frontend/src/app/settings/prompts/page.tsx"
+      ],
+      "i18n": [
+        "frontend/src/i18n/request.ts",
+        "frontend/messages/zh-CN.json",
+        "frontend/messages/en.json"
       ],
       "test_directories": [],
       "config_files": [
@@ -148,8 +203,8 @@
         "frontend/.dockerignore"
       ],
       "coverage": {
-        "scanned_files": 49,
-        "estimated_total_files": 49,
+        "scanned_files": 68,
+        "estimated_total_files": 68,
         "percent": 100,
         "gaps": [
           "No test files or test framework",
@@ -162,15 +217,50 @@
       "path": "openspec/",
       "language": "Markdown",
       "claude_md": null,
-      "description": "Design specifications and task tracking (18 capability specs)",
+      "description": "Design specifications and task tracking (18 capability specs + dev-local-config change)",
       "spec_files": [
-        "openspec/changes/blackbox-v1-full/proposal.md",
-        "openspec/changes/blackbox-v1-full/design.md",
-        "openspec/changes/blackbox-v1-full/tasks.md"
+        "openspec/specs/user-auth/spec.md",
+        "openspec/specs/ai-characters/spec.md",
+        "openspec/specs/memory-tables/spec.md",
+        "openspec/specs/memory-toggles/spec.md",
+        "openspec/specs/memory-conflict/spec.md",
+        "openspec/specs/rag-pipeline/spec.md",
+        "openspec/specs/chat-streaming/spec.md",
+        "openspec/specs/prompt-engine/spec.md",
+        "openspec/specs/mixed-messages/spec.md",
+        "openspec/specs/sticker-system/spec.md",
+        "openspec/specs/ai-diary/spec.md",
+        "openspec/specs/ai-moments/spec.md",
+        "openspec/specs/media-storage/spec.md",
+        "openspec/specs/token-tracking/spec.md",
+        "openspec/specs/user-backup/spec.md",
+        "openspec/specs/docker-deploy/spec.md",
+        "openspec/specs/image-generation/spec.md",
+        "openspec/specs/llm-gateway/spec.md"
+      ],
+      "archived_changes": [
+        "openspec/changes/archive/2026-02-09-blackbox-v1-full/",
+        "openspec/changes/archive/dev-local-config/"
       ],
       "coverage": {
-        "scanned_files": 24,
-        "estimated_total_files": 24,
+        "scanned_files": 44,
+        "estimated_total_files": 44,
+        "percent": 100,
+        "gaps": []
+      }
+    },
+    {
+      "name": "scripts",
+      "path": "scripts/",
+      "language": "PowerShell",
+      "claude_md": null,
+      "description": "Windows one-click dev environment orchestrator (Start/Stop/Status)",
+      "entry_files": [
+        "scripts/dev-orchestrator.ps1"
+      ],
+      "coverage": {
+        "scanned_files": 1,
+        "estimated_total_files": 1,
         "percent": 100,
         "gaps": []
       }
@@ -185,34 +275,44 @@
       {
         "name": "postgres",
         "image": "pgvector/pgvector:pg16",
-        "port": 5432
+        "port": 5432,
+        "note": "Internal network only in production"
       },
       {
         "name": "redis",
         "image": "redis:7-alpine",
-        "port": 6379
+        "port": 6379,
+        "note": "Internal network only in production; also used by TaskIQ broker"
       },
       {
         "name": "backend",
         "port": 8000,
-        "language": "Python"
+        "language": "Python",
+        "startup": "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
       },
       {
         "name": "frontend",
         "port": 3000,
         "language": "TypeScript"
       }
-    ]
+    ],
+    "networks": {
+      "internal": "bridge (backend <-> postgres/redis only)",
+      "frontend": "bridge (frontend <-> backend)"
+    }
   },
   "scan_coverage": {
-    "estimated_total_source_files": 105,
-    "scanned_files": 105,
+    "estimated_total_source_files": 188,
+    "scanned_files": 188,
     "percent": 100,
     "ignored": {
       "node_modules": true,
       ".venv": true,
       ".git": true,
-      ".playwright-mcp": true
+      ".next": true,
+      ".playwright-mcp": true,
+      ".claude": true,
+      "backend/storage": true
     },
     "truncated": false
   },
