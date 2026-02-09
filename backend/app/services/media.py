@@ -1,13 +1,27 @@
 import hashlib
 import io
+import os
 import re
+import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
 import aiofiles
 import aiofiles.os
-import magic
+
+# python-magic-bin installs libmagic.dll into magic/libmagic/ but python-magic's
+# loader.py doesn't search that directory. Add it to DLL search paths on Windows.
+if sys.platform in ("win32", "cygwin"):
+    import importlib.util as _ilu
+    _spec = _ilu.find_spec("magic")
+    if _spec and _spec.submodule_search_locations:
+        _dll_dir = os.path.join(_spec.submodule_search_locations[0], "libmagic")
+        if os.path.isdir(_dll_dir):
+            os.add_dll_directory(_dll_dir)
+            os.environ["PATH"] = _dll_dir + os.pathsep + os.environ.get("PATH", "")
+
+import magic  # noqa: E402
 from fastapi import UploadFile
 from PIL import Image
 
