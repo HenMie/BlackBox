@@ -1,11 +1,11 @@
 ## 1. 项目骨架 + Docker 环境
 
-- [ ] 1.1 创建 monorepo 根目录结构: `backend/`, `frontend/`, `storage/`, `docker-compose.yml`, `.env.example`
-- [ ] 1.2 初始化 FastAPI 后端: `backend/app/main.py`, `config.py`, `requirements.txt`, `Dockerfile`
-- [ ] 1.3 初始化 Next.js 14+ 前端 (App Router): `npx create-next-app`, 配置 Tailwind + Shadcn/UI, `Dockerfile`
-- [ ] 1.4 编写 `docker-compose.yml`: postgres (pgvector), redis, backend, frontend, named volumes
-- [ ] 1.5 配置 Alembic 数据库迁移: `alembic init`, 连接 PostgreSQL, 启用 pgvector 扩展
-- [ ] 1.6 编写 `.env.example` 文档化所有环境变量 (DATABASE_URL, REDIS_URL, SECRET_KEY 等)
+- [x] 1.1 创建 monorepo 根目录结构: `backend/`, `frontend/`, `storage/`, `docker-compose.yml`, `.env.example`
+- [x] 1.2 初始化 FastAPI 后端: `backend/app/main.py`, `config.py`, `requirements.txt`, `Dockerfile`
+- [x] 1.3 初始化 Next.js 14+ 前端 (App Router): `npx create-next-app`, 配置 Tailwind + Shadcn/UI, `Dockerfile`
+- [x] 1.4 编写 `docker-compose.yml`: postgres (pgvector), redis, backend, frontend, named volumes
+- [x] 1.5 配置 Alembic 数据库迁移: `alembic init`, 连接 PostgreSQL, 启用 pgvector 扩展
+- [x] 1.6 编写 `.env.example` 文档化所有环境变量 (DATABASE_URL, REDIS_URL, SECRET_KEY 等)
 - [ ] 1.7 验证 `docker compose up -d` 全部服务启动正常
 
 ## 2. 用户认证 (user-auth)
