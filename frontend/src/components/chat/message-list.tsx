@@ -16,6 +16,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   const regenerateMessage = useChatStore((s) => s.regenerateMessage);
   const editMessage = useChatStore((s) => s.editMessage);
   const deleteMessage = useChatStore((s) => s.deleteMessage);
+  const imageJobs = useChatStore((s) => s.imageJobs);
 
   // 只显示活跃且未删除的消息
   const visibleMessages = messages.filter((m) => m.is_active && !m.is_deleted);
@@ -35,6 +36,8 @@ export function MessageList({ conversationId }: MessageListProps) {
       content: streamingContent,
       is_active: true,
       is_deleted: false,
+      metadata: null,
+      media: [],
       created_at: new Date().toISOString(),
     });
   }
@@ -111,6 +114,7 @@ export function MessageList({ conversationId }: MessageListProps) {
                 isStreaming={isStreaming}
                 streamingContent={isStreaming ? streamingContent : undefined}
                 conversationId={conversationId}
+                imageJobs={imageJobs}
                 onRegenerate={regenerateMessage}
                 onEdit={editMessage}
                 onDelete={deleteMessage}

@@ -1,0 +1,242 @@
+{
+  "timestamp": "2026-02-09T20:32:44+08:00",
+  "project": "BlackBox",
+  "description": "AI companion with long-term memory - full-stack web application",
+  "root_claude_md": "CLAUDE.md",
+  "modules": [
+    {
+      "name": "backend",
+      "path": "backend/",
+      "language": "Python",
+      "claude_md": "backend/CLAUDE.md",
+      "entry_files": [
+        "backend/app/main.py",
+        "backend/app/config.py",
+        "backend/app/db.py"
+      ],
+      "api_interfaces": [
+        "backend/app/routers/auth.py",
+        "backend/app/routers/characters.py",
+        "backend/app/routers/conversations.py",
+        "backend/app/routers/memory.py",
+        "backend/app/routers/media.py",
+        "backend/app/routers/stickers.py",
+        "backend/app/routers/providers.py",
+        "backend/app/routers/model_config.py",
+        "backend/app/routers/prompts.py"
+      ],
+      "models": [
+        "backend/app/models/user.py",
+        "backend/app/models/ai_character.py",
+        "backend/app/models/conversation.py",
+        "backend/app/models/memory.py",
+        "backend/app/models/memory_config.py",
+        "backend/app/models/media.py",
+        "backend/app/models/social.py",
+        "backend/app/models/prompt.py",
+        "backend/app/models/token_usage.py",
+        "backend/app/models/provider.py",
+        "backend/app/models/vector.py"
+      ],
+      "services": [
+        "backend/app/services/chat.py",
+        "backend/app/services/memory.py",
+        "backend/app/services/prompt.py",
+        "backend/app/services/media.py",
+        "backend/app/services/sticker.py",
+        "backend/app/services/crypto.py",
+        "backend/app/services/embedding.py",
+        "backend/app/services/llm/gateway.py",
+        "backend/app/services/llm/base.py",
+        "backend/app/services/llm/openai_adapter.py",
+        "backend/app/services/llm/gemini_adapter.py",
+        "backend/app/services/llm/claude_adapter.py",
+        "backend/app/services/llm/novelai_adapter.py",
+        "backend/app/services/rag/chunker.py",
+        "backend/app/services/rag/embedding.py",
+        "backend/app/services/rag/retriever.py"
+      ],
+      "migrations": [
+        "backend/alembic/versions/0001_pgvector.py",
+        "backend/alembic/versions/0002_users.py",
+        "backend/alembic/versions/0003_ai_characters.py",
+        "backend/alembic/versions/0004_memory_tables.py",
+        "backend/alembic/versions/0005_memory_config.py",
+        "backend/alembic/versions/0006_media.py",
+        "backend/alembic/versions/0007_conversations.py",
+        "backend/alembic/versions/0008_social.py",
+        "backend/alembic/versions/0009_prompts.py",
+        "backend/alembic/versions/0010_token_usage.py",
+        "backend/alembic/versions/0011_providers.py",
+        "backend/alembic/versions/0012_vectors.py"
+      ],
+      "test_directories": [],
+      "config_files": [
+        "backend/requirements.txt",
+        "backend/Dockerfile",
+        "backend/.dockerignore",
+        "backend/alembic.ini"
+      ],
+      "coverage": {
+        "scanned_files": 56,
+        "estimated_total_files": 56,
+        "percent": 100,
+        "gaps": [
+          "No test files exist",
+          "No linter config (ruff/flake8/mypy)"
+        ]
+      }
+    },
+    {
+      "name": "frontend",
+      "path": "frontend/",
+      "language": "TypeScript",
+      "claude_md": "frontend/CLAUDE.md",
+      "entry_files": [
+        "frontend/src/app/layout.tsx",
+        "frontend/src/app/page.tsx",
+        "frontend/next.config.ts"
+      ],
+      "api_interfaces": [
+        "frontend/src/lib/api.ts",
+        "frontend/src/lib/sse.ts",
+        "frontend/src/lib/auth.ts"
+      ],
+      "components": [
+        "frontend/src/components/character-dialog.tsx",
+        "frontend/src/components/character-sidebar.tsx",
+        "frontend/src/components/memory-hud.tsx",
+        "frontend/src/components/memory-drawer.tsx",
+        "frontend/src/components/file-uploader.tsx",
+        "frontend/src/components/image-lightbox.tsx",
+        "frontend/src/components/sticker-picker.tsx",
+        "frontend/src/components/sticker-grid.tsx",
+        "frontend/src/components/prompt-canvas.tsx",
+        "frontend/src/components/chat/content-block.tsx",
+        "frontend/src/components/chat/message-item.tsx",
+        "frontend/src/components/chat/message-list.tsx",
+        "frontend/src/components/chat/branch-navigator.tsx",
+        "frontend/src/components/chat/index.ts"
+      ],
+      "hooks": [
+        "frontend/src/hooks/use-characters.ts",
+        "frontend/src/hooks/use-memory.ts",
+        "frontend/src/hooks/use-media.ts",
+        "frontend/src/hooks/use-providers.ts",
+        "frontend/src/hooks/use-stickers.ts",
+        "frontend/src/hooks/use-prompts.ts"
+      ],
+      "stores": [
+        "frontend/src/stores/chat-store.ts"
+      ],
+      "pages": [
+        "frontend/src/app/page.tsx",
+        "frontend/src/app/auth/login/page.tsx",
+        "frontend/src/app/auth/register/page.tsx",
+        "frontend/src/app/settings/page.tsx",
+        "frontend/src/app/settings/prompts/page.tsx"
+      ],
+      "test_directories": [],
+      "config_files": [
+        "frontend/package.json",
+        "frontend/tsconfig.json",
+        "frontend/next.config.ts",
+        "frontend/eslint.config.mjs",
+        "frontend/postcss.config.mjs",
+        "frontend/components.json",
+        "frontend/Dockerfile",
+        "frontend/.dockerignore"
+      ],
+      "coverage": {
+        "scanned_files": 49,
+        "estimated_total_files": 49,
+        "percent": 100,
+        "gaps": [
+          "No test files or test framework",
+          "No Vitest/Jest/Playwright config"
+        ]
+      }
+    },
+    {
+      "name": "openspec",
+      "path": "openspec/",
+      "language": "Markdown",
+      "claude_md": null,
+      "description": "Design specifications and task tracking (18 capability specs)",
+      "spec_files": [
+        "openspec/changes/blackbox-v1-full/proposal.md",
+        "openspec/changes/blackbox-v1-full/design.md",
+        "openspec/changes/blackbox-v1-full/tasks.md"
+      ],
+      "coverage": {
+        "scanned_files": 24,
+        "estimated_total_files": 24,
+        "percent": 100,
+        "gaps": []
+      }
+    }
+  ],
+  "infrastructure": {
+    "docker_compose": [
+      "docker-compose.yml",
+      "docker-compose.dev.yml"
+    ],
+    "services": [
+      {
+        "name": "postgres",
+        "image": "pgvector/pgvector:pg16",
+        "port": 5432
+      },
+      {
+        "name": "redis",
+        "image": "redis:7-alpine",
+        "port": 6379
+      },
+      {
+        "name": "backend",
+        "port": 8000,
+        "language": "Python"
+      },
+      {
+        "name": "frontend",
+        "port": 3000,
+        "language": "TypeScript"
+      }
+    ]
+  },
+  "scan_coverage": {
+    "estimated_total_source_files": 105,
+    "scanned_files": 105,
+    "percent": 100,
+    "ignored": {
+      "node_modules": true,
+      ".venv": true,
+      ".git": true,
+      ".playwright-mcp": true
+    },
+    "truncated": false
+  },
+  "gaps": [
+    {
+      "module": "backend",
+      "type": "tests",
+      "description": "No test files or test framework configured"
+    },
+    {
+      "module": "backend",
+      "type": "linting",
+      "description": "No linter/formatter config (ruff, flake8, mypy, black)"
+    },
+    {
+      "module": "frontend",
+      "type": "tests",
+      "description": "No test files or test framework configured"
+    },
+    {
+      "module": "frontend",
+      "type": "tests",
+      "description": "No E2E test framework (Playwright/Cypress)"
+    }
+  ],
+  "next_steps": []
+}

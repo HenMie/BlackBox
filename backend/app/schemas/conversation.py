@@ -35,10 +35,21 @@ class MessageCreate(BaseModel):
     content: str | None = Field(None, min_length=1)
     parent_id: uuid.UUID | None = None
     sticker_id: uuid.UUID | None = None
+    media_asset_ids: list[uuid.UUID] | None = None
 
 
 class MessageEdit(BaseModel):
     content: str = Field(..., min_length=1)
+
+
+class MediaAttachment(BaseModel):
+    id: uuid.UUID
+    media_asset_id: uuid.UUID
+    mime_type: str
+    filename: str
+    display_order: int
+
+    model_config = {"from_attributes": True}
 
 
 class MessageResponse(BaseModel):
@@ -50,6 +61,8 @@ class MessageResponse(BaseModel):
     content: str | None
     is_active: bool
     is_deleted: bool
+    metadata: dict | None = None
+    media: list[MediaAttachment] = []
     created_at: datetime
 
     model_config = {"from_attributes": True}

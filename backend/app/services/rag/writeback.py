@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+import logging
+import uuid
+
+from sqlalchemy import select
+
+from app.db import async_session
+from app.models.conversation import Message
+from app.models.vector import ChatMemoryVector
+from app.services.rag.chunker import chunk_by_turns
+from app.services.rag.embedding import embed_texts
+from app.services.rag.scorer import score_importance
+from app.services.rag.compressor import run_compression
+from app.taskiq_broker import broker
+
+logger = logging.getLogger(__name__)
+
+
+@broker.task
+async def memory_writeback_task(
+    user_id: str,
+    character_id: str,
+    conversation_id: str,
+    message_ids: list[str],
+) -> dict:
+    """Async task: chunk recent messages → embed → store vectors → compress rolling fields.
+
+    Called after a chat response completes with write=true.
+    """
+    uid = uuid.UUID(user_id)
+    cid = uuid.UUID(character_id)
+
+    async with async_session() as db:
+        # Load the specified messages
+        stmt = (
+            select(Message)
+            .where(Message.id.in_([uuid.UUID(mid) for mid in message_ids]))
+            .order_by(Message.created_at)
+        )
+        result = await db.execute(stmt)
+        messages = list(result.scalars().all())
+
+        if not messages:
+            return {"status": "no_messages"}
+
+        # Chunk the messages
+        chunks = chunk_by_turns(messages)
+        if not chunks:
+            return {"status": "no_chunks"}
+
+        # Embed all chunk texts
+        texts = [c.text for c in chunks]
+        try:
+            vectors = await embed_texts(db, uid, cid, texts)
+        except Exception as e:
+            logger.error("Embedding failed in writeback: %s", e)
+            return {"status": "embedding_error", "error": str(e)}
+
+        # Store vectors in chat_memory_vectors
+        stored = 0
+        for chunk, vector in zip(chunks, vectors):
+            importance = score_importance(chunk.text)
+            record = ChatMemoryVector(
+                user_id=uid,
+                character_id=cid,
+                content=chunk.text,
+                embedding=vector,
+                source_type="chat",
+                importance=importance,
+                chunk_metadata=chunk.metadata_json(),
+            )
+            db.add(record)
+            stored += 1
+
+        await db.commit()
+
+        # Run rolling compression on memory tables
+        try:
+            compression_result = await run_compression(db, uid, cid)
+        except Exception as e:
+            logger.warning("Compression failed (non-fatal): %s", e)
+            compression_result = {"error": str(e)}
+
+        return {
+            "status": "ok",
+            "chunks_stored": stored,
+            "compression": compression_result,
+        }

@@ -1,18 +1,24 @@
 "use client";
 
+import { FileIcon, Download } from "lucide-react";
+import { getMediaUrl } from "@/hooks/use-media";
+import type { MediaAttachment, ImageJobState } from "@/stores/chat-store";
+import { ImageGenPlaceholder } from "./image-gen-placeholder";
+
 interface ContentBlockProps {
   content: string;
+  media?: MediaAttachment[];
+  imageJobs?: Record<string, ImageJobState>;
 }
 
-/**
- * 内容块渲染工厂 — 将消息文本渲染为段落。
- * 识别代码块 (```...```) 并使用 <pre> 渲染。
- */
-export function ContentBlock({ content }: ContentBlockProps) {
+export function ContentBlock({ content, media, imageJobs }: ContentBlockProps) {
   const blocks = parseBlocks(content);
+  const images = media?.filter((m) => m.mime_type.startsWith("image/")) ?? [];
+  const files = media?.filter((m) => !m.mime_type.startsWith("image/")) ?? [];
 
   return (
     <div className="space-y-2">
+      {/* Text content + image placeholders */}
       {blocks.map((block, i) =>
         block.type === "code" ? (
           <pre
@@ -24,11 +30,70 @@ export function ContentBlock({ content }: ContentBlockProps) {
             )}
             <code>{block.text}</code>
           </pre>
+        ) : block.type === "image_placeholder" ? (
+          <ImageGenPlaceholder
+            key={i}
+            jobId={block.jobId!}
+            status={imageJobs?.[block.jobId!]?.status ?? "pending"}
+            url={imageJobs?.[block.jobId!]?.url}
+            width={imageJobs?.[block.jobId!]?.width}
+            height={imageJobs?.[block.jobId!]?.height}
+            error={imageJobs?.[block.jobId!]?.error}
+          />
         ) : (
           <p key={i} className="whitespace-pre-wrap break-words leading-relaxed">
             {block.text}
           </p>
         ),
+      )}
+
+      {/* Image grid */}
+      {images.length > 0 && (
+        <div
+          className={
+            images.length === 1
+              ? "grid grid-cols-1"
+              : images.length === 2
+                ? "grid grid-cols-2 gap-1"
+                : "grid grid-cols-3 gap-1"
+          }
+        >
+          {images.map((img) => (
+            <a
+              key={img.id}
+              href={getMediaUrl(img.media_asset_id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block overflow-hidden rounded-md"
+            >
+              <img
+                src={getMediaUrl(img.media_asset_id)}
+                alt={img.filename}
+                className="h-auto w-full object-cover transition-transform hover:scale-105"
+                loading="lazy"
+              />
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* File cards */}
+      {files.length > 0 && (
+        <div className="space-y-1">
+          {files.map((file) => (
+            <a
+              key={file.id}
+              href={getMediaUrl(file.media_asset_id)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+            >
+              <FileIcon className="size-4 shrink-0 text-muted-foreground" />
+              <span className="flex-1 truncate">{file.filename}</span>
+              <Download className="size-4 shrink-0 text-muted-foreground" />
+            </a>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -37,22 +102,25 @@ export function ContentBlock({ content }: ContentBlockProps) {
 // ---- 解析 ----
 
 interface Block {
-  type: "text" | "code";
+  type: "text" | "code" | "image_placeholder";
   text: string;
   lang?: string;
+  jobId?: string;
 }
 
+const IMAGE_PLACEHOLDER_RE = /\[generating_image:([a-f0-9-]+)\]/g;
+
 function parseBlocks(content: string): Block[] {
+  if (!content) return [];
   const blocks: Block[] = [];
   const codeRegex = /```(\w*)\n([\s\S]*?)```/g;
   let lastIndex = 0;
   let match;
 
   while ((match = codeRegex.exec(content)) !== null) {
-    // 代码块之前的文本
     if (match.index > lastIndex) {
       const text = content.slice(lastIndex, match.index).trim();
-      if (text) blocks.push({ type: "text", text });
+      if (text) pushTextOrImageBlocks(blocks, text);
     }
     blocks.push({
       type: "code",
@@ -62,15 +130,39 @@ function parseBlocks(content: string): Block[] {
     lastIndex = codeRegex.lastIndex;
   }
 
-  // 剩余文本
   if (lastIndex < content.length) {
     const text = content.slice(lastIndex).trim();
-    if (text) blocks.push({ type: "text", text });
+    if (text) pushTextOrImageBlocks(blocks, text);
   }
 
   if (blocks.length === 0 && content.trim()) {
-    blocks.push({ type: "text", text: content });
+    pushTextOrImageBlocks(blocks, content);
   }
 
   return blocks;
+}
+
+/** Split text into text and image_placeholder blocks. */
+function pushTextOrImageBlocks(blocks: Block[], text: string) {
+  let lastIdx = 0;
+  let m;
+  IMAGE_PLACEHOLDER_RE.lastIndex = 0;
+
+  while ((m = IMAGE_PLACEHOLDER_RE.exec(text)) !== null) {
+    if (m.index > lastIdx) {
+      const before = text.slice(lastIdx, m.index).trim();
+      if (before) blocks.push({ type: "text", text: before });
+    }
+    blocks.push({ type: "image_placeholder", text: m[0], jobId: m[1] });
+    lastIdx = IMAGE_PLACEHOLDER_RE.lastIndex;
+  }
+
+  if (lastIdx < text.length) {
+    const after = text.slice(lastIdx).trim();
+    if (after) blocks.push({ type: "text", text: after });
+  }
+
+  if (lastIdx === 0) {
+    blocks.push({ type: "text", text });
+  }
 }

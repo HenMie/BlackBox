@@ -5,8 +5,11 @@ from typing import AsyncIterator
 
 import httpx
 
+import base64
+
 from app.services.llm.base import (
     EmbeddingResponse,
+    ImageResponse,
     LLMAdapter,
     LLMMessage,
     LLMResponse,
@@ -143,3 +146,70 @@ class GeminiAdapter(LLMAdapter):
             completion_tokens=raw_usage.get("candidatesTokenCount", 0),
             total_tokens=raw_usage.get("totalTokenCount", 0),
         )
+
+    async def generate_image(
+        self,
+        prompt: str,
+        *,
+        negative_prompt: str = "",
+        width: int = 1024,
+        height: int = 1024,
+        **kwargs,
+    ) -> ImageResponse:
+        """Generate an image using Gemini's native image generation (Nano Banana).
+
+        Uses the Imagen model via Gemini API with natural language prompts.
+        """
+        image_model = kwargs.get("image_model", "imagen-3.0-generate-002")
+        url = f"{self.base_url}/{image_model}:predict?key={self.api_key}"
+
+        payload = {
+            "instances": [{"prompt": prompt}],
+            "parameters": {
+                "sampleCount": 1,
+                "aspectRatio": _aspect_ratio(width, height),
+            },
+        }
+        if negative_prompt:
+            payload["parameters"]["negativePrompt"] = negative_prompt
+
+        async with httpx.AsyncClient(timeout=180) as client:
+            resp = await client.post(url, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+
+        predictions = data.get("predictions", [])
+        if not predictions:
+            raise ValueError("Gemini image generation returned no predictions")
+
+        image_b64 = predictions[0].get("bytesBase64Encoded", "")
+        mime_type = predictions[0].get("mimeType", "image/png")
+        image_bytes = base64.b64decode(image_b64)
+
+        return ImageResponse(
+            image_data=image_bytes,
+            content_type=mime_type,
+            usage=UsageInfo(
+                provider=self.provider,
+                model=image_model,
+                task_type="image_generation",
+            ),
+        )
+
+
+def _aspect_ratio(width: int, height: int) -> str:
+    """Map width/height to the closest supported Imagen aspect ratio."""
+    ratio = width / height
+    if ratio >= 1.7:
+        return "16:9"
+    if ratio >= 1.4:
+        return "3:2"
+    if ratio >= 1.2:
+        return "4:3"
+    if ratio >= 0.9:
+        return "1:1"
+    if ratio >= 0.7:
+        return "3:4"
+    if ratio >= 0.55:
+        return "2:3"
+    return "9:16"

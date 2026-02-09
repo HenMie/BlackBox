@@ -73,24 +73,24 @@
 
 ## 8. RAG 记忆管线 (rag-pipeline)
 
-- [ ] 8.1 实现 Embedding 服务: 调用配置的 embedding provider, 返回向量
-- [ ] 8.2 实现文本分块器 (chunker): 按对话轮次分块, 含元数据 (date, time, topic, speakers)
-- [ ] 8.3 实现 pgvector 检索器 (retriever): cosine similarity + user_id/character_id 过滤 + 动态 top-K
-- [ ] 8.4 实现语义触发器 (trigger): 关键词匹配 → 加载表3/5/6, 常驻加载表1/2, 预算内加载表4
-- [ ] 8.5 实现异步记忆回写 TaskIQ 任务: 分块 → embedding → 存储向量 → 更新结构化表
-- [ ] 8.6 实现重要性评分器 (scorer): 情感强度 + 新颖度 + 用户参与度 → 0.0-1.0 分数
-- [ ] 8.7 实现滚动压缩器 (compressor): recent_life_track ≤500字, recent_dynamics ≤300字
-- [ ] 8.8 集成记忆开关检查: recall=false 跳过检索, write=false 跳过回写
+- [x] 8.1 实现 Embedding 服务: 调用配置的 embedding provider, 返回向量
+- [x] 8.2 实现文本分块器 (chunker): 按对话轮次分块, 含元数据 (date, time, topic, speakers)
+- [x] 8.3 实现 pgvector 检索器 (retriever): cosine similarity + user_id/character_id 过滤 + 动态 top-K
+- [x] 8.4 实现语义触发器 (trigger): 关键词匹配 → 加载表3/5/6, 常驻加载表1/2, 预算内加载表4
+- [x] 8.5 实现异步记忆回写 TaskIQ 任务: 分块 → embedding → 存储向量 → 更新结构化表
+- [x] 8.6 实现重要性评分器 (scorer): 情感强度 + 新颖度 + 用户参与度 → 0.0-1.0 分数
+- [x] 8.7 实现滚动压缩器 (compressor): recent_life_track ≤500字, recent_dynamics ≤300字
+- [x] 8.8 集成记忆开关检查: recall=false 跳过检索, write=false 跳过回写
 
 ## 9. Prompt 模板引擎 (prompt-engine)
 
-- [ ] 9.1 实现模板 CRUD API: 创建/读取/更新/删除模板, 按 scope 过滤
-- [ ] 9.2 实现块 CRUD + 排序 API: 添加/编辑/删除块, POST reorder
-- [ ] 9.3 实现变量解析器: {{system.*}}, {{api.*}}, {{memory.*}}, {{rag.*}}, {{chat.*}}, {{user.*}}, {{custom.*}}
-- [ ] 9.4 实现 Prompt 组装器: 按 order_no 拼接启用的块, 注入变量值
-- [ ] 9.5 实现 Token 预算裁剪: 超出时从低优先级块开始丢弃
-- [ ] 9.6 实现预览 API: POST /api/v1/prompts/render-preview
-- [ ] 9.7 前端: PromptCanvas (@dnd-kit 拖拽画布), PromptBlock, VariableInjector, PromptPreview
+- [x] 9.1 实现模板 CRUD API: 创建/读取/更新/删除模板, 按 scope 过滤
+- [x] 9.2 实现块 CRUD + 排序 API: 添加/编辑/删除块, POST reorder
+- [x] 9.3 实现变量解析器: {{system.*}}, {{api.*}}, {{memory.*}}, {{rag.*}}, {{chat.*}}, {{user.*}}, {{custom.*}}
+- [x] 9.4 实现 Prompt 组装器: 按 order_no 拼接启用的块, 注入变量值
+- [x] 9.5 实现 Token 预算裁剪: 超出时从低优先级块开始丢弃
+- [x] 9.6 实现预览 API: POST /api/v1/prompts/render-preview
+- [x] 9.7 前端: PromptCanvas (@dnd-kit 拖拽画布), PromptBlock, VariableInjector, PromptPreview
 
 ## 10. 媒体存储 + 文件上传 (media-storage)
 
@@ -102,11 +102,11 @@
 
 ## 11. 混合消息 (mixed-messages)
 
-- [ ] 11.1 前端: ChatInput (TipTap 编辑器 + Markdown 快捷键)
-- [ ] 11.2 前端: AttachmentPreview 区域 (图片/表情/文件预览 + 删除按钮)
-- [ ] 11.3 前端: 发送逻辑 (提取 TipTap 纯文本 + 收集附件列表 → 组装 payload)
-- [ ] 11.4 后端: 消息创建支持 attachments 数组, 写入 message_media 关联表
-- [ ] 11.5 前端: 消息气泡渲染混合内容 (文字 + 图片网格 + 表情 + 文件卡片)
+- [x] 11.1 前端: ChatInput (TipTap 编辑器 + Markdown 快捷键)
+- [x] 11.2 前端: AttachmentPreview 区域 (图片/表情/文件预览 + 删除按钮)
+- [x] 11.3 前端: 发送逻辑 (提取 TipTap 纯文本 + 收集附件列表 → 组装 payload)
+- [x] 11.4 后端: 消息创建支持 attachments 数组, 写入 message_media 关联表
+- [x] 11.5 前端: 消息气泡渲染混合内容 (文字 + 图片网格 + 表情 + 文件卡片)
 
 ## 12. 表情包系统 (sticker-system)
 
@@ -117,14 +117,14 @@
 
 ## 13. 生图功能 (image-generation)
 
-- [ ] 13.1 实现 TagParser: 检测 `image###(...)###` 标签, 区分 NovelAI 结构化标签 vs Nano Banana 自然语言
-- [ ] 13.2 实现标签模式管线: 解析 → 替换为 [generating_image:job_id] → 创建 async_job
-- [ ] 13.3 实现 NovelAI 生图: 调用 Image API (https://image.novelai.net/ai/generate-image) → 构建 v4_prompt/v4_negative_prompt → 接收 ZIP → 解压 PNG → 存储图片
-- [ ] 13.4 实现 Nano Banana 生图: 调用 Gemini image API → 存储图片
-- [ ] 13.5 实现外置模式: LLM 生成 prompt → 异步生图 → 独立返回
-- [ ] 13.6 实现 job 状态机: pending → running → completed|failed, max 3 retries
-- [ ] 13.7 实现 SSE image_job 事件通知: 完成时推送 {job_id, status, url}
-- [ ] 13.8 前端: ImageGenPlaceholder (加载占位 → 替换为真实图片)
+- [x] 13.1 实现 TagParser: 检测 `image###(...)###` 标签, 区分 NovelAI 结构化标签 vs Nano Banana 自然语言
+- [x] 13.2 实现标签模式管线: 解析 → 替换为 [generating_image:job_id] → 创建 async_job
+- [x] 13.3 实现 NovelAI 生图: 调用 Image API (https://image.novelai.net/ai/generate-image) → 构建 v4_prompt/v4_negative_prompt → 接收 ZIP → 解压 PNG → 存储图片
+- [x] 13.4 实现 Nano Banana 生图: 调用 Gemini image API → 存储图片
+- [x] 13.5 实现外置模式: LLM 生成 prompt → 异步生图 → 独立返回
+- [x] 13.6 实现 job 状态机: pending → running → completed|failed, max 3 retries
+- [x] 13.7 实现 SSE image_job 事件通知: 完成时推送 {job_id, status, url}
+- [x] 13.8 前端: ImageGenPlaceholder (加载占位 → 替换为真实图片)
 
 ## 14. AI 日记 (ai-diary)
 

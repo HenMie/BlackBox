@@ -7,13 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
-import type { Message } from "@/stores/chat-store";
+import type { Message, ImageJobState } from "@/stores/chat-store";
 
 interface MessageItemProps {
   message: Message;
   isStreaming?: boolean;
   streamingContent?: string;
   conversationId: string;
+  imageJobs?: Record<string, ImageJobState>;
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, content: string) => void;
   onDelete?: (messageId: string) => void;
@@ -24,6 +25,7 @@ export function MessageItem({
   isStreaming,
   streamingContent,
   conversationId,
+  imageJobs,
   onRegenerate,
   onEdit,
   onDelete,
@@ -123,7 +125,7 @@ export function MessageItem({
               <span className="h-2 w-2 animate-pulse rounded-full bg-current [animation-delay:0.4s]" />
             </div>
           ) : (
-            <ContentBlock content={displayContent || ""} />
+            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} />
           )}
         </div>
 

@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
+from datetime import datetime, timezone
 from typing import AsyncIterator
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message, MessageMedia
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
@@ -15,7 +18,15 @@ from app.services.prompt import (
     load_active_template_blocks,
     rendered_blocks_to_text,
 )
+from app.services.rag.embedding import embed_text
+from app.services.rag.retriever import format_retrieved_context, retrieve
+from app.services.rag.trigger import load_memory_context
+from app.services.image_gen import execute_image_job, parse_image_tags, process_image_tags
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
+from app.services.token_usage import record_usage
+from app.services.llm.base import UsageInfo
+
+logger = logging.getLogger(__name__)
 
 
 def _sse_event(event: str, data: dict, event_id: str | None = None) -> str:
@@ -123,14 +134,78 @@ async def stream_chat_response(
         adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
         history = await load_conversation_messages(db, conversation.id)
 
+        # Load AI character for memory toggle checks (8.8)
+        char_result = await db.execute(
+            select(AICharacter).where(AICharacter.id == conversation.character_id)
+        )
+        character = char_result.scalar_one_or_none()
+        recall_enabled = character.memory_recall_enabled if character else False
+        write_enabled = character.memory_write_enabled if character else False
+
         # Load and assemble prompt template (9.4)
         blocks = await load_active_template_blocks(
             db, user_id, conversation.character_id, scope="chat",
         )
         system_prompt: str | None = None
         if blocks:
-            rendered = assemble_prompt(blocks)
+            now = datetime.now(timezone.utc)
+            context = {
+                "system": {
+                    "date": now.strftime("%Y-%m-%d"),
+                    "time": now.strftime("%H:%M"),
+                    "timezone": "UTC",
+                },
+                "api": {
+                    "model": adapter.model,
+                    "provider": adapter.provider,
+                },
+            }
+            rendered = assemble_prompt(blocks, context=context)
             system_prompt = rendered_blocks_to_text(rendered)
+
+        # RAG memory retrieval (8.3 + 8.4) — only if recall is enabled
+        memory_sections: list[str] = []
+        if recall_enabled and character:
+            user_text = parent_message.content or ""
+
+            # Load structured memory context via semantic trigger (8.4)
+            try:
+                mem_ctx = await load_memory_context(
+                    db, user_id, conversation.character_id, user_text,
+                )
+                structured_text = mem_ctx.to_prompt_text()
+                if structured_text:
+                    memory_sections.append(structured_text)
+
+                event_seq += 1
+                yield _sse_event("memory_trigger", {
+                    "message_id": str(assistant_msg.id),
+                    "tables_loaded": bool(structured_text),
+                }, event_id=str(event_seq))
+            except Exception as e:
+                logger.warning("Memory trigger failed (non-fatal): %s", e)
+
+            # Vector retrieval via pgvector (8.3)
+            try:
+                query_vector = await embed_text(
+                    db, user_id, conversation.character_id, user_text,
+                )
+                retrieved = await retrieve(
+                    db, user_id, conversation.character_id, query_vector, top_k=5,
+                )
+                rag_text = format_retrieved_context(retrieved)
+                if rag_text:
+                    memory_sections.append(f"[Related Memories]\n{rag_text}")
+            except Exception as e:
+                logger.warning("RAG retrieval failed (non-fatal): %s", e)
+
+        # Inject memory context into system prompt
+        if memory_sections:
+            memory_block = "\n\n".join(memory_sections)
+            if system_prompt:
+                system_prompt = f"{system_prompt}\n\n--- Memory Context ---\n{memory_block}"
+            else:
+                system_prompt = f"--- Memory Context ---\n{memory_block}"
 
         llm_messages = build_llm_messages(history, system_prompt=system_prompt)
 
@@ -161,7 +236,84 @@ async def stream_chat_response(
                 "sticker_ids": [str(s.id) for s in matched_stickers],
             }
 
+        # Process image###(...)### tags in AI output (13.1-13.2)
+        image_jobs = []
+        if parse_image_tags(assistant_msg.content or ""):
+            modified_text, image_jobs = await process_image_tags(
+                db, user_id, assistant_msg.id, conversation.id,
+                assistant_msg.content or "",
+            )
+            assistant_msg.content = modified_text
+
         await db.commit()
+
+        # Execute image generation jobs and send SSE events (13.6-13.7)
+        for job in image_jobs:
+            event_seq += 1
+            yield _sse_event("image_job", {
+                "job_id": str(job.id),
+                "message_id": str(assistant_msg.id),
+                "status": "running",
+            }, event_id=str(event_seq))
+
+            try:
+                completed_job = await execute_image_job(db, job)
+                event_seq += 1
+                yield _sse_event("image_job", {
+                    "job_id": str(completed_job.id),
+                    "message_id": str(assistant_msg.id),
+                    "status": completed_job.status,
+                    **(completed_job.result or {}),
+                }, event_id=str(event_seq))
+
+                # On success, remove placeholder from message content
+                if completed_job.status == "completed":
+                    placeholder = f"[generating_image:{completed_job.id}]"
+                    assistant_msg.content = (assistant_msg.content or "").replace(placeholder, "").strip()
+                    await db.commit()
+
+            except Exception as e:
+                logger.warning("Image job %s failed (non-fatal): %s", job.id, e)
+                event_seq += 1
+                yield _sse_event("image_job", {
+                    "job_id": str(job.id),
+                    "message_id": str(assistant_msg.id),
+                    "status": "failed",
+                    "error": "Image generation failed",
+                }, event_id=str(event_seq))
+
+        # Enqueue async memory writeback (8.5) — only if write is enabled
+        if write_enabled and assistant_msg.content:
+            try:
+                from app.services.rag.writeback import memory_writeback_task
+                message_ids = [str(parent_message.id), str(assistant_msg.id)]
+                await memory_writeback_task.kiq(
+                    user_id=str(user_id),
+                    character_id=str(conversation.character_id),
+                    conversation_id=str(conversation.id),
+                    message_ids=message_ids,
+                )
+                event_seq += 1
+                yield _sse_event("memory_update", {
+                    "message_id": str(assistant_msg.id),
+                    "status": "enqueued",
+                }, event_id=str(event_seq))
+            except Exception as e:
+                logger.warning("Memory writeback enqueue failed (non-fatal): %s", e)
+
+        # Record token usage to ledger (16.1)
+        content_len = len(assistant_msg.content or "")
+        usage_info = UsageInfo(
+            provider=adapter.provider,
+            model=adapter.model,
+            task_type="main_chat",
+            completion_tokens=content_len // 4,  # rough estimate for streaming
+        )
+        try:
+            await record_usage(db, user_id, usage_info, conversation_id=conversation.id)
+            await db.commit()
+        except Exception as e:
+            logger.warning("Token usage recording failed (non-fatal): %s", e)
 
         event_seq += 1
         yield _sse_event("token_usage", {

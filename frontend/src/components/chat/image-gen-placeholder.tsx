@@ -1,0 +1,72 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, ImageIcon, AlertCircle } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
+
+interface ImageGenPlaceholderProps {
+  jobId: string;
+  status: "pending" | "running" | "completed" | "failed";
+  url?: string;
+  width?: number;
+  height?: number;
+  error?: string;
+}
+
+/**
+ * Image generation placeholder — shows loading state while generating,
+ * then replaces with the actual image when completed.
+ */
+export function ImageGenPlaceholder({
+  jobId,
+  status,
+  url,
+  width,
+  height,
+  error,
+}: ImageGenPlaceholderProps) {
+  const [imageLoaded, setImageLoaded] = useState(false);
+
+  if (status === "completed" && url) {
+    return (
+      <div className="my-2 overflow-hidden rounded-lg">
+        {!imageLoaded && (
+          <div className="flex h-48 items-center justify-center bg-muted/50 rounded-lg">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        <img
+          src={`${API_BASE}${url}`}
+          alt="AI generated image"
+          width={width}
+          height={height}
+          className={cn(
+            "max-w-full rounded-lg transition-opacity",
+            imageLoaded ? "opacity-100" : "opacity-0 h-0",
+          )}
+          onLoad={() => setImageLoaded(true)}
+        />
+      </div>
+    );
+  }
+
+  if (status === "failed") {
+    return (
+      <div className="my-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <AlertCircle className="h-4 w-4 shrink-0" />
+        <span>{error || "Image generation failed"}</span>
+      </div>
+    );
+  }
+
+  // pending / running
+  return (
+    <div className="my-2 flex items-center gap-2 rounded-lg bg-muted/50 px-4 py-3 text-sm text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin" />
+      <ImageIcon className="h-4 w-4" />
+      <span>Generating image...</span>
+    </div>
+  );
+}

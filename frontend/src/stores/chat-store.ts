@@ -15,6 +15,14 @@ export interface Conversation {
   updated_at: string;
 }
 
+export interface MediaAttachment {
+  id: string;
+  media_asset_id: string;
+  mime_type: string;
+  filename: string;
+  display_order: number;
+}
+
 export interface Message {
   id: string;
   conversation_id: string;
@@ -24,7 +32,24 @@ export interface Message {
   content: string | null;
   is_active: boolean;
   is_deleted: boolean;
+  metadata: Record<string, unknown> | null;
+  media: MediaAttachment[];
   created_at: string;
+}
+
+export interface SendMessagePayload {
+  content?: string | null;
+  parent_id?: string | null;
+  sticker_id?: string | null;
+  media_asset_ids?: string[];
+}
+
+export interface ImageJobState {
+  status: "pending" | "running" | "completed" | "failed";
+  url?: string;
+  width?: number;
+  height?: number;
+  error?: string;
 }
 
 interface ChatState {
@@ -36,6 +61,9 @@ interface ChatState {
   messages: Message[];
   streamingMessageId: string | null;
   streamingContent: string;
+
+  // 生图任务状态
+  imageJobs: Record<string, ImageJobState>;
 
   // UI 状态
   loading: boolean;
@@ -49,7 +77,7 @@ interface ChatState {
   createConversation: (characterId: string, title?: string) => Promise<Conversation>;
   selectConversation: (id: string) => Promise<void>;
   loadMessages: (conversationId: string) => Promise<void>;
-  sendMessage: (content: string, parentId?: string | null) => Promise<void>;
+  sendMessage: (payload: SendMessagePayload) => Promise<void>;
   regenerateMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
@@ -64,6 +92,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
   streamingMessageId: null,
   streamingContent: "",
+  imageJobs: {},
   loading: false,
   sending: false,
   error: null,
@@ -93,7 +122,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectConversation: async (id) => {
     get().stopStreaming();
-    set({ currentConversationId: id, messages: [], streamingMessageId: null, streamingContent: "" });
+    set({ currentConversationId: id, messages: [], streamingMessageId: null, streamingContent: "", imageJobs: {} });
     await get().loadMessages(id);
   },
 
@@ -109,7 +138,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  sendMessage: async (content, parentId) => {
+  sendMessage: async (payload) => {
     const convId = get().currentConversationId;
     if (!convId) return;
 
@@ -117,12 +146,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const optimisticUserMsg: Message = {
       id: `temp-${Date.now()}`,
       conversation_id: convId,
-      parent_id: parentId ?? null,
+      parent_id: payload.parent_id ?? null,
       regen_group_id: null,
       role: "user",
-      content,
+      content: payload.content ?? null,
       is_active: true,
       is_deleted: false,
+      metadata: null,
+      media: [],
       created_at: new Date().toISOString(),
     };
     set((s) => ({
@@ -132,10 +163,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingContent: "",
     }));
 
-    const body: Record<string, unknown> = { content };
-    if (parentId !== undefined && parentId !== null) {
-      body.parent_id = parentId;
-    }
+    const body: Record<string, unknown> = {};
+    if (payload.content) body.content = payload.content;
+    if (payload.parent_id) body.parent_id = payload.parent_id;
+    if (payload.sticker_id) body.sticker_id = payload.sticker_id;
+    if (payload.media_asset_ids?.length) body.media_asset_ids = payload.media_asset_ids;
 
     const controller = await connectSSE(
       `/v1/conversations/${convId}/messages`,
@@ -267,6 +299,23 @@ function handleSSEEvent(
       set({ error: event.data.error as string });
       break;
     }
+    case "image_job": {
+      const jobId = event.data.job_id as string;
+      const status = event.data.status as ImageJobState["status"];
+      set((s) => ({
+        imageJobs: {
+          ...s.imageJobs,
+          [jobId]: {
+            status,
+            url: (event.data.url as string) || s.imageJobs[jobId]?.url,
+            width: (event.data.width as number) || s.imageJobs[jobId]?.width,
+            height: (event.data.height as number) || s.imageJobs[jobId]?.height,
+            error: event.data.error as string | undefined,
+          },
+        },
+      }));
+      break;
+    }
     case "done": {
       // 流完成，将流式内容合并为正式消息
       const state = get();
@@ -280,6 +329,8 @@ function handleSSEEvent(
           content: state.streamingContent,
           is_active: true,
           is_deleted: false,
+          metadata: null,
+          media: [],
           created_at: new Date().toISOString(),
         };
         set((s) => ({

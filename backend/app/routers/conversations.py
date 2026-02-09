@@ -8,13 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.conversation import Conversation, Message, MessageMedia
-from app.models.media import Sticker, StickerPack
+from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
 from app.schemas.conversation import (
     BranchSwitch,
     ConversationCreate,
     ConversationResponse,
     ConversationUpdate,
+    MediaAttachment,
     MessageCreate,
     MessageEdit,
     MessageResponse,
@@ -85,6 +86,46 @@ def _streaming_response(generator):
             "X-Accel-Buffering": "no",
         },
     )
+
+
+async def _enrich_messages(db: AsyncSession, messages: list) -> list[MessageResponse]:
+    """Convert Message ORM objects to MessageResponse with media attachments."""
+    if not messages:
+        return []
+    msg_ids = [m.id for m in messages]
+    result = await db.execute(
+        select(MessageMedia, MediaAsset)
+        .join(MediaAsset, MessageMedia.media_asset_id == MediaAsset.id)
+        .where(MessageMedia.message_id.in_(msg_ids))
+        .order_by(MessageMedia.display_order)
+    )
+    media_map: dict[uuid.UUID, list[MediaAttachment]] = {}
+    for mm, asset in result.all():
+        media_map.setdefault(mm.message_id, []).append(
+            MediaAttachment(
+                id=mm.id,
+                media_asset_id=mm.media_asset_id,
+                mime_type=asset.mime_type,
+                filename=asset.filename,
+                display_order=mm.display_order,
+            )
+        )
+    return [
+        MessageResponse(
+            id=m.id,
+            conversation_id=m.conversation_id,
+            parent_id=m.parent_id,
+            regen_group_id=m.regen_group_id,
+            role=m.role,
+            content=m.content,
+            is_active=m.is_active,
+            is_deleted=m.is_deleted,
+            metadata=m.metadata_,
+            media=media_map.get(m.id, []),
+            created_at=m.created_at,
+        )
+        for m in messages
+    ]
 
 
 # ==== 7.1 Conversation CRUD ====
@@ -165,7 +206,8 @@ async def list_messages(
         )
         .order_by(Message.created_at)
     )
-    return result.scalars().all()
+    messages = list(result.scalars().all())
+    return await _enrich_messages(db, messages)
 
 
 # ==== 7.2 + 7.3 Send message + SSE streaming ====
@@ -179,12 +221,25 @@ async def send_message(
 ):
     conv = await _get_user_conversation(db, user.id, conversation_id)
 
-    if not body.content and not body.sticker_id:
-        raise HTTPException(status_code=400, detail="Either content or sticker_id is required")
+    if not body.content and not body.sticker_id and not body.media_asset_ids:
+        raise HTTPException(status_code=400, detail="Either content, sticker_id, or media_asset_ids is required")
 
     # Validate parent_id if provided
     if body.parent_id is not None:
         await _validate_parent(db, conv.id, body.parent_id)
+
+    # Validate media_asset_ids belong to the user
+    if body.media_asset_ids:
+        result = await db.execute(
+            select(MediaAsset).where(
+                MediaAsset.id.in_(body.media_asset_ids),
+                MediaAsset.user_id == user.id,
+            )
+        )
+        found = {a.id for a in result.scalars().all()}
+        missing = set(body.media_asset_ids) - found
+        if missing:
+            raise HTTPException(status_code=400, detail=f"Media assets not found: {[str(m) for m in missing]}")
 
     # Resolve sticker metadata if sending a sticker
     sticker_meta: dict | None = None
@@ -219,12 +274,26 @@ async def send_message(
     await db.refresh(user_msg)
 
     # Attach sticker as message media
+    media_order = 0
     if sticker_media_asset_id:
         db.add(MessageMedia(
             message_id=user_msg.id,
             media_asset_id=sticker_media_asset_id,
-            display_order=0,
+            display_order=media_order,
         ))
+        media_order += 1
+
+    # Attach user-uploaded media assets
+    if body.media_asset_ids:
+        for asset_id in body.media_asset_ids:
+            db.add(MessageMedia(
+                message_id=user_msg.id,
+                media_asset_id=asset_id,
+                display_order=media_order,
+            ))
+            media_order += 1
+
+    if media_order > 0:
         await db.commit()
 
     # Deactivate sibling user messages at the same branch point
@@ -279,7 +348,8 @@ async def list_branches(
         query = query.where(Message.parent_id.is_(None))
     query = query.order_by(Message.created_at)
     result = await db.execute(query)
-    return result.scalars().all()
+    messages = list(result.scalars().all())
+    return await _enrich_messages(db, messages)
 
 
 # ==== 7.5 Regenerate ====

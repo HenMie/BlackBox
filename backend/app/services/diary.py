@@ -1,0 +1,297 @@
+"""AI diary generation service.
+
+Handles scheduled diary generation, LLM content creation,
+and vectorization into chat_memory_vectors.
+"""
+from __future__ import annotations
+
+import logging
+import uuid
+import zoneinfo
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import select, func as sa_func
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import async_session
+from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation, Message
+from app.models.social import AIDiaryEntry
+from app.models.user import User
+from app.models.vector import ChatMemoryVector
+from app.services.llm.base import LLMMessage
+from app.services.llm.gateway import ModelPolicy
+from app.services.prompt import (
+    assemble_prompt,
+    load_active_template_blocks,
+    rendered_blocks_to_text,
+)
+from app.services.rag.embedding import embed_texts
+from app.services.rag.scorer import score_importance
+from app.services.rag.trigger import load_memory_context
+from app.taskiq_broker import broker
+
+logger = logging.getLogger(__name__)
+
+# Default prompt when no diary-scope template exists
+_DEFAULT_DIARY_PROMPT = (
+    "你是一位AI角色，正在为你的用户写一篇私人日记。"
+    "根据以下记忆上下文，用第一人称视角写一篇关于昨天的日记。"
+    "日记应该自然、温暖、包含情感细节，长度在200-500字之间。"
+    "不要使用标题或格式标记，直接写日记内容。"
+)
+
+
+async def _has_interactions(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    target_date: date,
+) -> bool:
+    """Check if the user had any conversations with the character on target_date."""
+    day_start = datetime(target_date.year, target_date.month, target_date.day, tzinfo=timezone.utc)
+    day_end = day_start + timedelta(days=1)
+    result = await db.execute(
+        select(sa_func.count(Message.id)).where(
+            Message.conversation_id.in_(
+                select(Conversation.id).where(
+                    Conversation.user_id == user_id,
+                    Conversation.character_id == character_id,
+                )
+            ),
+            Message.created_at >= day_start,
+            Message.created_at < day_end,
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+    count = result.scalar() or 0
+    return count > 0
+
+
+async def _diary_exists(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    entry_date: date,
+) -> bool:
+    """Check if a diary entry already exists for this date."""
+    result = await db.execute(
+        select(AIDiaryEntry.id).where(
+            AIDiaryEntry.user_id == user_id,
+            AIDiaryEntry.character_id == character_id,
+            AIDiaryEntry.entry_date == entry_date,
+        )
+    )
+    return result.scalar_one_or_none() is not None
+
+
+async def generate_diary_content(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    target_date: date,
+) -> str:
+    """Generate diary content using LLM with memory context and diary-scope template."""
+    # Load memory context
+    memory_ctx = await load_memory_context(
+        db, user_id, character_id,
+        user_message=f"写一篇{target_date}的日记",
+        token_budget=3000,
+    )
+    memory_text = memory_ctx.to_prompt_text()
+
+    # Load diary-scope template blocks
+    blocks = await load_active_template_blocks(db, user_id, character_id, scope="diary")
+
+    if blocks:
+        context = {
+            "system": {"date": str(target_date)},
+            "memory": {"context": memory_text},
+        }
+        rendered = assemble_prompt(blocks, context, max_tokens=2000)
+        system_prompt = rendered_blocks_to_text(rendered)
+    else:
+        system_prompt = _DEFAULT_DIARY_PROMPT
+
+    user_prompt = f"日期：{target_date}\n\n记忆上下文：\n{memory_text}" if memory_text else f"日期：{target_date}\n\n（今天没有特别的记忆记录，写一篇平淡但温馨的日记）"
+
+    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
+    resp = await adapter.generate(
+        [
+            LLMMessage(role="system", content=system_prompt),
+            LLMMessage(role="user", content=user_prompt),
+        ],
+        temperature=0.8,
+        max_tokens=2048,
+    )
+    return resp.content
+
+
+async def vectorize_diary(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    content: str,
+    entry_date: date,
+) -> int:
+    """Chunk, embed, and store diary content as vectors with source_type='diary'."""
+    # Split into chunks of ~500 chars for embedding
+    chunks: list[str] = []
+    max_chunk = 500
+    if len(content) <= max_chunk:
+        chunks = [content]
+    else:
+        sentences = content.replace("。", "。\n").replace("！", "！\n").replace("？", "？\n").split("\n")
+        current = ""
+        for s in sentences:
+            s = s.strip()
+            if not s:
+                continue
+            if len(current) + len(s) > max_chunk and current:
+                chunks.append(current)
+                current = s
+            else:
+                current += s
+        if current:
+            chunks.append(current)
+
+    if not chunks:
+        return 0
+
+    vectors = await embed_texts(db, user_id, character_id, chunks)
+
+    stored = 0
+    for chunk_text, vector in zip(chunks, vectors):
+        importance = max(score_importance(chunk_text), 0.6)  # diary entries have higher base importance
+        record = ChatMemoryVector(
+            user_id=user_id,
+            character_id=character_id,
+            content=f"[diary:{entry_date}] {chunk_text}",
+            embedding=vector,
+            source_type="diary",
+            importance=importance,
+        )
+        db.add(record)
+        stored += 1
+
+    await db.commit()
+    return stored
+
+
+async def generate_diary_for_user_character(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    target_date: date,
+) -> dict:
+    """Full diary generation pipeline for a single user-character pair.
+
+    1. Check for previous-day interactions
+    2. Skip if diary already exists
+    3. Generate content via LLM
+    4. Store diary entry
+    5. Vectorize into memory
+    """
+    if await _diary_exists(db, user_id, character_id, target_date):
+        return {"status": "skipped", "reason": "already_exists"}
+
+    if not await _has_interactions(db, user_id, character_id, target_date):
+        return {"status": "skipped", "reason": "no_interactions"}
+
+    content = await generate_diary_content(db, user_id, character_id, target_date)
+
+    entry = AIDiaryEntry(
+        user_id=user_id,
+        character_id=character_id,
+        entry_date=target_date,
+        content=content,
+        scope="diary",
+    )
+    db.add(entry)
+    await db.commit()
+
+    chunks_stored = await vectorize_diary(db, user_id, character_id, content, target_date)
+
+    return {"status": "ok", "diary_id": str(entry.id), "chunks_stored": chunks_stored}
+
+
+@broker.task
+async def diary_generation_task(user_id: str, character_id: str, target_date: str) -> dict:
+    """TaskIQ task: generate diary for a specific user-character on a target date.
+
+    Args:
+        user_id: UUID string
+        character_id: UUID string
+        target_date: ISO date string (YYYY-MM-DD)
+    """
+    uid = uuid.UUID(user_id)
+    cid = uuid.UUID(character_id)
+    d = date.fromisoformat(target_date)
+
+    async with async_session() as db:
+        try:
+            result = await generate_diary_for_user_character(db, uid, cid, d)
+            logger.info("Diary generation result for user=%s char=%s date=%s: %s", user_id, character_id, target_date, result)
+            return result
+        except Exception as e:
+            logger.error("Diary generation failed for user=%s char=%s date=%s: %s", user_id, character_id, target_date, e)
+            return {"status": "error", "error": str(e)}
+
+
+@broker.task
+async def diary_cron_task() -> dict:
+    """TaskIQ scheduled task: run at 02:00 to generate diaries for all active users.
+
+    For each user, uses their configured timezone to determine if it's 02:00 local time.
+    Generates diary for all their characters for the previous day.
+    """
+    import zoneinfo
+
+    results = []
+    async with async_session() as db:
+        # Find all active users
+        stmt = select(User).where(User.status == "active")
+        user_result = await db.execute(stmt)
+        users = list(user_result.scalars().all())
+
+        now_utc = datetime.now(timezone.utc)
+
+        for user in users:
+            try:
+                tz = zoneinfo.ZoneInfo(user.timezone or "UTC")
+            except (KeyError, ValueError):
+                tz = zoneinfo.ZoneInfo("UTC")
+
+            user_now = now_utc.astimezone(tz)
+            # Only process if it's within the 02:00 hour window in user's timezone
+            if user_now.hour != 2:
+                continue
+
+            yesterday = (user_now - timedelta(days=1)).date()
+
+            # Get all characters for this user
+            char_result = await db.execute(
+                select(AICharacter).where(AICharacter.user_id == user.id)
+            )
+            characters = list(char_result.scalars().all())
+
+            for char in characters:
+                try:
+                    result = await generate_diary_for_user_character(db, user.id, char.id, yesterday)
+                    results.append({
+                        "user_id": str(user.id),
+                        "character_id": str(char.id),
+                        "date": str(yesterday),
+                        **result,
+                    })
+                except Exception as e:
+                    logger.error("Diary cron failed for user=%s char=%s: %s", user.id, char.id, e)
+                    results.append({
+                        "user_id": str(user.id),
+                        "character_id": str(char.id),
+                        "date": str(yesterday),
+                        "status": "error",
+                        "error": str(e),
+                    })
+
+    return {"total": len(results), "results": results}
