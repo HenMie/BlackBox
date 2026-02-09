@@ -7,11 +7,36 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
+from app.models.prompt import PromptTemplate
 from app.models.user import User
 from app.schemas.character import CharacterCreate, CharacterResponse, CharacterUpdate
 from app.schemas.memory import MemoryToggleUpdate
 
 router = APIRouter(prefix="/api/v1/characters", tags=["characters"])
+
+_TEMPLATE_SCOPE_MAP = {
+    "prompt_template_id": "chat",
+    "diary_template_id": "diary",
+    "moment_template_id": "moment",
+}
+
+
+async def _validate_template_bindings(
+    db: AsyncSession, user_id: uuid.UUID, data: dict,
+) -> None:
+    """Validate that template IDs exist, belong to user, and match expected scope."""
+    for field, expected_scope in _TEMPLATE_SCOPE_MAP.items():
+        tid = data.get(field)
+        if tid is not None:
+            result = await db.execute(
+                select(PromptTemplate).where(
+                    PromptTemplate.id == tid,
+                    PromptTemplate.user_id == user_id,
+                    PromptTemplate.scope == expected_scope,
+                )
+            )
+            if not result.scalar_one_or_none():
+                raise HTTPException(400, f"Invalid {expected_scope} prompt template")
 
 
 @router.post("", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)
@@ -20,6 +45,9 @@ async def create_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    create_data = body.model_dump()
+    await _validate_template_bindings(db, user.id, create_data)
+
     character = AICharacter(
         user_id=user.id,
         name=body.name,
@@ -27,6 +55,9 @@ async def create_character(
         persona=body.persona,
         embedding_model=body.embedding_model,
         embedding_dim=body.embedding_dim,
+        prompt_template_id=body.prompt_template_id,
+        diary_template_id=body.diary_template_id,
+        moment_template_id=body.moment_template_id,
     )
     db.add(character)
     await db.commit()
@@ -67,6 +98,8 @@ async def update_character(
     character = await _get_user_character(db, user.id, character_id)
 
     update_data = body.model_dump(exclude_unset=True)
+    await _validate_template_bindings(db, user.id, update_data)
+
     for key, value in update_data.items():
         setattr(character, key, value)
 

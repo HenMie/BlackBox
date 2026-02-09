@@ -10,12 +10,18 @@ class CharacterCreate(BaseModel):
     persona: str | None = None
     embedding_model: str | None = None
     embedding_dim: int = 4096
+    prompt_template_id: uuid.UUID | None = None
+    diary_template_id: uuid.UUID | None = None
+    moment_template_id: uuid.UUID | None = None
 
 
 class CharacterUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=100)
     avatar_url: str | None = None
     persona: str | None = None
+    prompt_template_id: uuid.UUID | None = None
+    diary_template_id: uuid.UUID | None = None
+    moment_template_id: uuid.UUID | None = None
 
 
 class CharacterResponse(BaseModel):
@@ -28,6 +34,9 @@ class CharacterResponse(BaseModel):
     embedding_dim: int
     memory_recall_enabled: bool
     memory_write_enabled: bool
+    prompt_template_id: uuid.UUID | None
+    diary_template_id: uuid.UUID | None
+    moment_template_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
 

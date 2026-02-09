@@ -29,6 +29,7 @@ class TemplateResponse(BaseModel):
     name: str
     scope: str
     is_active: bool
+    bound_character_count: int = 0
     created_at: datetime
     updated_at: datetime
 

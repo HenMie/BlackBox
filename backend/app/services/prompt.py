@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 
 
@@ -139,6 +140,14 @@ def trim_to_budget(
 # High-level helpers for chat integration
 # ---------------------------------------------------------------------------
 
+# Mapping from scope to AICharacter FK column name
+_SCOPE_FK_MAP: dict[str, str] = {
+    "chat": "prompt_template_id",
+    "diary": "diary_template_id",
+    "moment": "moment_template_id",
+}
+
+
 async def load_active_template_blocks(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -147,23 +156,22 @@ async def load_active_template_blocks(
 ) -> list[PromptBlock]:
     """Load blocks from the active template for a given character + scope.
 
-    Priority: character-specific > user-global (character_id IS NULL).
+    Priority: character binding FK > user-global (character_id IS NULL, is_active).
     """
-    # Try character-specific first
-    if character_id:
-        result = await db.execute(
-            select(PromptTemplate).where(
-                PromptTemplate.user_id == user_id,
-                PromptTemplate.character_id == character_id,
-                PromptTemplate.scope == scope,
-                PromptTemplate.is_active == True,  # noqa: E712
-            ).limit(1)
+    # 1. Try character binding FK
+    fk_attr = _SCOPE_FK_MAP.get(scope)
+    if character_id and fk_attr:
+        char_result = await db.execute(
+            select(getattr(AICharacter, fk_attr)).where(
+                AICharacter.id == character_id,
+                AICharacter.user_id == user_id,
+            )
         )
-        template = result.scalar_one_or_none()
-        if template:
-            return await _load_blocks(db, template.id)
+        bound_template_id = char_result.scalar_one_or_none()
+        if bound_template_id:
+            return await _load_blocks(db, bound_template_id)
 
-    # Fallback to user-global
+    # 2. Fallback to user-global is_active template
     result = await db.execute(
         select(PromptTemplate).where(
             PromptTemplate.user_id == user_id,

@@ -4,13 +4,15 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, or_, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_current_user
+from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.user import User
+from app.schemas.character import CharacterResponse
 from app.schemas.prompt import (
     BlockCreate,
     BlockReorder,
@@ -115,7 +117,32 @@ async def list_templates(
         stmt = stmt.where(PromptTemplate.character_id == character_id)
     stmt = stmt.order_by(PromptTemplate.created_at)
     result = await db.execute(stmt)
-    return result.scalars().all()
+    templates = result.scalars().all()
+
+    # Compute bound_character_count for each template
+    if templates:
+        bind_stmt = select(
+            AICharacter.prompt_template_id,
+            AICharacter.diary_template_id,
+            AICharacter.moment_template_id,
+        ).where(AICharacter.user_id == user.id)
+        bind_result = await db.execute(bind_stmt)
+        bind_rows = bind_result.all()
+
+        count_map: dict[uuid.UUID, int] = {}
+        for row in bind_rows:
+            for tid in row:
+                if tid is not None:
+                    count_map[tid] = count_map.get(tid, 0) + 1
+
+        response = []
+        for t in templates:
+            data = TemplateResponse.model_validate(t)
+            data.bound_character_count = count_map.get(t.id, 0)
+            response.append(data)
+        return response
+
+    return templates
 
 
 @router.get("/templates/{template_id}", response_model=TemplateWithBlocksResponse)
@@ -126,10 +153,26 @@ async def get_template(
 ):
     tpl = await _get_user_template(db, user.id, template_id)
     blocks = await _load_blocks(db, tpl.id)
-    return TemplateWithBlocksResponse(
-        **{k: getattr(tpl, k) for k in TemplateResponse.model_fields},
+
+    # Count bound characters
+    bind_count_result = await db.execute(
+        select(func.count(AICharacter.id)).where(
+            AICharacter.user_id == user.id,
+            or_(
+                AICharacter.prompt_template_id == tpl.id,
+                AICharacter.diary_template_id == tpl.id,
+                AICharacter.moment_template_id == tpl.id,
+            ),
+        )
+    )
+    bound_count = bind_count_result.scalar() or 0
+
+    resp = TemplateWithBlocksResponse(
+        **{k: getattr(tpl, k) for k in TemplateResponse.model_fields if k != "bound_character_count"},
+        bound_character_count=bound_count,
         blocks=[BlockResponse.model_validate(b) for b in blocks],
     )
+    return resp
 
 
 @router.patch("/templates/{template_id}", response_model=TemplateResponse)
@@ -189,6 +232,34 @@ async def _deactivate_scope(
     result = await db.execute(stmt)
     for t in result.scalars().all():
         t.is_active = False
+
+
+# ---------------------------------------------------------------------------
+# Bound characters query
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/templates/{template_id}/bound-characters",
+    response_model=list[CharacterResponse],
+)
+async def get_bound_characters(
+    template_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return all characters that have this template bound (any scope FK)."""
+    await _get_user_template(db, user.id, template_id)
+    result = await db.execute(
+        select(AICharacter).where(
+            AICharacter.user_id == user.id,
+            or_(
+                AICharacter.prompt_template_id == template_id,
+                AICharacter.diary_template_id == template_id,
+                AICharacter.moment_template_id == template_id,
+            ),
+        )
+    )
+    return result.scalars().all()
 
 
 # ---------------------------------------------------------------------------

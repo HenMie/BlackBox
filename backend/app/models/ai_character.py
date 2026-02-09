@@ -26,6 +26,21 @@ class AICharacter(Base):
     embedding_dim: Mapped[int] = mapped_column(Integer, default=4096)
     memory_recall_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     memory_write_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    prompt_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("prompt_templates.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
+    diary_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("prompt_templates.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
+    moment_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("prompt_templates.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
