@@ -40,33 +40,33 @@
 
 ## 5. 记忆表 CRUD + 冲突机制 (memory-tables, memory-conflict, memory-toggles)
 
-- [ ] 5.1 实现记忆表通用 CRUD API: `GET/PATCH/POST/DELETE /api/v1/memory/:table_name/:record_id`
-- [ ] 5.2 实现 CAS 版本锁: 用户编辑直接写入 version+1, AI 回写 CAS 检查
-- [ ] 5.3 实现 memory_audit_log 自动记录: 所有变更 (含 ai_auto_discarded)
-- [ ] 5.4 实现 memory_visibility_config API: 读取/更新显隐排序配置
-- [ ] 5.5 实现记忆开关 API: PATCH ai_characters 的 memory_recall_enabled / memory_write_enabled
-- [ ] 5.6 前端: MemoryHUD 组件 (常驻显示表1+2), MemoryDrawer (完整 6 表编辑)
+- [x] 5.1 实现记忆表通用 CRUD API: `GET/PATCH/POST/DELETE /api/v1/memory/:table_name/:record_id`
+- [x] 5.2 实现 CAS 版本锁: 用户编辑直接写入 version+1, AI 回写 CAS 检查
+- [x] 5.3 实现 memory_audit_log 自动记录: 所有变更 (含 ai_auto_discarded)
+- [x] 5.4 实现 memory_visibility_config API: 读取/更新显隐排序配置
+- [x] 5.5 实现记忆开关 API: PATCH ai_characters 的 memory_recall_enabled / memory_write_enabled
+- [x] 5.6 前端: MemoryHUD 组件 (常驻显示表1+2), MemoryDrawer (完整 6 表编辑)
 
 ## 6. LLM 网关 (llm-gateway)
 
-- [ ] 6.1 定义 LLMAdapter 抽象基类: generate(), stream(), embed(), vision(), normalizeUsage()
-- [ ] 6.2 实现 OpenAIAdapter (GPT/DeepSeek/兼容格式)
-- [ ] 6.3 实现 GeminiAdapter (Gemini 原生格式 + Nano Banana 生图)
-- [ ] 6.4 实现 ClaudeAdapter (Claude 原生格式)
-- [ ] 6.5 实现 NovelAIAdapter (生图专用: Base URL https://image.novelai.net, POST /ai/generate-image, 默认模型 nai-diffusion-4-5-full, v4_prompt+v4_negative_prompt+characterPrompts 结构, ZIP 响应解压)
-- [ ] 6.6 实现 Gateway 路由工厂: ModelPolicy.resolve(user_id, task_type) → Adapter 实例
-- [ ] 6.7 实现 Provider 凭证 API: 添加/删除/验证 API Key (AES-256-GCM 加密存储)
-- [ ] 6.8 实现模型配置 API: GET/PATCH /api/v1/settings/models/:task_type
+- [x] 6.1 定义 LLMAdapter 抽象基类: generate(), stream(), embed(), vision(), normalizeUsage()
+- [x] 6.2 实现 OpenAIAdapter (GPT/DeepSeek/兼容格式)
+- [x] 6.3 实现 GeminiAdapter (Gemini 原生格式 + Nano Banana 生图)
+- [x] 6.4 实现 ClaudeAdapter (Claude 原生格式)
+- [x] 6.5 实现 NovelAIAdapter (生图专用: Base URL https://image.novelai.net, POST /ai/generate-image, 默认模型 nai-diffusion-4-5-full, v4_prompt+v4_negative_prompt+characterPrompts 结构, ZIP 响应解压)
+- [x] 6.6 实现 Gateway 路由工厂: ModelPolicy.resolve(user_id, task_type) → Adapter 实例
+- [x] 6.7 实现 Provider 凭证 API: 添加/删除/验证 API Key (AES-256-GCM 加密存储)
+- [x] 6.8 实现模型配置 API: GET/PATCH /api/v1/settings/models/:task_type
 - [ ] 6.9 前端: 设置页模型配置 UI (按 task_type 分配 provider+model)
 
 ## 7. 聊天核心 + SSE 流式 (chat-streaming)
 
-- [ ] 7.1 实现对话 CRUD API: 创建/列表/归档会话
-- [ ] 7.2 实现消息发送 + SSE 流式响应: POST /api/v1/conversations/:id/messages → SSE stream
-- [ ] 7.3 实现 SSE 事件协议: message_start, content_chunk, memory_trigger, memory_update, token_usage, error, done
-- [ ] 7.4 实现对话分支: parent_id 树结构, regen_group_id, is_active 切换
-- [ ] 7.5 实现消息重新生成 API: POST /api/v1/messages/:id/regenerate
-- [ ] 7.6 实现消息编辑/删除 API: PATCH/DELETE /api/v1/messages/:id
+- [x] 7.1 实现对话 CRUD API: 创建/列表/归档会话
+- [x] 7.2 实现消息发送 + SSE 流式响应: POST /api/v1/conversations/:id/messages → SSE stream
+- [x] 7.3 实现 SSE 事件协议: message_start, content_chunk, memory_trigger, memory_update, token_usage, error, done
+- [x] 7.4 实现对话分支: parent_id 树结构, regen_group_id, is_active 切换
+- [x] 7.5 实现消息重新生成 API: POST /api/v1/messages/:id/regenerate
+- [x] 7.6 实现消息编辑/删除 API: PATCH/DELETE /api/v1/messages/:id
 - [ ] 7.7 前端: MessageList (TanStack Virtual 虚拟滚动), MessageItem, ContentBlock 渲染工厂
 - [ ] 7.8 前端: SSE 客户端 (EventSource + 重连 + last_event_id), Zustand chatStore
 - [ ] 7.9 前端: BranchNavigator 分支切换 UI
@@ -94,11 +94,11 @@
 
 ## 10. 媒体存储 + 文件上传 (media-storage)
 
-- [ ] 10.1 实现文件上传 API: POST /api/v1/media/upload (multipart/form-data)
-- [ ] 10.2 实现本地存储: `storage/uploads/{user_id}/{year}/{month}/{filename}`, SHA-256 checksum
-- [ ] 10.3 实现文件类型验证: magic bytes 检测, 拒绝不允许的类型
-- [ ] 10.4 实现文件服务 API: GET /api/v1/media/:id → 返回文件 + Content-Type
-- [ ] 10.5 前端: FileUploader 组件 (拖拽上传), ImageLightbox 预览
+- [x] 10.1 实现文件上传 API: POST /api/v1/media/upload (multipart/form-data)
+- [x] 10.2 实现本地存储: `storage/uploads/{user_id}/{year}/{month}/{filename}`, SHA-256 checksum
+- [x] 10.3 实现文件类型验证: magic bytes 检测, 拒绝不允许的类型
+- [x] 10.4 实现文件服务 API: GET /api/v1/media/:id → 返回文件 + Content-Type
+- [x] 10.5 前端: FileUploader 组件 (拖拽上传), ImageLightbox 预览
 
 ## 11. 混合消息 (mixed-messages)
 
