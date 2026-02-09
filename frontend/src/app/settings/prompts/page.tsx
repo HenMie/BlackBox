@@ -1,6 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { isAuthenticated } from "@/lib/auth";
+import { AppLayout } from "@/components/app-layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -41,13 +44,30 @@ const SCOPES = [
 ] as const;
 
 export default function PromptsPage() {
+  const router = useRouter();
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  if (selectedId) {
-    return <TemplateEditor templateId={selectedId} onBack={() => setSelectedId(null)} />;
-  }
+  useEffect(() => {
+    if (!isAuthenticated()) {
+      router.replace("/auth/login");
+    }
+  }, [router]);
 
-  return <TemplateList onSelect={setSelectedId} />;
+  if (!isAuthenticated()) return null;
+
+  return (
+    <AppLayout>
+      <div className="flex h-full flex-col">
+        <div className="flex-1 overflow-y-auto">
+          {selectedId ? (
+            <TemplateEditor templateId={selectedId} onBack={() => setSelectedId(null)} />
+          ) : (
+            <TemplateList onSelect={setSelectedId} />
+          )}
+        </div>
+      </div>
+    </AppLayout>
+  );
 }
 
 // --- Template List ---

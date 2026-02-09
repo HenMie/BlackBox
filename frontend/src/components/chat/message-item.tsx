@@ -5,6 +5,7 @@ import { Pencil, RefreshCw, Trash2, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { MessageSlideIn } from "@/components/motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
 import type { Message, ImageJobState } from "@/stores/chat-store";
@@ -58,6 +59,7 @@ export function MessageItem({
   }
 
   return (
+    <MessageSlideIn fromRight={isUser}>
     <div
       className={cn(
         "group flex gap-3 px-4 py-3",
@@ -79,7 +81,7 @@ export function MessageItem({
       {/* 消息体 */}
       <div
         className={cn(
-          "flex max-w-[75%] flex-col gap-1",
+          "flex flex-col gap-1 max-w-[85%] sm:max-w-[75%]",
           isUser ? "items-end" : "items-start",
         )}
       >
@@ -174,5 +176,6 @@ export function MessageItem({
         )}
       </div>
     </div>
+    </MessageSlideIn>
   );
 }

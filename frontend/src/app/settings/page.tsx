@@ -1,6 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { isAuthenticated } from "@/lib/auth";
+import { AppLayout } from "@/components/app-layout";
+import { PageTransition } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -28,9 +32,25 @@ import { TokenUsageChart } from "@/components/token-usage-chart";
 import { useBackups, type BackupInfo } from "@/hooks/use-backup";
 
 export default function SettingsPage() {
+  const router = useRouter();
+
+  useEffect(() => {
+    if (!isAuthenticated()) {
+      router.replace("/auth/login");
+    }
+  }, [router]);
+
+  if (!isAuthenticated()) return null;
+
   return (
+    <AppLayout>
+    <PageTransition>
+    <div className="flex h-full flex-col">
+      <div className="border-b px-4 py-3 shrink-0">
+        <h1 className="text-lg font-semibold">Settings</h1>
+      </div>
+      <div className="flex-1 overflow-y-auto">
     <div className="mx-auto max-w-2xl space-y-8 p-6">
-      <h1 className="text-2xl font-semibold">Settings</h1>
       <ProviderCredentialsSection />
       <Separator />
       <ModelConfigSection />
@@ -57,6 +77,10 @@ export default function SettingsPage() {
       <Separator />
       <BackupManagementSection />
     </div>
+      </div>
+    </div>
+    </PageTransition>
+    </AppLayout>
   );
 }
 
@@ -134,7 +158,7 @@ function CredentialRow({
 
   return (
     <Card>
-      <CardContent className="flex items-center justify-between py-3 px-4">
+      <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 px-4">
         <div className="flex items-center gap-3">
           <span className="font-medium text-sm">{credential.provider}</span>
           <code className="text-xs text-muted-foreground">{credential.key_hint}</code>
@@ -183,7 +207,7 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex items-end gap-3">
+    <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row sm:items-end gap-3">
       <div className="space-y-1">
         <Label className="text-xs">Provider</Label>
         <Select value={provider} onValueChange={setProvider}>
@@ -308,7 +332,7 @@ function TaskTypeRow({
         )}
       </CardHeader>
       <CardContent className="px-4 pb-3">
-        <div className="flex items-end gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="space-y-1">
             <Label className="text-xs">Provider</Label>
             <Select value={provider} onValueChange={setProvider}>

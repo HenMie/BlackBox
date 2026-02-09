@@ -5,6 +5,7 @@ import { Heart, MessageCircle, Send } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { LikeBounce, CardReveal } from "@/components/motion";
 import { getMediaUrl } from "@/hooks/use-media";
 import type { Moment, MomentInteraction } from "@/hooks/use-moments";
 
@@ -69,6 +70,7 @@ export function MomentCard({
   });
 
   return (
+    <CardReveal>
     <div className="border-b px-4 py-4">
       {/* Header */}
       <div className="mb-2 flex items-center gap-2">
@@ -123,12 +125,14 @@ export function MomentCard({
           onClick={handleLike}
           className="flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-primary"
         >
+          <LikeBounce active={liked}>
           <Heart
             className={cn(
               "size-4",
               liked && "fill-red-500 text-red-500",
             )}
           />
+          </LikeBounce>
           <span>{likeCount > 0 ? likeCount : ""}</span>
         </button>
         <button
@@ -179,5 +183,6 @@ export function MomentCard({
         </div>
       )}
     </div>
+    </CardReveal>
   );
 }

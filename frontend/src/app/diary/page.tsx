@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { isAuthenticated } from "@/lib/auth";
+import { AppLayout } from "@/components/app-layout";
+import { PageTransition } from "@/components/motion";
 import { useCharacters } from "@/hooks/use-characters";
 import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
 import { DiaryCalendar, DiaryEntryView } from "@/components/diary";
@@ -13,8 +15,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Button } from "@/components/ui/button";
-import { ArrowLeft } from "lucide-react";
 
 export default function DiaryPage() {
   const router = useRouter();
@@ -33,14 +33,12 @@ export default function DiaryPage() {
     }
   }, [router]);
 
-  // Auto-select first character
   useEffect(() => {
     if (characters.length > 0 && !selectedCharacterId) {
       setSelectedCharacterId(characters[0].id);
     }
   }, [characters, selectedCharacterId]);
 
-  // Reset selection when character changes
   useEffect(() => {
     if (selectedCharacterId) {
       setSelectedDate(null);
@@ -62,26 +60,22 @@ export default function DiaryPage() {
     [fetchDates]
   );
 
-  if (!isAuthenticated()) {
-    return null;
-  }
+  if (!isAuthenticated()) return null;
 
   return (
-    <div className="min-h-dvh bg-background">
-      <div className="mx-auto max-w-4xl px-4 py-6">
+    <AppLayout>
+      <PageTransition>
+      <div className="flex h-full flex-col">
         {/* Header */}
-        <div className="flex items-center gap-4 mb-6">
-          <Button variant="ghost" size="icon-sm" onClick={() => router.back()}>
-            <ArrowLeft className="size-4" />
-          </Button>
-          <h1 className="text-xl font-semibold">AI 日记</h1>
+        <div className="flex items-center gap-4 border-b px-4 py-3 shrink-0">
+          <h1 className="text-lg font-semibold">Diary</h1>
           {!charsLoading && characters.length > 1 && (
             <Select
               value={selectedCharacterId || undefined}
               onValueChange={setSelectedCharacterId}
             >
               <SelectTrigger className="w-[180px]">
-                <SelectValue placeholder="选择角色" />
+                <SelectValue placeholder="Select character" />
               </SelectTrigger>
               <SelectContent>
                 {characters.map((c) => (
@@ -95,22 +89,27 @@ export default function DiaryPage() {
         </div>
 
         {/* Content */}
-        <div className="flex flex-col md:flex-row gap-6">
-          <div className="w-full md:w-72 shrink-0">
-            <DiaryCalendar
-              diaryDates={dates}
-              selectedDate={selectedDate}
-              onSelectDate={handleSelectDate}
-              onMonthChange={handleMonthChange}
-            />
+        <div className="flex-1 overflow-y-auto">
+          <div className="mx-auto max-w-4xl px-4 py-6">
+            <div className="flex flex-col md:flex-row gap-6">
+              <div className="w-full md:w-72 shrink-0">
+                <DiaryCalendar
+                  diaryDates={dates}
+                  selectedDate={selectedDate}
+                  onSelectDate={handleSelectDate}
+                  onMonthChange={handleMonthChange}
+                />
+              </div>
+              <DiaryEntryView
+                entry={entry}
+                loading={entryLoading}
+                selectedDate={selectedDate}
+              />
+            </div>
           </div>
-          <DiaryEntryView
-            entry={entry}
-            loading={entryLoading}
-            selectedDate={selectedDate}
-          />
         </div>
       </div>
-    </div>
+      </PageTransition>
+    </AppLayout>
   );
 }
