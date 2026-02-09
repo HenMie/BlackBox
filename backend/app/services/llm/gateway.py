@@ -15,14 +15,9 @@ from app.services.llm.novelai_adapter import NovelAIAdapter
 
 _ADAPTER_MAP: dict[str, type[LLMAdapter]] = {
     "openai": OpenAIAdapter,
-    "deepseek": OpenAIAdapter,
     "gemini": GeminiAdapter,
     "claude": ClaudeAdapter,
     "novelai": NovelAIAdapter,
-}
-
-_PROVIDER_BASE_URLS: dict[str, str] = {
-    "deepseek": "https://api.deepseek.com/v1",
 }
 
 # Providers that only support image generation (not text tasks)
@@ -30,6 +25,23 @@ _IMAGE_ONLY_PROVIDERS = {"novelai"}
 
 # Providers that do not support embedding
 _NO_EMBED_PROVIDERS = {"claude", "novelai"}
+
+# Auto-appended path suffixes for custom base URLs
+_PROVIDER_URL_SUFFIXES: dict[str, str] = {
+    "openai": "/v1",
+    "gemini": "/v1beta/models",
+}
+
+
+def _normalize_base_url(provider: str, raw_url: str | None) -> str | None:
+    """Append provider-specific path suffix to a custom base URL if missing."""
+    if not raw_url:
+        return None
+    url = raw_url.rstrip("/")
+    suffix = _PROVIDER_URL_SUFFIXES.get(provider)
+    if suffix and not url.endswith(suffix):
+        url += suffix
+    return url
 
 
 class ModelPolicy:
@@ -85,9 +97,7 @@ class ModelPolicy:
         if not adapter_cls:
             raise ValueError(f"Unsupported provider: {provider}")
 
-        base_url = _PROVIDER_BASE_URLS.get(provider)
         config = profile.config or {}
-        if custom_base_url := config.get("base_url"):
-            base_url = custom_base_url
+        base_url = _normalize_base_url(provider, config.get("base_url"))
 
         return adapter_cls(api_key=api_key, model=model, base_url=base_url)

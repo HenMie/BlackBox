@@ -79,16 +79,6 @@ class LLMAdapter(abc.ABC):
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         ...
 
-    async def vision(
-        self,
-        messages: list[LLMMessage],
-        *,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        **kwargs,
-    ) -> LLMResponse:
-        return await self.generate(messages, temperature=temperature, max_tokens=max_tokens, **kwargs)
-
     async def generate_image(self, prompt: str, **kwargs) -> ImageResponse:
         raise NotImplementedError(f"{self.provider} does not support image generation")
 

@@ -18,7 +18,8 @@
     "invalidJson": "无效的 JSON",
     "saveFailed": "保存失败",
     "createFailed": "创建失败",
-    "validationFailed": "验证失败"
+    "validationFailed": "验证失败",
+    "name": "名称"
   },
   "nav": {
     "chat": "消息",
@@ -65,16 +66,40 @@
   "character": {
     "title": "角色",
     "editCharacter": "编辑角色",
+    "editPage": "编辑角色",
     "newCharacter": "新建角色",
     "name": "名称",
     "avatarUrl": "头像 URL",
     "avatarUrlPlaceholder": "https://...",
+    "basicInfo": "基本信息",
     "persona": "人设",
     "personaPlaceholder": "描述这个角色的性格...",
     "saveChanges": "保存更改",
     "characters": "角色列表",
     "noCharacters": "还没有角色，创建一个开始吧。",
-    "deleteConfirm": "删除 \"{name}\" 及其所有关联数据？"
+    "deleteConfirm": "删除 \"{name}\" 及其所有关联数据？",
+    "memorySettings": "记忆设置",
+    "memoryRecall": "记忆回忆",
+    "memoryRecallDesc": "对话时检索和引用历史记忆",
+    "memoryWrite": "记忆写入",
+    "memoryWriteDesc": "自动从对话中提取和保存新记忆",
+    "promptScheme": "提示词方案",
+    "chatScheme": "聊天提示词",
+    "diaryScheme": "日记提示词",
+    "momentScheme": "动态提示词",
+    "selectScheme": "选择方案...",
+    "noScheme": "不使用方案",
+    "schemeCreateTitle": "新建提示词方案",
+    "schemeName": "方案名称",
+    "schemeNamePlaceholder": "例如：温柔风格",
+    "createScheme": "创建",
+    "impactWarning": "修改此方案将影响以下使用相同方案的角色：",
+    "saveSuccess": "保存成功",
+    "saveFailed": "保存失败",
+    "expandEditor": "编辑块",
+    "collapseEditor": "收起编辑器",
+    "createSuccess": "角色创建成功！",
+    "goToSettings": "前往设置"
   },
   "memory": {
     "editor": "记忆编辑器",
@@ -176,9 +201,10 @@
       "main_chat": "主聊天",
       "embedding": "嵌入",
       "memory_analysis": "记忆分析",
-      "image_generation": "图像生成",
-      "vision": "视觉"
-    }
+      "image_generation": "图像生成"
+    },
+    "baseUrl": "Base URL",
+    "baseUrlPlaceholder": "留空使用默认地址"
   },
   "prompts": {
     "title": "提示词模板",

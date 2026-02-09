@@ -20,7 +20,6 @@ router = APIRouter(prefix="/api/v1/providers/credentials", tags=["providers"])
 
 _VALIDATION_ENDPOINTS: dict[str, dict] = {
     "openai": {"url": "https://api.openai.com/v1/models", "header": "Authorization", "prefix": "Bearer "},
-    "deepseek": {"url": "https://api.deepseek.com/v1/models", "header": "Authorization", "prefix": "Bearer "},
     "claude": {"url": "https://api.anthropic.com/v1/models", "header": "x-api-key", "prefix": "", "extra_headers": {"anthropic-version": "2023-06-01"}},
     "gemini": {"url": "https://generativelanguage.googleapis.com/v1beta/models?key={key}", "header": None, "prefix": ""},
     "novelai": {"url": "https://api.novelai.net/user/information", "header": "Authorization", "prefix": "Bearer "},

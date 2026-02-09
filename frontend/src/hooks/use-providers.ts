@@ -62,12 +62,10 @@ export const TASK_TYPES = [
   { key: "embedding", label: "Embedding" },
   { key: "memory_analysis", label: "Memory Analysis" },
   { key: "image_generation", label: "Image Generation" },
-  { key: "vision", label: "Vision" },
 ] as const;
 
 export const PROVIDERS = [
   { key: "openai", label: "OpenAI" },
-  { key: "deepseek", label: "DeepSeek" },
   { key: "gemini", label: "Gemini" },
   { key: "claude", label: "Claude" },
   { key: "novelai", label: "NovelAI" },

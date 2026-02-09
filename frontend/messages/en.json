@@ -18,7 +18,8 @@
     "invalidJson": "Invalid JSON",
     "saveFailed": "Save failed",
     "createFailed": "Create failed",
-    "validationFailed": "Validation failed"
+    "validationFailed": "Validation failed",
+    "name": "Name"
   },
   "nav": {
     "chat": "Messages",
@@ -65,16 +66,40 @@
   "character": {
     "title": "Character",
     "editCharacter": "Edit Character",
+    "editPage": "Edit Character",
     "newCharacter": "New Character",
     "name": "Name",
     "avatarUrl": "Avatar URL",
     "avatarUrlPlaceholder": "https://...",
+    "basicInfo": "Basic Info",
     "persona": "Persona",
     "personaPlaceholder": "Describe this character's personality...",
     "saveChanges": "Save changes",
     "characters": "Characters",
     "noCharacters": "No characters yet. Create one to get started.",
-    "deleteConfirm": "Delete \"{name}\" and all associated data?"
+    "deleteConfirm": "Delete \"{name}\" and all associated data?",
+    "memorySettings": "Memory Settings",
+    "memoryRecall": "Memory Recall",
+    "memoryRecallDesc": "Retrieve and reference historical memories during conversation",
+    "memoryWrite": "Memory Write",
+    "memoryWriteDesc": "Automatically extract and save new memories from conversations",
+    "promptScheme": "Prompt Scheme",
+    "chatScheme": "Chat Prompt",
+    "diaryScheme": "Diary Prompt",
+    "momentScheme": "Moment Prompt",
+    "selectScheme": "Select scheme...",
+    "noScheme": "No scheme",
+    "schemeCreateTitle": "Create Prompt Scheme",
+    "schemeName": "Scheme Name",
+    "schemeNamePlaceholder": "e.g. Gentle Style",
+    "createScheme": "Create",
+    "impactWarning": "Modifying this scheme will affect the following characters using the same scheme:",
+    "saveSuccess": "Saved successfully",
+    "saveFailed": "Save failed",
+    "expandEditor": "Edit blocks",
+    "collapseEditor": "Collapse editor",
+    "createSuccess": "Character created successfully!",
+    "goToSettings": "Go to Settings"
   },
   "memory": {
     "editor": "Memory Editor",
@@ -176,9 +201,10 @@
       "main_chat": "Main Chat",
       "embedding": "Embedding",
       "memory_analysis": "Memory Analysis",
-      "image_generation": "Image Generation",
-      "vision": "Vision"
-    }
+      "image_generation": "Image Generation"
+    },
+    "baseUrl": "Base URL",
+    "baseUrlPlaceholder": "Leave empty for default"
   },
   "prompts": {
     "title": "Prompt Templates",

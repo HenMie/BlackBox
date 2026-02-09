@@ -309,7 +309,6 @@ function ModelConfigSection() {
     embedding: t("taskTypes.embedding"),
     memory_analysis: t("taskTypes.memory_analysis"),
     image_generation: t("taskTypes.image_generation"),
-    vision: t("taskTypes.vision"),
   };
 
   return (
@@ -350,27 +349,35 @@ function TaskTypeRow({
 }: {
   taskType: string;
   label: string;
-  current: { provider: string; model: string } | null;
+  current: { provider: string; model: string; config?: Record<string, unknown> | null } | null;
   availableProviders: string[];
   onSaved: () => void;
 }) {
   const [provider, setProvider] = useState(current?.provider ?? "");
   const [model, setModel] = useState(current?.model ?? "");
+  const [baseUrl, setBaseUrl] = useState((current?.config?.base_url as string) ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const t = useTranslations("settings");
   const tc = useTranslations("common");
 
-  const dirty = provider !== (current?.provider ?? "") || model !== (current?.model ?? "");
+  const dirty =
+    provider !== (current?.provider ?? "") ||
+    model !== (current?.model ?? "") ||
+    baseUrl !== ((current?.config?.base_url as string) ?? "");
 
   async function handleSave() {
     if (!provider || !model) return;
     setError("");
     setSaving(true);
     try {
+      const config: Record<string, unknown> = {};
+      if (baseUrl.trim()) {
+        config.base_url = baseUrl.trim();
+      }
       await api(`/v1/settings/models/${taskType}`, {
         method: "PATCH",
-        body: JSON.stringify({ provider, model }),
+        body: JSON.stringify({ provider, model, config }),
       });
       onSaved();
     } catch (err) {
@@ -391,33 +398,43 @@ function TaskTypeRow({
         )}
       </CardHeader>
       <CardContent className="px-4 pb-3">
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-          <div className="space-y-1">
-            <Label className="text-xs">{t("provider")}</Label>
-            <Select value={provider} onValueChange={setProvider}>
-              <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder={tc("select")} />
-              </SelectTrigger>
-              <SelectContent>
-                {availableProviders.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    {PROVIDERS.find((pp) => pp.key === p)?.label ?? p}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+            <div className="space-y-1">
+              <Label className="text-xs">{t("provider")}</Label>
+              <Select value={provider} onValueChange={setProvider}>
+                <SelectTrigger className="w-[140px]">
+                  <SelectValue placeholder={tc("select")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableProviders.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {PROVIDERS.find((pp) => pp.key === p)?.label ?? p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex-1 space-y-1">
+              <Label className="text-xs">{t("model")}</Label>
+              <Input
+                value={model}
+                onChange={(e) => setModel(e.target.value)}
+                placeholder={t("modelPlaceholder")}
+              />
+            </div>
+            <Button size="sm" onClick={handleSave} disabled={saving || !dirty || !provider || !model}>
+              {saving ? "..." : tc("save")}
+            </Button>
           </div>
-          <div className="flex-1 space-y-1">
-            <Label className="text-xs">{t("model")}</Label>
+          <div className="space-y-1">
+            <Label className="text-xs">{t("baseUrl")}</Label>
             <Input
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              placeholder={t("modelPlaceholder")}
+              value={baseUrl}
+              onChange={(e) => setBaseUrl(e.target.value)}
+              placeholder={t("baseUrlPlaceholder")}
             />
           </div>
-          <Button size="sm" onClick={handleSave} disabled={saving || !dirty || !provider || !model}>
-            {saving ? "..." : tc("save")}
-          </Button>
         </div>
         {error && <p className="text-xs text-destructive mt-1">{error}</p>}
       </CardContent>

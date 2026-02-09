@@ -17,7 +17,7 @@ _DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 
 class OpenAIAdapter(LLMAdapter):
-    """Adapter for OpenAI, DeepSeek, and any OpenAI-compatible API."""
+    """Adapter for OpenAI and any OpenAI-compatible API."""
 
     provider = "openai"
 
