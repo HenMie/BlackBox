@@ -1,0 +1,99 @@
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-setup dev-migrate
+
+# ─── OS Detection ───
+ifeq ($(OS),Windows_NT)
+  VENV_PY := backend/.venv/Scripts/python.exe
+  VENV_PIP := backend/.venv/Scripts/pip.exe
+else
+  VENV_PY := backend/.venv/bin/python
+  VENV_PIP := backend/.venv/bin/pip
+endif
+
+COMPOSE_DEV := docker compose -f docker-compose.dev.yml
+
+# ─── Default Target ───
+help: ## Show this help
+	@echo ""
+	@echo "BlackBox Development Commands"
+	@echo "============================="
+	@echo ""
+	@echo "  make dev-setup       First-time setup (venv, deps, env files)"
+	@echo "  make dev             Start full dev stack (infra + backend + frontend)"
+	@echo "  make dev-infra       Start Docker infra (Postgres + Redis)"
+	@echo "  make dev-infra-down  Stop Docker infra"
+	@echo "  make dev-infra-reset Stop Docker infra and delete data volumes"
+	@echo "  make dev-backend     Start backend with hot-reload"
+	@echo "  make dev-frontend    Start frontend with hot-reload"
+	@echo "  make dev-migrate     Run database migrations"
+	@echo ""
+	@echo "Prerequisites:"
+	@echo "  - Python 3.12+     https://www.python.org/downloads/"
+	@echo "  - Node.js 20+      https://nodejs.org/"
+	@echo "  - Docker Desktop    https://www.docker.com/products/docker-desktop"
+	@echo "  - GNU Make (Windows: choco install make / scoop install make)"
+	@echo ""
+
+# ─── First-Time Setup ───
+dev-setup: ## First-time project setup
+	@echo "[1/5] Creating Python virtual environment..."
+	python -m venv backend/.venv
+	@echo "[2/5] Installing Python dependencies..."
+	$(VENV_PIP) install -r backend/requirements.txt
+	@echo "[3/5] Installing Node.js dependencies..."
+	cd frontend && npm install
+	@echo "[4/5] Setting up environment files..."
+	@if [ ! -f .env ]; then cp .env.dev .env && echo "  Copied .env.dev -> .env"; else echo "  .env already exists, skipping"; fi
+	@echo "[5/5] Creating storage directory..."
+	@mkdir -p storage
+	@echo ""
+	@echo "Setup complete! Run 'make dev' to start developing."
+
+# ─── Infrastructure ───
+dev-infra: ## Start Postgres + Redis in Docker
+	$(COMPOSE_DEV) up -d
+	@echo "Infra running. Postgres :5432, Redis :6379"
+
+dev-infra-down: ## Stop Docker infra
+	$(COMPOSE_DEV) down
+
+dev-infra-reset: ## Stop Docker infra and delete volumes
+	$(COMPOSE_DEV) down -v
+	@echo "Infra stopped and volumes deleted."
+
+# ─── Database Migration ───
+dev-migrate: ## Run Alembic migrations (waits for Postgres)
+	@echo "Waiting for Postgres to be ready..."
+	@for i in 1 2 3 4 5 6 7 8 9 10; do \
+		$(COMPOSE_DEV) exec -T postgres pg_isready -U blackbox > /dev/null 2>&1 && break; \
+		echo "  Postgres not ready, retrying ($$i/10)..."; \
+		sleep 2; \
+	done
+	cd backend && $(CURDIR)/$(VENV_PY) -m alembic upgrade head
+	@echo "Migrations complete."
+
+# ─── Application Servers ───
+dev-backend: ## Start backend with hot-reload
+	cd backend && $(CURDIR)/$(VENV_PY) -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+dev-frontend: ## Start frontend with hot-reload
+	cd frontend && npm run dev
+
+# ─── Full Stack ───
+dev: dev-infra ## Start full dev stack
+	@echo "Waiting for infra to be healthy..."
+	@for i in 1 2 3 4 5 6 7 8 9 10; do \
+		$(COMPOSE_DEV) exec -T postgres pg_isready -U blackbox > /dev/null 2>&1 && break; \
+		echo "  Waiting for Postgres ($$i/10)..."; \
+		sleep 2; \
+	done
+	@echo "Running migrations..."
+	@cd backend && $(CURDIR)/$(VENV_PY) -m alembic upgrade head
+	@echo "Starting backend and frontend..."
+	@echo "  Backend:  http://localhost:8000"
+	@echo "  Frontend: http://localhost:3000"
+	@echo ""
+	@echo "Press Ctrl+C to stop both servers."
+	@trap 'kill 0' INT TERM; \
+		$(MAKE) dev-backend & \
+		$(MAKE) dev-frontend & \
+		wait
