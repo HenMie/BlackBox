@@ -98,6 +98,30 @@ npm run dev
 
 Frontend runs at http://localhost:3000 and proxies `/api/*` to the backend.
 
+### Windows One-Click Dev Scripts
+
+For Windows users, this repo includes one-click scripts at the project root:
+
+```bat
+start-dev.bat
+```
+
+- Automatically detects and stops previously started local dev environment
+- Starts Docker infra (`postgres` + `redis`) using `docker-compose.dev.yml`
+- Waits for Postgres readiness and runs Alembic migrations
+- Launches backend and frontend in separate terminal windows
+
+Stop everything with:
+
+```bat
+stop-dev.bat
+```
+
+Notes:
+- Ensure Docker Desktop is running
+- Ensure Node.js (`npm`) is available in PATH
+- Ensure backend venv exists at `backend/.venv/Scripts/python.exe`
+
 ## Environment Variables
 
 | Variable | Default | Required | Description |
