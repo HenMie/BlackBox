@@ -36,14 +36,17 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 export default function SettingsPage() {
   const router = useRouter();
   const t = useTranslations("settings");
+  const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated()) {
       router.replace("/auth/login");
+    } else {
+      setAuthed(true);
     }
   }, [router]);
 
-  if (!isAuthenticated()) return null;
+  if (!authed) return null;
 
   return (
     <AppLayout>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useCallback } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -55,14 +55,17 @@ export function AppLayout({
 }: AppLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
+  const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated()) {
       router.replace("/auth/login");
+    } else {
+      setAuthed(true);
     }
   }, [router]);
 
-  if (!isAuthenticated()) {
+  if (!authed) {
     return null;
   }
 

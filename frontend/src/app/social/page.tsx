@@ -35,9 +35,13 @@ export default function SocialPage() {
   const { entry, loading: entryLoading, fetchEntry } = useDiaryEntry(activeCharacterId);
   const { dates, fetchDates } = useDiaryDates(activeCharacterId);
 
+  const [authed, setAuthed] = useState(false);
+
   useEffect(() => {
     if (!isAuthenticated()) {
       router.replace("/auth/login");
+    } else {
+      setAuthed(true);
     }
   }, [router]);
 
@@ -57,7 +61,7 @@ export default function SocialPage() {
     [fetchDates]
   );
 
-  if (!isAuthenticated()) return null;
+  if (!authed) return null;
 
   return (
     <AppLayout>

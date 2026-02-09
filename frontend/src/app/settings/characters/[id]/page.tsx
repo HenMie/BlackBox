@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { type Character } from "@/hooks/use-characters";
@@ -37,7 +36,6 @@ export default function CharacterEditPage() {
   // Form state
   const [name, setName] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
-  const [persona, setPersona] = useState("");
   const [memoryRecall, setMemoryRecall] = useState(true);
   const [memoryWrite, setMemoryWrite] = useState(true);
   const [promptTemplateId, setPromptTemplateId] = useState<string | null>(null);
@@ -46,6 +44,7 @@ export default function CharacterEditPage() {
 
   // Expanded prompt canvases
   const [expandedCanvas, setExpandedCanvas] = useState<string | null>(null);
+  const [authed, setAuthed] = useState(false);
 
   // Template data for PromptCanvas
   const { template: chatTemplate, refresh: refreshChatTemplate } = useTemplate(
@@ -63,6 +62,7 @@ export default function CharacterEditPage() {
       router.replace("/auth/login");
       return;
     }
+    setAuthed(true);
     fetchCharacter();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [characterId]);
@@ -74,7 +74,6 @@ export default function CharacterEditPage() {
       setCharacter(data);
       setName(data.name);
       setAvatarUrl(data.avatar_url);
-      setPersona(data.persona || "");
       setMemoryRecall(data.memory_recall_enabled);
       setMemoryWrite(data.memory_write_enabled);
       setPromptTemplateId(data.prompt_template_id);
@@ -97,7 +96,6 @@ export default function CharacterEditPage() {
 
       if (name !== character.name) body.name = name;
       if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
-      if (persona !== (character.persona || "")) body.persona = persona || null;
       if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
       if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
       if (promptTemplateId !== character.prompt_template_id) body.prompt_template_id = promptTemplateId;
@@ -149,7 +147,7 @@ export default function CharacterEditPage() {
     setExpandedCanvas((prev) => (prev === scope ? null : scope));
   };
 
-  if (!isAuthenticated()) return null;
+  if (!authed) return null;
 
   return (
     <AppLayout>
@@ -198,15 +196,6 @@ export default function CharacterEditPage() {
                           value={name}
                           onChange={(e) => setName(e.target.value)}
                           maxLength={100}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <Label>{t("persona") || "Persona"}</Label>
-                        <Textarea
-                          value={persona}
-                          onChange={(e) => setPersona(e.target.value)}
-                          rows={4}
-                          placeholder={t("personaPlaceholder") || ""}
                         />
                       </div>
                     </CardContent>

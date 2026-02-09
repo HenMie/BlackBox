@@ -28,14 +28,17 @@ export default function Home() {
 
   // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
     if (!isAuthenticated()) {
       router.replace("/auth/login");
+    } else {
+      setAuthed(true);
     }
   }, [router]);
 
-  if (!isAuthenticated()) return null;
+  if (!authed) return null;
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
