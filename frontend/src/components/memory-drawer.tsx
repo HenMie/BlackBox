@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import {
   Sheet,
   SheetContent,
@@ -27,6 +28,16 @@ interface MemoryDrawerProps {
 
 export function MemoryDrawer({ characterId }: MemoryDrawerProps) {
   const [activeTab, setActiveTab] = useState<MemoryTableKey>("world_anchor");
+  const t = useTranslations("memory");
+
+  const tableLabels: Record<MemoryTableKey, string> = {
+    world_anchor: t("worldAnchor"),
+    mental_state: t("mentalState"),
+    characters: t("characters"),
+    tasks: t("tasks"),
+    chat_summaries: t("chatSummaries"),
+    events: t("events"),
+  };
 
   if (!characterId) return null;
 
@@ -39,19 +50,19 @@ export function MemoryDrawer({ characterId }: MemoryDrawerProps) {
       </SheetTrigger>
       <SheetContent className="w-[400px] sm:w-[540px]">
         <SheetHeader>
-          <SheetTitle>Memory Editor</SheetTitle>
+          <SheetTitle>{t("editor")}</SheetTitle>
         </SheetHeader>
         <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as MemoryTableKey)} className="mt-4">
           <TabsList className="w-full flex-wrap h-auto gap-1">
-            {MEMORY_TABLES.map((t) => (
-              <TabsTrigger key={t.key} value={t.key} className="text-xs">
-                {t.label}
+            {MEMORY_TABLES.map((table) => (
+              <TabsTrigger key={table.key} value={table.key} className="text-xs">
+                {tableLabels[table.key]}
               </TabsTrigger>
             ))}
           </TabsList>
-          {MEMORY_TABLES.map((t) => (
-            <TabsContent key={t.key} value={t.key}>
-              <MemoryTableEditor tableName={t.key} characterId={characterId} />
+          {MEMORY_TABLES.map((table) => (
+            <TabsContent key={table.key} value={table.key}>
+              <MemoryTableEditor tableName={table.key} characterId={characterId} />
             </TabsContent>
           ))}
         </Tabs>
@@ -68,15 +79,17 @@ function MemoryTableEditor({
   characterId: string;
 }) {
   const { records, loading, refresh } = useMemoryTable(tableName, characterId);
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
 
   if (loading) {
-    return <p className="py-4 text-sm text-muted-foreground">Loading...</p>;
+    return <p className="py-4 text-sm text-muted-foreground">{tc("loading")}</p>;
   }
 
   if (records.length === 0) {
     return (
       <div className="py-4 space-y-2">
-        <p className="text-sm text-muted-foreground">No records yet.</p>
+        <p className="text-sm text-muted-foreground">{t("noRecords")}</p>
         <CreateRecordForm tableName={tableName} characterId={characterId} onCreated={refresh} />
       </div>
     );
@@ -114,6 +127,8 @@ function RecordEditor({
   const [value, setValue] = useState(JSON.stringify(record.content ?? {}, null, 2));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
 
   async function handleSave() {
     setError("");
@@ -126,16 +141,16 @@ function RecordEditor({
       });
       onSaved();
     } catch (err) {
-      if (err instanceof SyntaxError) setError("Invalid JSON");
+      if (err instanceof SyntaxError) setError(tc("invalidJson"));
       else if (err instanceof ApiError) setError(err.message);
-      else setError("Save failed");
+      else setError(tc("saveFailed"));
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete() {
-    if (!confirm("Delete this record?")) return;
+    if (!confirm(t("deleteRecord"))) return;
     await api(`/v1/memory/${tableName}/${record.id}`, { method: "DELETE" });
     onSaved();
   }
@@ -145,7 +160,7 @@ function RecordEditor({
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>v{record.version}</span>
         <Button variant="ghost" size="sm" className="h-6 text-xs text-destructive" onClick={handleDelete}>
-          Delete
+          {tc("delete")}
         </Button>
       </div>
       <Textarea
@@ -156,7 +171,7 @@ function RecordEditor({
       />
       {error && <p className="text-xs text-destructive">{error}</p>}
       <Button size="sm" onClick={handleSave} disabled={saving}>
-        {saving ? "Saving..." : "Save"}
+        {saving ? tc("saving") : tc("save")}
       </Button>
     </div>
   );
@@ -174,6 +189,8 @@ function CreateRecordForm({
   const [value, setValue] = useState("{}");
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
 
   async function handleCreate() {
     setError("");
@@ -187,9 +204,9 @@ function CreateRecordForm({
       setValue("{}");
       onCreated();
     } catch (err) {
-      if (err instanceof SyntaxError) setError("Invalid JSON");
+      if (err instanceof SyntaxError) setError(tc("invalidJson"));
       else if (err instanceof ApiError) setError(err.message);
-      else setError("Create failed");
+      else setError(tc("createFailed"));
     } finally {
       setCreating(false);
     }
@@ -197,7 +214,7 @@ function CreateRecordForm({
 
   return (
     <div className="rounded-md border border-dashed p-3 space-y-2">
-      <p className="text-xs text-muted-foreground">New record</p>
+      <p className="text-xs text-muted-foreground">{t("newRecord")}</p>
       <Textarea
         value={value}
         onChange={(e) => setValue(e.target.value)}
@@ -206,7 +223,7 @@ function CreateRecordForm({
       />
       {error && <p className="text-xs text-destructive">{error}</p>}
       <Button size="sm" variant="outline" onClick={handleCreate} disabled={creating}>
-        {creating ? "Creating..." : "Add record"}
+        {creating ? tc("creating") : t("addRecord")}
       </Button>
     </div>
   );

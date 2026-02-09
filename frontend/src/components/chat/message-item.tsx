@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Pencil, RefreshCw, Trash2, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,8 @@ export function MessageItem({
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
   const [copied, setCopied] = useState(false);
+  const t = useTranslations("chat");
+  const tc = useTranslations("common");
 
   const isUser = message.role === "user";
   const displayContent = isStreaming ? streamingContent : message.content;
@@ -113,10 +116,10 @@ export function MessageItem({
               />
               <div className="flex gap-2">
                 <Button size="xs" onClick={handleEditSubmit}>
-                  保存并发送
+                  {t("saveAndSend")}
                 </Button>
                 <Button size="xs" variant="ghost" onClick={handleEditCancel}>
-                  取消
+                  {tc("cancel")}
                 </Button>
               </div>
             </div>
@@ -138,7 +141,7 @@ export function MessageItem({
               size="icon-xs"
               variant="ghost"
               onClick={handleCopy}
-              title="复制"
+              title={t("copy")}
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             </Button>
@@ -147,7 +150,7 @@ export function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => setEditing(true)}
-                title="编辑"
+                title={t("edit")}
               >
                 <Pencil className="h-3 w-3" />
               </Button>
@@ -157,7 +160,7 @@ export function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onRegenerate(message.id)}
-                title="重新生成"
+                title={t("regenerate")}
               >
                 <RefreshCw className="h-3 w-3" />
               </Button>
@@ -167,7 +170,7 @@ export function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
-                title="删除"
+                title={tc("delete")}
               >
                 <Trash2 className="h-3 w-3" />
               </Button>

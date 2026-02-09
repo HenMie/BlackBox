@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -19,6 +20,8 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
   const { characters, loading, refresh } = useCharacters();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
+  const t = useTranslations("character");
+  const tc = useTranslations("common");
 
   function handleNew() {
     setEditingCharacter(null);
@@ -31,7 +34,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
   }
 
   async function handleDelete(character: Character) {
-    if (!confirm(`Delete "${character.name}" and all associated data?`)) return;
+    if (!confirm(t("deleteConfirm", { name: character.name }))) return;
     await api(`/v1/characters/${character.id}`, { method: "DELETE" });
     refresh();
   }
@@ -39,7 +42,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
   return (
     <>
       <div className="flex items-center justify-between px-3 py-2">
-        <span className="text-sm font-medium">Characters</span>
+        <span className="text-sm font-medium">{t("characters")}</span>
         <Button variant="ghost" size="icon" onClick={handleNew} className="h-7 w-7">
           <Plus className="h-4 w-4" />
         </Button>
@@ -47,10 +50,10 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
       <Separator />
       <ScrollArea className="flex-1">
         {loading ? (
-          <div className="p-3 text-sm text-muted-foreground">Loading...</div>
+          <div className="p-3 text-sm text-muted-foreground">{tc("loading")}</div>
         ) : characters.length === 0 ? (
           <div className="p-3 text-sm text-muted-foreground">
-            No characters yet. Create one to get started.
+            {t("noCharacters")}
           </div>
         ) : (
           <div className="space-y-1 p-2">

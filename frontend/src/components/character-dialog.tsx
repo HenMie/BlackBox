@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -34,6 +35,8 @@ export function CharacterDialog({
   const [persona, setPersona] = useState(character?.persona ?? "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const t = useTranslations("character");
+  const tc = useTranslations("common");
 
   // Reset form when dialog opens with different character
   const resetForm = () => {
@@ -72,7 +75,7 @@ export function CharacterDialog({
       onOpenChange(false);
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);
-      else setError("An unexpected error occurred");
+      else setError(tc("error"));
     } finally {
       setLoading(false);
     }
@@ -88,7 +91,7 @@ export function CharacterDialog({
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? "Edit Character" : "New Character"}</DialogTitle>
+          <DialogTitle>{isEdit ? t("editCharacter") : t("newCharacter")}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
@@ -97,7 +100,7 @@ export function CharacterDialog({
             </div>
           )}
           <div className="space-y-2">
-            <Label htmlFor="char-name">Name</Label>
+            <Label htmlFor="char-name">{t("name")}</Label>
             <Input
               id="char-name"
               value={name}
@@ -107,7 +110,7 @@ export function CharacterDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="char-avatar">Avatar URL</Label>
+            <Label htmlFor="char-avatar">{t("avatarUrl")}</Label>
             <Input
               id="char-avatar"
               type="url"
@@ -117,10 +120,10 @@ export function CharacterDialog({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="char-persona">Persona</Label>
+            <Label htmlFor="char-persona">{t("persona")}</Label>
             <Textarea
               id="char-persona"
-              placeholder="Describe this character's personality..."
+              placeholder={t("personaPlaceholder")}
               rows={4}
               value={persona}
               onChange={(e) => setPersona(e.target.value)}
@@ -128,7 +131,7 @@ export function CharacterDialog({
           </div>
           <DialogFooter>
             <Button type="submit" disabled={loading}>
-              {loading ? "Saving..." : isEdit ? "Save changes" : "Create"}
+              {loading ? tc("saving") : isEdit ? t("saveChanges") : tc("create")}
             </Button>
           </DialogFooter>
         </form>

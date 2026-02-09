@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import { useTranslations } from "next-intl";
 import { Send, Paperclip, X, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StickerPicker } from "@/components/sticker-picker";
@@ -29,8 +30,10 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { upload, uploading } = useMediaUpload();
   const sendRef = useRef<() => void>(() => {});
+  const t = useTranslations("chat");
 
   const editor = useEditor({
+    immediatelyRender: false,
     extensions: [
       StarterKit.configure({
         heading: false,
@@ -42,7 +45,7 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
         orderedList: false,
       }),
       Placeholder.configure({
-        placeholder: "输入消息...",
+        placeholder: t("inputPlaceholder"),
       }),
     ],
     editorProps: {

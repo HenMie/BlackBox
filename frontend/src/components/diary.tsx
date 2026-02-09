@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useMemo, useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -25,8 +26,6 @@ function formatDate(year: number, month: number, day: number): string {
   return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
 }
 
-const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-
 export function DiaryCalendar({
   diaryDates,
   selectedDate,
@@ -36,6 +35,8 @@ export function DiaryCalendar({
   const today = new Date();
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
+  const t = useTranslations("diary");
+  const weekdays = t.raw("weekdays") as string[];
 
   const dateSet = useMemo(() => new Set(diaryDates), [diaryDates]);
 
@@ -82,7 +83,7 @@ export function DiaryCalendar({
             <ChevronLeft className="size-4" />
           </Button>
           <CardTitle className="text-base">
-            {year}年{month}月
+            {t("yearMonth", { year, month })}
           </CardTitle>
           <Button variant="ghost" size="icon-sm" onClick={nextMonth}>
             <ChevronRight className="size-4" />
@@ -91,7 +92,7 @@ export function DiaryCalendar({
       </CardHeader>
       <CardContent className="px-4">
         <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground mb-1">
-          {WEEKDAYS.map((w) => (
+          {weekdays.map((w: string) => (
             <div key={w} className="py-1">
               {w}
             </div>
@@ -149,11 +150,14 @@ export function DiaryEntryView({
   loading,
   selectedDate,
 }: DiaryEntryViewProps) {
+  const t = useTranslations("diary");
+  const tc = useTranslations("common");
+
   if (loading) {
     return (
       <Card className="flex-1">
         <CardContent className="flex items-center justify-center py-20">
-          <p className="text-muted-foreground">加载中...</p>
+          <p className="text-muted-foreground">{tc("loading")}</p>
         </CardContent>
       </Card>
     );
@@ -164,7 +168,7 @@ export function DiaryEntryView({
       <Card className="flex-1">
         <CardContent className="flex flex-col items-center justify-center py-20 gap-3">
           <BookOpen className="size-10 text-muted-foreground/50" />
-          <p className="text-muted-foreground">选择一个日期查看日记</p>
+          <p className="text-muted-foreground">{t("selectDate")}</p>
         </CardContent>
       </Card>
     );
@@ -176,7 +180,7 @@ export function DiaryEntryView({
         <CardContent className="flex flex-col items-center justify-center py-20 gap-3">
           <BookOpen className="size-10 text-muted-foreground/50" />
           <p className="text-muted-foreground">
-            {selectedDate} 没有日记
+            {t("noEntry", { date: selectedDate })}
           </p>
         </CardContent>
       </Card>

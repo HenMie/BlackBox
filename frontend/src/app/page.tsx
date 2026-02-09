@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { isAuthenticated } from "@/lib/auth";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
@@ -14,6 +15,8 @@ import { useChatStore } from "@/stores/chat-store";
 
 export default function Home() {
   const router = useRouter();
+  const t = useTranslations("chat");
+  const tNav = useTranslations("nav");
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const sendMessage = useChatStore((s) => s.sendMessage);
   const sending = useChatStore((s) => s.sending);
@@ -38,7 +41,7 @@ export default function Home() {
           {/* Chat Header */}
           <div className="flex items-center justify-between border-b px-4 py-2 shrink-0">
             <h2 className="text-sm font-medium truncate">
-              {currentConv?.title || "New Chat"}
+              {currentConv?.title || t("newChat")}
             </h2>
             <div className="flex items-center gap-1">
               <TokenDisplay
@@ -66,7 +69,7 @@ export default function Home() {
       ) : (
         <div className="flex flex-1 items-center justify-center">
           <div className="text-center space-y-2">
-            <p className="text-muted-foreground">Select a conversation or start a new chat</p>
+            <p className="text-muted-foreground">{t("selectOrStart")}</p>
           </div>
         </div>
       )}

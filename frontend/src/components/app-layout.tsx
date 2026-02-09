@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { useRouter, usePathname } from "next/navigation";
+import { useTranslations } from "next-intl";
 import {
   MessageSquare,
   BookOpen,
@@ -27,10 +28,10 @@ import { api } from "@/lib/api";
 // ── Navigation Items ──────────────────────────────────────────────
 
 const NAV_ITEMS = [
-  { path: "/", icon: MessageSquare, label: "Chat" },
-  { path: "/diary", icon: BookOpen, label: "Diary" },
-  { path: "/moments", icon: Users, label: "Moments" },
-  { path: "/settings", icon: Settings, label: "Settings" },
+  { path: "/", icon: MessageSquare, labelKey: "chat" },
+  { path: "/diary", icon: BookOpen, labelKey: "diary" },
+  { path: "/moments", icon: Users, labelKey: "moments" },
+  { path: "/settings", icon: Settings, labelKey: "settings" },
 ] as const;
 
 // ── AppLayout ─────────────────────────────────────────────────────
@@ -43,6 +44,7 @@ export function AppLayout({ children }: AppLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const t = useTranslations("nav");
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -94,7 +96,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               )}
             >
               <item.icon className="size-5" />
-              <span>{item.label}</span>
+              <span>{t(item.labelKey)}</span>
             </button>
           );
         })}
@@ -115,6 +117,8 @@ function SidebarContent({
   pathname: string;
 }) {
   const router = useRouter();
+  const t = useTranslations("nav");
+  const tChar = useTranslations("character");
   const { characters, refresh: refreshChars } = useCharacters();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
@@ -174,7 +178,7 @@ function SidebarContent({
       {!collapsed && (
         <div className="px-3 py-2 space-y-1">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Character</span>
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{tChar("title")}</span>
             <Button
               variant="ghost"
               size="icon-xs"
@@ -231,7 +235,7 @@ function SidebarContent({
           onClick={handleNewChat}
         >
           <Plus className="size-4" />
-          {!collapsed && <span>New Chat</span>}
+          {!collapsed && <span>{t("newChat")}</span>}
         </Button>
       </div>
 
@@ -249,11 +253,11 @@ function SidebarContent({
                   collapsed ? "justify-center p-2" : "gap-2 px-2 py-1.5",
                   currentConversationId === conv.id && "bg-sidebar-accent"
                 )}
-                title={conv.title || "Untitled"}
+                title={conv.title || t("untitled")}
               >
                 <MessageSquare className="size-4 shrink-0" />
                 {!collapsed && (
-                  <span className="truncate">{conv.title || "Untitled"}</span>
+                  <span className="truncate">{conv.title || t("untitled")}</span>
                 )}
               </button>
             ))}
@@ -274,10 +278,10 @@ function SidebarContent({
                 collapsed ? "justify-center p-2" : "gap-2 px-2 py-1.5",
                 isActive && "bg-sidebar-accent text-sidebar-accent-foreground"
               )}
-              title={item.label}
+              title={t(item.labelKey)}
             >
               <item.icon className="size-4 shrink-0" />
-              {!collapsed && <span>{item.label}</span>}
+              {!collapsed && <span>{t(item.labelKey)}</span>}
             </button>
           );
         })}
@@ -293,7 +297,7 @@ function SidebarContent({
           onClick={handleLogout}
         >
           <LogOut className="size-4" />
-          {!collapsed && <span>Logout</span>}
+          {!collapsed && <span>{t("logout")}</span>}
         </Button>
       </div>
 

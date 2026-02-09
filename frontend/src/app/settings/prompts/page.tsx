@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { isAuthenticated } from "@/lib/auth";
 import { AppLayout } from "@/components/app-layout";
 import { Button } from "@/components/ui/button";
@@ -37,11 +38,7 @@ import {
 } from "@/hooks/use-prompts";
 import PromptCanvas from "@/components/prompt-canvas";
 
-const SCOPES = [
-  { key: "chat", label: "Chat" },
-  { key: "diary", label: "Diary" },
-  { key: "moment", label: "Moment" },
-] as const;
+const SCOPES = ["chat", "diary", "moment"] as const;
 
 export default function PromptsPage() {
   const router = useRouter();
@@ -75,20 +72,22 @@ export default function PromptsPage() {
 function TemplateList({ onSelect }: { onSelect: (id: string) => void }) {
   const { templates, loading, refresh } = useTemplates();
   const [showCreate, setShowCreate] = useState(false);
+  const t = useTranslations("prompts");
+  const tc = useTranslations("common");
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 p-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold">Prompt Templates</h1>
+          <h1 className="text-2xl font-semibold">{t("title")}</h1>
           <p className="text-sm text-muted-foreground">
-            Manage prompt templates and blocks for AI interactions.
+            {t("description")}
           </p>
         </div>
         <Dialog open={showCreate} onOpenChange={setShowCreate}>
           <DialogTrigger asChild>
             <Button>
-              <Plus className="size-4 mr-1" /> New Template
+              <Plus className="size-4 mr-1" /> {t("newTemplate")}
             </Button>
           </DialogTrigger>
           <DialogContent>
@@ -103,11 +102,11 @@ function TemplateList({ onSelect }: { onSelect: (id: string) => void }) {
         </Dialog>
       </div>
 
-      {loading && <p className="text-sm text-muted-foreground">Loading...</p>}
+      {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
 
       {!loading && templates.length === 0 && (
         <p className="text-sm text-muted-foreground text-center py-12">
-          No templates yet. Create one to get started.
+          {t("noTemplates")}
         </p>
       )}
 
@@ -135,10 +134,12 @@ function TemplateRow({
   onRefresh: () => void;
 }) {
   const [deleting, setDeleting] = useState(false);
+  const t = useTranslations("prompts");
+  const tc = useTranslations("common");
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
-    if (!confirm(`Delete template "${template.name}"?`)) return;
+    if (!confirm(t("deleteConfirm", { name: template.name }))) return;
     setDeleting(true);
     try {
       await deleteTemplate(template.id);
@@ -167,12 +168,12 @@ function TemplateRow({
           <span className="font-medium text-sm">{template.name}</span>
           <Badge variant="outline" className="text-xs">{template.scope}</Badge>
           {template.is_active && (
-            <Badge variant="secondary" className="text-xs">Active</Badge>
+            <Badge variant="secondary" className="text-xs">{tc("active")}</Badge>
           )}
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center gap-1.5" onClick={handleToggleActive}>
-            <span className="text-xs text-muted-foreground">Active</span>
+            <span className="text-xs text-muted-foreground">{tc("active")}</span>
             <Switch size="sm" checked={template.is_active} />
           </div>
           <Button
@@ -201,6 +202,8 @@ function CreateTemplateForm({
   const [scope, setScope] = useState("chat");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const t = useTranslations("prompts");
+  const tc = useTranslations("common");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -211,7 +214,7 @@ function CreateTemplateForm({
       const tpl = await createTemplate({ name: name.trim(), scope });
       onCreated(tpl);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to create");
+      setError(err instanceof ApiError ? err.message : t("failedToCreate"));
     } finally {
       setSaving(false);
     }
@@ -220,11 +223,11 @@ function CreateTemplateForm({
   return (
     <form onSubmit={handleSubmit}>
       <DialogHeader>
-        <DialogTitle>New Prompt Template</DialogTitle>
+        <DialogTitle>{t("newPromptTemplate")}</DialogTitle>
       </DialogHeader>
       <div className="space-y-4 py-4">
         <div className="space-y-2">
-          <Label>Name</Label>
+          <Label>{t("templateName")}</Label>
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -232,15 +235,15 @@ function CreateTemplateForm({
           />
         </div>
         <div className="space-y-2">
-          <Label>Scope</Label>
+          <Label>{t("scope")}</Label>
           <Select value={scope} onValueChange={setScope}>
             <SelectTrigger>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {SCOPES.map((s) => (
-                <SelectItem key={s.key} value={s.key}>
-                  {s.label}
+                <SelectItem key={s} value={s}>
+                  {t(`scopes.${s}`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -250,7 +253,7 @@ function CreateTemplateForm({
       </div>
       <DialogFooter>
         <Button type="submit" disabled={saving || !name.trim()}>
-          {saving ? "Creating..." : "Create"}
+          {saving ? tc("creating") : tc("create")}
         </Button>
       </DialogFooter>
     </form>
@@ -269,14 +272,15 @@ function TemplateEditor({
   const { template, loading, refresh } = useTemplate(templateId);
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState("");
+  const tc = useTranslations("common");
 
   if (loading || !template) {
     return (
       <div className="mx-auto max-w-5xl p-6">
         <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="size-4 mr-1" /> Back
+          <ArrowLeft className="size-4 mr-1" /> {tc("back")}
         </Button>
-        <p className="text-sm text-muted-foreground mt-4">Loading...</p>
+        <p className="text-sm text-muted-foreground mt-4">{tc("loading")}</p>
       </div>
     );
   }
@@ -296,7 +300,7 @@ function TemplateEditor({
     <div className="mx-auto max-w-5xl space-y-4 p-6">
       <div className="flex items-center gap-3">
         <Button variant="ghost" size="sm" onClick={onBack}>
-          <ArrowLeft className="size-4 mr-1" /> Back
+          <ArrowLeft className="size-4 mr-1" /> {tc("back")}
         </Button>
         {editingName ? (
           <div className="flex items-center gap-2">
@@ -307,8 +311,8 @@ function TemplateEditor({
               onKeyDown={(e) => e.key === "Enter" && handleNameSave()}
               autoFocus
             />
-            <Button size="sm" onClick={handleNameSave}>Save</Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditingName(false)}>Cancel</Button>
+            <Button size="sm" onClick={handleNameSave}>{tc("save")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => setEditingName(false)}>{tc("cancel")}</Button>
           </div>
         ) : (
           <h1
@@ -322,7 +326,7 @@ function TemplateEditor({
           </h1>
         )}
         <Badge variant="outline">{template.scope}</Badge>
-        {template.is_active && <Badge variant="secondary">Active</Badge>}
+        {template.is_active && <Badge variant="secondary">{tc("active")}</Badge>}
       </div>
 
       <PromptCanvas template={template} onRefresh={refresh} />

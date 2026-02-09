@@ -1,5 +1,6 @@
 "use client";
 
+import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { useMemoryTable, type MemoryTableKey } from "@/hooks/use-memory";
 
@@ -7,9 +8,9 @@ interface MemoryHUDProps {
   characterId: string | null;
 }
 
-const HUD_TABLES: { key: MemoryTableKey; label: string }[] = [
-  { key: "world_anchor", label: "World" },
-  { key: "mental_state", label: "Mental" },
+const HUD_TABLES: { key: MemoryTableKey; labelKey: "world" | "mental" }[] = [
+  { key: "world_anchor", labelKey: "world" },
+  { key: "mental_state", labelKey: "mental" },
 ];
 
 export function MemoryHUD({ characterId }: MemoryHUDProps) {
@@ -18,7 +19,7 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
   return (
     <div className="flex gap-2 px-3 py-1.5 border-b">
       {HUD_TABLES.map((table) => (
-        <HUDItem key={table.key} tableName={table.key} label={table.label} characterId={characterId} />
+        <HUDItem key={table.key} tableName={table.key} labelKey={table.labelKey} characterId={characterId} />
       ))}
     </div>
   );
@@ -26,14 +27,16 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
 
 function HUDItem({
   tableName,
-  label,
+  labelKey,
   characterId,
 }: {
   tableName: MemoryTableKey;
-  label: string;
+  labelKey: "world" | "mental";
   characterId: string;
 }) {
   const { records, loading } = useMemoryTable(tableName, characterId);
+  const t = useTranslations("memory");
+  const label = t(labelKey);
 
   if (loading) {
     return <Badge variant="outline" className="text-xs">{label}: ...</Badge>;
@@ -41,7 +44,7 @@ function HUDItem({
 
   const record = records[0];
   if (!record?.content) {
-    return <Badge variant="outline" className="text-xs">{label}: empty</Badge>;
+    return <Badge variant="outline" className="text-xs">{label}: {t("empty")}</Badge>;
   }
 
   const keys = Object.keys(record.content);

@@ -2,6 +2,7 @@
 
 import { useRef, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
 import { isAuthenticated } from "@/lib/auth";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
@@ -30,9 +31,11 @@ import {
 } from "@/hooks/use-providers";
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import { useBackups, type BackupInfo } from "@/hooks/use-backup";
+import { LocaleSwitcher } from "@/components/locale-switcher";
 
 export default function SettingsPage() {
   const router = useRouter();
+  const t = useTranslations("settings");
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -47,33 +50,19 @@ export default function SettingsPage() {
     <PageTransition>
     <div className="flex h-full flex-col">
       <div className="border-b px-4 py-3 shrink-0">
-        <h1 className="text-lg font-semibold">Settings</h1>
+        <h1 className="text-lg font-semibold">{t("title")}</h1>
       </div>
       <div className="flex-1 overflow-y-auto">
     <div className="mx-auto max-w-2xl space-y-8 p-6">
+      <LanguageSection />
+      <Separator />
       <ProviderCredentialsSection />
       <Separator />
       <ModelConfigSection />
       <Separator />
-      <section className="space-y-2">
-        <h2 className="text-lg font-medium">Prompt Templates</h2>
-        <p className="text-sm text-muted-foreground">
-          Design and manage prompt templates with drag-and-drop blocks.
-        </p>
-        <Link href="/settings/prompts">
-          <Button variant="outline">Manage Templates</Button>
-        </Link>
-      </section>
+      <PromptTemplatesSection />
       <Separator />
-      <section className="space-y-4">
-        <div>
-          <h2 className="text-lg font-medium">Token Usage</h2>
-          <p className="text-sm text-muted-foreground">
-            Track your LLM token consumption over time.
-          </p>
-        </div>
-        <TokenUsageChart />
-      </section>
+      <TokenUsageSection />
       <Separator />
       <BackupManagementSection />
     </div>
@@ -84,21 +73,76 @@ export default function SettingsPage() {
   );
 }
 
+// ── Language ───────────────────────────────────────────────────────
+
+function LanguageSection() {
+  const t = useTranslations("settings");
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium">{t("language")}</h2>
+        <p className="text-sm text-muted-foreground">
+          {t("languageDesc")}
+        </p>
+      </div>
+      <LocaleSwitcher />
+    </section>
+  );
+}
+
+// ── Prompt Templates ──────────────────────────────────────────────
+
+function PromptTemplatesSection() {
+  const t = useTranslations("settings");
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-medium">{t("promptTemplates")}</h2>
+      <p className="text-sm text-muted-foreground">
+        {t("promptTemplatesDesc")}
+      </p>
+      <Link href="/settings/prompts">
+        <Button variant="outline">{t("manageTemplates")}</Button>
+      </Link>
+    </section>
+  );
+}
+
+// ── Token Usage ───────────────────────────────────────────────────
+
+function TokenUsageSection() {
+  const t = useTranslations("settings");
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium">{t("tokenUsage")}</h2>
+        <p className="text-sm text-muted-foreground">
+          {t("tokenUsageDesc")}
+        </p>
+      </div>
+      <TokenUsageChart />
+    </section>
+  );
+}
+
 // ── Provider Credentials ────────────────────────────────────────────
 
 function ProviderCredentialsSection() {
   const { credentials, loading, refresh } = useCredentials();
+  const t = useTranslations("settings");
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading credentials...</p>;
+    return <p className="text-sm text-muted-foreground">{t("loadingCredentials")}</p>;
   }
 
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-lg font-medium">API Keys</h2>
+        <h2 className="text-lg font-medium">{t("apiKeys")}</h2>
         <p className="text-sm text-muted-foreground">
-          Add your LLM provider API keys. Keys are encrypted (AES-256-GCM) before storage.
+          {t("apiKeysDesc")}
         </p>
       </div>
 
@@ -125,6 +169,8 @@ function CredentialRow({
   const [validating, setValidating] = useState(false);
   const [validateMsg, setValidateMsg] = useState("");
   const [deleting, setDeleting] = useState(false);
+  const t = useTranslations("settings");
+  const tc = useTranslations("common");
 
   async function handleValidate() {
     setValidateMsg("");
@@ -137,14 +183,14 @@ function CredentialRow({
       setValidateMsg(result.message);
       onChanged();
     } catch (err) {
-      setValidateMsg(err instanceof ApiError ? err.message : "Validation failed");
+      setValidateMsg(err instanceof ApiError ? err.message : tc("validationFailed"));
     } finally {
       setValidating(false);
     }
   }
 
   async function handleDelete() {
-    if (!confirm(`Delete ${credential.provider} API key?`)) return;
+    if (!confirm(t("deleteKeyConfirm", { provider: credential.provider }))) return;
     setDeleting(true);
     try {
       await api(`/v1/providers/credentials/${credential.id}`, { method: "DELETE" });
@@ -163,16 +209,16 @@ function CredentialRow({
           <span className="font-medium text-sm">{credential.provider}</span>
           <code className="text-xs text-muted-foreground">{credential.key_hint}</code>
           <Badge variant={credential.is_valid ? "secondary" : "destructive"} className="text-xs">
-            {credential.is_valid ? "Valid" : "Invalid"}
+            {credential.is_valid ? t("valid") : t("invalid")}
           </Badge>
         </div>
         <div className="flex items-center gap-2">
           {validateMsg && <span className="text-xs text-muted-foreground">{validateMsg}</span>}
           <Button variant="outline" size="sm" onClick={handleValidate} disabled={validating}>
-            {validating ? "..." : "Test"}
+            {validating ? "..." : t("test")}
           </Button>
           <Button variant="ghost" size="sm" className="text-destructive" onClick={handleDelete} disabled={deleting}>
-            Delete
+            {tc("delete")}
           </Button>
         </div>
       </CardContent>
@@ -185,6 +231,8 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
   const [apiKey, setApiKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const t = useTranslations("settings");
+  const tc = useTranslations("common");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -200,7 +248,7 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
       setProvider("");
       onAdded();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Failed to add key");
+      setError(err instanceof ApiError ? err.message : t("failedToAddKey"));
     } finally {
       setSaving(false);
     }
@@ -209,10 +257,10 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row sm:items-end gap-3">
       <div className="space-y-1">
-        <Label className="text-xs">Provider</Label>
+        <Label className="text-xs">{t("provider")}</Label>
         <Select value={provider} onValueChange={setProvider}>
           <SelectTrigger className="w-[140px]">
-            <SelectValue placeholder="Select..." />
+            <SelectValue placeholder={tc("select")} />
           </SelectTrigger>
           <SelectContent>
             {PROVIDERS.map((p) => (
@@ -224,7 +272,7 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
         </Select>
       </div>
       <div className="flex-1 space-y-1">
-        <Label className="text-xs">API Key</Label>
+        <Label className="text-xs">{t("apiKey")}</Label>
         <Input
           type="password"
           value={apiKey}
@@ -233,7 +281,7 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
         />
       </div>
       <Button type="submit" disabled={saving || !provider || !apiKey}>
-        {saving ? "Adding..." : "Add"}
+        {saving ? tc("adding") : tc("add")}
       </Button>
       {error && <span className="text-xs text-destructive">{error}</span>}
     </form>
@@ -245,9 +293,10 @@ function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
 function ModelConfigSection() {
   const { profiles, loading, refresh } = useModelProfiles();
   const { credentials } = useCredentials();
+  const t = useTranslations("settings");
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">Loading model config...</p>;
+    return <p className="text-sm text-muted-foreground">{t("loadingModelConfig")}</p>;
   }
 
   // Build lookup: task_type -> profile
@@ -255,17 +304,25 @@ function ModelConfigSection() {
   // Available providers = those with a credential
   const availableProviders = [...new Set(credentials.map((c) => c.provider))];
 
+  const taskTypeLabels: Record<string, string> = {
+    main_chat: t("taskTypes.main_chat"),
+    embedding: t("taskTypes.embedding"),
+    memory_analysis: t("taskTypes.memory_analysis"),
+    image_generation: t("taskTypes.image_generation"),
+    vision: t("taskTypes.vision"),
+  };
+
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-lg font-medium">Model Assignment</h2>
+        <h2 className="text-lg font-medium">{t("modelAssignment")}</h2>
         <p className="text-sm text-muted-foreground">
-          Assign a provider and model to each task type. Only providers with added API keys are shown.
+          {t("modelAssignmentDesc")}
         </p>
       </div>
 
       {availableProviders.length === 0 && (
-        <p className="text-sm text-muted-foreground">Add an API key above first.</p>
+        <p className="text-sm text-muted-foreground">{t("addKeyFirst")}</p>
       )}
 
       <div className="space-y-3">
@@ -273,7 +330,7 @@ function ModelConfigSection() {
           <TaskTypeRow
             key={tt.key}
             taskType={tt.key}
-            label={tt.label}
+            label={taskTypeLabels[tt.key] ?? tt.label}
             current={profileMap.get(tt.key) ?? null}
             availableProviders={availableProviders}
             onSaved={refresh}
@@ -301,6 +358,8 @@ function TaskTypeRow({
   const [model, setModel] = useState(current?.model ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const t = useTranslations("settings");
+  const tc = useTranslations("common");
 
   const dirty = provider !== (current?.provider ?? "") || model !== (current?.model ?? "");
 
@@ -315,7 +374,7 @@ function TaskTypeRow({
       });
       onSaved();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Save failed");
+      setError(err instanceof ApiError ? err.message : tc("saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -327,17 +386,17 @@ function TaskTypeRow({
         <CardTitle className="text-sm">{label}</CardTitle>
         {current && (
           <CardDescription className="text-xs">
-            Current: {current.provider} / {current.model}
+            {t("current")}: {current.provider} / {current.model}
           </CardDescription>
         )}
       </CardHeader>
       <CardContent className="px-4 pb-3">
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
           <div className="space-y-1">
-            <Label className="text-xs">Provider</Label>
+            <Label className="text-xs">{t("provider")}</Label>
             <Select value={provider} onValueChange={setProvider}>
               <SelectTrigger className="w-[140px]">
-                <SelectValue placeholder="Select..." />
+                <SelectValue placeholder={tc("select")} />
               </SelectTrigger>
               <SelectContent>
                 {availableProviders.map((p) => (
@@ -349,7 +408,7 @@ function TaskTypeRow({
             </Select>
           </div>
           <div className="flex-1 space-y-1">
-            <Label className="text-xs">Model</Label>
+            <Label className="text-xs">{t("model")}</Label>
             <Input
               value={model}
               onChange={(e) => setModel(e.target.value)}
@@ -357,7 +416,7 @@ function TaskTypeRow({
             />
           </div>
           <Button size="sm" onClick={handleSave} disabled={saving || !dirty || !provider || !model}>
-            {saving ? "..." : "Save"}
+            {saving ? "..." : tc("save")}
           </Button>
         </div>
         {error && <p className="text-xs text-destructive mt-1">{error}</p>}
@@ -373,9 +432,10 @@ function BackupManagementSection() {
   const [actionMsg, setActionMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const t = useTranslations("settings");
 
   async function handleRestore(filename: string) {
-    if (!confirm(`Restore from ${filename}? This will replace ALL your current data.`)) return;
+    if (!confirm(t("restoreConfirm", { filename }))) return;
     setBusy(true);
     setActionMsg("");
     try {
@@ -383,7 +443,7 @@ function BackupManagementSection() {
       setActionMsg(result.message);
       refresh();
     } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : "Restore failed");
+      setActionMsg(err instanceof ApiError ? err.message : t("restoreFailed"));
     } finally {
       setBusy(false);
     }
@@ -394,9 +454,9 @@ function BackupManagementSection() {
     setActionMsg("");
     try {
       const result = await startExport();
-      setActionMsg(`Export started (Job: ${result.job_id}). Check back shortly to download.`);
+      setActionMsg(t("exportStarted", { jobId: result.job_id }));
     } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : "Export failed");
+      setActionMsg(err instanceof ApiError ? err.message : t("exportFailed"));
     } finally {
       setBusy(false);
     }
@@ -405,7 +465,7 @@ function BackupManagementSection() {
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!confirm("Import will REPLACE all your current data. Continue?")) {
+    if (!confirm(t("importConfirm"))) {
       e.target.value = "";
       return;
     }
@@ -416,7 +476,7 @@ function BackupManagementSection() {
       setActionMsg(result.message);
       refresh();
     } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : "Import failed");
+      setActionMsg(err instanceof ApiError ? err.message : t("importFailed"));
     } finally {
       setBusy(false);
       e.target.value = "";
@@ -426,15 +486,15 @@ function BackupManagementSection() {
   return (
     <section className="space-y-4">
       <div>
-        <h2 className="text-lg font-medium">Data & Backups</h2>
+        <h2 className="text-lg font-medium">{t("dataBackups")}</h2>
         <p className="text-sm text-muted-foreground">
-          Daily automatic backups are retained for 7 days. You can also manually export or import your data.
+          {t("dataBackupsDesc")}
         </p>
       </div>
 
       <div className="flex gap-2">
         <Button variant="outline" size="sm" onClick={handleExport} disabled={busy}>
-          {busy ? "..." : "Export Data"}
+          {busy ? "..." : t("exportData")}
         </Button>
         <Button
           variant="outline"
@@ -442,7 +502,7 @@ function BackupManagementSection() {
           onClick={() => fileInputRef.current?.click()}
           disabled={busy}
         >
-          Import Data
+          {t("importData")}
         </Button>
         <input
           ref={fileInputRef}
@@ -458,9 +518,9 @@ function BackupManagementSection() {
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Loading backups...</p>
+        <p className="text-sm text-muted-foreground">{t("loadingBackups")}</p>
       ) : backups.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No backups available yet.</p>
+        <p className="text-sm text-muted-foreground">{t("noBackups")}</p>
       ) : (
         <div className="space-y-2">
           {backups.map((b) => (
@@ -486,6 +546,8 @@ function BackupRow({
   onRestore: () => void;
   disabled: boolean;
 }) {
+  const t = useTranslations("settings");
+
   return (
     <Card>
       <CardContent className="flex items-center justify-between py-3 px-4">
@@ -494,7 +556,7 @@ function BackupRow({
           <Badge variant="secondary" className="text-xs">{backup.size_human}</Badge>
         </div>
         <Button variant="outline" size="sm" onClick={onRestore} disabled={disabled}>
-          Restore
+          {t("restore")}
         </Button>
       </CardContent>
     </Card>

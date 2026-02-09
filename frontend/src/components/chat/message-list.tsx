@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useCallback } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
+import { useTranslations } from "next-intl";
 import { useChatStore, type Message } from "@/stores/chat-store";
 import { MessageItem } from "./message-item";
 
@@ -17,6 +18,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   const editMessage = useChatStore((s) => s.editMessage);
   const deleteMessage = useChatStore((s) => s.deleteMessage);
   const imageJobs = useChatStore((s) => s.imageJobs);
+  const t = useTranslations("chat");
 
   // 只显示活跃且未删除的消息
   const visibleMessages = messages.filter((m) => m.is_active && !m.is_deleted);
@@ -74,7 +76,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   if (displayMessages.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center text-muted-foreground">
-        开始新对话...
+        {t("startNewChat")}
       </div>
     );
   }

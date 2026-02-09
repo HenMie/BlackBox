@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useCallback } from "react";
+import { useTranslations } from "next-intl";
 import { Loader2 } from "lucide-react";
 import { MomentCard } from "@/components/moment-card";
 import { useMomentsFeed, useMomentActions } from "@/hooks/use-moments";
@@ -14,6 +15,7 @@ export function MomentsFeed({ characterId }: MomentsFeedProps) {
     useMomentsFeed(characterId);
   const { toggleLike, addComment, loadInteractions } = useMomentActions();
   const sentinelRef = useRef<HTMLDivElement>(null);
+  const t = useTranslations("moments");
 
   // Initial load
   useEffect(() => {
@@ -49,7 +51,7 @@ export function MomentsFeed({ characterId }: MomentsFeedProps) {
   if (!loading && moments.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-4 text-muted-foreground">
-        No moments yet
+        {t("noMoments")}
       </div>
     );
   }
