@@ -14,6 +14,7 @@ import { TokenDisplay } from "@/components/token-display";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { MessageSquare } from "lucide-react";
+import Link from "next/link";
 
 export default function Home() {
   const router = useRouter();
@@ -121,7 +122,10 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
     <>
       {/* Chat Header — Glass */}
       <div className="flex items-center justify-between border-b border-border px-4 py-2.5 shrink-0 bg-background/60 glass-sm">
-        <div className="flex items-center gap-3">
+        <Link
+          href={character ? `/settings/characters/${character.id}` : "#"}
+          className="flex items-center gap-3 rounded-lg px-2 py-1 -mx-2 -my-1 transition-colors hover:bg-accent/50 cursor-pointer"
+        >
           {character && (
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
               {character.avatar_url ? (
@@ -144,7 +148,7 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
               </p>
             )}
           </div>
-        </div>
+        </Link>
         <div className="flex items-center gap-1">
           <TokenDisplay
             provider={lastTokenUsage?.provider}

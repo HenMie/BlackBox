@@ -12,6 +12,7 @@ export interface PromptTemplate {
   name: string;
   scope: string;
   is_active: boolean;
+  bound_character_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -51,7 +52,7 @@ export interface RenderPreviewResult {
 
 // --- Hooks ---
 
-export function useTemplates(scope?: string, characterId?: string) {
+export function useTemplates(scope?: string) {
   const [templates, setTemplates] = useState<PromptTemplate[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -60,7 +61,6 @@ export function useTemplates(scope?: string, characterId?: string) {
     try {
       const params = new URLSearchParams();
       if (scope) params.set("scope", scope);
-      if (characterId) params.set("character_id", characterId);
       const qs = params.toString();
       const data = await api<PromptTemplate[]>(
         `/v1/prompts/templates${qs ? `?${qs}` : ""}`
@@ -71,7 +71,7 @@ export function useTemplates(scope?: string, characterId?: string) {
     } finally {
       setLoading(false);
     }
-  }, [scope, characterId]);
+  }, [scope]);
 
   useEffect(() => {
     refresh();
@@ -112,7 +112,6 @@ export function useTemplate(templateId: string | null) {
 export async function createTemplate(body: {
   name: string;
   scope: string;
-  character_id?: string | null;
   is_active?: boolean;
 }) {
   return api<PromptTemplate>("/v1/prompts/templates", {
@@ -126,7 +125,6 @@ export async function updateTemplate(
   body: Partial<{
     name: string;
     scope: string;
-    character_id: string | null;
     is_active: boolean;
   }>
 ) {
@@ -190,7 +188,6 @@ export async function reorderBlocks(templateId: string, blockIds: string[]) {
 
 export async function renderPreview(body: {
   template_id: string;
-  character_id?: string | null;
   variables?: Record<string, string>;
   max_tokens?: number | null;
 }) {
@@ -198,4 +195,10 @@ export async function renderPreview(body: {
     method: "POST",
     body: JSON.stringify(body),
   });
+}
+
+export async function fetchBoundCharacters(
+  templateId: string
+): Promise<Array<{ id: string; name: string; avatar_url: string | null }>> {
+  return api(`/v1/prompts/templates/${templateId}/bound-characters`);
 }

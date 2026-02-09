@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 interface DiaryCalendarProps {
   diaryDates: string[];
@@ -76,62 +75,73 @@ export function DiaryCalendar({
   );
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <Button variant="ghost" size="icon-sm" onClick={prevMonth}>
-            <ChevronLeft className="size-4" />
-          </Button>
-          <CardTitle className="text-base">
-            {t("yearMonth", { year, month })}
-          </CardTitle>
-          <Button variant="ghost" size="icon-sm" onClick={nextMonth}>
-            <ChevronRight className="size-4" />
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="px-4">
-        <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground mb-1">
-          {weekdays.map((w: string) => (
-            <div key={w} className="py-1">
-              {w}
-            </div>
-          ))}
-        </div>
-        <div className="grid grid-cols-7 gap-1">
-          {cells.map((day, i) => {
-            if (day === null) {
-              return <div key={`empty-${i}`} />;
-            }
-            const dateStr = formatDate(year, month, day);
-            const hasDiary = dateSet.has(dateStr);
-            const isSelected = selectedDate === dateStr;
-            const isToday = dateStr === todayStr;
+    <div className="rounded-2xl glass-panel p-4">
+      {/* Month navigation */}
+      <div className="flex items-center justify-between mb-4">
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={prevMonth}
+          className="h-8 w-8 rounded-full"
+        >
+          <ChevronLeft className="size-4" />
+        </Button>
+        <h3 className="text-sm font-semibold">
+          {t("yearMonth", { year, month })}
+        </h3>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={nextMonth}
+          className="h-8 w-8 rounded-full"
+        >
+          <ChevronRight className="size-4" />
+        </Button>
+      </div>
 
-            return (
-              <button
-                key={dateStr}
-                onClick={() => onSelectDate(dateStr)}
-                className={cn(
-                  "relative flex h-8 w-full items-center justify-center rounded-md text-sm transition-colors",
-                  isSelected
-                    ? "bg-primary text-primary-foreground"
-                    : hasDiary
-                      ? "bg-primary/10 text-primary hover:bg-primary/20"
-                      : "hover:bg-accent",
-                  isToday && !isSelected && "font-bold"
-                )}
-              >
-                {day}
-                {hasDiary && !isSelected && (
-                  <span className="absolute bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full bg-primary" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </CardContent>
-    </Card>
+      {/* Weekday headers */}
+      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-muted-foreground mb-2">
+        {weekdays.map((w: string) => (
+          <div key={w} className="py-1">
+            {w}
+          </div>
+        ))}
+      </div>
+
+      {/* Days grid */}
+      <div className="grid grid-cols-7 gap-1">
+        {cells.map((day, i) => {
+          if (day === null) {
+            return <div key={`empty-${i}`} />;
+          }
+          const dateStr = formatDate(year, month, day);
+          const hasDiary = dateSet.has(dateStr);
+          const isSelected = selectedDate === dateStr;
+          const isToday = dateStr === todayStr;
+
+          return (
+            <button
+              key={dateStr}
+              onClick={() => onSelectDate(dateStr)}
+              className={cn(
+                "relative flex h-9 w-full items-center justify-center rounded-full text-sm transition-all cursor-pointer",
+                isSelected
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : hasDiary
+                    ? "bg-primary/10 text-primary hover:bg-primary/20 font-medium"
+                    : "hover:bg-accent text-foreground",
+                isToday && !isSelected && "ring-1 ring-primary/30 font-bold"
+              )}
+            >
+              {day}
+              {hasDiary && !isSelected && (
+                <span className="absolute bottom-1 left-1/2 -translate-x-1/2 size-1 rounded-full bg-primary" />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -155,51 +165,60 @@ export function DiaryEntryView({
 
   if (loading) {
     return (
-      <Card className="flex-1">
-        <CardContent className="flex items-center justify-center py-20">
-          <p className="text-muted-foreground">{tc("loading")}</p>
-        </CardContent>
-      </Card>
+      <div className="flex-1 rounded-2xl glass-panel p-6">
+        <div className="flex items-center justify-center py-16">
+          <div className="flex items-center gap-2 text-muted-foreground">
+            <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+            <span className="text-sm">{tc("loading")}</span>
+          </div>
+        </div>
+      </div>
     );
   }
 
   if (!selectedDate) {
     return (
-      <Card className="flex-1">
-        <CardContent className="flex flex-col items-center justify-center py-20 gap-3">
-          <BookOpen className="size-10 text-muted-foreground/50" />
-          <p className="text-muted-foreground">{t("selectDate")}</p>
-        </CardContent>
-      </Card>
+      <div className="flex-1 rounded-2xl glass-panel p-6">
+        <div className="flex flex-col items-center justify-center py-16 gap-4">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
+            <BookOpen className="size-7 text-primary/60" />
+          </div>
+          <p className="text-sm text-muted-foreground">{t("selectDate")}</p>
+        </div>
+      </div>
     );
   }
 
   if (!entry) {
     return (
-      <Card className="flex-1">
-        <CardContent className="flex flex-col items-center justify-center py-20 gap-3">
-          <BookOpen className="size-10 text-muted-foreground/50" />
-          <p className="text-muted-foreground">
+      <div className="flex-1 rounded-2xl glass-panel p-6">
+        <div className="flex flex-col items-center justify-center py-16 gap-4">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
+            <BookOpen className="size-7 text-muted-foreground/50" />
+          </div>
+          <p className="text-sm text-muted-foreground">
             {t("noEntry", { date: selectedDate })}
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     );
   }
 
   return (
-    <Card className="flex-1">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <BookOpen className="size-5" />
-          {entry.entry_date}
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <div className="whitespace-pre-wrap leading-relaxed text-sm">
+    <div className="flex-1 rounded-2xl glass-panel overflow-hidden">
+      <div className="border-b border-border px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+            <BookOpen className="size-4 text-primary" />
+          </div>
+          <h3 className="text-sm font-semibold">{entry.entry_date}</h3>
+        </div>
+      </div>
+      <div className="p-5">
+        <div className="whitespace-pre-wrap leading-relaxed text-sm text-foreground/90">
           {entry.content}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }

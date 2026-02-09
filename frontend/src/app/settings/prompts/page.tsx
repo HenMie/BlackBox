@@ -26,7 +26,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { Plus, Trash2, ArrowLeft } from "lucide-react";
+import { Plus, Trash2, ArrowLeft, Users } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import {
   useTemplates,
@@ -172,6 +172,12 @@ function TemplateRow({
           </Badge>
           {template.is_active && (
             <Badge variant="secondary" className="text-xs">{tc("active")}</Badge>
+          )}
+          {template.bound_character_count > 0 && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Users className="size-3" />
+              {template.bound_character_count}
+            </span>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -332,6 +338,12 @@ function TemplateEditor({
         )}
         <Badge variant="outline">{scopeLabels[template.scope] ?? template.scope}</Badge>
         {template.is_active && <Badge variant="secondary">{tc("active")}</Badge>}
+        {template.bound_character_count > 0 && (
+          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Users className="size-3" />
+            {template.bound_character_count}
+          </span>
+        )}
       </div>
 
       <PromptCanvas template={template} onRefresh={refresh} />

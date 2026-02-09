@@ -1,7 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -30,11 +32,13 @@ export function CharacterDialog({
   onSaved,
 }: CharacterDialogProps) {
   const isEdit = !!character;
+  const router = useRouter();
   const [name, setName] = useState(character?.name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(character?.avatar_url ?? "");
   const [persona, setPersona] = useState(character?.persona ?? "");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const t = useTranslations("character");
   const tc = useTranslations("common");
 
@@ -44,6 +48,7 @@ export function CharacterDialog({
     setAvatarUrl(character?.avatar_url ?? "");
     setPersona(character?.persona ?? "");
     setError("");
+    setCreatedId(null);
   };
 
   async function handleSubmit(e: React.FormEvent) {
@@ -62,7 +67,7 @@ export function CharacterDialog({
           }),
         });
       } else {
-        await api("/v1/characters", {
+        const created = await api<Character>("/v1/characters", {
           method: "POST",
           body: JSON.stringify({
             name,
@@ -70,9 +75,12 @@ export function CharacterDialog({
             persona: persona || null,
           }),
         });
+        setCreatedId(created.id);
       }
       onSaved();
-      onOpenChange(false);
+      if (isEdit) {
+        onOpenChange(false);
+      }
     } catch (err) {
       if (err instanceof ApiError) setError(err.message);
       else setError(tc("error"));
@@ -93,6 +101,30 @@ export function CharacterDialog({
         <DialogHeader>
           <DialogTitle>{isEdit ? t("editCharacter") : t("newCharacter")}</DialogTitle>
         </DialogHeader>
+        {createdId ? (
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-green-600 dark:text-green-400">
+              {t("createSuccess")}
+            </p>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                {tc("close")}
+              </Button>
+              <Button
+                onClick={() => {
+                  onOpenChange(false);
+                  router.push(`/settings/characters/${createdId}`);
+                }}
+              >
+                <Settings className="size-4 mr-1.5" />
+                {t("goToSettings")}
+              </Button>
+            </DialogFooter>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           {error && (
             <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
@@ -135,6 +167,7 @@ export function CharacterDialog({
             </Button>
           </DialogFooter>
         </form>
+        )}
       </DialogContent>
     </Dialog>
   );

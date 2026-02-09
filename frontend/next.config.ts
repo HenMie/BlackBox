@@ -1,8 +1,17 @@
+import path from "path";
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
+const frontendRoot =
+  path.basename(__dirname) === "frontend"
+    ? __dirname
+    : path.join(__dirname, "frontend");
+
 const nextConfig: NextConfig = {
   output: "standalone",
+  turbopack: {
+    root: frontendRoot,
+  },
   async rewrites() {
     return [
       {

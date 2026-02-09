@@ -413,7 +413,10 @@ function Test-HttpReady {
       Message = ("HTTP " + [int]$response.StatusCode)
     }
   } catch {
-    $webResponse = $_.Exception.Response
+    $webResponse = $null
+    if ($null -ne $_.Exception -and $_.Exception.PSObject.Properties['Response']) {
+      $webResponse = $_.Exception.Response
+    }
     if ($null -ne $webResponse) {
       $status = 0
       try {
@@ -506,7 +509,31 @@ function Start-DevEnvironment {
 
   Write-Step "Stopping existing development environment..."
   Stop-DevEnvironment
-  Assert-DevPortsAvailable
+
+  $reuseBackend = $false
+  $reuseFrontend = $false
+
+  $backendListeners = @(Get-ListeningPidsByPort -Port 8000)
+  if ($backendListeners.Count -gt 0) {
+    $backendCheck = Test-HttpReady -Url "http://localhost:8000/docs"
+    if (-not $backendCheck.Ready) {
+      $pidList = ($backendListeners | Sort-Object -Unique) -join ","
+      throw ("Port 8000 is occupied by PID(s): {0}, and health check failed: {1}" -f $pidList, $backendCheck.Message)
+    }
+    $reuseBackend = $true
+    Write-Host ("[Info] Reusing existing backend listener on port 8000 ({0})." -f $backendCheck.Message)
+  }
+
+  $frontendListeners = @(Get-ListeningPidsByPort -Port 3000)
+  if ($frontendListeners.Count -gt 0) {
+    $frontendCheck = Test-HttpReady -Url "http://localhost:3000"
+    if (-not $frontendCheck.Ready) {
+      $pidList = ($frontendListeners | Sort-Object -Unique) -join ","
+      throw ("Port 3000 is occupied by PID(s): {0}, and health check failed: {1}" -f $pidList, $frontendCheck.Message)
+    }
+    $reuseFrontend = $true
+    Write-Host ("[Info] Reusing existing frontend listener on port 3000 ({0})." -f $frontendCheck.Message)
+  }
 
   Write-Step "Starting Docker infra (Postgres + Redis)..."
   Invoke-DockerCompose -ComposeArgs @("up", "-d")
@@ -531,11 +558,25 @@ function Start-DevEnvironment {
   $frontendProcess = $null
 
   try {
-    $backendProcess = Start-BackendProcess
-    Start-Sleep -Seconds 1
-    $frontendProcess = Start-FrontendProcess
+    if (-not $reuseBackend) {
+      $backendProcess = Start-BackendProcess
+      Start-Sleep -Seconds 1
+    } else {
+      Write-Host "[Info] Backend startup skipped because an existing healthy listener is reused."
+    }
 
-    Save-StateFile -BackendProcess $backendProcess -FrontendProcess $frontendProcess
+    if (-not $reuseFrontend) {
+      $frontendProcess = Start-FrontendProcess
+    } else {
+      Write-Host "[Info] Frontend startup skipped because an existing healthy listener is reused."
+    }
+
+    if ($null -ne $backendProcess -and $null -ne $frontendProcess) {
+      Save-StateFile -BackendProcess $backendProcess -FrontendProcess $frontendProcess
+    } else {
+      Remove-StateFile
+      Write-Host "[Info] State file skipped because one or more services were reused."
+    }
 
     Write-Step "Running health checks..."
     Wait-HttpReady -Name "Backend" -Url "http://localhost:8000/docs" -MaxAttempts 20 -DelaySeconds 2

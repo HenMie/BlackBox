@@ -65,14 +65,14 @@ export function MessageItem({
     <MessageSlideIn fromRight={isUser}>
     <div
       className={cn(
-        "group flex gap-3 px-4 py-3",
+        "group flex gap-2.5 px-4 py-2",
         isUser ? "flex-row-reverse" : "flex-row",
       )}
     >
-      {/* 头像 */}
+      {/* Avatar */}
       <div
         className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-medium",
+          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
           isUser
             ? "bg-primary text-primary-foreground"
             : "bg-muted text-muted-foreground",
@@ -81,14 +81,14 @@ export function MessageItem({
         {isUser ? "U" : "AI"}
       </div>
 
-      {/* 消息体 */}
+      {/* Message body */}
       <div
         className={cn(
-          "flex flex-col gap-1 max-w-[85%] sm:max-w-[75%]",
+          "flex flex-col gap-1 max-w-[80%] sm:max-w-[70%]",
           isUser ? "items-end" : "items-start",
         )}
       >
-        {/* 分支导航器 */}
+        {/* Branch navigator */}
         {message.parent_id && (
           <BranchNavigator
             conversationId={conversationId}
@@ -97,13 +97,13 @@ export function MessageItem({
           />
         )}
 
-        {/* 内容气泡 */}
+        {/* Content bubble — Apple-style */}
         <div
           className={cn(
-            "rounded-2xl px-4 py-2.5",
+            "rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed",
             isUser
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted",
+              ? "rounded-br-md bg-primary text-primary-foreground"
+              : "rounded-bl-md glass-panel",
           )}
         >
           {editing ? (
@@ -124,24 +124,25 @@ export function MessageItem({
               </div>
             </div>
           ) : isStreaming && !displayContent ? (
-            <div className="flex items-center gap-1">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-current" />
-              <span className="h-2 w-2 animate-pulse rounded-full bg-current [animation-delay:0.2s]" />
-              <span className="h-2 w-2 animate-pulse rounded-full bg-current [animation-delay:0.4s]" />
+            <div className="flex items-center gap-1.5 px-1 py-1">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.15s]" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.3s]" />
             </div>
           ) : (
             <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} />
           )}
         </div>
 
-        {/* 操作按钮 */}
+        {/* Action buttons */}
         {!editing && !isStreaming && (
-          <div className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={handleCopy}
               title={t("copy")}
+              className="h-6 w-6 text-muted-foreground hover:text-foreground"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             </Button>
@@ -151,6 +152,7 @@ export function MessageItem({
                 variant="ghost"
                 onClick={() => setEditing(true)}
                 title={t("edit")}
+                className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <Pencil className="h-3 w-3" />
               </Button>
@@ -161,6 +163,7 @@ export function MessageItem({
                 variant="ghost"
                 onClick={() => onRegenerate(message.id)}
                 title={t("regenerate")}
+                className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <RefreshCw className="h-3 w-3" />
               </Button>
@@ -171,6 +174,7 @@ export function MessageItem({
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
                 title={tc("delete")}
+                className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <Trash2 className="h-3 w-3" />
               </Button>

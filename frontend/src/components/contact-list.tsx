@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { Plus, Search, MessageSquare } from "lucide-react";
+import { Plus, Search, MessageSquare, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ interface ContactListProps {
 export function ContactList({ onSelectConversation, className }: ContactListProps) {
   const t = useTranslations("contacts");
   const locale = useLocale();
+  const router = useRouter();
   const { characters, refresh: refreshChars } = useCharacters();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
@@ -182,7 +184,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
               <button
                 onClick={() => handleSelect(item)}
                 className={cn(
-                  "flex w-full items-center gap-3 px-4 py-3 transition-colors cursor-pointer",
+                  "group/contact flex w-full items-center gap-3 px-4 py-3 transition-colors cursor-pointer",
                   "hover:bg-accent/50 active:bg-accent",
                   isActive && "bg-accent"
                 )}
@@ -222,6 +224,17 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
                     {item.convCount}
                   </span>
                 )}
+
+                {/* Edit character button */}
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    router.push(`/settings/characters/${item.character.id}`);
+                  }}
+                  className="shrink-0 rounded-full p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/contact:opacity-100"
+                >
+                  <Pencil className="size-3.5" />
+                </button>
               </button>
             </FadeIn>
           );

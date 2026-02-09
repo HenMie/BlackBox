@@ -13,6 +13,9 @@ export interface Character {
   embedding_dim: number;
   memory_recall_enabled: boolean;
   memory_write_enabled: boolean;
+  prompt_template_id: string | null;
+  diary_template_id: string | null;
+  moment_template_id: string | null;
   created_at: string;
   updated_at: string;
 }
