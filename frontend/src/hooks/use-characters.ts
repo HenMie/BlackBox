@@ -1,0 +1,45 @@
+"use client";
+
+import { useState, useEffect, useCallback } from "react";
+import { api, ApiError } from "@/lib/api";
+
+export interface Character {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  persona: string | null;
+  is_default: boolean;
+  embedding_model: string | null;
+  embedding_dim: number;
+  memory_recall_enabled: boolean;
+  memory_write_enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export function useCharacters() {
+  const [characters, setCharacters] = useState<Character[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setLoading(true);
+      const data = await api<Character[]>("/v1/characters");
+      setCharacters(data);
+      setError(null);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  return { characters, loading, error, refresh };
+}
