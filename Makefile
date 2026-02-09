@@ -1,4 +1,4 @@
-.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-setup dev-migrate
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-setup dev-migrate test test-backend test-frontend test-e2e
 
 # ─── OS Detection ───
 ifeq ($(OS),Windows_NT)
@@ -25,6 +25,12 @@ help: ## Show this help
 	@echo "  make dev-backend     Start backend with hot-reload"
 	@echo "  make dev-frontend    Start frontend with hot-reload"
 	@echo "  make dev-migrate     Run database migrations"
+	@echo ""
+	@echo "Testing:"
+	@echo "  make test            Run all tests (backend + frontend)"
+	@echo "  make test-backend    Run backend pytest suite"
+	@echo "  make test-frontend   Run frontend vitest suite"
+	@echo "  make test-e2e        Run Playwright E2E tests"
 	@echo ""
 	@echo "Prerequisites:"
 	@echo "  - Python 3.12+     https://www.python.org/downloads/"
@@ -97,3 +103,15 @@ dev: dev-infra ## Start full dev stack
 		$(MAKE) dev-backend & \
 		$(MAKE) dev-frontend & \
 		wait
+
+# ─── Testing ───
+test-backend: ## Run backend pytest suite
+	cd backend && $(CURDIR)/$(VENV_PY) -m pytest
+
+test-frontend: ## Run frontend vitest suite
+	cd frontend && npm test
+
+test-e2e: ## Run Playwright E2E tests
+	cd e2e && npx playwright test
+
+test: test-backend test-frontend ## Run all unit tests (backend + frontend)

@@ -20,13 +20,20 @@ build/
 # IDE
 .vscode/
 .idea/
+.cursor/
+
+# AI tools
+.claude/
+.ccg/
+.zcf/
+.playwright-mcp/
 
 # OS
 .DS_Store
 Thumbs.db
 
-# Playwright MCP logs
-.playwright-mcp/
+# Local storage
+backend/storage/
 
 # Misc
 *.log
