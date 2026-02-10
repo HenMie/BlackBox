@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { Smile, Search } from "lucide-react";
+import Link from "next/link";
+import { Smile, Search, Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -12,7 +13,8 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { useStickerPacks, useStickerSearch, type Sticker } from "@/hooks/use-stickers";
+import { useStickerPacks, useStickerPackDetail, useStickerSearch, type Sticker } from "@/hooks/use-stickers";
+import { AddStickerDialog } from "@/components/sticker-grid";
 import { getMediaUrl } from "@/hooks/use-media";
 
 interface StickerPickerProps {
@@ -24,10 +26,12 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
   const t = useTranslations("stickers");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const { packs, loading: packsLoading } = useStickerPacks();
+  const { packs, loading: packsLoading, createPack } = useStickerPacks();
   const { results: searchResults, searching, search } = useStickerSearch();
   const [activePack, setActivePack] = useState<string | null>(null);
   const [packStickers, setPackStickers] = useState<Sticker[]>([]);
+  const { addSticker } = useStickerPackDetail(activePack);
+  const [addDialogOpen, setAddDialogOpen] = useState(false);
 
   // Load stickers for the selected pack
   useEffect(() => {
@@ -72,6 +76,23 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
   );
 
   const stickersToShow = query.trim() ? searchResults : packStickers;
+
+  async function handleQuickUpload(
+    mediaAssetId: string,
+    label: string,
+    keywords?: string,
+    emotions?: string
+  ) {
+    let packId = activePack;
+    if (!packId && packs.length === 0) {
+      const newPack = await createPack(t("defaultPackName"));
+      packId = newPack.id;
+      setActivePack(packId);
+    }
+    if (packId) {
+      await addSticker(mediaAssetId, label, keywords, emotions);
+    }
+  }
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -146,6 +167,25 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
               </div>
             )}
           </ScrollArea>
+
+          {/* Bottom toolbar */}
+          <div className="flex items-center justify-between border-t p-2">
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/settings/stickers">
+                <Settings className="size-4 mr-1" />
+                {t("manage")}
+              </Link>
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => setAddDialogOpen(true)}>
+              {t("quickUpload")}
+            </Button>
+          </div>
+
+          <AddStickerDialog
+            open={addDialogOpen}
+            onOpenChange={setAddDialogOpen}
+            onAdd={handleQuickUpload}
+          />
         </div>
       </PopoverContent>
     </Popover>

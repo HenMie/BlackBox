@@ -390,7 +390,13 @@
     "emotionTags": "Emotion Tags (comma-separated)",
     "emotionTagsPlaceholder": "e.g. joy, excitement",
     "adding": "Adding...",
-    "add": "Add"
+    "add": "Add",
+    "manage": "Manage",
+    "quickUpload": "Upload",
+    "defaultPackName": "My Stickers",
+    "managementTitle": "Sticker Management",
+    "managementDesc": "Manage your sticker packs and stickers.",
+    "manageStickers": "Manage Stickers"
   },
   "upload": {
     "previewAlt": "Preview",

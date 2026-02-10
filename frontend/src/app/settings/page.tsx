@@ -71,6 +71,8 @@ export default function SettingsPage() {
       <Separator />
       <MemoryManagementSection />
       <Separator />
+      <StickerManagementSection />
+      <Separator />
       <TokenUsageSection />
       <Separator />
       <BackupManagementSection />
@@ -169,6 +171,24 @@ function MemoryManagementSection() {
       </p>
       <Link href="/settings/memory">
         <Button variant="outline">{t("manageMemory")}</Button>
+      </Link>
+    </section>
+  );
+}
+
+// ── Sticker Management ───────────────────────────────────────────
+
+function StickerManagementSection() {
+  const t = useTranslations("stickers");
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-medium">{t("managementTitle")}</h2>
+      <p className="text-sm text-muted-foreground">
+        {t("managementDesc")}
+      </p>
+      <Link href="/settings/stickers">
+        <Button variant="outline">{t("manageStickers")}</Button>
       </Link>
     </section>
   );

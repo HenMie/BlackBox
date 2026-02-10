@@ -390,7 +390,13 @@
     "emotionTags": "情绪标签（逗号分隔）",
     "emotionTagsPlaceholder": "例如：喜悦, 兴奋",
     "adding": "添加中...",
-    "add": "添加"
+    "add": "添加",
+    "manage": "管理",
+    "quickUpload": "上传",
+    "defaultPackName": "我的贴纸",
+    "managementTitle": "贴纸管理",
+    "managementDesc": "管理你的贴纸包和表情贴纸。",
+    "manageStickers": "管理贴纸"
   },
   "upload": {
     "previewAlt": "预览",

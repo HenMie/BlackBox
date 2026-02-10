@@ -39,6 +39,10 @@ export function MessageItem({
   const tc = useTranslations("common");
 
   const isUser = message.role === "user";
+  const isSticker = !!(
+    message.metadata?.sticker_id ||
+    (message.metadata?.sticker_ids as string[] | undefined)?.length
+  );
   const displayContent = isStreaming ? streamingContent : message.content;
 
   function handleCopy() {
@@ -100,10 +104,15 @@ export function MessageItem({
         {/* Content bubble — Apple-style */}
         <div
           className={cn(
-            "rounded-2xl px-3.5 py-2.5 text-[14px] leading-relaxed",
-            isUser
-              ? "rounded-br-md bg-primary text-primary-foreground"
-              : "rounded-bl-md glass-panel",
+            "text-[14px] leading-relaxed",
+            isSticker
+              ? "bg-transparent p-0"
+              : cn(
+                  "rounded-2xl px-3.5 py-2.5",
+                  isUser
+                    ? "rounded-br-md bg-primary text-primary-foreground"
+                    : "rounded-bl-md glass-panel",
+                ),
           )}
         >
           {editing ? (
@@ -130,7 +139,7 @@ export function MessageItem({
               <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.3s]" />
             </div>
           ) : (
-            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} />
+            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} />
           )}
         </div>
 

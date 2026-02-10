@@ -151,7 +151,7 @@ export function StickerGrid() {
   );
 }
 
-interface AddStickerDialogProps {
+export interface AddStickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onAdd: (
@@ -162,7 +162,7 @@ interface AddStickerDialogProps {
   ) => Promise<unknown>;
 }
 
-function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) {
+export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) {
   const t = useTranslations("stickers");
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(null);
   const [label, setLabel] = useState("");

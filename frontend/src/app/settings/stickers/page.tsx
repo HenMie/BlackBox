@@ -1,0 +1,50 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { isAuthenticated } from "@/lib/auth";
+import { AppLayout } from "@/components/app-layout";
+import { PageTransition } from "@/components/motion";
+import { StickerGrid } from "@/components/sticker-grid";
+import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+
+export default function StickerSettingsPage() {
+  const router = useRouter();
+  const t = useTranslations("stickers");
+  const [authed, setAuthed] = useState(false);
+
+  useEffect(() => {
+    if (!isAuthenticated()) {
+      router.replace("/auth/login");
+    } else {
+      setAuthed(true);
+    }
+  }, [router]);
+
+  if (!authed) return null;
+
+  return (
+    <AppLayout>
+      <PageTransition>
+        <div className="flex h-full flex-col">
+          <div className="border-b px-4 pt-4 pb-3 shrink-0 flex items-center gap-3">
+            <Link href="/settings">
+              <Button variant="ghost" size="icon" className="h-8 w-8">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </Link>
+            <h1 className="text-xl font-bold">{t("managementTitle")}</h1>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <div className="mx-auto max-w-3xl p-4 md:p-6">
+              <StickerGrid />
+            </div>
+          </div>
+        </div>
+      </PageTransition>
+    </AppLayout>
+  );
+}

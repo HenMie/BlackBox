@@ -9,9 +9,29 @@ interface ContentBlockProps {
   content: string;
   media?: MediaAttachment[];
   imageJobs?: Record<string, ImageJobState>;
+  metadata?: Record<string, unknown> | null;
 }
 
-export function ContentBlock({ content, media, imageJobs }: ContentBlockProps) {
+export function ContentBlock({ content, media, imageJobs, metadata }: ContentBlockProps) {
+  const stickerMediaId = metadata?.sticker_id
+    ? media?.[0]?.media_asset_id
+    : null;
+  const aiStickerIds = (metadata?.sticker_ids as string[] | undefined) ?? [];
+
+  // User sticker: single 120x120 image, skip text
+  if (stickerMediaId) {
+    return (
+      <div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={getMediaUrl(stickerMediaId)}
+          alt="sticker"
+          className="h-[120px] w-[120px] object-contain"
+        />
+      </div>
+    );
+  }
+
   const blocks = parseBlocks(content);
   const images = media?.filter((m) => m.mime_type.startsWith("image/")) ?? [];
   const files = media?.filter((m) => !m.mime_type.startsWith("image/")) ?? [];
@@ -49,33 +69,47 @@ export function ContentBlock({ content, media, imageJobs }: ContentBlockProps) {
 
       {/* Image grid */}
       {images.length > 0 && (
-        <div
-          className={
-            images.length === 1
-              ? "grid grid-cols-1"
-              : images.length === 2
-                ? "grid grid-cols-2 gap-1"
-                : "grid grid-cols-3 gap-1"
-          }
-        >
-          {images.map((img) => (
-            <a
-              key={img.id}
-              href={getMediaUrl(img.media_asset_id)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="block overflow-hidden rounded-md"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+        aiStickerIds.length > 0 ? (
+          <div className="flex flex-wrap gap-2">
+            {images.map((img) => (
+              // eslint-disable-next-line @next/next/no-img-element
               <img
+                key={img.id}
                 src={getMediaUrl(img.media_asset_id)}
-                alt={img.filename}
-                className="h-auto w-full object-cover transition-transform hover:scale-105"
-                loading="lazy"
+                alt="sticker"
+                className="h-[120px] w-[120px] object-contain"
               />
-            </a>
-          ))}
-        </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            className={
+              images.length === 1
+                ? "grid grid-cols-1"
+                : images.length === 2
+                  ? "grid grid-cols-2 gap-1"
+                  : "grid grid-cols-3 gap-1"
+            }
+          >
+            {images.map((img) => (
+              <a
+                key={img.id}
+                href={getMediaUrl(img.media_asset_id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block overflow-hidden rounded-md"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={getMediaUrl(img.media_asset_id)}
+                  alt={img.filename}
+                  className="h-auto w-full object-cover transition-transform hover:scale-105"
+                  loading="lazy"
+                />
+              </a>
+            ))}
+          </div>
+        )
       )}
 
       {/* File cards */}
