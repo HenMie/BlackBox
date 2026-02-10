@@ -1,0 +1,218 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
+import {
+  GripVertical,
+  Check,
+  AlertCircle,
+  MoreHorizontal,
+  Trash2,
+} from "lucide-react";
+import { type PromptBlock } from "@/hooks/use-prompts";
+import { HighlightTextarea } from "./highlight-textarea";
+import { VariableInjector } from "./variable-injector";
+
+type SaveStatus = "idle" | "saving" | "saved" | "error";
+
+interface InlineBlockCardProps {
+  block: PromptBlock;
+  expanded: boolean;
+  onToggleExpand: () => void;
+  onUpdate: (id: string, data: Partial<PromptBlock>) => void;
+  onDelete: (id: string) => void;
+  saveStatus: SaveStatus;
+}
+
+function InlineBlockCard({
+  block,
+  expanded,
+  onToggleExpand,
+  onUpdate,
+  onDelete,
+  saveStatus,
+}: InlineBlockCardProps) {
+  const t = useTranslations("prompts.editor");
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: block.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  const contentPreview = block.content.trim()
+    ? block.content.split("\n")[0].slice(0, 60) +
+      (block.content.split("\n")[0].length > 60 ? "..." : "")
+    : t("contentPreview");
+
+  return (
+    <Card ref={setNodeRef} style={style} className="mb-2 group">
+      <Collapsible open={expanded} onOpenChange={onToggleExpand}>
+        {/* Collapsed header row */}
+        <div className="flex items-center gap-2 py-2 px-3 h-12">
+          {/* Drag handle */}
+          <button
+            className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="size-4" />
+          </button>
+
+          {/* Role badge */}
+          <Badge variant="outline" className="text-xs shrink-0">
+            {block.role}
+          </Badge>
+
+          {/* Title + content preview (clickable to toggle) */}
+          <CollapsibleTrigger asChild>
+            <button className="flex items-center gap-2 flex-1 min-w-0 text-left">
+              <span className="text-sm font-medium truncate">
+                {block.title}
+              </span>
+              {!expanded && (
+                <span className="text-xs text-muted-foreground truncate">
+                  {contentPreview}
+                </span>
+              )}
+            </button>
+          </CollapsibleTrigger>
+
+          {/* Save status indicator */}
+          {saveStatus === "saving" && (
+            <span className="text-xs text-muted-foreground animate-pulse shrink-0">
+              {t("saving")}
+            </span>
+          )}
+          {saveStatus === "saved" && (
+            <Check className="size-3.5 text-green-500 shrink-0" />
+          )}
+          {saveStatus === "error" && (
+            <AlertCircle className="size-3.5 text-destructive shrink-0" />
+          )}
+
+          {/* Enabled switch */}
+          <Switch
+            size="sm"
+            checked={block.enabled}
+            onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}
+          />
+
+          {/* Three-dot dropdown menu */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-7 shrink-0">
+                <MoreHorizontal className="size-3.5" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => onDelete(block.id)}
+              >
+                <Trash2 className="size-3.5 mr-2" />
+                {t("deleteBlock")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+
+        {/* Expanded content */}
+        <CollapsibleContent>
+          <div className="px-3 pb-3 pt-0 space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs">{t("fields.role")}</Label>
+                <Select
+                  value={block.role}
+                  onValueChange={(v) => onUpdate(block.id, { role: v })}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="system">{t("roleOptions.system")}</SelectItem>
+                    <SelectItem value="user">{t("roleOptions.user")}</SelectItem>
+                    <SelectItem value="assistant">{t("roleOptions.assistant")}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">{t("fields.title")}</Label>
+                <Input
+                  className="h-8 text-xs"
+                  value={block.title}
+                  onChange={(e) => onUpdate(block.id, { title: e.target.value })}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label className="text-xs">{t("fields.priority")}</Label>
+                <Input
+                  className="h-8 text-xs"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={block.priority}
+                  onChange={(e) =>
+                    onUpdate(block.id, { priority: parseInt(e.target.value) || 0 })
+                  }
+                />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs">{t("fields.content")}</Label>
+                <VariableInjector
+                  onInsert={(variable) => {
+                    onUpdate(block.id, {
+                      content: block.content + `{{${variable}}}`,
+                    });
+                  }}
+                />
+              </div>
+              <HighlightTextarea
+                value={block.content}
+                onChange={(val) => onUpdate(block.id, { content: val })}
+              />
+            </div>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
+    </Card>
+  );
+}
+
+export { InlineBlockCard, type SaveStatus, type InlineBlockCardProps };

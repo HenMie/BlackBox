@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import Link from "next/link";
 import { isAuthenticated } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
@@ -18,8 +19,6 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { type Character } from "@/hooks/use-characters";
-import { useTemplate, type TemplateWithBlocks } from "@/hooks/use-prompts";
-import PromptCanvas from "@/components/prompt-canvas";
 
 export default function CharacterEditPage() {
   const router = useRouter();
@@ -41,21 +40,7 @@ export default function CharacterEditPage() {
   const [promptTemplateId, setPromptTemplateId] = useState<string | null>(null);
   const [diaryTemplateId, setDiaryTemplateId] = useState<string | null>(null);
   const [momentTemplateId, setMomentTemplateId] = useState<string | null>(null);
-
-  // Expanded prompt canvases
-  const [expandedCanvas, setExpandedCanvas] = useState<string | null>(null);
   const [authed, setAuthed] = useState(false);
-
-  // Template data for PromptCanvas
-  const { template: chatTemplate, refresh: refreshChatTemplate } = useTemplate(
-    expandedCanvas === "chat" ? promptTemplateId : null
-  );
-  const { template: diaryTemplate, refresh: refreshDiaryTemplate } = useTemplate(
-    expandedCanvas === "diary" ? diaryTemplateId : null
-  );
-  const { template: momentTemplate, refresh: refreshMomentTemplate } = useTemplate(
-    expandedCanvas === "moment" ? momentTemplateId : null
-  );
 
   useEffect(() => {
     if (!isAuthenticated()) {
@@ -141,10 +126,6 @@ export default function CharacterEditPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const toggleCanvas = (scope: string) => {
-    setExpandedCanvas((prev) => (prev === scope ? null : scope));
   };
 
   if (!authed) return null;
@@ -255,16 +236,7 @@ export default function CharacterEditPage() {
                               templateId={promptTemplateId}
                               currentCharacterId={characterId}
                             />
-                            <CanvasToggle
-                              expanded={expandedCanvas === "chat"}
-                              onToggle={() => toggleCanvas("chat")}
-                            />
-                            {expandedCanvas === "chat" && chatTemplate && (
-                              <PromptCanvas
-                                template={chatTemplate}
-                                onRefresh={refreshChatTemplate}
-                              />
-                            )}
+                            <EditSchemeLink templateId={promptTemplateId} />
                           </>
                         )}
                       </div>
@@ -285,16 +257,7 @@ export default function CharacterEditPage() {
                               templateId={diaryTemplateId}
                               currentCharacterId={characterId}
                             />
-                            <CanvasToggle
-                              expanded={expandedCanvas === "diary"}
-                              onToggle={() => toggleCanvas("diary")}
-                            />
-                            {expandedCanvas === "diary" && diaryTemplate && (
-                              <PromptCanvas
-                                template={diaryTemplate}
-                                onRefresh={refreshDiaryTemplate}
-                              />
-                            )}
+                            <EditSchemeLink templateId={diaryTemplateId} />
                           </>
                         )}
                       </div>
@@ -315,16 +278,7 @@ export default function CharacterEditPage() {
                               templateId={momentTemplateId}
                               currentCharacterId={characterId}
                             />
-                            <CanvasToggle
-                              expanded={expandedCanvas === "moment"}
-                              onToggle={() => toggleCanvas("moment")}
-                            />
-                            {expandedCanvas === "moment" && momentTemplate && (
-                              <PromptCanvas
-                                template={momentTemplate}
-                                onRefresh={refreshMomentTemplate}
-                              />
-                            )}
+                            <EditSchemeLink templateId={momentTemplateId} />
                           </>
                         )}
                       </div>
@@ -362,33 +316,19 @@ export default function CharacterEditPage() {
   );
 }
 
-function CanvasToggle({
-  expanded,
-  onToggle,
-}: {
-  expanded: boolean;
-  onToggle: () => void;
-}) {
+function EditSchemeLink({ templateId }: { templateId: string }) {
   const t = useTranslations("character");
   return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="sm"
-      onClick={onToggle}
-      className="text-xs text-muted-foreground"
-    >
-      {expanded ? (
-        <>
-          <ChevronUp className="size-3 mr-1" />
-          {t("collapseEditor") || "Collapse editor"}
-        </>
-      ) : (
-        <>
-          <ChevronDown className="size-3 mr-1" />
-          {t("expandEditor") || "Edit blocks"}
-        </>
-      )}
-    </Button>
+    <Link href={`/settings/prompts/${templateId}`}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="text-xs text-muted-foreground"
+      >
+        <ExternalLink className="size-3 mr-1" />
+        {t("editScheme")}
+      </Button>
+    </Link>
   );
 }

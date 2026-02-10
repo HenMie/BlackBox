@@ -80,7 +80,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
           <Smile className="size-5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 p-0">
+      <PopoverContent align="start" className="w-80 p-0">
         <div className="flex flex-col">
           {/* Search bar */}
           <div className="flex items-center gap-2 border-b p-2">

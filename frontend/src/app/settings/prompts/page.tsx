@@ -1,15 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useEffect, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { AnimatePresence, motion } from "framer-motion";
 import { isAuthenticated } from "@/lib/auth";
+import { ApiError } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import {
   Select,
   SelectContent,
@@ -23,18 +23,23 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogTrigger,
 } from "@/components/ui/dialog";
-import { Plus, Trash2, Copy, Users } from "lucide-react";
-import { ApiError } from "@/lib/api";
+import { FileText } from "lucide-react";
 import {
   useTemplates,
+  useTemplate,
   createTemplate,
   updateTemplate,
   deleteTemplate,
   duplicateTemplate,
+  fetchBoundCharacters,
   type PromptTemplate,
 } from "@/hooks/use-prompts";
+import { PromptSidebar } from "@/components/prompts/prompt-sidebar";
+import { EditorHeader } from "@/components/prompts/editor-header";
+import PromptCanvas, {
+  type PromptCanvasRef,
+} from "@/components/prompts/prompt-canvas";
 
 const SCOPES = ["chat", "diary", "moment"] as const;
 
@@ -54,150 +59,192 @@ export default function PromptsPage() {
 
   return (
     <AppLayout>
-      <div className="flex h-full flex-col">
-        <div className="flex-1 overflow-y-auto">
-          <TemplateList />
-        </div>
-      </div>
+      <PromptsContent />
     </AppLayout>
   );
 }
 
-// --- Template List ---
+// --- Master-Detail Layout ---
 
-function TemplateList() {
+function PromptsContent() {
   const router = useRouter();
-  const { templates, loading, refresh } = useTemplates();
+  const searchParams = useSearchParams();
+  const selectedId = searchParams.get("id");
+  const t = useTranslations("prompts");
+  const te = useTranslations("prompts.editor");
+  const tc = useTranslations("common");
+
+  // Data
+  const {
+    templates,
+    loading: templatesLoading,
+    refresh: refreshTemplates,
+  } = useTemplates();
+  const { template, refresh: refreshTemplate } = useTemplate(selectedId);
+  const [boundCharacters, setBoundCharacters] = useState<
+    Array<{ id: string; name: string; avatar_url: string | null }>
+  >([]);
   const [showCreate, setShowCreate] = useState(false);
-  const t = useTranslations("prompts");
-  const tc = useTranslations("common");
+
+  // Canvas ref for flush
+  const canvasRef = useRef<PromptCanvasRef>(null);
+
+  // Load bound characters when selectedId changes
+  useEffect(() => {
+    if (!selectedId) {
+      setBoundCharacters([]);
+      return;
+    }
+    let cancelled = false;
+    fetchBoundCharacters(selectedId)
+      .then((chars) => {
+        if (!cancelled) setBoundCharacters(chars);
+      })
+      .catch(() => {
+        if (!cancelled) setBoundCharacters([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId]);
+
+  // --- Sidebar callbacks ---
+  function handleSelect(id: string) {
+    canvasRef.current?.flushPendingSaves();
+    router.replace(`/settings/prompts?id=${id}`);
+  }
+
+  async function handleDelete(id: string) {
+    if (
+      !confirm(
+        t("deleteConfirm", {
+          name: templates.find((tpl) => tpl.id === id)?.name ?? "",
+        })
+      )
+    )
+      return;
+    try {
+      await deleteTemplate(id);
+      refreshTemplates();
+      if (selectedId === id) {
+        router.replace("/settings/prompts");
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleDuplicate(id: string) {
+    try {
+      const newTpl = await duplicateTemplate(id);
+      refreshTemplates();
+      router.replace(`/settings/prompts?id=${newTpl.id}`);
+    } catch {
+      // ignore
+    }
+  }
+
+  // --- EditorHeader callbacks ---
+  async function handleNameChange(name: string) {
+    if (!selectedId) return;
+    try {
+      await updateTemplate(selectedId, { name });
+      refreshTemplate();
+      refreshTemplates();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleScopeChange(scope: string) {
+    if (!selectedId) return;
+    try {
+      await updateTemplate(selectedId, { scope });
+      refreshTemplate();
+      refreshTemplates();
+    } catch {
+      // ignore
+    }
+  }
+
+  async function handleEditorDuplicate() {
+    if (!selectedId) return;
+    await handleDuplicate(selectedId);
+  }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">{t("title")}</h1>
-          <p className="text-sm text-muted-foreground">
-            {t("description")}
-          </p>
-        </div>
-        <Dialog open={showCreate} onOpenChange={setShowCreate}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="size-4 mr-1" /> {t("newTemplate")}
-            </Button>
-          </DialogTrigger>
-          <DialogContent>
-            <CreateTemplateForm
-              onCreated={(tpl) => {
-                setShowCreate(false);
-                router.push(`/settings/prompts/${tpl.id}`);
-              }}
-            />
-          </DialogContent>
-        </Dialog>
+    <div className="flex h-full">
+      {/* Sidebar */}
+      <PromptSidebar
+        templates={templates}
+        selectedId={selectedId}
+        onSelect={handleSelect}
+        onCreate={() => setShowCreate(true)}
+        onDelete={handleDelete}
+        onDuplicate={handleDuplicate}
+        loading={templatesLoading}
+      />
+
+      {/* Main editor area */}
+      <div className="flex-1 flex flex-col min-w-0 h-full overflow-y-auto">
+        {!selectedId || !template ? (
+          // Empty state
+          <div className="flex-1 flex items-center justify-center">
+            <div className="text-center space-y-2">
+              <div className="rounded-full bg-muted p-4 mx-auto w-fit">
+                <FileText className="size-8 text-muted-foreground" />
+              </div>
+              <p className="text-sm font-medium">
+                {te("selectTemplate")}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {te("selectTemplateDesc")}
+              </p>
+            </div>
+          </div>
+        ) : (
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={selectedId}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.15 }}
+              className="flex-1 p-4 md:p-6 space-y-4"
+            >
+              <EditorHeader
+                template={template}
+                boundCharacters={boundCharacters}
+                onNameChange={handleNameChange}
+                onScopeChange={handleScopeChange}
+                onDuplicate={handleEditorDuplicate}
+              />
+              <PromptCanvas
+                ref={canvasRef}
+                template={template}
+                onRefresh={() => {
+                  refreshTemplate();
+                  refreshTemplates();
+                }}
+              />
+            </motion.div>
+          </AnimatePresence>
+        )}
       </div>
 
-      {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
-
-      {!loading && templates.length === 0 && (
-        <p className="text-sm text-muted-foreground text-center py-12">
-          {t("noTemplates")}
-        </p>
-      )}
-
-      <div className="space-y-2">
-        {templates.map((tpl) => (
-          <TemplateRow
-            key={tpl.id}
-            template={tpl}
-            onClick={() => router.push(`/settings/prompts/${tpl.id}`)}
-            onRefresh={refresh}
+      {/* Create Template Dialog */}
+      <Dialog open={showCreate} onOpenChange={setShowCreate}>
+        <DialogContent>
+          <CreateTemplateForm
+            onCreated={(tpl) => {
+              setShowCreate(false);
+              refreshTemplates();
+              router.replace(`/settings/prompts?id=${tpl.id}`);
+            }}
           />
-        ))}
-      </div>
+        </DialogContent>
+      </Dialog>
     </div>
-  );
-}
-
-function TemplateRow({
-  template,
-  onClick,
-  onRefresh,
-}: {
-  template: PromptTemplate;
-  onClick: () => void;
-  onRefresh: () => void;
-}) {
-  const [deleting, setDeleting] = useState(false);
-  const [duplicating, setDuplicating] = useState(false);
-  const t = useTranslations("prompts");
-  const tc = useTranslations("common");
-  const scopeLabels = t.raw("scopes") as Record<string, string>;
-
-  async function handleDelete(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!confirm(t("deleteConfirm", { name: template.name }))) return;
-    setDeleting(true);
-    try {
-      await deleteTemplate(template.id);
-      onRefresh();
-    } catch {
-      // ignore
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  async function handleDuplicate(e: React.MouseEvent) {
-    e.stopPropagation();
-    setDuplicating(true);
-    try {
-      await duplicateTemplate(template.id);
-      onRefresh();
-    } catch {
-      // ignore
-    } finally {
-      setDuplicating(false);
-    }
-  }
-
-  return (
-    <Card className="cursor-pointer hover:border-primary/50 transition-colors" onClick={onClick}>
-      <CardContent className="flex items-center justify-between py-3 px-4">
-        <div className="flex items-center gap-3">
-          <span className="font-medium text-sm">{template.name}</span>
-          <Badge variant="outline" className="text-xs">
-            {scopeLabels[template.scope] ?? template.scope}
-          </Badge>
-          {template.bound_character_count > 0 && (
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Users className="size-3" />
-              {template.bound_character_count}
-            </span>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={handleDuplicate}
-            disabled={duplicating}
-          >
-            <Copy className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="text-destructive"
-            onClick={handleDelete}
-            disabled={deleting}
-          >
-            <Trash2 className="size-3.5" />
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
   );
 }
 

@@ -1,20 +1,18 @@
 "use client";
 
-import { useEffect, useCallback, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
   MessageSquare,
   Users,
   Settings,
-  LogOut,
   ChevronLeft,
 } from "lucide-react";
-import { isAuthenticated, clearTokens } from "@/lib/auth";
+import { isAuthenticated } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { ThemeToggle } from "@/components/theme-toggle";
 
 // ── Tab Navigation Items ─────────────────────────────────────────
 
@@ -152,11 +150,6 @@ function DesktopLeftPanelWithContent({
   const router = useRouter();
   const t = useTranslations("nav");
 
-  const handleLogout = useCallback(() => {
-    clearTokens();
-    router.replace("/auth/login");
-  }, [router]);
-
   return (
     <div className="flex h-full">
       {/* Vertical icon nav rail */}
@@ -181,15 +174,6 @@ function DesktopLeftPanelWithContent({
         })}
 
         <div className="flex-1" />
-
-        <ThemeToggle />
-        <button
-          onClick={handleLogout}
-          className="flex items-center justify-center w-10 h-10 rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors cursor-pointer"
-          title={t("logout")}
-        >
-          <LogOut className="size-[18px]" />
-        </button>
       </div>
 
       {/* Panel content (e.g., ContactList) */}
@@ -209,11 +193,6 @@ function DesktopTabSidebar({
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
-
-  const handleLogout = useCallback(() => {
-    clearTokens();
-    router.replace("/auth/login");
-  }, [router]);
 
   return (
     <div className="flex flex-col items-center py-3 gap-1.5">
@@ -237,15 +216,6 @@ function DesktopTabSidebar({
       })}
 
       <div className="flex-1" />
-
-      <ThemeToggle />
-      <button
-        onClick={handleLogout}
-        className="flex items-center justify-center w-10 h-10 rounded-xl text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground transition-colors cursor-pointer"
-        title={t("logout")}
-      >
-        <LogOut className="size-[18px]" />
-      </button>
     </div>
   );
 }
