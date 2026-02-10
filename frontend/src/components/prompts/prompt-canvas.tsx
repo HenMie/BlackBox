@@ -279,19 +279,6 @@ const PromptCanvas = forwardRef<
     }
   }
 
-  async function handlePreview() {
-    if (previewTimer.current) clearTimeout(previewTimer.current);
-    setPreviewLoading(true);
-    try {
-      const result = await renderPreview({ template_id: template.id });
-      setPreview(result);
-    } catch {
-      setPreview(null);
-    } finally {
-      setPreviewLoading(false);
-    }
-  }
-
   // --- Expand/Collapse all ---
   function handleExpandAll() {
     setExpandedIds(new Set(blocks.map((b) => b.id)));
@@ -411,7 +398,6 @@ const PromptCanvas = forwardRef<
         <PromptPreview
           previewResult={preview}
           loading={previewLoading}
-          onRefresh={handlePreview}
         />
       </div>
     </div>

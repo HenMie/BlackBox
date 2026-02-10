@@ -1,10 +1,10 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { FileText, Plus } from "lucide-react";
+import { FileText, Plus, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   type RenderPreviewResult,
   type RenderedBlock,
@@ -13,39 +13,29 @@ import {
 function PromptPreview({
   previewResult,
   loading,
-  onRefresh,
 }: {
   previewResult: RenderPreviewResult | null;
   loading: boolean;
-  onRefresh: () => void;
 }) {
   const t = useTranslations("prompts.editor");
 
   if (!previewResult) {
     return (
       <div className="space-y-2">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
           <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
-          <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
-            {loading ? "..." : t("refresh")}
-          </Button>
+          {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
         </div>
-        {loading ? (
-          <p className="text-xs text-muted-foreground animate-pulse">{t("previewHint")}</p>
-        ) : (
-          <p className="text-xs text-muted-foreground">{t("previewHint")}</p>
-        )}
+        <p className="text-xs text-muted-foreground">{t("previewHint")}</p>
       </div>
     );
   }
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center gap-2">
         <h3 className="text-sm font-medium">{t("previewTitle")}</h3>
-        <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading}>
-          {loading ? "..." : t("refresh")}
-        </Button>
+        {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
 
       {/* Token Stats */}
