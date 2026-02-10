@@ -12,16 +12,47 @@ class MemoryRecordResponse(BaseModel):
     version: int
     created_at: datetime
     updated_at: datetime | None = None
+    # Typed fields (present depending on table type)
+    name: str | None = None
+    relationship: str | None = None
+    description: str | None = None
+    recent_dynamics: str | None = None
+    title: str | None = None
+    status: str | None = None
+    summary: str | None = None
+    source_date: datetime | None = None
+    event_date: datetime | None = None
+    recent_life_track: str | None = None
 
     model_config = {"from_attributes": True}
 
 
 class MemoryRecordCreate(BaseModel):
     content: dict = Field(default_factory=dict)
+    name: str | None = None
+    relationship: str | None = None
+    description: str | None = None
+    recent_dynamics: str | None = None
+    title: str | None = None
+    status: str | None = None
+    summary: str | None = None
+    source_date: datetime | None = None
+    event_date: datetime | None = None
+    recent_life_track: str | None = None
 
 
 class MemoryRecordUpdate(BaseModel):
     content: dict = Field(default_factory=dict)
+    name: str | None = None
+    relationship: str | None = None
+    description: str | None = None
+    recent_dynamics: str | None = None
+    title: str | None = None
+    status: str | None = None
+    summary: str | None = None
+    source_date: datetime | None = None
+    event_date: datetime | None = None
+    recent_life_track: str | None = None
 
 
 class MemoryAICASUpdate(BaseModel):
@@ -48,3 +79,14 @@ class VisibilityConfigUpdate(BaseModel):
 class MemoryToggleUpdate(BaseModel):
     memory_recall_enabled: bool | None = None
     memory_write_enabled: bool | None = None
+
+
+class AuditLogResponse(BaseModel):
+    id: uuid.UUID
+    table_name: str
+    record_id: uuid.UUID
+    source: str
+    change_patch: dict | None = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}

@@ -1,0 +1,252 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import { useTranslations } from "next-intl";
+import {
+  useMemoryTable,
+  SINGLE_ROW_TABLES,
+  type MemoryTableKey,
+  type MemoryRecord,
+} from "@/hooks/use-memory";
+import { getFormComponent } from "@/components/memory/forms";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Plus, Search, Trash2 } from "lucide-react";
+
+interface MemoryTableViewProps {
+  tableName: MemoryTableKey;
+  characterId: string;
+}
+
+function getRecordLabel(record: MemoryRecord, tableName: MemoryTableKey): string {
+  switch (tableName) {
+    case "characters":
+      return record.name || "";
+    case "tasks":
+      return record.title || "";
+    case "chat_summaries":
+      return record.summary ? (record.summary.length > 60 ? record.summary.slice(0, 60) + "..." : record.summary) : "";
+    case "events":
+      return record.title || "";
+    default:
+      return record.name || record.title || "";
+  }
+}
+
+function getRecordSubtitle(record: MemoryRecord, tableName: MemoryTableKey): string | null {
+  switch (tableName) {
+    case "characters":
+      return record.relationship || null;
+    case "events":
+      return record.event_date ? new Date(record.event_date).toLocaleDateString() : null;
+    default:
+      return null;
+  }
+}
+
+function matchesSearch(record: MemoryRecord, keyword: string): boolean {
+  const lk = keyword.toLowerCase();
+  return (
+    (record.name?.toLowerCase().includes(lk) ?? false) ||
+    (record.title?.toLowerCase().includes(lk) ?? false) ||
+    (record.summary?.toLowerCase().includes(lk) ?? false) ||
+    (record.description?.toLowerCase().includes(lk) ?? false) ||
+    (record.relationship?.toLowerCase().includes(lk) ?? false)
+  );
+}
+
+const STATUS_VARIANTS: Record<string, "secondary" | "default" | "destructive"> = {
+  pending: "secondary",
+  in_progress: "default",
+  done: "destructive",
+};
+
+export function MemoryTableView({ tableName, characterId }: MemoryTableViewProps) {
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
+  const { records, loading, create, update, remove } = useMemoryTable(tableName, characterId);
+
+  const [searchKeyword, setSearchKeyword] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<MemoryRecord | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const isSingleRow = SINGLE_ROW_TABLES.includes(tableName);
+  const FormComponent = getFormComponent(tableName);
+
+  const filteredRecords = useMemo(() => {
+    if (!searchKeyword.trim()) return records;
+    return records.filter((r) => matchesSearch(r, searchKeyword));
+  }, [records, searchKeyword]);
+
+  async function handleSave(data: Record<string, unknown>) {
+    setSaving(true);
+    try {
+      if (editingRecord) {
+        await update(editingRecord.id, data);
+      } else {
+        await create(data);
+      }
+      setDialogOpen(false);
+      setEditingRecord(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSingleRowSave(data: Record<string, unknown>) {
+    setSaving(true);
+    try {
+      if (records.length > 0) {
+        await update(records[0].id, data);
+      } else {
+        await create(data);
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(recordId: string) {
+    if (!confirm(t("deleteConfirm"))) return;
+    await remove(recordId);
+  }
+
+  function openCreate() {
+    setEditingRecord(null);
+    setDialogOpen(true);
+  }
+
+  function openEdit(record: MemoryRecord) {
+    setEditingRecord(record);
+    setDialogOpen(true);
+  }
+
+  if (loading) {
+    return <p className="text-sm text-muted-foreground py-4">{tc("loading")}</p>;
+  }
+
+  if (!FormComponent) {
+    return null;
+  }
+
+  // Single-row tables: render form directly
+  if (isSingleRow) {
+    return (
+      <div className="py-2">
+        <FormComponent
+          record={records[0] ?? null}
+          onSave={handleSingleRowSave}
+          saving={saving}
+        />
+      </div>
+    );
+  }
+
+  // Multi-row tables
+  return (
+    <div className="space-y-3 py-2">
+      {/* Search + Add */}
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            className="pl-8 h-8 text-sm"
+            placeholder={t("searchPlaceholder")}
+            value={searchKeyword}
+            onChange={(e) => setSearchKeyword(e.target.value)}
+          />
+        </div>
+        <Button size="sm" className="h-8" onClick={openCreate}>
+          <Plus className="h-3.5 w-3.5 mr-1" />
+          {t("addRecord")}
+        </Button>
+      </div>
+
+      {/* Record list */}
+      {filteredRecords.length === 0 ? (
+        <div className="text-center py-8">
+          <p className="text-sm text-muted-foreground">{t("noRecords")}</p>
+          <Button variant="outline" size="sm" className="mt-3" onClick={openCreate}>
+            <Plus className="h-3.5 w-3.5 mr-1" />
+            {t("addRecord")}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filteredRecords.map((record) => (
+            <Card
+              key={record.id}
+              className="cursor-pointer hover:bg-accent/50 transition-colors"
+              onClick={() => openEdit(record)}
+            >
+              <CardContent className="flex items-center justify-between py-2.5 px-4">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <span className="text-sm font-medium truncate">
+                    {getRecordLabel(record, tableName) || t("empty")}
+                  </span>
+                  {getRecordSubtitle(record, tableName) && (
+                    <span className="text-xs text-muted-foreground truncate">
+                      {getRecordSubtitle(record, tableName)}
+                    </span>
+                  )}
+                  {tableName === "tasks" && record.status && (
+                    <Badge
+                      variant={STATUS_VARIANTS[record.status] ?? "secondary"}
+                      className="text-xs"
+                    >
+                      {record.status === "pending"
+                        ? t("statusPending")
+                        : record.status === "in_progress"
+                        ? t("statusInProgress")
+                        : t("statusDone")}
+                    </Badge>
+                  )}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive shrink-0"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDelete(record.id);
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      {/* Edit/Create Dialog */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {editingRecord ? t("editRecord") : t("newRecordTitle")}
+            </DialogTitle>
+          </DialogHeader>
+          <FormComponent
+            record={editingRecord}
+            onSave={handleSave}
+            onCancel={() => {
+              setDialogOpen(false);
+              setEditingRecord(null);
+            }}
+            saving={saving}
+          />
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

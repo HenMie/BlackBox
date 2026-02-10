@@ -60,7 +60,10 @@
     "newChat": "新对话",
     "generatingImage": "正在生成图片...",
     "imageGenerationFailed": "图片生成失败",
-    "generatedImageAlt": "AI 生成图片"
+    "generatedImageAlt": "AI 生成图片",
+    "send": "发送",
+    "uploadFile": "上传文件",
+    "addImage": "添加图片"
   },
   "character": {
     "title": "角色",
@@ -95,6 +98,7 @@
     "impactWarning": "修改此方案将影响以下使用相同方案的角色：",
     "saveSuccess": "保存成功",
     "saveFailed": "保存失败",
+    "editScheme": "编辑方案",
     "expandEditor": "编辑块",
     "collapseEditor": "收起编辑器",
     "createSuccess": "角色创建成功！",
@@ -114,7 +118,52 @@
     "chatSummaries": "对话摘要",
     "events": "事件",
     "world": "世界",
-    "mental": "心理"
+    "mental": "心理",
+    "name": "名称",
+    "relationship": "关系",
+    "description": "描述",
+    "recentDynamics": "近期动态",
+    "title": "标题",
+    "status": "状态",
+    "summary": "摘要",
+    "sourceDate": "来源日期",
+    "eventDate": "事件日期",
+    "recentLifeTrack": "近期生活轨迹",
+    "content": "内容",
+    "version": "版本",
+    "lastUpdated": "最后更新",
+    "statusPending": "待处理",
+    "statusInProgress": "进行中",
+    "statusDone": "已完成",
+    "manageMemory": "记忆管理",
+    "manageMemoryDesc": "管理和编辑角色的记忆数据。",
+    "search": "搜索",
+    "searchPlaceholder": "搜索记录...",
+    "auditLog": "审计日志",
+    "visibility": "可见性配置",
+    "triggerMode": "触发模式",
+    "triggerAlways": "始终",
+    "triggerSemantic": "语义",
+    "triggerManual": "手动",
+    "displayOrder": "显示顺序",
+    "noAuditLogs": "暂无审计日志",
+    "source": "来源",
+    "sourceUserManual": "用户手动",
+    "sourceAiAuto": "AI 自动",
+    "sourceAiDiscarded": "AI 丢弃",
+    "addProperty": "添加属性",
+    "removeProperty": "移除",
+    "openInSettings": "在设置中管理",
+    "selectCharacter": "选择角色",
+    "noCharacterSelected": "请先选择一个角色",
+    "editRecord": "编辑记录",
+    "newRecordTitle": "新建记录",
+    "deleteConfirm": "确认删除此记录？",
+    "visible": "可见",
+    "saveVisibility": "保存可见性",
+    "changePatch": "变更内容",
+    "key": "键",
+    "value": "值"
   },
   "diary": {
     "weekdays": ["日", "一", "二", "三", "四", "五", "六"],
@@ -181,6 +230,40 @@
       "byTaskType": "按任务类型",
       "barTitle": "{date}：{tokens} tokens"
     },
+    "tokenDetail": {
+      "title": "Token 用量详情",
+      "viewDetail": "查看详情",
+      "stats": {
+        "totalTokens": "总 Token",
+        "totalCost": "总费用",
+        "promptTokens": "提示 Token",
+        "completionTokens": "补全 Token"
+      },
+      "filters": {
+        "dateRange": "时间范围",
+        "taskType": "任务类型",
+        "allTypes": "全部类型",
+        "last7d": "近 7 天",
+        "last30d": "近 30 天",
+        "last90d": "近 90 天",
+        "custom": "自定义"
+      },
+      "ledger": {
+        "title": "用量流水",
+        "time": "时间",
+        "provider": "提供商",
+        "model": "模型",
+        "taskType": "任务类型",
+        "promptTokens": "提示",
+        "completionTokens": "补全",
+        "totalTokens": "总计",
+        "cost": "费用",
+        "noData": "暂无用量记录。",
+        "page": "第 {current} 页 / 共 {total} 页",
+        "prev": "上一页",
+        "next": "下一页"
+      }
+    },
     "dataBackups": "数据与备份",
     "dataBackupsDesc": "每日自动备份保留 7 天。你也可以手动导出或导入数据。",
     "exportData": "导出数据",
@@ -196,14 +279,24 @@
     "noBackups": "暂无可用备份。",
     "language": "语言",
     "languageDesc": "选择界面显示语言。",
+    "theme": "外观",
+    "themeDesc": "选择界面的颜色主题。",
+    "themeLight": "明亮",
+    "themeDark": "黑暗",
+    "themeSystem": "跟随系统",
     "taskTypes": {
       "main_chat": "主聊天",
       "embedding": "嵌入",
       "memory_analysis": "记忆分析",
-      "image_generation": "图像生成"
+      "image_generation": "图像生成",
+      "vision": "视觉"
     },
     "baseUrl": "Base URL",
-    "baseUrlPlaceholder": "留空使用默认地址"
+    "baseUrlPlaceholder": "留空使用默认地址",
+    "memoryManagement": "记忆管理",
+    "memoryManagementDesc": "管理和编辑角色的结构化记忆数据。",
+    "manageMemory": "管理记忆",
+    "logout": "退出登录"
   },
   "prompts": {
     "title": "提示词模板",
@@ -227,7 +320,18 @@
       "diary": "日记",
       "moment": "动态"
     },
+    "sidebar": {
+      "title": "模板列表",
+      "empty": "暂无模板",
+      "searchPlaceholder": "搜索模板..."
+    },
     "editor": {
+      "selectTemplate": "选择或新建模板",
+      "selectTemplateDesc": "从左侧列表选择一个模板开始编辑",
+      "contentPreview": "（空内容）",
+      "deleteBlock": "删除块",
+      "boundCharactersCount": "{count} 个角色",
+      "moreCharacters": "+{count}",
       "fields": {
         "role": "角色",
         "title": "标题",

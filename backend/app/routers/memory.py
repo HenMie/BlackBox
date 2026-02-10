@@ -9,6 +9,7 @@ from app.deps import get_current_user
 from app.models.memory_config import MemoryVisibilityConfig
 from app.models.user import User
 from app.schemas.memory import (
+    AuditLogResponse,
     MemoryAICASUpdate,
     MemoryRecordCreate,
     MemoryRecordUpdate,
@@ -22,7 +23,9 @@ from app.services.memory import (
     delete_record,
     get_model_class,
     get_record,
+    list_audit_logs,
     list_records,
+    search_records,
     user_update_record,
 )
 
@@ -36,6 +39,34 @@ def _validate_table(table_name: str):
 
 
 # --- Memory CRUD ---
+
+
+@router.get("/audit-log/{character_id}", response_model=list[AuditLogResponse])
+async def get_audit_log(
+    character_id: uuid.UUID,
+    table_name: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    logs = await list_audit_logs(db, user.id, character_id, table_name, limit, offset)
+    return logs
+
+
+@router.get("/{table_name}/{character_id}/search")
+async def search_memory_records(
+    table_name: str,
+    character_id: uuid.UUID,
+    q: str = "",
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    model_cls = _validate_table(table_name)
+    if not q.strip():
+        return []
+    records = await search_records(db, model_cls, user.id, character_id, q.strip(), table_name)
+    return records
 
 
 @router.get("/{table_name}/{character_id}")
@@ -59,7 +90,11 @@ async def create_memory_record(
     db: AsyncSession = Depends(get_db),
 ):
     model_cls = _validate_table(table_name)
-    record = await create_record(db, model_cls, user.id, character_id, body.content, table_name)
+    typed_fields = body.model_dump(exclude={"content"}, exclude_unset=True)
+    record = await create_record(
+        db, model_cls, user.id, character_id, body.content, table_name,
+        typed_fields=typed_fields,
+    )
     return record
 
 
@@ -72,8 +107,10 @@ async def update_memory_record(
     db: AsyncSession = Depends(get_db),
 ):
     model_cls = _validate_table(table_name)
+    typed_fields = body.model_dump(exclude={"content"}, exclude_unset=True)
     record = await user_update_record(
-        db, model_cls, record_id, user.id, body.content, table_name
+        db, model_cls, record_id, user.id, body.content, table_name,
+        typed_fields=typed_fields,
     )
     if not record:
         raise HTTPException(status_code=404, detail="Record not found")

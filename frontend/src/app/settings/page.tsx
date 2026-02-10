@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState, useEffect } from "react";
+import { useRef, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { isAuthenticated } from "@/lib/auth";
+import { isAuthenticated, clearTokens } from "@/lib/auth";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,8 @@ import {
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import { useBackups, type BackupInfo } from "@/hooks/use-backup";
 import { LocaleSwitcher } from "@/components/locale-switcher";
+import { LogOut } from "lucide-react";
+import { useTheme } from "next-themes";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -59,15 +61,21 @@ export default function SettingsPage() {
     <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
       <LanguageSection />
       <Separator />
+      <ThemeSection />
+      <Separator />
       <ProviderCredentialsSection />
       <Separator />
       <ModelConfigSection />
       <Separator />
       <PromptTemplatesSection />
       <Separator />
+      <MemoryManagementSection />
+      <Separator />
       <TokenUsageSection />
       <Separator />
       <BackupManagementSection />
+      <Separator />
+      <LogoutSection />
     </div>
       </div>
     </div>
@@ -94,6 +102,42 @@ function LanguageSection() {
   );
 }
 
+// ── Theme ─────────────────────────────────────────────────────────
+
+function ThemeSection() {
+  const t = useTranslations("settings");
+  const { theme, setTheme } = useTheme();
+
+  const options = [
+    { value: "light", label: t("themeLight") },
+    { value: "dark", label: t("themeDark") },
+    { value: "system", label: t("themeSystem") },
+  ] as const;
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium">{t("theme")}</h2>
+        <p className="text-sm text-muted-foreground">
+          {t("themeDesc")}
+        </p>
+      </div>
+      <div className="flex gap-2">
+        {options.map((opt) => (
+          <Button
+            key={opt.value}
+            variant={theme === opt.value ? "default" : "outline"}
+            size="sm"
+            onClick={() => setTheme(opt.value)}
+          >
+            {opt.label}
+          </Button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 // ── Prompt Templates ──────────────────────────────────────────────
 
 function PromptTemplatesSection() {
@@ -107,6 +151,24 @@ function PromptTemplatesSection() {
       </p>
       <Link href="/settings/prompts">
         <Button variant="outline">{t("manageTemplates")}</Button>
+      </Link>
+    </section>
+  );
+}
+
+// ── Memory Management ─────────────────────────────────────────────
+
+function MemoryManagementSection() {
+  const t = useTranslations("settings");
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-medium">{t("memoryManagement")}</h2>
+      <p className="text-sm text-muted-foreground">
+        {t("memoryManagementDesc")}
+      </p>
+      <Link href="/settings/memory">
+        <Button variant="outline">{t("manageMemory")}</Button>
       </Link>
     </section>
   );
@@ -126,6 +188,11 @@ function TokenUsageSection() {
         </p>
       </div>
       <TokenUsageChart />
+      <div className="flex justify-end">
+        <Link href="/settings/tokens">
+          <Button variant="outline" size="sm">{t("tokenDetail.viewDetail")}</Button>
+        </Link>
+      </div>
     </section>
   );
 }
@@ -580,5 +647,30 @@ function BackupRow({
         </Button>
       </CardContent>
     </Card>
+  );
+}
+
+// ── Logout ────────────────────────────────────────────────────────
+
+function LogoutSection() {
+  const router = useRouter();
+  const t = useTranslations("settings");
+
+  const handleLogout = useCallback(() => {
+    clearTokens();
+    router.replace("/auth/login");
+  }, [router]);
+
+  return (
+    <section className="pb-4">
+      <Button
+        variant="outline"
+        className="w-full text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
+        onClick={handleLogout}
+      >
+        <LogOut className="size-4 mr-2" />
+        {t("logout")}
+      </Button>
+    </section>
   );
 }

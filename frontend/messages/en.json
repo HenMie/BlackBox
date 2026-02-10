@@ -60,7 +60,10 @@
     "newChat": "New Chat",
     "generatingImage": "Generating image...",
     "imageGenerationFailed": "Image generation failed",
-    "generatedImageAlt": "AI generated image"
+    "generatedImageAlt": "AI generated image",
+    "send": "Send",
+    "uploadFile": "Upload file",
+    "addImage": "Add image"
   },
   "character": {
     "title": "Character",
@@ -95,6 +98,7 @@
     "impactWarning": "Modifying this scheme will affect the following characters using the same scheme:",
     "saveSuccess": "Saved successfully",
     "saveFailed": "Save failed",
+    "editScheme": "Edit scheme",
     "expandEditor": "Edit blocks",
     "collapseEditor": "Collapse editor",
     "createSuccess": "Character created successfully!",
@@ -114,7 +118,52 @@
     "chatSummaries": "Chat Summaries",
     "events": "Events",
     "world": "World",
-    "mental": "Mental"
+    "mental": "Mental",
+    "name": "Name",
+    "relationship": "Relationship",
+    "description": "Description",
+    "recentDynamics": "Recent Dynamics",
+    "title": "Title",
+    "status": "Status",
+    "summary": "Summary",
+    "sourceDate": "Source Date",
+    "eventDate": "Event Date",
+    "recentLifeTrack": "Recent Life Track",
+    "content": "Content",
+    "version": "Version",
+    "lastUpdated": "Last Updated",
+    "statusPending": "Pending",
+    "statusInProgress": "In Progress",
+    "statusDone": "Done",
+    "manageMemory": "Memory Management",
+    "manageMemoryDesc": "Manage and edit character memory data.",
+    "search": "Search",
+    "searchPlaceholder": "Search records...",
+    "auditLog": "Audit Log",
+    "visibility": "Visibility Config",
+    "triggerMode": "Trigger Mode",
+    "triggerAlways": "Always",
+    "triggerSemantic": "Semantic",
+    "triggerManual": "Manual",
+    "displayOrder": "Display Order",
+    "noAuditLogs": "No audit logs yet",
+    "source": "Source",
+    "sourceUserManual": "User Manual",
+    "sourceAiAuto": "AI Auto",
+    "sourceAiDiscarded": "AI Discarded",
+    "addProperty": "Add Property",
+    "removeProperty": "Remove",
+    "openInSettings": "Manage in Settings",
+    "selectCharacter": "Select Character",
+    "noCharacterSelected": "Please select a character first",
+    "editRecord": "Edit Record",
+    "newRecordTitle": "New Record",
+    "deleteConfirm": "Confirm delete this record?",
+    "visible": "Visible",
+    "saveVisibility": "Save Visibility",
+    "changePatch": "Change Details",
+    "key": "Key",
+    "value": "Value"
   },
   "diary": {
     "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
@@ -181,6 +230,40 @@
       "byTaskType": "By Task Type",
       "barTitle": "{date}: {tokens} tokens"
     },
+    "tokenDetail": {
+      "title": "Token Usage Detail",
+      "viewDetail": "View Details",
+      "stats": {
+        "totalTokens": "Total Tokens",
+        "totalCost": "Total Cost",
+        "promptTokens": "Prompt Tokens",
+        "completionTokens": "Completion Tokens"
+      },
+      "filters": {
+        "dateRange": "Date Range",
+        "taskType": "Task Type",
+        "allTypes": "All Types",
+        "last7d": "Last 7 Days",
+        "last30d": "Last 30 Days",
+        "last90d": "Last 90 Days",
+        "custom": "Custom"
+      },
+      "ledger": {
+        "title": "Usage Ledger",
+        "time": "Time",
+        "provider": "Provider",
+        "model": "Model",
+        "taskType": "Task Type",
+        "promptTokens": "Prompt",
+        "completionTokens": "Completion",
+        "totalTokens": "Total",
+        "cost": "Cost",
+        "noData": "No usage records found.",
+        "page": "Page {current} of {total}",
+        "prev": "Previous",
+        "next": "Next"
+      }
+    },
     "dataBackups": "Data & Backups",
     "dataBackupsDesc": "Daily automatic backups are retained for 7 days. You can also manually export or import your data.",
     "exportData": "Export Data",
@@ -196,14 +279,24 @@
     "noBackups": "No backups available yet.",
     "language": "Language",
     "languageDesc": "Choose the display language for the interface.",
+    "theme": "Appearance",
+    "themeDesc": "Choose the color theme for the interface.",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System",
     "taskTypes": {
       "main_chat": "Main Chat",
       "embedding": "Embedding",
       "memory_analysis": "Memory Analysis",
-      "image_generation": "Image Generation"
+      "image_generation": "Image Generation",
+      "vision": "Vision"
     },
     "baseUrl": "Base URL",
-    "baseUrlPlaceholder": "Leave empty for default"
+    "baseUrlPlaceholder": "Leave empty for default",
+    "memoryManagement": "Memory Management",
+    "memoryManagementDesc": "Manage and edit structured character memory data.",
+    "manageMemory": "Manage Memory",
+    "logout": "Logout"
   },
   "prompts": {
     "title": "Prompt Templates",
@@ -227,7 +320,18 @@
       "diary": "Diary",
       "moment": "Moment"
     },
+    "sidebar": {
+      "title": "Templates",
+      "empty": "No templates",
+      "searchPlaceholder": "Search templates..."
+    },
     "editor": {
+      "selectTemplate": "Select or create a template",
+      "selectTemplateDesc": "Select a template from the sidebar to start editing",
+      "contentPreview": "(empty)",
+      "deleteBlock": "Delete block",
+      "boundCharactersCount": "{count} characters",
+      "moreCharacters": "+{count}",
       "fields": {
         "role": "Role",
         "title": "Title",

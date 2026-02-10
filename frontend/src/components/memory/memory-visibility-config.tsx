@@ -1,0 +1,155 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { useMemoryVisibility, MEMORY_TABLES } from "@/hooks/use-memory";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const TABLE_KEY_TO_I18N: Record<string, string> = {
+  world_anchor: "worldAnchor",
+  mental_state: "mentalState",
+  characters: "characters",
+  tasks: "tasks",
+  chat_summaries: "chatSummaries",
+  events: "events",
+};
+
+interface MemoryVisibilityConfigProps {
+  characterId: string;
+}
+
+interface RowState {
+  visible: boolean;
+  trigger_mode: string;
+  display_order: number;
+}
+
+export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigProps) {
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
+  const { configs, loading, updateVisibility } = useMemoryVisibility(characterId);
+  const [localState, setLocalState] = useState<Record<string, RowState>>({});
+  const [savingTable, setSavingTable] = useState<string | null>(null);
+
+  useEffect(() => {
+    const state: Record<string, RowState> = {};
+    for (const cfg of configs) {
+      state[cfg.table_name] = {
+        visible: cfg.visible,
+        trigger_mode: cfg.trigger_mode,
+        display_order: cfg.display_order,
+      };
+    }
+    setLocalState(state);
+  }, [configs]);
+
+  function updateLocal(tableName: string, patch: Partial<RowState>) {
+    setLocalState((prev) => ({
+      ...prev,
+      [tableName]: { ...prev[tableName], ...patch },
+    }));
+  }
+
+  async function handleSave(tableName: string) {
+    const row = localState[tableName];
+    if (!row) return;
+    setSavingTable(tableName);
+    try {
+      await updateVisibility(tableName, {
+        visible: row.visible,
+        trigger_mode: row.trigger_mode,
+        display_order: row.display_order,
+      });
+    } finally {
+      setSavingTable(null);
+    }
+  }
+
+  if (loading) {
+    return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
+  }
+
+  return (
+    <div className="space-y-3">
+      {MEMORY_TABLES.map((table) => {
+        const row = localState[table.key];
+        if (!row) return null;
+        const isSaving = savingTable === table.key;
+        return (
+          <div
+            key={table.key}
+            className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-md border p-3"
+          >
+            <Label className="min-w-[100px] text-sm font-medium">
+              {t(TABLE_KEY_TO_I18N[table.key] ?? table.key)}
+            </Label>
+
+            <div className="flex items-center gap-2">
+              <Label className="text-xs text-muted-foreground">{t("visible")}</Label>
+              <Switch
+                size="sm"
+                checked={row.visible}
+                onCheckedChange={(checked: boolean) =>
+                  updateLocal(table.key, { visible: checked })
+                }
+              />
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Label className="text-xs text-muted-foreground">{t("triggerMode")}</Label>
+              <Select
+                value={row.trigger_mode}
+                onValueChange={(val: string) =>
+                  updateLocal(table.key, { trigger_mode: val })
+                }
+              >
+                <SelectTrigger className="w-[120px] h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="always">{t("triggerAlways")}</SelectItem>
+                  <SelectItem value="semantic">{t("triggerSemantic")}</SelectItem>
+                  <SelectItem value="manual">{t("triggerManual")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Label className="text-xs text-muted-foreground">{t("displayOrder")}</Label>
+              <Input
+                type="number"
+                className="w-[70px] h-8 text-xs"
+                value={row.display_order}
+                onChange={(e) =>
+                  updateLocal(table.key, {
+                    display_order: parseInt(e.target.value) || 0,
+                  })
+                }
+              />
+            </div>
+
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs sm:ml-auto"
+              onClick={() => handleSave(table.key)}
+              disabled={isSaving}
+            >
+              {isSaving ? tc("saving") : tc("save")}
+            </Button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

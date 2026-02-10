@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import (
@@ -26,6 +26,22 @@ VALID_TABLE_NAMES = set(MEMORY_TABLE_MAP.keys())
 
 # Single-row tables: only one record per (user_id, character_id)
 SINGLE_ROW_TABLES = {"world_anchor", "mental_state"}
+
+TABLE_TYPED_FIELDS = {
+    "world_anchor": ["recent_life_track"],
+    "mental_state": [],
+    "characters": ["name", "relationship", "description", "recent_dynamics"],
+    "tasks": ["title", "status"],
+    "chat_summaries": ["summary", "source_date"],
+    "events": ["title", "event_date", "description"],
+}
+
+SEARCH_FIELDS = {
+    "characters": ["name", "description"],
+    "tasks": ["title"],
+    "chat_summaries": ["summary"],
+    "events": ["title", "description"],
+}
 
 
 def get_model_class(table_name: str):
@@ -64,6 +80,7 @@ async def create_record(
     character_id: uuid.UUID,
     content: dict,
     table_name: str,
+    typed_fields: dict | None = None,
 ):
     # Single-row tables: upsert (update if exists, create if not)
     if table_name in SINGLE_ROW_TABLES:
@@ -76,6 +93,11 @@ async def create_record(
         existing = result.scalar_one_or_none()
         if existing:
             existing.content = content
+            if typed_fields:
+                allowed = TABLE_TYPED_FIELDS.get(table_name, [])
+                for key, value in typed_fields.items():
+                    if key in allowed:
+                        setattr(existing, key, value)
             existing.version += 1
             await db.commit()
             await db.refresh(existing)
@@ -86,6 +108,11 @@ async def create_record(
         character_id=character_id,
         content=content,
     )
+    if typed_fields:
+        allowed = TABLE_TYPED_FIELDS.get(table_name, [])
+        for key, value in typed_fields.items():
+            if key in allowed:
+                setattr(record, key, value)
     db.add(record)
     await db.commit()
     await db.refresh(record)
@@ -99,6 +126,7 @@ async def user_update_record(
     user_id: uuid.UUID,
     content: dict,
     table_name: str,
+    typed_fields: dict | None = None,
 ):
     """用户手动编辑：直接写入, version+1"""
     record = await get_record(db, model_cls, record_id, user_id)
@@ -107,6 +135,11 @@ async def user_update_record(
 
     old_content = record.content
     record.content = content
+    if typed_fields:
+        allowed = TABLE_TYPED_FIELDS.get(table_name, [])
+        for key, value in typed_fields.items():
+            if key in allowed:
+                setattr(record, key, value)
     record.version += 1
     await db.commit()
     await db.refresh(record)
@@ -201,3 +234,45 @@ async def _write_audit_log(
     )
     db.add(log)
     await db.commit()
+
+
+async def list_audit_logs(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    table_name: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> list:
+    stmt = select(MemoryAuditLog).where(
+        MemoryAuditLog.user_id == user_id,
+        MemoryAuditLog.character_id == character_id,
+    )
+    if table_name:
+        stmt = stmt.where(MemoryAuditLog.table_name == table_name)
+    stmt = stmt.order_by(MemoryAuditLog.created_at.desc()).limit(limit).offset(offset)
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
+async def search_records(
+    db: AsyncSession,
+    model_cls,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    keyword: str,
+    table_name: str,
+):
+    fields = SEARCH_FIELDS.get(table_name, [])
+    if not fields:
+        return []
+    pattern = f"%{keyword}%"
+    conditions = [getattr(model_cls, f).ilike(pattern) for f in fields]
+    stmt = (
+        select(model_cls)
+        .where(model_cls.user_id == user_id, model_cls.character_id == character_id)
+        .where(or_(*conditions))
+        .order_by(model_cls.created_at)
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()

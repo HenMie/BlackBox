@@ -1,0 +1,149 @@
+"use client";
+
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import {
+  useMemoryAuditLog,
+  MEMORY_TABLES,
+  type MemoryTableKey,
+} from "@/hooks/use-memory";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Button } from "@/components/ui/button";
+import { ChevronDown, ChevronRight } from "lucide-react";
+
+const TABLE_KEY_TO_I18N: Record<string, string> = {
+  world_anchor: "worldAnchor",
+  mental_state: "mentalState",
+  characters: "characters",
+  tasks: "tasks",
+  chat_summaries: "chatSummaries",
+  events: "events",
+};
+
+function sourceBadgeVariant(source: string) {
+  switch (source) {
+    case "user_manual":
+      return "secondary" as const;
+    case "ai_auto":
+      return "default" as const;
+    case "ai_auto_discarded":
+      return "destructive" as const;
+    default:
+      return "outline" as const;
+  }
+}
+
+function sourceLabel(source: string, t: (key: string) => string) {
+  switch (source) {
+    case "user_manual":
+      return t("sourceUserManual");
+    case "ai_auto":
+      return t("sourceAiAuto");
+    case "ai_auto_discarded":
+      return t("sourceAiDiscarded");
+    default:
+      return source;
+  }
+}
+
+interface MemoryAuditLogProps {
+  characterId: string;
+}
+
+export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
+  const [tableFilter, setTableFilter] = useState<string>("all");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  const filterKey = tableFilter === "all" ? undefined : (tableFilter as MemoryTableKey);
+  const { logs, loading } = useMemoryAuditLog(characterId, filterKey);
+
+  function toggleExpanded(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  }
+
+  if (loading) {
+    return <p className="text-sm text-muted-foreground">{tc("loading")}</p>;
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3">
+        <Select value={tableFilter} onValueChange={setTableFilter}>
+          <SelectTrigger className="w-[180px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">{t("auditLog")}</SelectItem>
+            {MEMORY_TABLES.map((table) => (
+              <SelectItem key={table.key} value={table.key}>
+                {t(TABLE_KEY_TO_I18N[table.key] ?? table.key)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+
+      {logs.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("noAuditLogs")}</p>
+      ) : (
+        <div className="space-y-2">
+          {logs.map((log) => {
+            const expanded = expandedIds.has(log.id);
+            return (
+              <div key={log.id} className="border-l-2 border-muted pl-3 py-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Badge variant={sourceBadgeVariant(log.source)} className="text-xs">
+                    {sourceLabel(log.source, t)}
+                  </Badge>
+                  <span className="text-xs text-muted-foreground">
+                    {t(TABLE_KEY_TO_I18N[log.table_name] ?? log.table_name)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {new Date(log.created_at).toLocaleString()}
+                  </span>
+                </div>
+                {log.change_patch && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 h-6 px-1 text-xs text-muted-foreground"
+                    onClick={() => toggleExpanded(log.id)}
+                  >
+                    {expanded ? (
+                      <ChevronDown className="h-3 w-3 mr-1" />
+                    ) : (
+                      <ChevronRight className="h-3 w-3 mr-1" />
+                    )}
+                    {t("changePatch")}
+                  </Button>
+                )}
+                {expanded && log.change_patch && (
+                  <pre className="mt-1 rounded bg-muted p-2 text-xs overflow-x-auto max-h-48">
+                    {JSON.stringify(log.change_patch, null, 2)}
+                  </pre>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
