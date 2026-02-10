@@ -142,7 +142,7 @@ export function FilePreviewCard({ asset, onRemove }: FilePreviewCardProps) {
           variant="ghost"
           size="icon-xs"
           onClick={onRemove}
-          className="opacity-0 group-hover:opacity-100"
+          className="md:opacity-0 md:group-hover:opacity-100"
         >
           <X className="size-3" />
         </Button>

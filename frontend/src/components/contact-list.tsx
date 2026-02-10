@@ -156,7 +156,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
       {/* Search */}
       <div className="px-4 pb-3">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 size-4 [transform:translateY(-50%)] text-muted-foreground" />
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -231,7 +231,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
                     e.stopPropagation();
                     router.push(`/settings/characters/${item.character.id}`);
                   }}
-                  className="shrink-0 rounded-full p-1.5 text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground group-hover/contact:opacity-100"
+                  className="shrink-0 rounded-full p-1.5 text-muted-foreground md:opacity-0 transition-opacity hover:bg-accent hover:text-foreground md:group-hover/contact:opacity-100"
                 >
                   <Pencil className="size-3.5" />
                 </button>

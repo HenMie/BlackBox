@@ -136,7 +136,7 @@ export function MessageItem({
 
         {/* Action buttons */}
         {!editing && !isStreaming && (
-          <div className="flex gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+          <div className="flex gap-0.5 md:opacity-0 transition-opacity md:group-hover:opacity-100">
             <Button
               size="icon-xs"
               variant="ghost"

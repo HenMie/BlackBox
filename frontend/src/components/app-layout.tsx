@@ -75,7 +75,7 @@ export function AppLayout({
     <div className="relative flex h-dvh bg-background overflow-hidden">
       {/* Ambient warm glow background — z-0 so it stays behind content */}
       <div className="pointer-events-none absolute inset-0 z-0 dark:block hidden">
-        <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 h-[600px] w-[900px] rounded-full bg-[oklch(0.20_0.03_45)] blur-[180px] opacity-60" />
+        <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[oklch(0.20_0.03_45)] blur-[180px] opacity-60" />
         <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[oklch(0.16_0.02_30)] blur-[150px] opacity-40" />
       </div>
 
@@ -127,7 +127,7 @@ export function AppLayout({
         )}
 
         {/* Content */}
-        <div className={cn("flex flex-1 flex-col min-h-0", !hideBottomNav && "pb-14 md:pb-0")}>
+        <div className={cn("flex flex-1 flex-col min-h-0", !hideBottomNav && "pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0")}>
           {children}
         </div>
       </main>

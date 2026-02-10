@@ -11,7 +11,6 @@ export interface PromptTemplate {
   character_id: string | null;
   name: string;
   scope: string;
-  is_active: boolean;
   bound_character_count: number;
   created_at: string;
   updated_at: string;
@@ -112,7 +111,6 @@ export function useTemplate(templateId: string | null) {
 export async function createTemplate(body: {
   name: string;
   scope: string;
-  is_active?: boolean;
 }) {
   return api<PromptTemplate>("/v1/prompts/templates", {
     method: "POST",
@@ -125,7 +123,6 @@ export async function updateTemplate(
   body: Partial<{
     name: string;
     scope: string;
-    is_active: boolean;
   }>
 ) {
   return api<PromptTemplate>(`/v1/prompts/templates/${id}`, {

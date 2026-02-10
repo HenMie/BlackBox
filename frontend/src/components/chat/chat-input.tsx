@@ -51,7 +51,7 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm max-w-none focus:outline-none min-h-[40px] max-h-[160px] overflow-y-auto px-3 py-2",
+          "prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[40px] max-h-[160px] overflow-y-auto px-3 py-2",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -166,7 +166,7 @@ export function ChatInput({ onSend, disabled, className }: ChatInputProps) {
               )}
               <button
                 onClick={() => removeAttachment(i)}
-                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground opacity-0 transition-opacity group-hover:opacity-100"
+                className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground md:opacity-0 transition-opacity md:group-hover:opacity-100"
               >
                 <X className="size-3" />
               </button>

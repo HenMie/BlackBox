@@ -15,7 +15,7 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
-    load_active_template_blocks,
+    load_bound_template_blocks,
     rendered_blocks_to_text,
 )
 from app.services.rag.embedding import embed_text
@@ -143,7 +143,7 @@ async def stream_chat_response(
         write_enabled = character.memory_write_enabled if character else False
 
         # Load and assemble prompt template (9.4)
-        blocks = await load_active_template_blocks(
+        blocks = await load_bound_template_blocks(
             db, user_id, conversation.character_id, scope="chat",
         )
         system_prompt: str | None = None

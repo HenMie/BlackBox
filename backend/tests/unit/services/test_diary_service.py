@@ -29,7 +29,7 @@ class TestGenerateDiaryContent:
         mock_mem_ctx = MagicMock()
         mock_mem_ctx.to_prompt_text.return_value = "User went to school."
 
-        # Mock load_active_template_blocks returning some blocks
+        # Mock load_bound_template_blocks returning some blocks
         mock_block = MagicMock()
         mock_block.enabled = True
         mock_block.order_no = 0
@@ -47,7 +47,7 @@ class TestGenerateDiaryContent:
 
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
-            patch("app.services.diary.load_active_template_blocks", new_callable=AsyncMock, return_value=[mock_block]),
+            patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[mock_block]),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
@@ -77,7 +77,7 @@ class TestGenerateDiaryContent:
 
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
-            patch("app.services.diary.load_active_template_blocks", new_callable=AsyncMock, return_value=[]),
+            patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[]),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
@@ -102,7 +102,7 @@ class TestGenerateDiaryContent:
 
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
-            patch("app.services.diary.load_active_template_blocks", new_callable=AsyncMock, return_value=[]),
+            patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[]),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)

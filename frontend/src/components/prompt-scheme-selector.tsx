@@ -58,7 +58,6 @@ export function PromptSchemeSelector({
       const tpl = await createTemplate({
         name: newName.trim(),
         scope,
-        is_active: false,
       });
       await refresh();
       onChange(tpl.id);

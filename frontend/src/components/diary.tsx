@@ -135,7 +135,7 @@ export function DiaryCalendar({
             >
               {day}
               {hasDiary && !isSelected && (
-                <span className="absolute bottom-1 left-1/2 -translate-x-1/2 size-1 rounded-full bg-primary" />
+                <span className="absolute bottom-1 left-1/2 [transform:translateX(-50%)] size-1 rounded-full bg-primary" />
               )}
             </button>
           );

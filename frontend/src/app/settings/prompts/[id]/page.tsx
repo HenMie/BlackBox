@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Switch } from "@/components/ui/switch";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Select,
@@ -131,16 +130,6 @@ function TemplateEditorContent({ templateId }: { templateId: string }) {
     }
   }
 
-  async function handleToggleActive() {
-    if (!template) return;
-    try {
-      await updateTemplate(template.id, { is_active: !template.is_active });
-      refresh();
-    } catch {
-      // ignore
-    }
-  }
-
   async function handleDuplicate() {
     if (!template) return;
     setDuplicating(true);
@@ -198,11 +187,6 @@ function TemplateEditorContent({ templateId }: { templateId: string }) {
             ))}
           </SelectContent>
         </Select>
-
-        <div className="flex items-center gap-1.5">
-          <span className="text-xs text-muted-foreground">{tc("active")}</span>
-          <Switch size="sm" checked={template.is_active} onCheckedChange={handleToggleActive} />
-        </div>
 
         {template.bound_character_count > 0 && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">

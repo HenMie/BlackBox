@@ -125,7 +125,7 @@ export default function SocialPage() {
                 >
                   {t("moments")}
                   {activeTab === "moments" && (
-                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-primary" />
+                    <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
                   )}
                 </button>
                 <button
@@ -139,7 +139,7 @@ export default function SocialPage() {
                 >
                   {t("diary")}
                   {activeTab === "diary" && (
-                    <span className="absolute bottom-0 left-1/2 -translate-x-1/2 w-8 h-0.5 rounded-full bg-primary" />
+                    <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
                   )}
                 </button>
               </div>

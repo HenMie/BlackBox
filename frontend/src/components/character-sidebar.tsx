@@ -72,7 +72,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                   </AvatarFallback>
                 </Avatar>
                 <span className="flex-1 truncate text-sm">{char.name}</span>
-                <div className="hidden gap-0.5 group-hover:flex">
+                <div className="flex gap-0.5 md:hidden md:group-hover:flex">
                   <Button
                     variant="ghost"
                     size="icon"

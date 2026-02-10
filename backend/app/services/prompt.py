@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
-from app.models.prompt import PromptBlock, PromptTemplate
+from app.models.prompt import PromptBlock
 
 
 # ---------------------------------------------------------------------------
@@ -148,17 +148,13 @@ _SCOPE_FK_MAP: dict[str, str] = {
 }
 
 
-async def load_active_template_blocks(
+async def load_bound_template_blocks(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID | None,
     scope: str = "chat",
 ) -> list[PromptBlock]:
-    """Load blocks from the active template for a given character + scope.
-
-    Priority: character binding FK > user-global (character_id IS NULL, is_active).
-    """
-    # 1. Try character binding FK
+    """Load blocks from the template bound to a character via FK for a given scope."""
     fk_attr = _SCOPE_FK_MAP.get(scope)
     if character_id and fk_attr:
         char_result = await db.execute(
@@ -170,19 +166,6 @@ async def load_active_template_blocks(
         bound_template_id = char_result.scalar_one_or_none()
         if bound_template_id:
             return await _load_blocks(db, bound_template_id)
-
-    # 2. Fallback to user-global is_active template
-    result = await db.execute(
-        select(PromptTemplate).where(
-            PromptTemplate.user_id == user_id,
-            PromptTemplate.character_id.is_(None),
-            PromptTemplate.scope == scope,
-            PromptTemplate.is_active == True,  # noqa: E712
-        ).limit(1)
-    )
-    template = result.scalar_one_or_none()
-    if template:
-        return await _load_blocks(db, template.id)
 
     return []
 

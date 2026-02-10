@@ -12,14 +12,12 @@ class TemplateCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     scope: str = Field("chat", pattern="^(chat|diary|moment)$")
     character_id: uuid.UUID | None = None
-    is_active: bool = False
 
 
 class TemplateUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=100)
     scope: str | None = Field(None, pattern="^(chat|diary|moment)$")
     character_id: uuid.UUID | None = None
-    is_active: bool | None = None
 
 
 class TemplateResponse(BaseModel):
@@ -28,7 +26,6 @@ class TemplateResponse(BaseModel):
     character_id: uuid.UUID | None
     name: str
     scope: str
-    is_active: bool
     bound_character_count: int = 0
     created_at: datetime
     updated_at: datetime

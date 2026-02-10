@@ -86,16 +86,11 @@ async def create_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    # If activating, deactivate other templates in the same scope+character
-    if body.is_active:
-        await _deactivate_scope(db, user.id, body.scope, body.character_id)
-
     tpl = PromptTemplate(
         user_id=user.id,
         character_id=body.character_id,
         name=body.name,
         scope=body.scope,
-        is_active=body.is_active,
     )
     db.add(tpl)
     await db.commit()
@@ -185,12 +180,6 @@ async def update_template(
     tpl = await _get_user_template(db, user.id, template_id)
     update_data = body.model_dump(exclude_unset=True)
 
-    # Handle is_active: deactivate others in same scope+character
-    if update_data.get("is_active"):
-        scope = update_data.get("scope", tpl.scope)
-        char_id = update_data.get("character_id", tpl.character_id)
-        await _deactivate_scope(db, user.id, scope, char_id, exclude_id=tpl.id)
-
     for key, value in update_data.items():
         setattr(tpl, key, value)
 
@@ -229,7 +218,6 @@ async def duplicate_template(
         character_id=None,
         name=f"{src.name} (副本)",
         scope=src.scope,
-        is_active=False,
     )
     db.add(new_tpl)
     await db.flush()
@@ -258,30 +246,6 @@ async def duplicate_template(
         bound_character_count=0,
         blocks=[BlockResponse.model_validate(nb) for nb in new_blocks],
     )
-
-
-async def _deactivate_scope(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    scope: str,
-    character_id: uuid.UUID | None,
-    exclude_id: uuid.UUID | None = None,
-) -> None:
-    """Ensure only one active template per scope+character."""
-    stmt = select(PromptTemplate).where(
-        PromptTemplate.user_id == user_id,
-        PromptTemplate.scope == scope,
-        PromptTemplate.is_active == True,  # noqa: E712
-    )
-    if character_id:
-        stmt = stmt.where(PromptTemplate.character_id == character_id)
-    else:
-        stmt = stmt.where(PromptTemplate.character_id.is_(None))
-    if exclude_id:
-        stmt = stmt.where(PromptTemplate.id != exclude_id)
-    result = await db.execute(stmt)
-    for t in result.scalars().all():
-        t.is_active = False
 
 
 # ---------------------------------------------------------------------------

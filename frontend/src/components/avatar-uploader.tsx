@@ -61,7 +61,7 @@ export function AvatarUploader({
           {uploading ? (
             <Loader2 className="size-6 text-white animate-spin" />
           ) : (
-            <Camera className="size-6 text-white opacity-0 transition-opacity group-hover:opacity-100" />
+            <Camera className="size-6 text-white md:opacity-0 transition-opacity md:group-hover:opacity-100" />
           )}
         </div>
       </button>

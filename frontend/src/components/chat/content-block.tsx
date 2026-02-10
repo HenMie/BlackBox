@@ -158,11 +158,12 @@ function pushTextOrImageBlocks(blocks: Block[], text: string) {
     lastIdx = IMAGE_PLACEHOLDER_RE.lastIndex;
   }
 
-  if (lastIdx < text.length) {
+  // Only push trailing text if regex matched something AND there's text remaining after last match
+  if (lastIdx > 0 && lastIdx < text.length) {
     const after = text.slice(lastIdx).trim();
     if (after) blocks.push({ type: "text", text: after });
   }
-
+  // Regex never matched → push original text as-is
   if (lastIdx === 0) {
     blocks.push({ type: "text", text });
   }

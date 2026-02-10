@@ -23,7 +23,7 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
-    load_active_template_blocks,
+    load_bound_template_blocks,
     rendered_blocks_to_text,
 )
 from app.services.rag.embedding import embed_texts
@@ -101,7 +101,7 @@ async def generate_diary_content(
     memory_text = memory_ctx.to_prompt_text()
 
     # Load diary-scope template blocks
-    blocks = await load_active_template_blocks(db, user_id, character_id, scope="diary")
+    blocks = await load_bound_template_blocks(db, user_id, character_id, scope="diary")
 
     if blocks:
         context = {

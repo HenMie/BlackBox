@@ -25,7 +25,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Switch } from "@/components/ui/switch";
 import { Plus, Trash2, Copy, Users } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import {
@@ -150,16 +149,6 @@ function TemplateRow({
     }
   }
 
-  async function handleToggleActive(e: React.MouseEvent) {
-    e.stopPropagation();
-    try {
-      await updateTemplate(template.id, { is_active: !template.is_active });
-      onRefresh();
-    } catch {
-      // ignore
-    }
-  }
-
   async function handleDuplicate(e: React.MouseEvent) {
     e.stopPropagation();
     setDuplicating(true);
@@ -181,9 +170,6 @@ function TemplateRow({
           <Badge variant="outline" className="text-xs">
             {scopeLabels[template.scope] ?? template.scope}
           </Badge>
-          {template.is_active && (
-            <Badge variant="secondary" className="text-xs">{tc("active")}</Badge>
-          )}
           {template.bound_character_count > 0 && (
             <span className="flex items-center gap-1 text-xs text-muted-foreground">
               <Users className="size-3" />
@@ -192,10 +178,6 @@ function TemplateRow({
           )}
         </div>
         <div className="flex items-center gap-2">
-          <div className="flex items-center gap-1.5" onClick={handleToggleActive}>
-            <span className="text-xs text-muted-foreground">{tc("active")}</span>
-            <Switch size="sm" checked={template.is_active} />
-          </div>
           <Button
             variant="ghost"
             size="sm"
