@@ -9,7 +9,6 @@ import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
 import { ChatInput } from "@/components/chat/chat-input";
 import { MemoryHUD } from "@/components/memory-hud";
-import { MemoryDrawer } from "@/components/memory-drawer";
 import { TokenDisplay } from "@/components/token-display";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
@@ -158,7 +157,6 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
             model={lastTokenUsage?.model}
             tokens={lastTokenUsage?.completion_tokens}
           />
-          {conv && <MemoryDrawer characterId={conv.character_id} />}
         </div>
       </div>
 
@@ -169,7 +167,7 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
       <MessageList conversationId={conversationId} />
 
       {/* Chat Input */}
-      <ChatInput onSend={sendMessage} disabled={sending} />
+      <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} />
     </>
   );
 }
@@ -180,21 +178,20 @@ function MobileChatView({ conversationId, conv, sendMessage, sending, lastTokenU
       {/* Memory HUD */}
       {conv && <MemoryHUD characterId={conv.character_id} />}
 
-      {/* Token + Memory controls */}
+      {/* Token display */}
       <div className="flex items-center justify-end gap-1 px-3 py-1 shrink-0">
         <TokenDisplay
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
           tokens={lastTokenUsage?.completion_tokens}
         />
-        {conv && <MemoryDrawer characterId={conv.character_id} />}
       </div>
 
       {/* Messages */}
       <MessageList conversationId={conversationId} />
 
       {/* Chat Input */}
-      <ChatInput onSend={sendMessage} disabled={sending} />
+      <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} />
     </>
   );
 }
