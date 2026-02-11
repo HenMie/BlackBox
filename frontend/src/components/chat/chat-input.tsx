@@ -6,6 +6,7 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import { useTranslations } from "next-intl";
 import { Send, Paperclip, X, Loader2, Plus, Image, Brain } from "lucide-react";
+
 import { cn } from "@/lib/utils";
 import {
   DropdownMenu,
@@ -14,7 +15,6 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { StickerPicker } from "@/components/sticker-picker";
-import { MemoryDrawer } from "@/components/memory-drawer";
 import { useMediaUpload, getMediaUrl, type MediaAsset } from "@/hooks/use-media";
 import type { Sticker } from "@/hooks/use-stickers";
 import type { SendMessagePayload } from "@/stores/chat-store";
@@ -24,6 +24,7 @@ interface ChatInputProps {
   disabled?: boolean;
   className?: string;
   characterId?: string | null;
+  onMemoryOpen?: () => void;
 }
 
 interface QueuedAttachment {
@@ -32,10 +33,9 @@ interface QueuedAttachment {
   stickerId?: string;
 }
 
-export function ChatInput({ onSend, disabled, className, characterId }: ChatInputProps) {
+export function ChatInput({ onSend, disabled, className, characterId, onMemoryOpen }: ChatInputProps) {
   const [attachments, setAttachments] = useState<QueuedAttachment[]>([]);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
-  const [memoryOpen, setMemoryOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const { upload, uploading } = useMediaUpload();
@@ -260,7 +260,7 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
               {/* Memory drawer trigger */}
               {characterId && (
                 <button
-                  onClick={() => setMemoryOpen(true)}
+                  onClick={() => onMemoryOpen?.()}
                   aria-label="Memory"
                   className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground active:scale-95"
                 >
@@ -286,14 +286,6 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
         </div>
       </div>
 
-      {/* Memory bottom drawer */}
-      {characterId && (
-        <MemoryDrawer
-          characterId={characterId}
-          open={memoryOpen}
-          onOpenChange={setMemoryOpen}
-        />
-      )}
     </div>
   );
 }

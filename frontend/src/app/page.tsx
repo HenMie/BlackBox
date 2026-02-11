@@ -7,6 +7,7 @@ import { AppLayout } from "@/components/app-layout";
 import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
 import { ChatInput } from "@/components/chat/chat-input";
+import { MemoryDrawer } from "@/components/memory-drawer";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { TokenDisplay } from "@/components/token-display";
@@ -27,6 +28,7 @@ export default function Home() {
 
   // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const authed = useAuthGuard();
   if (!authed) return null;
 
@@ -42,6 +44,7 @@ export default function Home() {
   };
 
   return (
+    <>
     <AppLayout
       leftPanel={
         <ContactList onSelectConversation={handleSelectConversation} />
@@ -71,6 +74,7 @@ export default function Home() {
             sending={sending}
             lastTokenUsage={lastTokenUsage}
             t={t}
+            onMemoryOpen={() => setMemoryOpen(true)}
           />
         )}
       </MobileSwipeContainer>
@@ -86,12 +90,21 @@ export default function Home() {
             sending={sending}
             lastTokenUsage={lastTokenUsage}
             t={t}
+            onMemoryOpen={() => setMemoryOpen(true)}
           />
         ) : (
           <EmptyState t={t} />
         )}
       </div>
     </AppLayout>
+
+      {/* Memory drawer rendered at page level to avoid CSS context issues */}
+      <MemoryDrawer
+        characterId={currentConv?.character_id ?? null}
+        open={memoryOpen}
+        onOpenChange={setMemoryOpen}
+      />
+    </>
   );
 }
 
@@ -105,9 +118,10 @@ interface ChatViewProps {
   sending: boolean;
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
+  onMemoryOpen: () => void;
 }
 
-function DesktopChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage, t }: ChatViewProps) {
+function DesktopChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage, t, onMemoryOpen }: ChatViewProps) {
   return (
     <>
       {/* Chat Header — Glass */}
@@ -161,12 +175,12 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
       <MessageList conversationId={conversationId} />
 
       {/* Chat Input */}
-      <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} />
+      <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} onMemoryOpen={onMemoryOpen} />
     </>
   );
 }
 
-function MobileChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage }: ChatViewProps) {
+function MobileChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage, onMemoryOpen }: ChatViewProps) {
   return (
     <>
       {/* Memory HUD */}
@@ -189,7 +203,7 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
       <MessageList conversationId={conversationId} />
 
       {/* Chat Input */}
-      <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} />
+      <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} onMemoryOpen={onMemoryOpen} />
     </>
   );
 }

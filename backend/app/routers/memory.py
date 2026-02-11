@@ -17,8 +17,12 @@ from app.schemas.memory import (
     VisibilityConfigUpdate,
 )
 from app.schemas.table_fill import (
+    BlockReorderRequest,
     TableFillApplyRequest,
     TableFillApplyResult,
+    TableFillSchemeBlockCreate,
+    TableFillSchemeBlockResponse,
+    TableFillSchemeBlockUpdate,
     TableFillSchemeCreate,
     TableFillSchemeResponse,
     TableFillSchemeUpdate,
@@ -27,11 +31,15 @@ from app.schemas.table_fill import (
 )
 from app.services.table_fill import (
     apply_fill_instructions,
+    create_block,
     create_table_fill_scheme,
+    delete_block,
     delete_table_fill_scheme,
     duplicate_table_fill_scheme,
     generate_fill_instructions,
     list_table_fill_schemes,
+    reorder_blocks,
+    update_block,
     update_table_fill_scheme,
 )
 from app.services.memory import (
@@ -114,7 +122,13 @@ async def add_table_fill_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await create_table_fill_scheme(db, user.id, body.name, body.prompt_text)
+    blocks_data = None
+    if body.blocks:
+        blocks_data = [b.model_dump() for b in body.blocks]
+    return await create_table_fill_scheme(
+        db, user.id, body.name, body.prompt_text,
+        temperature=body.temperature, blocks_data=blocks_data,
+    )
 
 
 @router.patch("/table-fill/schemes/{scheme_id}", response_model=TableFillSchemeResponse)
@@ -130,6 +144,7 @@ async def edit_table_fill_scheme(
         scheme_id,
         name=body.name,
         prompt_text=body.prompt_text,
+        temperature=body.temperature,
     )
     if not scheme:
         raise HTTPException(status_code=404, detail="Scheme not found")
@@ -163,6 +178,77 @@ async def duplicate_scheme(
     return duplicated
 
 
+# --- Table Fill Scheme Blocks ---
+
+
+@router.post(
+    "/table-fill/schemes/{scheme_id}/blocks",
+    response_model=TableFillSchemeBlockResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_block(
+    scheme_id: uuid.UUID,
+    body: TableFillSchemeBlockCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await create_block(
+        db, user.id, scheme_id,
+        role=body.role, title=body.title, content=body.content,
+        enabled=body.enabled, order_no=body.order_no,
+    )
+    if not block:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    return block
+
+
+@router.patch(
+    "/table-fill/schemes/blocks/{block_id}",
+    response_model=TableFillSchemeBlockResponse,
+)
+async def edit_block(
+    block_id: uuid.UUID,
+    body: TableFillSchemeBlockUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    block = await update_block(
+        db, user.id, block_id,
+        role=body.role, title=body.title, content=body.content,
+        enabled=body.enabled, order_no=body.order_no,
+    )
+    if not block:
+        raise HTTPException(status_code=404, detail="Block not found")
+    return block
+
+
+@router.delete(
+    "/table-fill/schemes/blocks/{block_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_block(
+    block_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    deleted = await delete_block(db, user.id, block_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Block not found")
+
+
+@router.post("/table-fill/schemes/{scheme_id}/blocks/reorder")
+async def reorder_scheme_blocks(
+    scheme_id: uuid.UUID,
+    body: BlockReorderRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    success = await reorder_blocks(db, user.id, scheme_id, body.block_ids)
+    if not success:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    return {"ok": True}
+
+
 # --- Memory CRUD ---
 
 
@@ -177,6 +263,68 @@ async def get_audit_log(
 ):
     logs = await list_audit_logs(db, user.id, character_id, table_name, limit, offset)
     return logs
+
+
+# --- Visibility Config (5.4) ---
+# NOTE: These routes MUST be defined before the generic /{table_name}/ routes
+# to prevent FastAPI from matching "visibility" as a table_name parameter.
+
+
+@router.get("/visibility/{character_id}", response_model=list[VisibilityConfigResponse])
+async def get_visibility_config(
+    character_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(MemoryVisibilityConfig)
+        .where(
+            MemoryVisibilityConfig.user_id == user.id,
+            MemoryVisibilityConfig.character_id == character_id,
+        )
+        .order_by(MemoryVisibilityConfig.display_order)
+    )
+    return result.scalars().all()
+
+
+@router.patch("/visibility/{character_id}/{table_name}", response_model=VisibilityConfigResponse)
+async def update_visibility_config(
+    character_id: uuid.UUID,
+    table_name: str,
+    body: VisibilityConfigUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if table_name not in VALID_TABLE_NAMES:
+        raise HTTPException(status_code=400, detail=f"Invalid table: {table_name}")
+
+    result = await db.execute(
+        select(MemoryVisibilityConfig).where(
+            MemoryVisibilityConfig.user_id == user.id,
+            MemoryVisibilityConfig.character_id == character_id,
+            MemoryVisibilityConfig.table_name == table_name,
+        )
+    )
+    config = result.scalar_one_or_none()
+
+    if not config:
+        config = MemoryVisibilityConfig(
+            user_id=user.id,
+            character_id=character_id,
+            table_name=table_name,
+        )
+        db.add(config)
+
+    update_data = body.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(config, key, value)
+
+    await db.commit()
+    await db.refresh(config)
+    return config
+
+
+# --- Generic table CRUD (must come after /visibility/ routes) ---
 
 
 @router.get("/{table_name}/{character_id}/search")
@@ -274,60 +422,3 @@ async def delete_memory_record(
     deleted = await delete_record(db, model_cls, record_id, user.id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Record not found")
-
-
-# --- Visibility Config (5.4) ---
-
-
-@router.get("/visibility/{character_id}", response_model=list[VisibilityConfigResponse])
-async def get_visibility_config(
-    character_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    result = await db.execute(
-        select(MemoryVisibilityConfig)
-        .where(
-            MemoryVisibilityConfig.user_id == user.id,
-            MemoryVisibilityConfig.character_id == character_id,
-        )
-        .order_by(MemoryVisibilityConfig.display_order)
-    )
-    return result.scalars().all()
-
-
-@router.patch("/visibility/{character_id}/{table_name}", response_model=VisibilityConfigResponse)
-async def update_visibility_config(
-    character_id: uuid.UUID,
-    table_name: str,
-    body: VisibilityConfigUpdate,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    if table_name not in VALID_TABLE_NAMES:
-        raise HTTPException(status_code=400, detail=f"Invalid table: {table_name}")
-
-    result = await db.execute(
-        select(MemoryVisibilityConfig).where(
-            MemoryVisibilityConfig.user_id == user.id,
-            MemoryVisibilityConfig.character_id == character_id,
-            MemoryVisibilityConfig.table_name == table_name,
-        )
-    )
-    config = result.scalar_one_or_none()
-
-    if not config:
-        config = MemoryVisibilityConfig(
-            user_id=user.id,
-            character_id=character_id,
-            table_name=table_name,
-        )
-        db.add(config)
-
-    update_data = body.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(config, key, value)
-
-    await db.commit()
-    await db.refresh(config)
-    return config

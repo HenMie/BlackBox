@@ -199,7 +199,21 @@
     "duplicateScheme": "Duplicate Scheme",
     "schemeDeleteConfirm": "Delete this fill scheme?",
     "fillPrompt": "Fill Prompt",
-    "fillPromptPlaceholder": "Enter fill prompt text"
+    "fillPromptPlaceholder": "Enter fill prompt text",
+    "blockTitle": "Title",
+    "blockTitlePlaceholder": "e.g. System Instructions",
+    "blockRole": "Role",
+    "blockContent": "Content",
+    "blockContentPlaceholder": "Enter prompt content...",
+    "addBlock": "Add Block",
+    "deleteBlock": "Delete Block",
+    "deleteBlockConfirm": "Delete this block?",
+    "blockEnabled": "Enabled",
+    "temperature": "Temperature",
+    "roleSystem": "System",
+    "roleUser": "User",
+    "roleAssistant": "Assistant",
+    "blockEmpty": "No blocks yet. Click below to add one."
   },
   "diary": {
     "weekdays": [

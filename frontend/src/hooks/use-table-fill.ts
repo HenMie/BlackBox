@@ -33,11 +33,25 @@ export interface TableFillGenerateOptions {
   promptText?: string | null;
 }
 
+export interface TableFillSchemeBlock {
+  id: string;
+  scheme_id: string;
+  role: string;
+  title: string;
+  content: string;
+  enabled: boolean;
+  order_no: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TableFillScheme {
   id: string;
   user_id: string;
   name: string;
   prompt_text: string;
+  temperature: number;
+  blocks: TableFillSchemeBlock[];
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +114,7 @@ export function useTableFill(characterId: string | null) {
   return { generating, applying, response, applyResult, error, generate, apply, reset };
 }
 
+
 export function useTableFillSchemes(locale?: string) {
   const [schemes, setSchemes] = useState<TableFillScheme[]>([]);
   const [loading, setLoading] = useState(false);
@@ -123,9 +138,13 @@ export function useTableFillSchemes(locale?: string) {
   return { schemes, loading, error, refresh };
 }
 
+// --- Scheme API ---
+
 export async function createTableFillScheme(body: {
   name: string;
-  prompt_text: string;
+  prompt_text?: string;
+  temperature?: number;
+  blocks?: Omit<TableFillSchemeBlock, "id" | "scheme_id" | "created_at" | "updated_at">[];
 }) {
   return api<TableFillScheme>("/v1/memory/table-fill/schemes", {
     method: "POST",
@@ -135,10 +154,7 @@ export async function createTableFillScheme(body: {
 
 export async function updateTableFillScheme(
   id: string,
-  body: Partial<{
-    name: string;
-    prompt_text: string;
-  }>
+  body: Partial<{ name: string; prompt_text: string; temperature: number }>
 ) {
   return api<TableFillScheme>(`/v1/memory/table-fill/schemes/${id}`, {
     method: "PATCH",
@@ -147,13 +163,44 @@ export async function updateTableFillScheme(
 }
 
 export async function deleteTableFillScheme(id: string) {
-  return api(`/v1/memory/table-fill/schemes/${id}`, {
-    method: "DELETE",
-  });
+  return api(`/v1/memory/table-fill/schemes/${id}`, { method: "DELETE" });
 }
 
 export async function duplicateTableFillScheme(id: string) {
   return api<TableFillScheme>(`/v1/memory/table-fill/schemes/${id}/duplicate`, {
     method: "POST",
+  });
+}
+
+// --- Block API ---
+
+export async function createSchemeBlock(
+  schemeId: string,
+  body: { role: string; title: string; content: string; enabled?: boolean; order_no?: number }
+) {
+  return api<TableFillSchemeBlock>(`/v1/memory/table-fill/schemes/${schemeId}/blocks`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateSchemeBlock(
+  blockId: string,
+  body: Partial<{ role: string; title: string; content: string; enabled: boolean; order_no: number }>
+) {
+  return api<TableFillSchemeBlock>(`/v1/memory/table-fill/schemes/blocks/${blockId}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteSchemeBlock(blockId: string) {
+  return api(`/v1/memory/table-fill/schemes/blocks/${blockId}`, { method: "DELETE" });
+}
+
+export async function reorderSchemeBlocks(schemeId: string, blockIds: string[]) {
+  return api(`/v1/memory/table-fill/schemes/${schemeId}/blocks/reorder`, {
+    method: "POST",
+    body: JSON.stringify({ block_ids: blockIds }),
   });
 }

@@ -199,7 +199,21 @@
     "duplicateScheme": "复制方案",
     "schemeDeleteConfirm": "确认删除该填表方案？",
     "fillPrompt": "填表提示词",
-    "fillPromptPlaceholder": "请输入填表提示词"
+    "fillPromptPlaceholder": "请输入填表提示词",
+    "blockTitle": "标题",
+    "blockTitlePlaceholder": "例如：系统指令",
+    "blockRole": "角色",
+    "blockContent": "内容",
+    "blockContentPlaceholder": "输入提示词内容...",
+    "addBlock": "添加区块",
+    "deleteBlock": "删除区块",
+    "deleteBlockConfirm": "确认删除该区块？",
+    "blockEnabled": "启用",
+    "temperature": "温度",
+    "roleSystem": "系统",
+    "roleUser": "用户",
+    "roleAssistant": "助手",
+    "blockEmpty": "暂无区块，点击下方添加"
   },
   "diary": {
     "weekdays": [
