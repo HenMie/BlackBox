@@ -94,5 +94,149 @@ async def test_delete_memory_record_not_found(client, mock_db):
 
         resp = await client.delete(f"/api/v1/memory/characters/{record_id}")
 
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Record not found"
+
+
+@pytest.mark.asyncio
+async def test_generate_table_fill_passes_scheme_and_prompt(client, mock_db):
+    """POST /api/v1/memory/table-fill/generate passes scheme_id and prompt_text."""
+    with patch("app.routers.memory.generate_fill_instructions", new_callable=AsyncMock) as mock_generate:
+        mock_generate.return_value = {"thought": None, "instructions": []}
+        scheme_id = str(uuid.uuid4())
+
+        resp = await client.post(
+            "/api/v1/memory/table-fill/generate",
+            json={
+                "character_id": str(CHAR_ID),
+                "scheme_id": scheme_id,
+                "prompt_text": "custom prompt",
+            },
+        )
+
+        assert resp.status_code == 200
+        assert mock_generate.await_count == 1
+        _, kwargs = mock_generate.await_args
+        assert kwargs["scheme_id"] == uuid.UUID(scheme_id)
+        assert kwargs["prompt_text"] == "custom prompt"
+
+
+@pytest.mark.asyncio
+async def test_list_table_fill_schemes(client, mock_db):
+    """GET /api/v1/memory/table-fill/schemes returns scheme list."""
+    with patch("app.routers.memory.list_table_fill_schemes", new_callable=AsyncMock) as mock_list:
+        scheme_id = uuid.uuid4()
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "Default"
+        item.prompt_text = "prompt"
+        from datetime import datetime, timezone
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_list.return_value = [item]
+
+        resp = await client.get("/api/v1/memory/table-fill/schemes")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        assert data[0]["id"] == str(scheme_id)
+        assert data[0]["name"] == "Default"
+        _, kwargs = mock_list.await_args
+        assert kwargs["locale"] is None
+
+
+@pytest.mark.asyncio
+async def test_list_table_fill_schemes_with_locale(client, mock_db):
+    """GET /api/v1/memory/table-fill/schemes passes locale to service."""
+    with patch("app.routers.memory.list_table_fill_schemes", new_callable=AsyncMock) as mock_list:
+        mock_list.return_value = []
+
+        resp = await client.get("/api/v1/memory/table-fill/schemes?locale=en-US")
+
+        assert resp.status_code == 200
+        _, kwargs = mock_list.await_args
+        assert kwargs["locale"] == "en-US"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_table_fill_scheme(client, mock_db):
+    """POST /api/v1/memory/table-fill/schemes/{id}/duplicate returns duplicated scheme."""
+    with patch("app.routers.memory.duplicate_table_fill_scheme", new_callable=AsyncMock) as mock_duplicate:
+        scheme_id = uuid.uuid4()
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "Default (副本)"
+        item.prompt_text = "prompt"
+        from datetime import datetime, timezone
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_duplicate.return_value = item
+
+        resp = await client.post(f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}/duplicate")
+
+        assert resp.status_code == 201
+        assert resp.json()["id"] == str(scheme_id)
+        assert resp.json()["name"] == "Default (副本)"
+
+
+@pytest.mark.asyncio
+async def test_duplicate_table_fill_scheme_not_found(client, mock_db):
+    """POST /api/v1/memory/table-fill/schemes/{id}/duplicate returns 404 when missing."""
+    with patch("app.routers.memory.duplicate_table_fill_scheme", new_callable=AsyncMock) as mock_duplicate:
+        mock_duplicate.return_value = None
+        resp = await client.post(f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}/duplicate")
+
         assert resp.status_code == 404
-        assert resp.json()["detail"] == "Record not found"
+        assert resp.json()["detail"] == "Scheme not found"
+
+
+@pytest.mark.asyncio
+async def test_create_table_fill_scheme(client, mock_db):
+    """POST /api/v1/memory/table-fill/schemes creates a scheme."""
+    with patch("app.routers.memory.create_table_fill_scheme", new_callable=AsyncMock) as mock_create:
+        scheme_id = uuid.uuid4()
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "My Scheme"
+        item.prompt_text = "prompt"
+        from datetime import datetime, timezone
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        mock_create.return_value = item
+
+        resp = await client.post(
+            "/api/v1/memory/table-fill/schemes",
+            json={"name": "My Scheme", "prompt_text": "prompt"},
+        )
+
+        assert resp.status_code == 201
+        assert resp.json()["id"] == str(scheme_id)
+
+
+@pytest.mark.asyncio
+async def test_update_table_fill_scheme_not_found(client, mock_db):
+    """PATCH /api/v1/memory/table-fill/schemes/{id} returns 404 when missing."""
+    with patch("app.routers.memory.update_table_fill_scheme", new_callable=AsyncMock) as mock_update:
+        mock_update.return_value = None
+        resp = await client.patch(
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}",
+            json={"name": "updated"},
+        )
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Scheme not found"
+
+
+@pytest.mark.asyncio
+async def test_delete_table_fill_scheme_not_found(client, mock_db):
+    """DELETE /api/v1/memory/table-fill/schemes/{id} returns 404 when missing."""
+    with patch("app.routers.memory.delete_table_fill_scheme", new_callable=AsyncMock) as mock_delete:
+        mock_delete.return_value = False
+        resp = await client.delete(f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}")
+
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Scheme not found"

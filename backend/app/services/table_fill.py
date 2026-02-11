@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
 from app.models.conversation import Message
+from app.models.table_fill_scheme import TableFillScheme
 from app.schemas.table_fill import (
     InstructionResult,
     TableFillApplyResult,
@@ -30,6 +31,62 @@ from app.services.memory import (
 )
 
 logger = logging.getLogger(__name__)
+DEFAULT_TABLE_FILL_SCHEME_NAME = "默认方案"
+DEFAULT_TABLE_FILL_SCHEME_NAME_MAP = {
+    "zh": "默认方案",
+    "zh-CN": "默认方案",
+    "en": "Default Scheme",
+}
+
+
+DEFAULT_TABLE_FILL_PROMPT_TEMPLATE = """你是一个记忆管理助手。你的任务是根据角色设定和对话记录，分析并生成记忆表格的填充/更新/删除指令。
+## 角色信息
+- 名称: {character_name}
+- 人设: {character_persona}
+
+## 可操作的记忆表格
+{table_desc}
+
+## 输出格式要求
+你必须输出严格的 JSON，格式如下：
+```json
+{{
+  "thought": "你的分析思路（简要说明为什么要做这些操作）",
+  "instructions": [
+    {{
+      "op": "insert",
+      "table": "表名",
+      "data": {{
+        "typed_field_name": "值",
+        "content": {{"key": "value"}}
+      }}
+    }},
+    {{
+      "op": "update",
+      "table": "表名",
+      "record_id": "要更新的记录UUID",
+      "data": {{
+        "typed_field_name": "新值",
+        "content": {{"key": "value"}}
+      }}
+    }},
+    {{
+      "op": "delete",
+      "table": "表名",
+      "record_id": "要删除的记录UUID"
+    }}
+  ]
+}}
+```
+
+## 规则
+1. single-row 表(world_anchor, mental_state) 如果已有记录就用 update，没有就用 insert
+2. update 和 delete 必须提供 record_id（从当前数据中获取）
+3. insert 时不需要 record_id
+4. content 字段是 JSONB 自由字段，可以存放任意结构化数据
+5. 对于 update 操作，data 中只需包含要修改的字段
+6. 不要做无意义的操作，只在确实需要时才生成指令
+7. 如果没有需要操作的内容，返回空的 instructions 数组"""
 
 
 def _serialize_record(record) -> dict:
@@ -49,11 +106,137 @@ def _serialize_record(record) -> dict:
     return data
 
 
+async def list_table_fill_schemes(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    locale: str | None = None,
+) -> list[TableFillScheme]:
+    result = await db.execute(
+        select(TableFillScheme)
+        .where(TableFillScheme.user_id == user_id)
+        .order_by(TableFillScheme.created_at)
+    )
+    schemes = list(result.scalars().all())
+    if schemes:
+        return schemes
+
+    # First-time bootstrap: create a default editable scheme automatically.
+    default_scheme = await create_table_fill_scheme(
+        db,
+        user_id,
+        _resolve_default_scheme_name(locale),
+        DEFAULT_TABLE_FILL_PROMPT_TEMPLATE,
+    )
+    return [default_scheme]
+
+
+def _resolve_default_scheme_name(locale: str | None) -> str:
+    if not locale:
+        return DEFAULT_TABLE_FILL_SCHEME_NAME
+
+    normalized = locale.strip()
+    if not normalized:
+        return DEFAULT_TABLE_FILL_SCHEME_NAME
+
+    if normalized in DEFAULT_TABLE_FILL_SCHEME_NAME_MAP:
+        return DEFAULT_TABLE_FILL_SCHEME_NAME_MAP[normalized]
+
+    lang = normalized.split("-", 1)[0]
+    return DEFAULT_TABLE_FILL_SCHEME_NAME_MAP.get(lang, DEFAULT_TABLE_FILL_SCHEME_NAME)
+
+
+async def get_table_fill_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+) -> TableFillScheme | None:
+    result = await db.execute(
+        select(TableFillScheme).where(
+            TableFillScheme.id == scheme_id,
+            TableFillScheme.user_id == user_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def create_table_fill_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    name: str,
+    prompt_text: str,
+) -> TableFillScheme:
+    scheme = TableFillScheme(
+        user_id=user_id,
+        name=name,
+        prompt_text=prompt_text,
+    )
+    db.add(scheme)
+    await db.commit()
+    await db.refresh(scheme)
+    return scheme
+
+
+async def update_table_fill_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+    name: str | None = None,
+    prompt_text: str | None = None,
+) -> TableFillScheme | None:
+    scheme = await get_table_fill_scheme(db, user_id, scheme_id)
+    if not scheme:
+        return None
+
+    if name is not None:
+        scheme.name = name
+    if prompt_text is not None:
+        scheme.prompt_text = prompt_text
+
+    await db.commit()
+    await db.refresh(scheme)
+    return scheme
+
+
+async def delete_table_fill_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+) -> bool:
+    scheme = await get_table_fill_scheme(db, user_id, scheme_id)
+    if not scheme:
+        return False
+
+    await db.delete(scheme)
+    await db.commit()
+    return True
+
+
+async def duplicate_table_fill_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+) -> TableFillScheme | None:
+    source = await get_table_fill_scheme(db, user_id, scheme_id)
+    if not source:
+        return None
+
+    duplicate = TableFillScheme(
+        user_id=user_id,
+        name=f"{source.name} (副本)",
+        prompt_text=source.prompt_text,
+    )
+    db.add(duplicate)
+    await db.commit()
+    await db.refresh(duplicate)
+    return duplicate
+
+
 def _build_fill_prompt(
     character_info: dict,
     messages: list[dict],
     memory_data: dict[str, list[dict]],
     table_names: list[str],
+    prompt_text: str,
 ) -> list[LLMMessage]:
     """Assemble the system + user prompt for table fill generation."""
 
@@ -120,55 +303,12 @@ def _build_fill_prompt(
 
     table_desc = "\n".join(schema_lines)
 
-    system_content = f"""你是一个记忆管理助手。你的任务是根据角色设定和对话记录，分析并生成记忆表格的填写/更新/删除指令。
-
-## 角色信息
-- 名称: {character_info.get('name', '未知')}
-- 人设: {character_info.get('persona', '无')}
-
-## 可操作的记忆表格
-{table_desc}
-
-## 输出格式要求
-你必须输出严格的 JSON，格式如下:
-```json
-{{
-  "thought": "你的分析思路（简要说明为什么要做这些操作）",
-  "instructions": [
-    {{
-      "op": "insert",
-      "table": "表名",
-      "data": {{
-        "typed_field_name": "值",
-        "content": {{"key": "value"}}
-      }}
-    }},
-    {{
-      "op": "update",
-      "table": "表名",
-      "record_id": "要更新的记录UUID",
-      "data": {{
-        "typed_field_name": "新值",
-        "content": {{"key": "value"}}
-      }}
-    }},
-    {{
-      "op": "delete",
-      "table": "表名",
-      "record_id": "要删除的记录UUID"
-    }}
-  ]
-}}
-```
-
-## 规则
-1. single-row 表 (world_anchor, mental_state) 如果已有记录就用 update，没有就用 insert
-2. update 和 delete 必须提供 record_id（从当前数据中获取）
-3. insert 时不需要 record_id
-4. content 字段是 JSONB 自由字段，可以存放任意结构化数据
-5. 对于 update 操作，data 中只需包含要修改的字段
-6. 不要做无意义的操作，只在确实需要时才生成指令
-7. 如果没有需要操作的内容，返回空的 instructions 数组"""
+    system_content = (
+        prompt_text
+        .replace("{character_name}", character_info.get("name", "未知"))
+        .replace("{character_persona}", character_info.get("persona", ""))
+        .replace("{table_desc}", table_desc)
+    )
 
     # Build user prompt with context
     user_parts = []
@@ -247,6 +387,8 @@ async def generate_fill_instructions(
     character_id: uuid.UUID,
     conversation_id: uuid.UUID | None = None,
     table_names: list[str] | None = None,
+    prompt_text: str | None = None,
+    scheme_id: uuid.UUID | None = None,
 ) -> TableFillResponse:
     """Load context, call LLM, parse response to generate fill instructions."""
 
@@ -298,8 +440,21 @@ async def generate_fill_instructions(
         "persona": character.persona or "",
     }
 
+    resolved_prompt_text = prompt_text
+    if scheme_id and not resolved_prompt_text:
+        scheme = await get_table_fill_scheme(db, user_id, scheme_id)
+        if not scheme:
+            raise ValueError("Scheme not found")
+        resolved_prompt_text = scheme.prompt_text
+
     # Build prompt
-    llm_messages = _build_fill_prompt(character_info, messages, memory_data, target_tables)
+    llm_messages = _build_fill_prompt(
+        character_info,
+        messages,
+        memory_data,
+        target_tables,
+        prompt_text=resolved_prompt_text or DEFAULT_TABLE_FILL_PROMPT_TEMPLATE,
+    )
 
     # Resolve LLM adapter
     adapter = await ModelPolicy.resolve(db, user_id, "table_fill")

@@ -3,6 +3,7 @@
 import os
 import sys
 import uuid
+import importlib.machinery
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 from types import ModuleType
@@ -20,6 +21,7 @@ os.environ["STORAGE_PATH"] = "/tmp/blackbox-test-storage"
 # python-magic hangs on Windows when libmagic DLL is missing.
 if "magic" not in sys.modules:
     _fake_magic = ModuleType("magic")
+    _fake_magic.__spec__ = importlib.machinery.ModuleSpec("magic", loader=None)
     _fake_magic.from_file = MagicMock(return_value="application/octet-stream")
     _fake_magic.from_buffer = MagicMock(return_value="application/octet-stream")
     _fake_magic.Magic = MagicMock

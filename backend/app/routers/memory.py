@@ -19,10 +19,21 @@ from app.schemas.memory import (
 from app.schemas.table_fill import (
     TableFillApplyRequest,
     TableFillApplyResult,
+    TableFillSchemeCreate,
+    TableFillSchemeResponse,
+    TableFillSchemeUpdate,
     TableFillRequest,
     TableFillResponse,
 )
-from app.services.table_fill import apply_fill_instructions, generate_fill_instructions
+from app.services.table_fill import (
+    apply_fill_instructions,
+    create_table_fill_scheme,
+    delete_table_fill_scheme,
+    duplicate_table_fill_scheme,
+    generate_fill_instructions,
+    list_table_fill_schemes,
+    update_table_fill_scheme,
+)
 from app.services.memory import (
     VALID_TABLE_NAMES,
     ai_cas_update_record,
@@ -59,6 +70,8 @@ async def generate_table_fill(
             db, user.id, body.character_id,
             conversation_id=body.conversation_id,
             table_names=body.table_names,
+            prompt_text=body.prompt_text,
+            scheme_id=body.scheme_id,
         )
         return result
     except ValueError as e:
@@ -80,6 +93,74 @@ async def apply_table_fill(
         return result
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Table fill apply failed: {str(e)}")
+
+
+@router.get("/table-fill/schemes", response_model=list[TableFillSchemeResponse])
+async def get_table_fill_schemes(
+    locale: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await list_table_fill_schemes(db, user.id, locale=locale)
+
+
+@router.post(
+    "/table-fill/schemes",
+    response_model=TableFillSchemeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_table_fill_scheme(
+    body: TableFillSchemeCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await create_table_fill_scheme(db, user.id, body.name, body.prompt_text)
+
+
+@router.patch("/table-fill/schemes/{scheme_id}", response_model=TableFillSchemeResponse)
+async def edit_table_fill_scheme(
+    scheme_id: uuid.UUID,
+    body: TableFillSchemeUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme = await update_table_fill_scheme(
+        db,
+        user.id,
+        scheme_id,
+        name=body.name,
+        prompt_text=body.prompt_text,
+    )
+    if not scheme:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    return scheme
+
+
+@router.delete("/table-fill/schemes/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_table_fill_scheme(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    deleted = await delete_table_fill_scheme(db, user.id, scheme_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+
+
+@router.post(
+    "/table-fill/schemes/{scheme_id}/duplicate",
+    response_model=TableFillSchemeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_scheme(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    duplicated = await duplicate_table_fill_scheme(db, user.id, scheme_id)
+    if not duplicated:
+        raise HTTPException(status_code=404, detail="Scheme not found")
+    return duplicated
 
 
 # --- Memory CRUD ---
