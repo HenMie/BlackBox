@@ -1,0 +1,67 @@
+"""后端 Settings 配置校验测试。"""
+
+import os
+
+import pytest
+from pydantic import ValidationError
+
+from app.config import Settings
+
+
+@pytest.fixture(autouse=True)
+def _base_env():
+    previous = {
+        "DATABASE_URL": os.environ.get("DATABASE_URL"),
+        "REDIS_URL": os.environ.get("REDIS_URL"),
+        "SECRET_KEY": os.environ.get("SECRET_KEY"),
+        "ENCRYPTION_KEY": os.environ.get("ENCRYPTION_KEY"),
+    }
+    os.environ["DATABASE_URL"] = "postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox"
+    os.environ["REDIS_URL"] = "redis://localhost:6379/0"
+    os.environ["SECRET_KEY"] = "test-secret"
+    yield
+
+    for key, value in previous.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+
+def test_settings_requires_encryption_key():
+    """ENCRYPTION_KEY 缺失时应直接报错。"""
+    os.environ.pop("ENCRYPTION_KEY", None)
+
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None)
+
+    assert "ENCRYPTION_KEY" in str(exc.value)
+
+
+def test_settings_rejects_invalid_base64_encryption_key():
+    """ENCRYPTION_KEY 非 base64 时应报错。"""
+    os.environ["ENCRYPTION_KEY"] = "not-base64"
+
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None)
+
+    assert "valid base64" in str(exc.value)
+
+
+def test_settings_rejects_wrong_length_encryption_key():
+    """ENCRYPTION_KEY 解码后长度不是 32 字节时应报错。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAA=="
+
+    with pytest.raises(ValidationError) as exc:
+        Settings(_env_file=None)
+
+    assert "32 bytes" in str(exc.value)
+
+
+def test_settings_accepts_valid_encryption_key():
+    """合法 ENCRYPTION_KEY 应能正常初始化 Settings。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ENCRYPTION_KEY == "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="

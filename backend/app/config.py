@@ -1,5 +1,9 @@
-from pydantic_settings import BaseSettings
+import base64
+import binascii
 from functools import lru_cache
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
@@ -19,8 +23,25 @@ class Settings(BaseSettings):
         "application/vnd.openxmlformats-officedocument",
         "text/plain",
     ]
-    ENCRYPTION_KEY: str = ""  # base64-encoded 32-byte key for AES-256-GCM
+    ENCRYPTION_KEY: str  # base64-encoded 32-byte key for AES-256-GCM
     DEBUG: bool = False
+
+    @field_validator("ENCRYPTION_KEY")
+    @classmethod
+    def validate_encryption_key(cls, value: str) -> str:
+        key_b64 = value.strip()
+        if not key_b64:
+            raise ValueError("ENCRYPTION_KEY is required and cannot be empty")
+
+        try:
+            key = base64.b64decode(key_b64, validate=True)
+        except binascii.Error as exc:
+            raise ValueError("ENCRYPTION_KEY must be valid base64") from exc
+
+        if len(key) != 32:
+            raise ValueError("ENCRYPTION_KEY must decode to exactly 32 bytes (AES-256)")
+
+        return key_b64
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "extra": "ignore"}
 

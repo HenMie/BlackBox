@@ -13,7 +13,7 @@ pgvector==0.3.*
 # Auth
 python-jose[cryptography]==3.3.*
 passlib[bcrypt]==1.7.*
-bcrypt==4.2.*
+bcrypt==4.0.*
 python-multipart==0.0.*
 
 # Cache
@@ -28,6 +28,7 @@ httpx==0.28.*
 
 # File handling
 python-magic==0.4.*
+python-magic-bin==0.4.14; platform_system == "Windows"
 Pillow==11.*
 aiofiles==24.*
 

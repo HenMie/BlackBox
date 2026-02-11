@@ -17,7 +17,7 @@ def _make_profile(**overrides) -> UserModelProfile:
     defaults = dict(
         id=PROFILE_ID,
         user_id=USER_ID,
-        task_type="main_chat",
+        task_type="embedding",
         provider="openai",
         model="gpt-4",
         config=None,
@@ -44,7 +44,7 @@ async def test_list_model_profiles(client, mock_db):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
-    assert data[0]["task_type"] == "main_chat"
+    assert data[0]["task_type"] == "embedding"
 
 
 @pytest.mark.asyncio
@@ -55,7 +55,7 @@ async def test_get_model_profile(client, mock_db):
     result.scalar_one_or_none = MagicMock(return_value=profile)
     mock_db.execute = AsyncMock(return_value=result)
 
-    resp = await client.get("/api/v1/settings/models/main_chat")
+    resp = await client.get("/api/v1/settings/models/embedding")
 
     assert resp.status_code == 200
     data = resp.json()
@@ -95,7 +95,7 @@ async def test_upsert_model_profile_create(client, mock_db):
     def _refresh_side_effect(obj):
         obj.id = PROFILE_ID
         obj.user_id = USER_ID
-        obj.task_type = "main_chat"
+        obj.task_type = "embedding"
         obj.provider = "deepseek"
         obj.model = "deepseek-chat"
         obj.config = None
@@ -104,7 +104,7 @@ async def test_upsert_model_profile_create(client, mock_db):
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
-    resp = await client.patch("/api/v1/settings/models/main_chat", json={
+    resp = await client.patch("/api/v1/settings/models/embedding", json={
         "provider": "deepseek",
         "model": "deepseek-chat",
     })

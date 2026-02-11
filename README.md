@@ -106,12 +106,29 @@ For Windows users, use the PowerShell orchestrator directly:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Start
 ```
 
+Recommended flow on Windows (without `make`):
+
+```powershell
+# 1) Diagnose environment
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Doctor
+
+# 2) Full clean rebuild (infra + deps + migrations + backend + frontend)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Rebuild
+```
+
 - Uses a unified PowerShell orchestrator (`scripts/dev-orchestrator.ps1`)
 - Stops existing dev processes tracked by state file and target ports (3000/8000)
 - Starts Docker infra (`postgres` + `redis`) using `docker-compose.dev.yml`
 - Waits for Postgres readiness and runs Alembic migrations
 - Starts backend/frontend and runs health checks
 - Automatically rolls back (stop + cleanup) if startup fails
+
+Available actions:
+- `Start`: Start development environment
+- `Stop`: Stop development environment
+- `Status`: Show current runtime status
+- `Rebuild`: Clean rebuild and restart everything
+- `Doctor`: Diagnose prerequisites, env files, ports, and docker service health
 
 Stop everything with:
 

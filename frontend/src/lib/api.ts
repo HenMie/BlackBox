@@ -77,8 +77,23 @@ export async function api<T = unknown>(
   }
 
   if (!res.ok) {
-    const error = await res.json().catch(() => ({ detail: "Request failed" }));
-    throw new ApiError(res.status, error.detail || "Request failed");
+    let message = "Request failed";
+    try {
+      const data = await res.json();
+      if (data && typeof data === "object" && "detail" in data) {
+        const detail = (data as { detail?: unknown }).detail;
+        if (typeof detail === "string" && detail.trim()) {
+          message = detail;
+        }
+      }
+    } catch {
+      const text = await res.text().catch(() => "");
+      if (text.trim()) {
+        message = text.trim();
+      }
+    }
+
+    throw new ApiError(res.status, message);
   }
 
   if (res.status === 204) {

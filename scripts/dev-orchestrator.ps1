@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Position = 0)]
-  [ValidateSet("Start", "Stop", "Status")]
+  [ValidateSet("Start", "Stop", "Status", "Rebuild", "Doctor")]
   [string]$Action = "Status"
 )
 
@@ -18,6 +18,9 @@ $script:RootDirNormalized = [System.IO.Path]::GetFullPath($script:RootDir).TrimE
 $script:BackendDir = Join-Path $script:RootDir "backend"
 $script:FrontendDir = Join-Path $script:RootDir "frontend"
 $script:ComposeFile = Join-Path $script:RootDir "docker-compose.dev.yml"
+$script:RootEnvFile = Join-Path $script:RootDir ".env"
+$script:RootEnvTemplate = Join-Path $script:RootDir ".env.dev"
+$script:BackendEnvFile = Join-Path $script:BackendDir ".env"
 $script:PythonExe = Join-Path $script:BackendDir ".venv\Scripts\python.exe"
 $script:RunDir = Join-Path $script:RootDir ".zcf\run"
 $script:StateFile = Join-Path $script:RunDir "dev-pids.json"
@@ -102,10 +105,14 @@ function Assert-CommandAvailable {
 }
 
 function Assert-Prerequisites {
+  param(
+    [switch]$AllowMissingVenv
+  )
+
   if (-not (Test-Path -Path $script:ComposeFile)) {
     throw "Missing docker-compose.dev.yml: $script:ComposeFile"
   }
-  if (-not (Test-Path -Path $script:PythonExe)) {
+  if (-not $AllowMissingVenv -and -not (Test-Path -Path $script:PythonExe)) {
     throw "Missing backend virtual environment python: $script:PythonExe"
   }
   if (-not (Test-Path -Path (Join-Path $script:FrontendDir "package.json"))) {
@@ -121,6 +128,9 @@ function Assert-Prerequisites {
     throw "docker compose is unavailable. Please enable Docker Compose v2."
   }
   Assert-CommandAvailable -Command "npm" -ErrorMessage "npm not found. Please install Node.js 20+."
+  if ($AllowMissingVenv) {
+    Assert-CommandAvailable -Command "python" -ErrorMessage "python not found. Please install Python 3.12+."
+  }
 }
 
 function Invoke-DockerCompose {
@@ -192,6 +202,268 @@ function Ensure-DockerEngineReady {
   }
 
   throw "Docker engine is unavailable. Please ensure Docker Desktop is running, then retry."
+}
+
+function Ensure-EnvironmentFiles {
+  if (-not (Test-Path -Path $script:RootEnvFile)) {
+    if (-not (Test-Path -Path $script:RootEnvTemplate)) {
+      throw "Missing env template: $script:RootEnvTemplate"
+    }
+    Copy-Item -Path $script:RootEnvTemplate -Destination $script:RootEnvFile -Force
+    Write-Host "[Info] Created .env from .env.dev"
+  }
+
+  Copy-Item -Path $script:RootEnvFile -Destination $script:BackendEnvFile -Force
+  Write-Host "[Info] Synced .env -> backend/.env"
+}
+
+function Install-Dependencies {
+  Write-Step "Creating backend virtual environment..."
+  & python -m venv (Join-Path $script:BackendDir ".venv")
+  if ($LASTEXITCODE -ne 0) {
+    throw "Failed to create backend virtual environment"
+  }
+
+  Write-Step "Installing backend dependencies..."
+  $requirementsPath = Join-Path $script:BackendDir "requirements.txt"
+  $pipInstalled = $false
+  for ($i = 1; $i -le 3; $i++) {
+    & $script:PythonExe -m pip install --disable-pip-version-check -r $requirementsPath
+    if ($LASTEXITCODE -eq 0) {
+      $pipInstalled = $true
+      break
+    }
+    if ($i -lt 3) {
+      Write-Host ("[Warn] Backend dependency installation failed ({0}/3), retrying..." -f $i)
+      Start-Sleep -Seconds 2
+    }
+  }
+  if (-not $pipInstalled) {
+    throw "Failed to install backend requirements"
+  }
+
+  Write-Step "Installing frontend dependencies..."
+  $frontendInstalled = $false
+  Push-Location $script:FrontendDir
+  try {
+    for ($i = 1; $i -le 3; $i++) {
+      & npm install
+      if ($LASTEXITCODE -eq 0) {
+        $frontendInstalled = $true
+        break
+      }
+
+      if ($i -lt 3) {
+        Write-Host ("[Warn] Frontend dependency installation failed ({0}/3), cleaning cache and retrying..." -f $i)
+        Remove-DirectoryWithRetry -Path (Join-Path $script:FrontendDir "node_modules") -Label "frontend node_modules" -IgnoreFailure | Out-Null
+        & npm cache verify > $null 2>&1
+        Start-Sleep -Seconds 2
+      }
+    }
+  } finally {
+    Pop-Location
+  }
+
+  if (-not $frontendInstalled) {
+    throw "npm install failed after retries"
+  }
+}
+
+function Test-BackendImportReady {
+  Push-Location $script:BackendDir
+  try {
+    $stderrFile = Join-Path $script:RunDir "backend-import-check.stderr.log"
+    if (Test-Path -Path $stderrFile) {
+      Remove-Item -Path $stderrFile -Force -ErrorAction SilentlyContinue
+    }
+
+    $previousErrorActionPreference = $ErrorActionPreference
+    $exitCode = 1
+    try {
+      # Some Python deps print to stderr during import; suppress PowerShell native-command escalation.
+      $ErrorActionPreference = "Continue"
+      & $script:PythonExe -c "import app.main" 2> $stderrFile
+      $exitCode = $LASTEXITCODE
+    } catch {
+      $exitCode = 1
+    } finally {
+      $ErrorActionPreference = $previousErrorActionPreference
+    }
+
+    $stderrText = ""
+    if (Test-Path -Path $stderrFile) {
+      $stderrText = Get-Content -Path $stderrFile -Raw -ErrorAction SilentlyContinue
+      Remove-Item -Path $stderrFile -Force -ErrorAction SilentlyContinue
+    }
+
+    return [PSCustomObject]@{
+      Ready = ($exitCode -eq 0)
+      ExitCode = $exitCode
+      Stderr = $stderrText
+    }
+  } finally {
+    Pop-Location
+  }
+}
+
+function Remove-DirectoryWithRetry {
+  param(
+    [string]$Path,
+    [string]$Label,
+    [int]$MaxAttempts = 3,
+    [int]$DelaySeconds = 2,
+    [switch]$IgnoreFailure
+  )
+
+  if (-not (Test-Path -Path $Path)) {
+    return $true
+  }
+
+  for ($i = 1; $i -le $MaxAttempts; $i++) {
+    try {
+      Remove-Item -Path $Path -Recurse -Force -ErrorAction Stop
+      Write-Host ("[Info] Removed {0}: {1}" -f $Label, $Path)
+      return $true
+    } catch {
+      $message = $_.Exception.Message
+      if ($i -lt $MaxAttempts) {
+        Write-Host ("[Warn] Failed to remove {0} ({1}/{2}): {3}" -f $Label, $i, $MaxAttempts, $message)
+        Start-Sleep -Seconds $DelaySeconds
+        continue
+      }
+
+      if ($IgnoreFailure) {
+        Write-Host ("[Warn] Skip removing {0} after {1} attempts: {2}" -f $Label, $MaxAttempts, $message)
+        return $false
+      }
+
+      throw ("Failed to remove {0}: {1}" -f $Label, $message)
+    }
+  }
+
+  return $false
+}
+
+function Start-BackendProcessSafely {
+  $importCheck = Test-BackendImportReady
+  if ($importCheck.Ready) {
+    return Start-BackendProcess
+  }
+
+  $stderrText = [string]$importCheck.Stderr
+  if ($stderrText -notmatch "failed to find libmagic") {
+    $message = if ([string]::IsNullOrWhiteSpace($stderrText)) {
+      "no stderr output"
+    } else {
+      $trimmed = $stderrText.Trim()
+      if ($trimmed.Length -gt 400) {
+        $trimmed.Substring(0, 400) + "..."
+      } else {
+        $trimmed
+      }
+    }
+    throw ("Backend import check failed before startup (exit={0}): {1}" -f $importCheck.ExitCode, $message)
+  }
+
+  Write-Host "[Warn] Backend import check failed (likely missing libmagic on Windows)."
+  Write-Host "[Warn] Starting backend with mocked magic module for local dev..."
+
+  $bootstrap = @"
+import importlib.machinery
+import sys
+from types import ModuleType
+from pathlib import Path
+
+backend_dir = Path.cwd()
+if str(backend_dir) not in sys.path:
+    sys.path.insert(0, str(backend_dir))
+
+if 'magic' not in sys.modules:
+    fake = ModuleType('magic')
+    fake.__spec__ = importlib.machinery.ModuleSpec('magic', loader=None)
+    fake.from_file = lambda *args, **kwargs: 'application/octet-stream'
+    fake.from_buffer = lambda *args, **kwargs: 'application/octet-stream'
+    class _Magic:
+        def from_file(self, *args, **kwargs):
+            return 'application/octet-stream'
+        def from_buffer(self, *args, **kwargs):
+            return 'application/octet-stream'
+    fake.Magic = _Magic
+    sys.modules['magic'] = fake
+
+import uvicorn
+uvicorn.run('app.main:app', host='0.0.0.0', port=8000, reload=False)
+"@
+
+  $bootstrapPath = Join-Path $script:RunDir "backend-dev-bootstrap.py"
+  $bootstrap | Set-Content -Path $bootstrapPath -Encoding UTF8
+
+  $backend = Start-Process -FilePath $script:PythonExe `
+    -ArgumentList @($bootstrapPath) `
+    -WorkingDirectory $script:BackendDir `
+    -PassThru
+
+  if ($null -eq $backend) {
+    throw "Failed to start backend process."
+  }
+
+  Write-Host ("[Info] Backend PID: {0}" -f $backend.Id)
+  return $backend
+}
+
+function Rebuild-DevEnvironment {
+  Write-Host "[BlackBox] Rebuilding development environment..."
+
+  Assert-Prerequisites -AllowMissingVenv
+  Ensure-DockerEngineReady
+
+  Write-Step "Stopping existing services..."
+  Stop-DevEnvironment
+
+  Write-Step "Releasing development ports..."
+  Force-ReleaseDevPorts
+
+  Write-Step "Removing Docker volumes for clean DB/Redis state..."
+  Invoke-DockerCompose -ComposeArgs @("down", "-v") -IgnoreFailure
+
+  Write-Step "Deleting old backend virtual environment..."
+  $venvDir = Join-Path $script:BackendDir ".venv"
+  try {
+    $venvPrefix = $venvDir.ToLowerInvariant()
+    $venvProcesses = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+      $exe = $_.ExecutablePath
+      $cmd = $_.CommandLine
+      (($null -ne $exe -and $exe.ToLowerInvariant().Contains($venvPrefix)) -or ($null -ne $cmd -and $cmd.ToLowerInvariant().Contains($venvPrefix)))
+    }
+
+    foreach ($proc in $venvProcesses) {
+      $pid = [int]$proc.ProcessId
+      if ($pid -eq $PID) {
+        continue
+      }
+      Stop-ProcessTree -TargetPid $pid -Reason "venv-lock-cleanup"
+    }
+  } catch {
+    Write-Host ("[Warn] Failed to cleanup venv lock processes: {0}" -f $_.Exception.Message)
+  }
+
+  Remove-DirectoryWithRetry -Path $venvDir -Label "backend virtual environment" -IgnoreFailure | Out-Null
+
+  Write-Step "Deleting frontend node_modules..."
+  $nodeModulesDir = Join-Path $script:FrontendDir "node_modules"
+  Remove-DirectoryWithRetry -Path $nodeModulesDir -Label "frontend node_modules" -IgnoreFailure | Out-Null
+
+  Write-Step "Recreating environment files..."
+  if (Test-Path -Path $script:RootEnvTemplate) {
+    Copy-Item -Path $script:RootEnvTemplate -Destination $script:RootEnvFile -Force
+    Write-Host "[Info] Reset .env from .env.dev"
+  }
+  Ensure-EnvironmentFiles
+
+  Install-Dependencies
+
+  Write-Step "Starting fresh development stack..."
+  Start-DevEnvironment -DisableReuse
 }
 
 function Add-ProcessCandidate {
@@ -406,6 +678,60 @@ function Assert-DevPortsAvailable {
   }
 }
 
+function Force-ReleaseDevPorts {
+  param(
+    [int]$MaxAttempts = 5,
+    [int]$DelaySeconds = 1
+  )
+
+  for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+    $hadListeners = $false
+
+    foreach ($port in @(3000, 8000)) {
+      $listenerPids = @(Get-ListeningPidsByPort -Port $port)
+      if ($listenerPids.Count -eq 0) {
+        continue
+      }
+
+      $hadListeners = $true
+      $pidList = ($listenerPids | Sort-Object -Unique) -join ","
+      Write-Host ("[Warn] Rebuild will stop PID(s) on port {0}: {1}" -f $port, $pidList)
+
+      foreach ($listenerPid in ($listenerPids | Sort-Object -Unique)) {
+        Stop-ProcessTree -TargetPid ([int]$listenerPid) -Reason ("rebuild-port-" + $port)
+      }
+    }
+
+    if (-not $hadListeners) {
+      return
+    }
+
+    Start-Sleep -Seconds $DelaySeconds
+
+    $remaining = @()
+    foreach ($port in @(3000, 8000)) {
+      $left = @(Get-ListeningPidsByPort -Port $port)
+      if ($left.Count -gt 0) {
+        $remaining += [PSCustomObject]@{
+          port = $port
+          pids = ($left | Sort-Object -Unique)
+        }
+      }
+    }
+
+    if ($remaining.Count -eq 0) {
+      return
+    }
+
+    if ($attempt -lt $MaxAttempts) {
+      $desc = ($remaining | ForEach-Object { "{0}:{1}" -f $_.port, (($_.pids -join ",")) }) -join " | "
+      Write-Host ("[Warn] Ports still occupied after cleanup ({0}/{1}): {2}" -f $attempt, $MaxAttempts, $desc)
+    }
+  }
+
+  Assert-DevPortsAvailable
+}
+
 function Stop-DevEnvironment {
   Write-Host "[BlackBox] Stopping development environment..."
 
@@ -566,9 +892,14 @@ function Start-FrontendProcess {
 }
 
 function Start-DevEnvironment {
+  param(
+    [switch]$DisableReuse
+  )
+
   Write-Host "[BlackBox] Starting development environment..."
 
   Assert-Prerequisites
+  Ensure-EnvironmentFiles
 
   Write-Step "Stopping existing development environment..."
   Stop-DevEnvironment
@@ -581,6 +912,11 @@ function Start-DevEnvironment {
 
   $backendListeners = @(Get-ListeningPidsByPort -Port 8000)
   if ($backendListeners.Count -gt 0) {
+    if ($DisableReuse) {
+      $pidList = ($backendListeners | Sort-Object -Unique) -join ","
+      throw ("Port 8000 is occupied by PID(s): {0}. Stop them and retry." -f $pidList)
+    }
+
     $backendCheck = Test-HttpReady -Url "http://localhost:8000/docs"
     if (-not $backendCheck.Ready) {
       $pidList = ($backendListeners | Sort-Object -Unique) -join ","
@@ -592,6 +928,11 @@ function Start-DevEnvironment {
 
   $frontendListeners = @(Get-ListeningPidsByPort -Port 3000)
   if ($frontendListeners.Count -gt 0) {
+    if ($DisableReuse) {
+      $pidList = ($frontendListeners | Sort-Object -Unique) -join ","
+      throw ("Port 3000 is occupied by PID(s): {0}. Stop them and retry." -f $pidList)
+    }
+
     $frontendCheck = Test-HttpReady -Url "http://localhost:3000"
     if (-not $frontendCheck.Ready) {
       $pidList = ($frontendListeners | Sort-Object -Unique) -join ","
@@ -625,7 +966,7 @@ function Start-DevEnvironment {
 
   try {
     if (-not $reuseBackend) {
-      $backendProcess = Start-BackendProcess
+      $backendProcess = Start-BackendProcessSafely
       Start-Sleep -Seconds 1
     } else {
       Write-Host "[Info] Backend startup skipped because an existing healthy listener is reused."
@@ -713,6 +1054,142 @@ function Show-Status {
   }
 }
 
+function Invoke-Doctor {
+  Write-Host "[BlackBox] Development environment diagnostics"
+
+  $issues = New-Object "System.Collections.Generic.List[string]"
+
+  $checks = @(
+    [PSCustomObject]@{
+      Name = "docker"
+      Label = "Docker CLI"
+      Probe = { Get-Command docker -ErrorAction SilentlyContinue }
+    },
+    [PSCustomObject]@{
+      Name = "docker_compose"
+      Label = "Docker Compose"
+      Probe = {
+        if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+          return $null
+        }
+        & docker compose version > $null 2>&1
+        if ($LASTEXITCODE -eq 0) { return $true }
+        return $null
+      }
+    },
+    [PSCustomObject]@{
+      Name = "python"
+      Label = "Python"
+      Probe = { Get-Command python -ErrorAction SilentlyContinue }
+    },
+    [PSCustomObject]@{
+      Name = "npm"
+      Label = "npm"
+      Probe = { Get-Command npm -ErrorAction SilentlyContinue }
+    },
+    [PSCustomObject]@{
+      Name = "backend_venv"
+      Label = "Backend venv python"
+      Probe = { if (Test-Path -Path $script:PythonExe) { return $true }; return $null }
+    },
+    [PSCustomObject]@{
+      Name = "compose_file"
+      Label = "docker-compose.dev.yml"
+      Probe = { if (Test-Path -Path $script:ComposeFile) { return $true }; return $null }
+    },
+    [PSCustomObject]@{
+      Name = "backend_alembic"
+      Label = "backend/alembic.ini"
+      Probe = { if (Test-Path -Path (Join-Path $script:BackendDir "alembic.ini")) { return $true }; return $null }
+    },
+    [PSCustomObject]@{
+      Name = "frontend_package"
+      Label = "frontend/package.json"
+      Probe = { if (Test-Path -Path (Join-Path $script:FrontendDir "package.json")) { return $true }; return $null }
+    },
+    [PSCustomObject]@{
+      Name = "root_env"
+      Label = ".env"
+      Probe = { if (Test-Path -Path $script:RootEnvFile) { return $true }; return $null }
+    },
+    [PSCustomObject]@{
+      Name = "backend_env"
+      Label = "backend/.env"
+      Probe = { if (Test-Path -Path $script:BackendEnvFile) { return $true }; return $null }
+    }
+  )
+
+  foreach ($check in $checks) {
+    $ok = $false
+    try {
+      $result = & $check.Probe
+      $ok = ($null -ne $result -and $result -ne $false)
+    } catch {
+      $ok = $false
+    }
+
+    if ($ok) {
+      Write-Host ("[OK]   {0}" -f $check.Label)
+    } else {
+      Write-Host ("[FAIL] {0}" -f $check.Label)
+      [void]$issues.Add($check.Name)
+    }
+  }
+
+  if (-not (Test-Path -Path $script:RootEnvFile) -and (Test-Path -Path $script:RootEnvTemplate)) {
+    Write-Host "[Hint] Missing .env. You can run Rebuild or copy .env.dev -> .env"
+  }
+
+  if (Test-Path -Path $script:RootEnvFile) {
+    $rootEnvRaw = Get-Content -Path $script:RootEnvFile -Raw -ErrorAction SilentlyContinue
+    if ([string]::IsNullOrWhiteSpace($rootEnvRaw)) {
+      Write-Host "[Warn] .env is empty."
+      [void]$issues.Add("root_env_empty")
+    } elseif ($rootEnvRaw -notmatch "(?m)^\s*ENCRYPTION_KEY\s*=") {
+      Write-Host "[Warn] ENCRYPTION_KEY not found in .env"
+      [void]$issues.Add("encryption_key_missing")
+    }
+  }
+
+  if (Test-Path -Path $script:StateFile) {
+    Write-Host ("[Info] State file: {0}" -f $script:StateFile)
+  } else {
+    Write-Host "[Info] State file: not found"
+  }
+
+  foreach ($port in @(3000, 8000, 5432, 6379)) {
+    $listenerPids = @(Get-ListeningPidsByPort -Port $port)
+    if ($listenerPids.Count -eq 0) {
+      Write-Host ("[Info] Port {0}: not listening" -f $port)
+      continue
+    }
+
+    foreach ($listenerPid in ($listenerPids | Sort-Object -Unique)) {
+      $ownerProcess = Get-Process -Id ([int]$listenerPid) -ErrorAction SilentlyContinue
+      $name = if ($null -ne $ownerProcess) { $ownerProcess.ProcessName } else { "unknown" }
+      Write-Host ("[Info] Port {0}: pid={1}, process={2}" -f $port, $listenerPid, $name)
+    }
+  }
+
+  if (Get-Command docker -ErrorAction SilentlyContinue) {
+    if (Test-DockerEngineAvailable) {
+      Write-Host "[Info] Docker compose services:"
+      Invoke-DockerCompose -ComposeArgs @("ps") -IgnoreFailure
+    } else {
+      Write-Host "[Info] Docker engine is unavailable (Docker Desktop may be stopped)."
+      [void]$issues.Add("docker_engine")
+    }
+  }
+
+  if ($issues.Count -eq 0) {
+    Write-Host "[Done] Doctor check passed."
+    return
+  }
+
+  $distinctIssues = @($issues | Select-Object -Unique)
+  Write-Host ("[Warn] Doctor found {0} issue(s): {1}" -f $distinctIssues.Count, ($distinctIssues -join ", "))
+}
+
 try {
   Enter-OrchestratorLock
 
@@ -720,6 +1197,8 @@ try {
     "Start" { Start-DevEnvironment }
     "Stop" { Stop-DevEnvironment }
     "Status" { Show-Status }
+    "Rebuild" { Rebuild-DevEnvironment }
+    "Doctor" { Invoke-Doctor }
     default { throw ("Unsupported action: " + $Action) }
   }
 

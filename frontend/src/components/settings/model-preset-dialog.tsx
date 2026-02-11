@@ -28,6 +28,7 @@ import {
   updateModelPreset,
   decryptPresetKey,
 } from "@/hooks/use-model-presets";
+import { ApiError } from "@/lib/api";
 
 const PROVIDERS = [
   { key: "openai", label: "OpenAI" },
@@ -110,8 +111,12 @@ export function ModelPresetDialog({
       }
       onSaved();
       onOpenChange(false);
-    } catch {
-      setError(preset ? t("updateFailed") : t("createFailed"));
+    } catch (err) {
+      if (err instanceof ApiError && err.message.trim()) {
+        setError(err.message);
+      } else {
+        setError(preset ? t("updateFailed") : t("createFailed"));
+      }
     } finally {
       setSaving(false);
     }

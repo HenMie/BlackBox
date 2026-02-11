@@ -49,6 +49,7 @@ dev-setup: ## First-time project setup
 	cd frontend && npm install
 	@echo "[4/5] Setting up environment files..."
 	@if [ ! -f .env ]; then cp .env.dev .env && echo "  Copied .env.dev -> .env"; else echo "  .env already exists, skipping"; fi
+	@if [ ! -f backend/.env ]; then cp .env.dev backend/.env && echo "  Copied .env.dev -> backend/.env"; else echo "  backend/.env already exists, skipping"; fi
 	@echo "[5/5] Creating storage directory..."
 	@mkdir -p storage
 	@echo ""
@@ -74,11 +75,13 @@ dev-migrate: ## Run Alembic migrations (waits for Postgres)
 		echo "  Postgres not ready, retrying ($$i/10)..."; \
 		sleep 2; \
 	done
+	@cp .env backend/.env && echo "Synced .env -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m alembic upgrade head
 	@echo "Migrations complete."
 
 # ─── Application Servers ───
 dev-backend: ## Start backend with hot-reload
+	@cp .env backend/.env && echo "Synced .env -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 dev-frontend: ## Start frontend with hot-reload
@@ -92,6 +95,7 @@ dev: dev-infra ## Start full dev stack
 		echo "  Waiting for Postgres ($$i/10)..."; \
 		sleep 2; \
 	done
+	@cp .env backend/.env && echo "Synced .env -> backend/.env"
 	@echo "Running migrations..."
 	@cd backend && $(CURDIR)/$(VENV_PY) -m alembic upgrade head
 	@echo "Starting backend and frontend..."
