@@ -34,6 +34,16 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 import { LogOut } from "lucide-react";
 import { useTheme } from "next-themes";
 import { ModelPresetSection } from "@/components/settings/model-preset-section";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export default function SettingsPage() {
   const t = useTranslations("settings");
@@ -48,25 +58,49 @@ export default function SettingsPage() {
       <div className="border-b px-4 pt-4 pb-3 shrink-0">
         <h1 className="text-xl font-bold">{t("title")}</h1>
       </div>
+      {/* Section quick nav */}
+      <div className="border-b px-4 py-2 shrink-0 overflow-x-auto scrollbar-none">
+        <div className="flex gap-2">
+          {[
+            { id: "language", label: t("language") },
+            { id: "theme", label: t("theme") },
+            { id: "models", label: t("modelAssignment") },
+            { id: "prompts", label: t("promptTemplates") },
+            { id: "memory", label: t("memoryManagement") },
+            { id: "tokens", label: t("tokenUsage") },
+            { id: "backup", label: t("dataBackups") },
+          ].map((section) => (
+            <button
+              key={section.id}
+              onClick={() =>
+                document.getElementById(`settings-${section.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }
+              className="shrink-0 rounded-full px-3 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+            >
+              {section.label}
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="flex-1 overflow-y-auto">
     <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
-      <LanguageSection />
+      <div id="settings-language"><LanguageSection /></div>
       <Separator />
-      <ThemeSection />
+      <div id="settings-theme"><ThemeSection /></div>
       <Separator />
-      <ModelPresetSection />
+      <div id="settings-models"><ModelPresetSection /></div>
       <Separator />
       <EmbeddingImageConfigSection />
       <Separator />
-      <PromptTemplatesSection />
+      <div id="settings-prompts"><PromptTemplatesSection /></div>
       <Separator />
-      <MemoryManagementSection />
+      <div id="settings-memory"><MemoryManagementSection /></div>
       <Separator />
       <StickerManagementSection />
       <Separator />
-      <TokenUsageSection />
+      <div id="settings-tokens"><TokenUsageSection /></div>
       <Separator />
-      <BackupManagementSection />
+      <div id="settings-backup"><BackupManagementSection /></div>
       <Separator />
       <LogoutSection />
     </div>
@@ -385,20 +419,12 @@ function BackupManagementSection() {
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const t = useTranslations("settings");
+  const tc = useTranslations("common");
+  const [confirmAction, setConfirmAction] = useState<{ type: "restore" | "import"; filename?: string } | null>(null);
+  const pendingImportRef = useRef<File | null>(null);
 
   async function handleRestore(filename: string) {
-    if (!confirm(t("restoreConfirm", { filename }))) return;
-    setBusy(true);
-    setActionMsg("");
-    try {
-      const result = await restore(filename);
-      setActionMsg(result.message);
-      refresh();
-    } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : t("restoreFailed"));
-    } finally {
-      setBusy(false);
-    }
+    setConfirmAction({ type: "restore", filename });
   }
 
   async function handleExport() {
@@ -417,21 +443,31 @@ function BackupManagementSection() {
   async function handleImport(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!confirm(t("importConfirm"))) {
-      e.target.value = "";
-      return;
-    }
+    pendingImportRef.current = file;
+    setConfirmAction({ type: "import" });
+    e.target.value = "";
+  }
+
+  async function handleConfirm() {
+    if (!confirmAction) return;
     setBusy(true);
     setActionMsg("");
+    setConfirmAction(null);
     try {
-      const result = await importData(file);
-      setActionMsg(result.message);
-      refresh();
+      if (confirmAction.type === "restore" && confirmAction.filename) {
+        const result = await restore(confirmAction.filename);
+        setActionMsg(result.message);
+        refresh();
+      } else if (confirmAction.type === "import" && pendingImportRef.current) {
+        const result = await importData(pendingImportRef.current);
+        setActionMsg(result.message);
+        refresh();
+        pendingImportRef.current = null;
+      }
     } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : t("importFailed"));
+      setActionMsg(err instanceof ApiError ? err.message : confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed"));
     } finally {
       setBusy(false);
-      e.target.value = "";
     }
   }
 
@@ -495,6 +531,23 @@ function BackupManagementSection() {
           ))}
         </div>
       )}
+
+      <AlertDialog open={!!confirmAction} onOpenChange={(open) => { if (!open) setConfirmAction(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction?.type === "restore"
+                ? t("restoreConfirm", { filename: confirmAction.filename ?? "" })
+                : t("importConfirm")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={handleConfirm}>{tc("confirm")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }

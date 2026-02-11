@@ -30,7 +30,9 @@
     "newChat": "New Chat",
     "untitled": "Untitled",
     "backToList": "Back",
-    "skipToContent": "Skip to main content"
+    "skipToContent": "Skip to main content",
+    "installApp": "Install app to home screen",
+    "install": "Install"
   },
   "auth": {
     "login": "Login",
@@ -224,7 +226,8 @@
     "timeJustNow": "just now",
     "timeMinutes": "{count}m",
     "timeHours": "{count}h",
-    "timeDays": "{count}d"
+    "timeDays": "{count}d",
+    "defaultCharacterName": "AI"
   },
   "social": {
     "title": "Social",

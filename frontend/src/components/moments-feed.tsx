@@ -2,15 +2,17 @@
 
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2 } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { MomentCard } from "@/components/moment-card";
+import { EmptyState } from "@/components/empty-state";
 import { useMomentsFeed, useMomentActions } from "@/hooks/use-moments";
 
 interface MomentsFeedProps {
   characterId?: string | null;
+  characterName?: string;
 }
 
-export function MomentsFeed({ characterId }: MomentsFeedProps) {
+export function MomentsFeed({ characterId, characterName }: MomentsFeedProps) {
   const { moments, loading, error, hasMore, loadMore, refresh } =
     useMomentsFeed(characterId);
   const { toggleLike, addComment, loadInteractions } = useMomentActions();
@@ -50,9 +52,7 @@ export function MomentsFeed({ characterId }: MomentsFeedProps) {
 
   if (!loading && moments.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center p-4 text-muted-foreground">
-        {t("noMoments")}
-      </div>
+      <EmptyState icon={Sparkles} title={t("noMoments")} className="flex-1" />
     );
   }
 
@@ -65,6 +65,7 @@ export function MomentsFeed({ characterId }: MomentsFeedProps) {
           onLike={toggleLike}
           onComment={addComment}
           onInteractionsRefresh={loadInteractions}
+          characterName={characterName}
         />
       ))}
 

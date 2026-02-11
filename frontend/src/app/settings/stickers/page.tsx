@@ -14,6 +14,7 @@ import { ArrowLeft } from "lucide-react";
 export default function StickerSettingsPage() {
   const router = useRouter();
   const t = useTranslations("stickers");
+  const ts = useTranslations("settings");
   const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
@@ -36,7 +37,10 @@ export default function StickerSettingsPage() {
                 <ArrowLeft className="h-4 w-4" />
               </Button>
             </Link>
-            <h1 className="text-xl font-bold">{t("managementTitle")}</h1>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-muted-foreground">{ts("title")} /</span>
+              <h1 className="text-xl font-bold">{t("managementTitle")}</h1>
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto">
             <div className="mx-auto max-w-3xl p-4 md:p-6">

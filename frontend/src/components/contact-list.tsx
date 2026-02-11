@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil } from "lucide-react";
@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CharacterDialog } from "@/components/character-dialog";
+import { EmptyState } from "@/components/empty-state";
 import { useCharacters, type Character } from "@/hooks/use-characters";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { FadeIn } from "@/components/motion";
@@ -32,9 +33,14 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
   const [charDialogOpen, setCharDialogOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const hasAnimatedRef = useRef(false);
 
   useEffect(() => {
-    loadConversations().finally(() => setLoading(false));
+    loadConversations().finally(() => {
+      setLoading(false);
+      // Mark that initial animation has played after a short delay
+      setTimeout(() => { hasAnimatedRef.current = true; }, 500);
+    });
   }, [loadConversations]);
 
   // Build character lookup
@@ -149,6 +155,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
           variant="ghost"
           size="icon"
           onClick={handleNewChat}
+          aria-label="New chat"
           className="h-9 w-9 rounded-full text-primary"
         >
           <Plus className="size-5" />
@@ -185,74 +192,81 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
         )}
 
         {!loading && filteredItems.length === 0 && (
-          <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
-            <MessageSquare className="size-10 text-muted-foreground/40" />
-            <p className="text-sm text-muted-foreground">
-              {characters.length === 0 ? t("noCharacters") : t("noConversations")}
-            </p>
-          </div>
+          <EmptyState
+            icon={MessageSquare}
+            title={characters.length === 0 ? t("noCharacters") : t("noConversations")}
+          />
         )}
 
         {filteredItems.map((item, i) => {
           const isActive = item.latestConv?.id === currentConversationId;
-          return (
-            <FadeIn key={item.character.id} delay={i * 0.03}>
-              <div
-                onClick={() => handleSelect(item)}
-                className={cn(
-                  "group/contact flex w-full items-center gap-3 px-4 py-3 transition-colors cursor-pointer",
-                  "hover:bg-accent/50 active:bg-accent",
-                  isActive && "bg-accent"
-                )}
-              >
-                {/* Avatar */}
-                <div className="relative shrink-0">
-                  <Avatar className="h-12 w-12">
-                    <AvatarImage src={item.character.avatar_url ?? undefined} />
-                    <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
-                      {item.character.name[0]?.toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  {/* Online indicator */}
-                  <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-background bg-green-500" />
-                </div>
-
-                {/* Content */}
-                <div className="flex flex-1 flex-col items-start overflow-hidden">
-                  <div className="flex w-full items-center justify-between gap-2">
-                    <span className="text-sm font-semibold truncate">
-                      {item.character.name}
-                    </span>
-                    {item.latestConv && (
-                      <span className="text-xs text-muted-foreground shrink-0">
-                        {formatTime(item.latestConv.updated_at)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="w-full text-left text-xs text-muted-foreground truncate mt-0.5">
-                    {item.latestConv?.title || t("lastMessage")}
-                  </p>
-                </div>
-
-                {/* Conversation count badge */}
-                {item.convCount > 1 && (
-                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
-                    {item.convCount}
-                  </span>
-                )}
-
-                {/* Edit character button */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    router.push(`/settings/characters/${item.character.id}`);
-                  }}
-                  className="shrink-0 rounded-full p-1.5 text-muted-foreground md:opacity-0 transition-opacity hover:bg-accent hover:text-foreground md:group-hover/contact:opacity-100"
-                >
-                  <Pencil className="size-3.5" />
-                </button>
+          const content = (
+            <div
+              onClick={() => handleSelect(item)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); handleSelect(item); }}}
+              aria-selected={isActive}
+              className={cn(
+                "group/contact flex w-full items-center gap-3 px-4 py-3 transition-colors cursor-pointer",
+                "hover:bg-accent/50 active:bg-accent",
+                isActive && "bg-accent"
+              )}
+            >
+              {/* Avatar */}
+              <div className="relative shrink-0">
+                <Avatar className="h-12 w-12">
+                  <AvatarImage src={item.character.avatar_url ?? undefined} />
+                  <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
+                    {item.character.name[0]?.toUpperCase()}
+                  </AvatarFallback>
+                </Avatar>
+                {/* Online indicator */}
+                <span aria-hidden="true" className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-background bg-green-500" />
               </div>
-            </FadeIn>
+
+              {/* Content */}
+              <div className="flex flex-1 flex-col items-start overflow-hidden">
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="text-sm font-semibold truncate">
+                    {item.character.name}
+                  </span>
+                  {item.latestConv && (
+                    <span className="text-xs text-muted-foreground shrink-0">
+                      {formatTime(item.latestConv.updated_at)}
+                    </span>
+                  )}
+                </div>
+                <p className="w-full text-left text-xs text-muted-foreground truncate mt-0.5">
+                  {item.latestConv?.title || t("lastMessage")}
+                </p>
+              </div>
+
+              {/* Conversation count badge */}
+              {item.convCount > 1 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
+                  {item.convCount}
+                </span>
+              )}
+
+              {/* Edit character button */}
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  router.push(`/settings/characters/${item.character.id}`);
+                }}
+                aria-label="Edit character"
+                className="shrink-0 rounded-full p-1.5 text-muted-foreground md:opacity-0 transition-opacity hover:bg-accent hover:text-foreground md:group-hover/contact:opacity-100"
+              >
+                <Pencil className="size-3.5" />
+              </button>
+            </div>
+          );
+
+          return hasAnimatedRef.current ? (
+            <div key={item.character.id}>{content}</div>
+          ) : (
+            <FadeIn key={item.character.id} delay={i * 0.03}>{content}</FadeIn>
           );
         })}
       </div>

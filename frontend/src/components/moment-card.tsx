@@ -1,14 +1,15 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useLocale, useTranslations } from "next-intl";
-import { Heart, MessageCircle, MoreHorizontal } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { Heart, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { LikeBounce, CardReveal } from "@/components/motion";
 import { getMediaUrl } from "@/hooks/use-media";
+import { useRelativeTime } from "@/hooks/use-relative-time";
 import type { Moment, MomentInteraction } from "@/hooks/use-moments";
 
 interface MomentCardProps {
@@ -16,6 +17,7 @@ interface MomentCardProps {
   onLike: (momentId: string) => Promise<boolean>;
   onComment: (momentId: string, content: string) => Promise<MomentInteraction>;
   onInteractionsRefresh?: (momentId: string) => Promise<MomentInteraction[]>;
+  characterName?: string;
 }
 
 export function MomentCard({
@@ -23,9 +25,10 @@ export function MomentCard({
   onLike,
   onComment,
   onInteractionsRefresh,
+  characterName,
 }: MomentCardProps) {
   const t = useTranslations("moments");
-  const locale = useLocale();
+  const displayName = characterName || t("defaultCharacterName");
   const [liked, setLiked] = useState(moment.user_liked);
   const [likeCount, setLikeCount] = useState(moment.like_count);
   const [comments, setComments] = useState<MomentInteraction[]>(
@@ -65,20 +68,7 @@ export function MomentCard({
     }
   }, [moment.id, commentText, submitting, onComment, onInteractionsRefresh]);
 
-  const publishedDate = new Date(moment.published_at);
-  const now = new Date();
-  const diff = now.getTime() - publishedDate.getTime();
-  const minutes = Math.floor(diff / 60000);
-  const hours = Math.floor(diff / 3600000);
-  const days = Math.floor(diff / 86400000);
-  let timeStr = "";
-  if (minutes < 1) timeStr = t("timeJustNow");
-  else if (minutes < 60) timeStr = t("timeMinutes", { count: minutes });
-  else if (hours < 24) timeStr = t("timeHours", { count: hours });
-  else if (days < 7) timeStr = t("timeDays", { count: days });
-  else {
-    timeStr = publishedDate.toLocaleDateString(locale, { month: "short", day: "numeric" });
-  }
+  const timeStr = useRelativeTime(moment.published_at);
 
   return (
     <CardReveal>
@@ -88,17 +78,14 @@ export function MomentCard({
         <div className="flex items-center gap-3">
           <Avatar className="h-9 w-9">
             <AvatarFallback className="bg-gradient-to-br from-primary/20 to-primary/5 text-primary text-xs font-semibold">
-              AI
+              {displayName[0]?.toUpperCase()}
             </AvatarFallback>
           </Avatar>
           <div className="flex flex-col">
-            <span className="text-sm font-semibold">AI</span>
-            <span className="text-[11px] text-muted-foreground">{timeStr}</span>
+            <span className="text-sm font-semibold">{displayName}</span>
+            <span className="text-[var(--font-size-micro)] text-muted-foreground">{timeStr}</span>
           </div>
         </div>
-        <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground">
-          <MoreHorizontal className="size-4" />
-        </Button>
       </div>
 
       {/* Images */}
@@ -124,7 +111,7 @@ export function MomentCard({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={getMediaUrl(img.media_asset_id)}
-                alt=""
+                alt={moment.content.slice(0, 100)}
                 className="h-auto w-full object-cover"
                 loading="lazy"
               />
@@ -137,6 +124,8 @@ export function MomentCard({
       <div className="flex items-center gap-4 px-4 py-2.5">
         <button
           onClick={handleLike}
+          aria-label={liked ? t("likes", { count: likeCount }) : t("likes", { count: 0 })}
+          aria-pressed={liked}
           className="flex items-center gap-1.5 text-sm transition-colors cursor-pointer"
         >
           <LikeBounce active={liked}>
@@ -150,6 +139,8 @@ export function MomentCard({
         </button>
         <button
           onClick={() => setShowComments(!showComments)}
+          aria-label={t("viewAllComments", { count: comments.length })}
+          aria-expanded={showComments}
           className="flex items-center gap-1.5 text-sm text-foreground hover:text-muted-foreground transition-colors cursor-pointer"
         >
           <MessageCircle className="size-[22px]" />
@@ -166,7 +157,7 @@ export function MomentCard({
       {/* Content */}
       <div className="px-4 pb-2">
         <p className="text-sm leading-relaxed">
-          <span className="font-semibold mr-1.5">AI</span>
+          <span className="font-semibold mr-1.5">{displayName}</span>
           {moment.content}
         </p>
       </div>
@@ -189,7 +180,7 @@ export function MomentCard({
           {comments.map((c) => (
             <div key={c.id} className="text-sm">
               <span className="font-semibold mr-1.5">
-                {c.actor_type === "ai" ? "AI" : t("actorYou")}
+                {c.actor_type === "ai" ? displayName : t("actorYou")}
               </span>
               <span className="text-foreground/90">{c.content}</span>
             </div>
@@ -201,7 +192,7 @@ export function MomentCard({
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               placeholder={t("addComment")}
-              className="h-8 text-sm border-none bg-transparent px-0 focus-visible:ring-0 placeholder:text-muted-foreground/60"
+              className="h-8 text-sm border-none bg-transparent px-0 focus-visible:ring-0 focus-visible:border-b focus-visible:border-primary/40 rounded-none placeholder:text-muted-foreground/60"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();

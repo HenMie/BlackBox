@@ -2,16 +2,21 @@
 
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { AnimatePresence } from "framer-motion";
 import {
   MessageSquare,
   Users,
   Settings,
   ChevronLeft,
+  Download,
+  X,
 } from "lucide-react";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
+import { usePwaInstall } from "@/hooks/use-pwa-install";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 // ── Tab Navigation Items ─────────────────────────────────────────
 
@@ -57,6 +62,7 @@ export function AppLayout({
   const pathname = usePathname();
   const authed = useAuthGuard();
   const t = useTranslations("nav");
+  const { canInstall, promptInstall, dismiss } = usePwaInstall();
 
   if (!authed) {
     return null;
@@ -75,8 +81,8 @@ export function AppLayout({
       </a>
       {/* Ambient warm glow background — z-0 so it stays behind content */}
       <div className="pointer-events-none absolute inset-0 z-0 dark:block hidden">
-        <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[oklch(0.20_0.03_45)] blur-[180px] opacity-60" />
-        <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[oklch(0.16_0.02_30)] blur-[150px] opacity-40" />
+        <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[var(--ambient-warm-1)] blur-[180px] opacity-60" />
+        <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[var(--ambient-warm-2)] blur-[150px] opacity-40" />
       </div>
 
       {/* ── Desktop Layout ─────────────────────── */}
@@ -103,7 +109,7 @@ export function AppLayout({
       <main id="main-content" tabIndex={-1} className="relative z-10 flex flex-1 flex-col min-w-0 focus:outline-none">
         {/* Mobile Header (for chat view with back button) */}
         {mobileShowBack && (
-          <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-background/80 glass-sm">
+          <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-surface-header glass-sm">
             <Button
               variant="ghost"
               size="icon"
@@ -134,14 +140,37 @@ export function AppLayout({
         )}
 
         {/* Content */}
-        <div className={cn(
-          "flex flex-1 flex-col min-h-0",
-          !hideBottomNav && "pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0",
-          leftPanel && !mobileShowChat && "hidden md:flex"
-        )}>
-          {children}
-        </div>
+        <AnimatePresence mode="wait">
+          <div key={pathname} className={cn(
+            "flex flex-1 flex-col min-h-0",
+            !hideBottomNav && "pb-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] md:pb-0",
+            leftPanel && !mobileShowChat && "hidden md:flex"
+          )}>
+            {children}
+          </div>
+        </AnimatePresence>
       </main>
+
+      {/* ── PWA Install Banner (mobile only) ──── */}
+      {canInstall && !hideBottomNav && (
+        <div className="fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex md:hidden items-center gap-2 px-3 py-2 border-t border-border bg-surface-panel glass-sm safe-area-pb">
+          <Download className="size-4 shrink-0 text-primary" />
+          <span className="flex-1 text-sm text-foreground truncate">{t("installApp")}</span>
+          <button
+            onClick={promptInstall}
+            className="shrink-0 rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground"
+          >
+            {t("install")}
+          </button>
+          <button
+            onClick={dismiss}
+            className="shrink-0 p-1 text-muted-foreground hover:text-foreground"
+            aria-label="Close"
+          >
+            <X className="size-4" />
+          </button>
+        </div>
+      )}
 
       {/* ── Mobile Bottom Tab Bar ─────────────── */}
       {!hideBottomNav && (
@@ -167,24 +196,33 @@ function DesktopLeftPanelWithContent({
     <div className="flex h-full">
       {/* Vertical icon nav rail */}
       <div className="flex flex-col items-center w-14 shrink-0 py-3 gap-1.5 border-r border-sidebar-border">
-        {TAB_ITEMS.map((item) => {
-          const isActive = item.id === activeTab;
-          return (
-            <button
-              key={item.id}
-              onClick={() => router.push(item.path)}
-              className={cn(
-                "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
-                isActive
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
-              )}
-              title={t(item.labelKey)}
-            >
-              <item.icon className="size-[18px]" />
-            </button>
-          );
-        })}
+        <TooltipProvider>
+          {TAB_ITEMS.map((item) => {
+            const isActive = item.id === activeTab;
+            return (
+              <Tooltip key={item.id}>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => router.push(item.path)}
+                    className={cn(
+                      "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                    )}
+                    aria-label={t(item.labelKey)}
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <item.icon className="size-[18px]" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {t(item.labelKey)}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </TooltipProvider>
 
         <div className="flex-1" />
       </div>
@@ -209,24 +247,33 @@ function DesktopTabSidebar({
 
   return (
     <div className="flex flex-col items-center py-3 gap-1.5">
-      {TAB_ITEMS.map((item) => {
-        const isActive = item.id === activeTab;
-        return (
-          <button
-            key={item.id}
-            onClick={() => router.push(item.path)}
-            className={cn(
-              "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
-              isActive
-                ? "bg-primary text-primary-foreground"
-                : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
-            )}
-            title={t(item.labelKey)}
-          >
-            <item.icon className="size-[18px]" />
-          </button>
-        );
-      })}
+      <TooltipProvider>
+        {TAB_ITEMS.map((item) => {
+          const isActive = item.id === activeTab;
+          return (
+            <Tooltip key={item.id}>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => router.push(item.path)}
+                  className={cn(
+                    "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
+                    isActive
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  )}
+                  aria-label={t(item.labelKey)}
+                  aria-current={isActive ? "page" : undefined}
+                >
+                  <item.icon className="size-[18px]" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {t(item.labelKey)}
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
+      </TooltipProvider>
 
       <div className="flex-1" />
     </div>
@@ -244,13 +291,15 @@ function MobileBottomNav({
   const t = useTranslations("nav");
 
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden items-center justify-around border-t border-border bg-background/70 glass safe-area-pb">
+    <nav aria-label="Main navigation" className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden items-center justify-around border-t border-border bg-surface-panel glass safe-area-pb">
       {TAB_ITEMS.map((item) => {
         const isActive = item.id === activeTab;
         return (
           <button
             key={item.id}
             onClick={() => router.push(item.path)}
+            aria-label={t(item.labelKey)}
+            aria-current={isActive ? "page" : undefined}
             className={cn(
               "flex flex-col items-center gap-0.5 px-4 py-2 text-xs transition-colors cursor-pointer",
               isActive

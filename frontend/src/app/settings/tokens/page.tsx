@@ -93,7 +93,10 @@ export default function TokenDetailPage() {
                 <ArrowLeft className="h-4 w-4" />
               </Button>
             </Link>
-            <h1 className="text-xl font-bold">{t("tokenDetail.title")}</h1>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-muted-foreground">{t("title")} /</span>
+              <h1 className="text-xl font-bold">{t("tokenDetail.title")}</h1>
+            </div>
           </div>
           <div className="flex-1 overflow-y-auto">
             <div className="mx-auto max-w-3xl p-4 md:p-6 space-y-6">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -43,6 +43,70 @@ export function DiaryCalendar({
   const daysInMonth = getDaysInMonth(year, month);
   const firstDay = getFirstDayOfWeek(year, month);
 
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  // Compute the initial focused day: selected date > today > day 1
+  const initialFocusedDay = useMemo(() => {
+    if (selectedDate) {
+      const [sy, sm, sd] = selectedDate.split("-").map(Number);
+      if (sy === year && sm === month && sd >= 1 && sd <= daysInMonth) {
+        return sd;
+      }
+    }
+    if (year === today.getFullYear() && month === today.getMonth() + 1) {
+      return today.getDate();
+    }
+    return 1;
+  }, [year, month, selectedDate, daysInMonth, today]);
+
+  const [focusedDay, setFocusedDay] = useState(initialFocusedDay);
+
+  // Reset focusedDay when month/year changes or selectedDate changes
+  useEffect(() => {
+    setFocusedDay(initialFocusedDay);
+  }, [initialFocusedDay]);
+
+  const focusDayButton = useCallback(
+    (day: number) => {
+      const dateStr = formatDate(year, month, day);
+      const btn = gridRef.current?.querySelector<HTMLButtonElement>(
+        `[data-day="${dateStr}"]`
+      );
+      btn?.focus();
+    },
+    [year, month]
+  );
+
+  const handleDayKeyDown = useCallback(
+    (e: React.KeyboardEvent, day: number) => {
+      let nextDay: number | null = null;
+
+      switch (e.key) {
+        case "ArrowRight":
+          if (day < daysInMonth) nextDay = day + 1;
+          break;
+        case "ArrowLeft":
+          if (day > 1) nextDay = day - 1;
+          break;
+        case "ArrowDown":
+          if (day + 7 <= daysInMonth) nextDay = day + 7;
+          break;
+        case "ArrowUp":
+          if (day - 7 >= 1) nextDay = day - 7;
+          break;
+        default:
+          return;
+      }
+
+      if (nextDay !== null) {
+        e.preventDefault();
+        setFocusedDay(nextDay);
+        focusDayButton(nextDay);
+      }
+    },
+    [daysInMonth, focusDayButton]
+  );
+
   useEffect(() => {
     onMonthChange(year, month);
   }, [year, month, onMonthChange]);
@@ -83,6 +147,7 @@ export function DiaryCalendar({
           variant="ghost"
           size="icon"
           onClick={prevMonth}
+          aria-label="Previous month"
           className="h-8 w-8 rounded-full"
         >
           <ChevronLeft className="size-4" />
@@ -94,6 +159,7 @@ export function DiaryCalendar({
           variant="ghost"
           size="icon"
           onClick={nextMonth}
+          aria-label="Next month"
           className="h-8 w-8 rounded-full"
         >
           <ChevronRight className="size-4" />
@@ -101,7 +167,7 @@ export function DiaryCalendar({
       </div>
 
       {/* Weekday headers */}
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-muted-foreground mb-2">
+      <div className="grid grid-cols-7 gap-1 text-center text-[var(--font-size-micro)] font-medium text-muted-foreground mb-2">
         {weekdays.map((w: string) => (
           <div key={w} className="py-1">
             {w}
@@ -110,7 +176,7 @@ export function DiaryCalendar({
       </div>
 
       {/* Days grid */}
-      <div className="grid grid-cols-7 gap-1">
+      <div ref={gridRef} role="grid" className="grid grid-cols-7 gap-1">
         {cells.map((day, i) => {
           if (day === null) {
             return <div key={`empty-${i}`} />;
@@ -123,7 +189,13 @@ export function DiaryCalendar({
           return (
             <button
               key={dateStr}
+              data-day={dateStr}
+              tabIndex={day === focusedDay ? 0 : -1}
               onClick={() => onSelectDate(dateStr)}
+              onKeyDown={(e) => handleDayKeyDown(e, day)}
+              aria-selected={isSelected}
+              aria-current={isToday ? "date" : undefined}
+              aria-label={dateStr}
               className={cn(
                 "relative flex h-9 w-full items-center justify-center rounded-full text-sm transition-all cursor-pointer",
                 isSelected

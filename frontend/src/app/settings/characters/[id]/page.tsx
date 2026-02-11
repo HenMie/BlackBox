@@ -25,6 +25,7 @@ export default function CharacterEditPage() {
   const params = useParams();
   const t = useTranslations("character");
   const tc = useTranslations("common");
+  const ts = useTranslations("settings");
   const characterId = params.id as string;
 
   const [character, setCharacter] = useState<Character | null>(null);
@@ -161,7 +162,10 @@ export default function CharacterEditPage() {
             >
               <ArrowLeft className="size-5" />
             </Button>
-            <h1 className="text-xl font-bold">{t("editPage")}</h1>
+            <div className="flex items-center gap-1.5">
+              <span className="text-sm text-muted-foreground">{ts("title")} /</span>
+              <h1 className="text-xl font-bold">{t("editPage")}</h1>
+            </div>
           </div>
 
           {/* Content */}

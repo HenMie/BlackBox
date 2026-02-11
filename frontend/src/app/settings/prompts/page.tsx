@@ -24,7 +24,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { FileText } from "lucide-react";
+import { ArrowLeft, FileText } from "lucide-react";
+import Link from "next/link";
 import {
   useTemplates,
   useTemplate,
@@ -45,6 +46,8 @@ const SCOPES = ["chat", "diary", "moment"] as const;
 
 export default function PromptsPage() {
   const router = useRouter();
+  const t = useTranslations("prompts");
+  const ts = useTranslations("settings");
   const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
@@ -59,7 +62,22 @@ export default function PromptsPage() {
 
   return (
     <AppLayout>
-      <PromptsContent />
+      <div className="flex h-full flex-col">
+        <div className="border-b px-4 pt-4 pb-3 shrink-0 flex items-center gap-3">
+          <Link href="/settings">
+            <Button variant="ghost" size="icon" className="h-8 w-8">
+              <ArrowLeft className="h-4 w-4" />
+            </Button>
+          </Link>
+          <div className="flex items-center gap-1.5">
+            <span className="text-sm text-muted-foreground">{ts("title")} /</span>
+            <h1 className="text-xl font-bold">{t("title")}</h1>
+          </div>
+        </div>
+        <div className="flex-1 min-h-0">
+          <PromptsContent />
+        </div>
+      </div>
     </AppLayout>
   );
 }

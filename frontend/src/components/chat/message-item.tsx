@@ -127,7 +127,7 @@ export function MessageItem({
         {/* Content bubble — Apple-style */}
         <div
           className={cn(
-            "text-[14px] leading-relaxed",
+            "text-[var(--font-size-body)] leading-relaxed",
             isSticker
               ? "bg-transparent p-0"
               : cn(
@@ -168,12 +168,13 @@ export function MessageItem({
 
         {/* Action buttons */}
         {!editing && !isStreaming && (
-          <div className="flex gap-0.5 md:opacity-0 transition-opacity md:group-hover:opacity-100">
+          <div role="group" aria-label="Message actions" className="flex gap-0.5 md:opacity-0 transition-opacity md:group-hover:opacity-100">
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={handleCopy}
               title={t("copy")}
+              aria-label={t("copy")}
               className="h-6 w-6 text-muted-foreground hover:text-foreground"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
@@ -184,6 +185,7 @@ export function MessageItem({
                 variant="ghost"
                 onClick={() => setEditing(true)}
                 title={t("edit")}
+                aria-label={t("edit")}
                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <Pencil className="h-3 w-3" />
@@ -195,6 +197,7 @@ export function MessageItem({
                 variant="ghost"
                 onClick={() => onRegenerate(message.id)}
                 title={t("regenerate")}
+                aria-label={t("regenerate")}
                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <RefreshCw className="h-3 w-3" />
@@ -206,6 +209,7 @@ export function MessageItem({
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
                 title={tc("delete")}
+                aria-label={tc("delete")}
                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <Trash2 className="h-3 w-3" />

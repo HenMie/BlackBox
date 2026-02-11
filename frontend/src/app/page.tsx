@@ -14,6 +14,7 @@ import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { MessageSquare } from "lucide-react";
 import Link from "next/link";
+import { motion, useMotionValue, useTransform } from "framer-motion";
 
 export default function Home() {
   const t = useTranslations("chat");
@@ -60,7 +61,7 @@ export default function Home() {
       hideBottomNav={mobileShowChat}
     >
       {/* Mobile: chat view (contact list is rendered via AppLayout leftPanel) */}
-      <div className="flex h-full flex-col md:hidden">
+      <MobileSwipeContainer show={mobileShowChat} onSwipeBack={handleMobileBack}>
         {mobileShowChat && currentConversationId && (
           <MobileChatView
             conversationId={currentConversationId}
@@ -72,7 +73,7 @@ export default function Home() {
             t={t}
           />
         )}
-      </div>
+      </MobileSwipeContainer>
 
       {/* Desktop: always show chat panel */}
       <div className="hidden md:flex h-full flex-col">
@@ -110,7 +111,7 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
   return (
     <>
       {/* Chat Header — Glass */}
-      <div className="flex items-center justify-between border-b border-border px-4 py-2.5 shrink-0 bg-background/60 glass-sm">
+      <div className="flex items-center justify-between border-b border-border px-4 py-2.5 shrink-0 bg-surface-overlay glass-sm">
         <Link
           href={character ? `/settings/characters/${character.id}` : "#"}
           className="flex items-center gap-3 rounded-lg px-2 py-1 -mx-2 -my-1 transition-colors hover:bg-accent/50 cursor-pointer"
@@ -170,15 +171,13 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
     <>
       {/* Memory HUD */}
       {conv && <MemoryHUD characterId={conv.character_id} />}
-      {character && (
-        <MemoryStatusStrip
-          recallVisible={character.memory_recall_visible_in_chat}
-          writeVisible={character.memory_write_visible_in_chat}
-        />
-      )}
-
-      {/* Token display */}
-      <div className="flex items-center justify-end gap-1 px-3 py-1 shrink-0">
+      <div className="flex items-center justify-between px-3 py-0.5 shrink-0">
+        {character && (
+          <MemoryStatusStrip
+            recallVisible={character.memory_recall_visible_in_chat}
+            writeVisible={character.memory_write_visible_in_chat}
+          />
+        )}
         <TokenDisplay
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
@@ -192,6 +191,36 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
       {/* Chat Input */}
       <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} />
     </>
+  );
+}
+
+function MobileSwipeContainer({
+  show,
+  onSwipeBack,
+  children,
+}: {
+  show: boolean;
+  onSwipeBack: () => void;
+  children: React.ReactNode;
+}) {
+  const x = useMotionValue(0);
+  const opacity = useTransform(x, [0, 150], [1, 0.5]);
+
+  return (
+    <motion.div
+      className="flex h-full flex-col md:hidden"
+      style={{ x, opacity }}
+      drag={show ? "x" : false}
+      dragConstraints={{ left: 0, right: 0 }}
+      dragElastic={{ left: 0, right: 0.5 }}
+      onDragEnd={(_, info) => {
+        if (info.offset.x > 100 || info.velocity.x > 500) {
+          onSwipeBack();
+        }
+      }}
+    >
+      {children}
+    </motion.div>
   );
 }
 

@@ -7,6 +7,12 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { useTranslations } from "next-intl";
 import { Send, Paperclip, X, Loader2, Plus, Image, Brain } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+} from "@/components/ui/dropdown-menu";
 import { StickerPicker } from "@/components/sticker-picker";
 import { MemoryDrawer } from "@/components/memory-drawer";
 import { useMediaUpload, getMediaUrl, type MediaAsset } from "@/hooks/use-media";
@@ -35,6 +41,7 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
   const { upload, uploading } = useMediaUpload();
   const sendRef = useRef<() => void>(() => {});
   const t = useTranslations("chat");
+  const tc = useTranslations("common");
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -55,7 +62,7 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[60px] max-h-[160px] overflow-y-auto text-[15px] leading-relaxed",
+          "prose prose-sm dark:prose-invert max-w-none focus:outline-none min-h-[60px] max-h-[160px] overflow-y-auto text-[var(--font-size-body-lg)] leading-relaxed",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -175,6 +182,7 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
                   )}
                   <button
                     onClick={() => removeAttachment(i)}
+                    aria-label={tc("delete")}
                     className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
                   >
                     <X className="size-3" />
@@ -194,49 +202,37 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
             {/* Left: Attach + Sticker */}
             <div className="flex items-center gap-0.5">
               {/* Attach menu */}
-              <div className="relative">
-                <button
-                  onClick={() => setShowAttachMenu(!showAttachMenu)}
-                  disabled={disabled || uploading}
-                  className="flex size-8 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground active:scale-95 disabled:opacity-50"
-                >
-                  {uploading ? (
-                    <Loader2 className="size-4 animate-spin" />
-                  ) : (
-                    <Plus className={cn("size-4 transition-transform duration-200", showAttachMenu && "rotate-45")} />
-                  )}
-                </button>
-
-                {showAttachMenu && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setShowAttachMenu(false)} />
-                    <div className="absolute bottom-full left-0 mb-2 z-50 min-w-[160px] rounded-xl border border-border bg-popover/95 glass shadow-xl overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-200">
-                      <div className="p-1">
-                        <button
-                          onClick={() => {
-                            fileInputRef.current?.click();
-                            setShowAttachMenu(false);
-                          }}
-                          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                        >
-                          <Paperclip className="size-4" />
-                          <span>{t("uploadFile")}</span>
-                        </button>
-                        <button
-                          onClick={() => {
-                            imageInputRef.current?.click();
-                            setShowAttachMenu(false);
-                          }}
-                          className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                        >
-                          <Image className="size-4" />
-                          <span>{t("addImage")}</span>
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
+              <DropdownMenu open={showAttachMenu} onOpenChange={setShowAttachMenu}>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    disabled={disabled || uploading}
+                    aria-label={t("uploadFile")}
+                    className="flex size-8 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground active:scale-95 disabled:opacity-50"
+                  >
+                    {uploading ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <Plus className={cn("size-4 transition-transform duration-200", showAttachMenu && "rotate-45")} />
+                    )}
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" align="start" className="min-w-[160px] rounded-xl glass">
+                  <DropdownMenuItem
+                    onClick={() => fileInputRef.current?.click()}
+                    className="gap-3 rounded-lg px-3 py-2"
+                  >
+                    <Paperclip className="size-4" />
+                    <span>{t("uploadFile")}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => imageInputRef.current?.click()}
+                    className="gap-3 rounded-lg px-3 py-2"
+                  >
+                    <Image className="size-4" />
+                    <span>{t("addImage")}</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
 
               {/* Hidden file inputs */}
               <input
@@ -265,6 +261,7 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
               {characterId && (
                 <button
                   onClick={() => setMemoryOpen(true)}
+                  aria-label="Memory"
                   className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-all duration-200 hover:bg-muted hover:text-foreground active:scale-95"
                 >
                   <Brain className="size-4" />
@@ -279,6 +276,7 @@ export function ChatInput({ onSend, disabled, className, characterId }: ChatInpu
             <button
               onClick={handleSend}
               disabled={disabled || uploading || !hasContent}
+              aria-label={t("send")}
               className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-md transition-all duration-200 hover:bg-primary/85 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none dark:shadow-[0_0_16px_hsl(var(--primary)/0.25)]"
             >
               <span className="hidden sm:inline">{t("send")}</span>
