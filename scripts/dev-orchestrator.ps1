@@ -135,6 +135,65 @@ function Invoke-DockerCompose {
   }
 }
 
+function Test-DockerEngineAvailable {
+  if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+    return $false
+  }
+
+  & docker info > $null 2>&1
+  return ($LASTEXITCODE -eq 0)
+}
+
+function Find-DockerDesktopExecutable {
+  $candidates = @(
+    (Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"),
+    (Join-Path ${env:ProgramFiles(x86)} "Docker\Docker\Docker Desktop.exe"),
+    (Join-Path $env:LocalAppData "Docker\Docker\Docker Desktop.exe")
+  ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+
+  foreach ($candidate in $candidates) {
+    if (Test-Path -Path $candidate) {
+      return $candidate
+    }
+  }
+
+  return $null
+}
+
+function Ensure-DockerEngineReady {
+  param(
+    [int]$MaxAttempts = 45,
+    [int]$DelaySeconds = 2
+  )
+
+  if (Test-DockerEngineAvailable) {
+    return
+  }
+
+  $desktopExe = Find-DockerDesktopExecutable
+  if ($null -ne $desktopExe) {
+    Write-Step "Docker engine unavailable, attempting to start Docker Desktop..."
+    try {
+      Start-Process -FilePath $desktopExe -ErrorAction Stop | Out-Null
+    } catch {
+      Write-Host ("[Warn] Failed to auto-start Docker Desktop: {0}" -f $_.Exception.Message)
+    }
+  } else {
+    Write-Host "[Warn] Docker Desktop executable not found."
+  }
+
+  for ($i = 1; $i -le $MaxAttempts; $i++) {
+    if (Test-DockerEngineAvailable) {
+      Write-Host "[Info] Docker engine is ready."
+      return
+    }
+    Write-Host ("[Wait] Docker engine not ready, retrying {0}/{1}..." -f $i, $MaxAttempts)
+    Start-Sleep -Seconds $DelaySeconds
+  }
+
+  throw "Docker engine is unavailable. Please ensure Docker Desktop is running, then retry."
+}
+
 function Add-ProcessCandidate {
   param(
     [hashtable]$Map,
@@ -329,7 +388,7 @@ function Clear-NextLockIfSafe {
   }
 
   $frontendProcesses = Get-RepoOwnedDevProcesses | Where-Object { $_.role -eq "frontend" }
-  if ($frontendProcesses.Count -eq 0) {
+  if (@($frontendProcesses).Count -eq 0) {
     Remove-Item -Path $script:NextLockFile -Force -ErrorAction SilentlyContinue
     Write-Host "[Info] Removed stale Next.js lock file."
   } else {
@@ -376,8 +435,12 @@ function Stop-DevEnvironment {
   }
 
   if (Get-Command docker -ErrorAction SilentlyContinue) {
-    Write-Step "Stopping Docker infra..."
-    Invoke-DockerCompose -ComposeArgs @("down") -IgnoreFailure
+    if (Test-DockerEngineAvailable) {
+      Write-Step "Stopping Docker infra..."
+      Invoke-DockerCompose -ComposeArgs @("down") -IgnoreFailure
+    } else {
+      Write-Host "[Info] Docker engine not available, skip container shutdown."
+    }
   } else {
     Write-Host "[Warn] Docker CLI not found, skip container shutdown."
   }
@@ -510,6 +573,9 @@ function Start-DevEnvironment {
   Write-Step "Stopping existing development environment..."
   Stop-DevEnvironment
 
+  Write-Step "Checking Docker engine readiness..."
+  Ensure-DockerEngineReady
+
   $reuseBackend = $false
   $reuseFrontend = $false
 
@@ -613,7 +679,7 @@ function Show-Status {
   }
 
   $matchedProcesses = Get-RepoOwnedDevProcesses
-  if ($matchedProcesses.Count -eq 0) {
+  if (@($matchedProcesses).Count -eq 0) {
     Write-Host "[Info] Target dev processes: none."
   } else {
     Write-Host "[Info] Target dev processes:"
@@ -638,8 +704,12 @@ function Show-Status {
   }
 
   if (Get-Command docker -ErrorAction SilentlyContinue) {
-    Write-Host "[Info] Docker compose services:"
-    Invoke-DockerCompose -ComposeArgs @("ps") -IgnoreFailure
+    if (Test-DockerEngineAvailable) {
+      Write-Host "[Info] Docker compose services:"
+      Invoke-DockerCompose -ComposeArgs @("ps") -IgnoreFailure
+    } else {
+      Write-Host "[Info] Docker engine is unavailable (Docker Desktop may be stopped)."
+    }
   }
 }
 
