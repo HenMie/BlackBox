@@ -58,6 +58,7 @@ async def get_usage_history(
     *,
     from_date: date | None = None,
     to_date: date | None = None,
+    task_type: str | None = None,
     limit: int = 100,
     offset: int = 0,
 ) -> list[TokenUsageLedger]:
@@ -70,6 +71,8 @@ async def get_usage_history(
         q = q.where(TokenUsageLedger.created_at >= _day_start(from_date))
     if to_date:
         q = q.where(TokenUsageLedger.created_at < _day_end_exclusive(to_date))
+    if task_type:
+        q = q.where(TokenUsageLedger.task_type == task_type)
 
     q = q.offset(offset).limit(limit)
     result = await db.execute(q)
