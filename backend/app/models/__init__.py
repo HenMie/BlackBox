@@ -18,6 +18,7 @@ from app.models.provider import UserProviderCredential, UserModelProfile, Extern
 from app.models.vector import ChatMemoryVector
 from app.models.table_fill_scheme import TableFillScheme
 from app.models.prompt_scheme import PromptScheme
+from app.models.calendar import FestivalPreference
 
 __all__ = [
     "User",
@@ -51,4 +52,5 @@ __all__ = [
     "ChatMemoryVector",
     "TableFillScheme",
     "PromptScheme",
+    "FestivalPreference",
 ]

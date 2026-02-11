@@ -9,6 +9,7 @@ import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
 import { ChatInput } from "@/components/chat/chat-input";
 import { MemoryHUD } from "@/components/memory-hud";
+import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { TokenDisplay } from "@/components/token-display";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
@@ -162,6 +163,12 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
 
       {/* Memory HUD */}
       {conv && <MemoryHUD characterId={conv.character_id} />}
+      {character && (
+        <MemoryStatusStrip
+          recallVisible={character.memory_recall_visible_in_chat}
+          writeVisible={character.memory_write_visible_in_chat}
+        />
+      )}
 
       {/* Messages */}
       <MessageList conversationId={conversationId} />
@@ -172,11 +179,17 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
   );
 }
 
-function MobileChatView({ conversationId, conv, sendMessage, sending, lastTokenUsage }: ChatViewProps) {
+function MobileChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage }: ChatViewProps) {
   return (
     <>
       {/* Memory HUD */}
       {conv && <MemoryHUD characterId={conv.character_id} />}
+      {character && (
+        <MemoryStatusStrip
+          recallVisible={character.memory_recall_visible_in_chat}
+          writeVisible={character.memory_write_visible_in_chat}
+        />
+      )}
 
       {/* Token display */}
       <div className="flex items-center justify-end gap-1 px-3 py-1 shrink-0">

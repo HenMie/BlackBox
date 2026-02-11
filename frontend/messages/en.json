@@ -85,6 +85,10 @@
     "memoryRecallDesc": "Retrieve and reference historical memories during conversation",
     "memoryWrite": "Memory Write",
     "memoryWriteDesc": "Automatically extract and save new memories from conversations",
+    "memoryRecallVisibleInChat": "Recall status visible",
+    "memoryRecallVisibleInChatDesc": "Show memory recall status in chat",
+    "memoryWriteVisibleInChat": "Write status visible",
+    "memoryWriteVisibleInChatDesc": "Show memory write status in chat",
     "promptScheme": "Prompt Scheme",
     "chatScheme": "Chat Prompt",
     "diaryScheme": "Diary Prompt",
@@ -194,7 +198,15 @@
     "fillPromptPlaceholder": "Enter fill prompt text"
   },
   "diary": {
-    "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+    "weekdays": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
     "yearMonth": "{month}/{year}",
     "selectDate": "Select a date to view diary",
     "noEntry": "No diary entry for {date}"
@@ -215,8 +227,48 @@
   "social": {
     "title": "Social",
     "moments": "Moments",
+    "calendar": "Calendar",
     "diary": "Diary",
     "noCharacter": "Create a character first"
+  },
+  "calendar": {
+    "title": "Anniversary Calendar",
+    "noCharacter": "Please select a character first",
+    "yearMonth": "{month}/{year}",
+    "dayItems": "Items for selected day",
+    "noItems": "No items for this day",
+    "festival": "Festival",
+    "anniversary": "Anniversary",
+    "festivalPreferences": "Festival Preferences",
+    "addAnniversary": "Add Anniversary",
+    "editAnniversary": "Edit Anniversary",
+    "deleteAnniversary": "Delete Anniversary",
+    "anniversaryTitle": "Title",
+    "anniversaryDate": "Date",
+    "anniversaryNote": "Note",
+    "memoryRecallStatus": "Recall",
+    "loadedTables": "Loaded tables",
+    "vectorHits": "Vector hits",
+    "memoryWriteStatus": "Write",
+    "writeEnqueued": "enqueued",
+    "writeUnknown": "unknown",
+    "weekdays": [
+      "Sun",
+      "Mon",
+      "Tue",
+      "Wed",
+      "Thu",
+      "Fri",
+      "Sat"
+    ],
+    "festivalNames": {
+      "new_year": "New Year's Day",
+      "valentines_day": "Valentine's Day",
+      "qixi": "Qixi",
+      "mid_autumn": "Mid-Autumn Festival",
+      "national_day": "National Day",
+      "christmas": "Christmas"
+    }
   },
   "contacts": {
     "title": "Messages",

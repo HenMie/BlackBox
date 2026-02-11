@@ -143,6 +143,12 @@ async def stream_chat_response(
         character = char_result.scalar_one_or_none()
         recall_enabled = character.memory_recall_enabled if character else False
         write_enabled = character.memory_write_enabled if character else False
+        recall_visible_in_chat = (
+            character.memory_recall_visible_in_chat if character else False
+        )
+        write_visible_in_chat = (
+            character.memory_write_visible_in_chat if character else False
+        )
 
         # Load template config for preset-based adapter resolution
         tmpl_config = await load_template_config(
@@ -176,6 +182,8 @@ async def stream_chat_response(
         memory_sections: list[str] = []
         if recall_enabled and character:
             user_text = parent_message.content or ""
+            loaded_tables: list[str] = []
+            vector_hit_count = 0
 
             # Load structured memory context via semantic trigger (8.4)
             try:
@@ -185,12 +193,18 @@ async def stream_chat_response(
                 structured_text = mem_ctx.to_prompt_text()
                 if structured_text:
                     memory_sections.append(structured_text)
-
-                event_seq += 1
-                yield _sse_event("memory_trigger", {
-                    "message_id": str(assistant_msg.id),
-                    "tables_loaded": bool(structured_text),
-                }, event_id=str(event_seq))
+                if mem_ctx.world_anchor is not None:
+                    loaded_tables.append("world_anchor")
+                if mem_ctx.mental_state is not None:
+                    loaded_tables.append("mental_state")
+                if mem_ctx.characters:
+                    loaded_tables.append("characters")
+                if mem_ctx.chat_summaries:
+                    loaded_tables.append("chat_summaries")
+                if mem_ctx.events:
+                    loaded_tables.append("events")
+                if mem_ctx.tasks:
+                    loaded_tables.append("tasks")
             except Exception as e:
                 logger.warning("Memory trigger failed (non-fatal): %s", e)
 
@@ -202,11 +216,21 @@ async def stream_chat_response(
                 retrieved = await retrieve(
                     db, user_id, conversation.character_id, query_vector, top_k=5,
                 )
+                vector_hit_count = len(retrieved)
                 rag_text = format_retrieved_context(retrieved)
                 if rag_text:
                     memory_sections.append(f"[Related Memories]\n{rag_text}")
             except Exception as e:
                 logger.warning("RAG retrieval failed (non-fatal): %s", e)
+
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield _sse_event("memory_trigger", {
+                    "message_id": str(assistant_msg.id),
+                    "tables_loaded": bool(loaded_tables),
+                    "loaded_tables": loaded_tables,
+                    "vector_hit_count": vector_hit_count,
+                }, event_id=str(event_seq))
 
         # Inject memory context into system prompt
         if memory_sections:
@@ -309,11 +333,12 @@ async def stream_chat_response(
                     conversation_id=str(conversation.id),
                     message_ids=message_ids,
                 )
-                event_seq += 1
-                yield _sse_event("memory_update", {
-                    "message_id": str(assistant_msg.id),
-                    "status": "enqueued",
-                }, event_id=str(event_seq))
+                if write_visible_in_chat:
+                    event_seq += 1
+                    yield _sse_event("memory_update", {
+                        "message_id": str(assistant_msg.id),
+                        "status": "enqueued",
+                    }, event_id=str(event_seq))
             except Exception as e:
                 logger.warning("Memory writeback enqueue failed (non-fatal): %s", e)
 

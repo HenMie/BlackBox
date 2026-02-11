@@ -79,6 +79,8 @@ class VisibilityConfigUpdate(BaseModel):
 class MemoryToggleUpdate(BaseModel):
     memory_recall_enabled: bool | None = None
     memory_write_enabled: bool | None = None
+    memory_recall_visible_in_chat: bool | None = None
+    memory_write_visible_in_chat: bool | None = None
 
 
 class AuditLogResponse(BaseModel):

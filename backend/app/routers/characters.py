@@ -161,6 +161,10 @@ async def update_memory_toggles(
         character.memory_recall_enabled = body.memory_recall_enabled
     if body.memory_write_enabled is not None:
         character.memory_write_enabled = body.memory_write_enabled
+    if body.memory_recall_visible_in_chat is not None:
+        character.memory_recall_visible_in_chat = body.memory_recall_visible_in_chat
+    if body.memory_write_visible_in_chat is not None:
+        character.memory_write_visible_in_chat = body.memory_write_visible_in_chat
 
     await db.commit()
     await db.refresh(character)

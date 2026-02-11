@@ -20,6 +20,8 @@ async def test_create_character(client, mock_db):
         obj.is_default = False
         obj.memory_recall_enabled = True
         obj.memory_write_enabled = True
+        obj.memory_recall_visible_in_chat = True
+        obj.memory_write_visible_in_chat = True
         obj.embedding_model = None
         obj.embedding_dim = 4096
 
@@ -111,6 +113,30 @@ async def test_update_memory_toggles(client, mock_db):
 
     assert resp.status_code == 200
     assert char.memory_recall_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_update_memory_toggles_with_chat_visibility(client, mock_db):
+    """PATCH /api/v1/characters/{id}/memory-toggles updates chat visibility toggles."""
+    char = make_character(
+        memory_recall_visible_in_chat=True,
+        memory_write_visible_in_chat=True,
+    )
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}/memory-toggles",
+        json={
+            "memory_recall_visible_in_chat": False,
+            "memory_write_visible_in_chat": False,
+        },
+    )
+
+    assert resp.status_code == 200
+    assert char.memory_recall_visible_in_chat is False
+    assert char.memory_write_visible_in_chat is False
 
 
 @pytest.mark.asyncio

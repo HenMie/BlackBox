@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useCharacters } from "@/hooks/use-characters";
 
 describe("useCharacters", () => {
@@ -45,6 +45,8 @@ describe("useCharacters", () => {
     expect(char.persona).toBe("A helpful assistant");
     expect(char.is_default).toBe(false);
     expect(char.memory_recall_enabled).toBe(true);
+    expect(char.memory_recall_visible_in_chat).toBe(true);
+    expect(char.memory_write_visible_in_chat).toBe(true);
   });
 
   it("refresh reloads characters", async () => {
@@ -55,7 +57,9 @@ describe("useCharacters", () => {
     });
 
     // Call refresh
-    await result.current.refresh();
+    await act(async () => {
+      await result.current.refresh();
+    });
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);

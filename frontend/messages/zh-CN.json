@@ -85,6 +85,10 @@
     "memoryRecallDesc": "对话时检索和引用历史记忆",
     "memoryWrite": "记忆写入",
     "memoryWriteDesc": "自动从对话中提取和保存新记忆",
+    "memoryRecallVisibleInChat": "召回状态可见",
+    "memoryRecallVisibleInChatDesc": "在聊天页显示记忆召回状态",
+    "memoryWriteVisibleInChat": "写入状态可见",
+    "memoryWriteVisibleInChatDesc": "在聊天页显示记忆写入状态",
     "promptScheme": "提示词方案",
     "chatScheme": "聊天提示词",
     "diaryScheme": "日记提示词",
@@ -194,7 +198,15 @@
     "fillPromptPlaceholder": "请输入填表提示词"
   },
   "diary": {
-    "weekdays": ["日", "一", "二", "三", "四", "五", "六"],
+    "weekdays": [
+      "日",
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六"
+    ],
     "yearMonth": "{year}年{month}月",
     "selectDate": "选择一个日期查看日记",
     "noEntry": "{date} 没有日记"
@@ -215,8 +227,48 @@
   "social": {
     "title": "社交",
     "moments": "动态",
+    "calendar": "纪念日历",
     "diary": "日记",
     "noCharacter": "请先创建一个角色"
+  },
+  "calendar": {
+    "title": "纪念日历",
+    "noCharacter": "请先选择角色",
+    "yearMonth": "{year}年{month}月",
+    "dayItems": "当天事项",
+    "noItems": "当天暂无事项",
+    "festival": "节日",
+    "anniversary": "纪念日",
+    "festivalPreferences": "节日偏好",
+    "addAnniversary": "新增纪念日",
+    "editAnniversary": "编辑纪念日",
+    "deleteAnniversary": "删除纪念日",
+    "anniversaryTitle": "标题",
+    "anniversaryDate": "日期",
+    "anniversaryNote": "备注",
+    "memoryRecallStatus": "召回",
+    "loadedTables": "已加载表",
+    "vectorHits": "向量命中",
+    "memoryWriteStatus": "写入",
+    "writeEnqueued": "已入队",
+    "weekdays": [
+      "日",
+      "一",
+      "二",
+      "三",
+      "四",
+      "五",
+      "六"
+    ],
+    "festivalNames": {
+      "new_year": "元旦",
+      "valentines_day": "情人节",
+      "qixi": "七夕",
+      "mid_autumn": "中秋节",
+      "national_day": "国庆节",
+      "christmas": "圣诞节"
+    },
+    "writeUnknown": "未知"
   },
   "contacts": {
     "title": "消息",

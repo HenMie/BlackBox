@@ -40,6 +40,8 @@ class CharacterResponse(BaseModel):
     embedding_dim: int
     memory_recall_enabled: bool
     memory_write_enabled: bool
+    memory_recall_visible_in_chat: bool
+    memory_write_visible_in_chat: bool
     prompt_template_id: uuid.UUID | None
     diary_template_id: uuid.UUID | None
     moment_template_id: uuid.UUID | None

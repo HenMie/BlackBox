@@ -53,6 +53,24 @@ export interface ImageJobState {
   error?: string;
 }
 
+export interface MemoryRecallStatus {
+  message_id?: string;
+  loaded_tables?: string[];
+  vector_hit_count?: number;
+  tables_loaded?: boolean;
+}
+
+export interface MemoryWriteStatus {
+  message_id?: string;
+  status?: string;
+}
+
+export interface MemoryStatus {
+  recall?: MemoryRecallStatus;
+  write?: MemoryWriteStatus;
+  updatedAt: string | null;
+}
+
 interface ChatState {
   // 会话列表
   conversations: Conversation[];
@@ -71,6 +89,9 @@ interface ChatState {
 
   // Token 用量 (最近一次 LLM 调用)
   lastTokenUsage: { provider: string; model: string; completion_tokens?: number } | null;
+
+  // Memory recall/write status
+  memoryStatus: MemoryStatus;
 
   // UI 状态
   loading: boolean;
@@ -103,6 +124,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   imageJobs: {},
   pendingTableEdits: {},
   lastTokenUsage: null,
+  memoryStatus: { updatedAt: null },
   loading: false,
   sending: false,
   error: null,
@@ -132,7 +154,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectConversation: async (id) => {
     get().stopStreaming();
-    set({ currentConversationId: id, messages: [], streamingMessageId: null, streamingContent: "", imageJobs: {} });
+    set({
+      currentConversationId: id,
+      messages: [],
+      streamingMessageId: null,
+      streamingContent: "",
+      imageJobs: {},
+      memoryStatus: { updatedAt: null },
+    });
     await get().loadMessages(id);
   },
 
@@ -308,6 +337,53 @@ function handleSSEEvent(
       set((s) => ({ streamingContent: s.streamingContent + chunk }));
       break;
     }
+    case "memory_trigger": {
+      const loadedTables = toStringArray(event.data.loaded_tables);
+      const vectorHitCount =
+        typeof event.data.vector_hit_count === "number"
+          ? event.data.vector_hit_count
+          : undefined;
+      const tablesLoaded =
+        typeof event.data.tables_loaded === "boolean"
+          ? event.data.tables_loaded
+          : undefined;
+
+      set((s) => ({
+        memoryStatus: {
+          ...s.memoryStatus,
+          recall: {
+            message_id:
+              typeof event.data.message_id === "string"
+                ? event.data.message_id
+                : undefined,
+            loaded_tables: loadedTables,
+            vector_hit_count: vectorHitCount,
+            tables_loaded: tablesLoaded,
+          },
+          updatedAt: new Date().toISOString(),
+        },
+      }));
+      break;
+    }
+    case "memory_update": {
+      set((s) => ({
+        memoryStatus: {
+          ...s.memoryStatus,
+          write: {
+            message_id:
+              typeof event.data.message_id === "string"
+                ? event.data.message_id
+                : undefined,
+            status:
+              typeof event.data.status === "string"
+                ? event.data.status
+                : undefined,
+          },
+          updatedAt: new Date().toISOString(),
+        },
+      }));
+      break;
+    }
     case "token_usage": {
       set({
         lastTokenUsage: {
@@ -379,4 +455,9 @@ function handleSSEEvent(
       break;
     }
   }
+}
+
+function toStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string");
 }

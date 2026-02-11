@@ -8,12 +8,13 @@ import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { MomentsFeed } from "@/components/moments-feed";
 import { DiaryCalendar, DiaryEntryView } from "@/components/diary";
+import { AnniversaryCalendar } from "@/components/anniversary-calendar";
 import { useCharacters } from "@/hooks/use-characters";
 import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 
-type SocialTab = "moments" | "diary";
+type SocialTab = "moments" | "diary" | "calendar";
 
 export default function SocialPage() {
   const router = useRouter();
@@ -142,6 +143,20 @@ export default function SocialPage() {
                     <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
                   )}
                 </button>
+                <button
+                  onClick={() => setActiveTab("calendar")}
+                  className={cn(
+                    "flex-1 pb-2.5 text-sm font-medium text-center transition-colors relative cursor-pointer",
+                    activeTab === "calendar"
+                      ? "text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  {t("calendar")}
+                  {activeTab === "calendar" && (
+                    <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
+                  )}
+                </button>
               </div>
             </div>
           </div>
@@ -150,7 +165,7 @@ export default function SocialPage() {
           <div className="flex-1 overflow-hidden">
             {activeTab === "moments" ? (
               <MomentsFeed characterId={activeCharacterId} />
-            ) : (
+            ) : activeTab === "diary" ? (
               <div className="h-full overflow-y-auto">
                 <div className="mx-auto max-w-2xl px-4 py-6">
                   <div className="flex flex-col md:flex-row gap-6">
@@ -168,6 +183,12 @@ export default function SocialPage() {
                       selectedDate={selectedDate}
                     />
                   </div>
+                </div>
+              </div>
+            ) : (
+              <div className="h-full overflow-y-auto">
+                <div className="mx-auto max-w-3xl px-4 py-6">
+                  <AnniversaryCalendar characterId={activeCharacterId} />
                 </div>
               </div>
             )}

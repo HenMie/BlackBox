@@ -37,6 +37,8 @@ export default function CharacterEditPage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [memoryRecall, setMemoryRecall] = useState(true);
   const [memoryWrite, setMemoryWrite] = useState(true);
+  const [memoryRecallVisibleInChat, setMemoryRecallVisibleInChat] = useState(true);
+  const [memoryWriteVisibleInChat, setMemoryWriteVisibleInChat] = useState(true);
   const [chatSchemeId, setChatSchemeId] = useState<string | null>(null);
   const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
@@ -61,6 +63,8 @@ export default function CharacterEditPage() {
       setAvatarUrl(data.avatar_url);
       setMemoryRecall(data.memory_recall_enabled);
       setMemoryWrite(data.memory_write_enabled);
+      setMemoryRecallVisibleInChat(data.memory_recall_visible_in_chat ?? true);
+      setMemoryWriteVisibleInChat(data.memory_write_visible_in_chat ?? true);
       setChatSchemeId(data.chat_scheme_id ?? null);
       setDiarySchemeId(data.diary_scheme_id ?? null);
       setMomentSchemeId(data.moment_scheme_id ?? null);
@@ -83,6 +87,12 @@ export default function CharacterEditPage() {
       if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
       if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
       if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
+      if (memoryRecallVisibleInChat !== (character.memory_recall_visible_in_chat ?? true)) {
+        body.memory_recall_visible_in_chat = memoryRecallVisibleInChat;
+      }
+      if (memoryWriteVisibleInChat !== (character.memory_write_visible_in_chat ?? true)) {
+        body.memory_write_visible_in_chat = memoryWriteVisibleInChat;
+      }
       if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
       if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
       if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
@@ -94,10 +104,15 @@ export default function CharacterEditPage() {
 
       // Handle memory toggles separately (different endpoint)
       const memoryChanged =
-        body.memory_recall_enabled !== undefined || body.memory_write_enabled !== undefined;
+        body.memory_recall_enabled !== undefined ||
+        body.memory_write_enabled !== undefined ||
+        body.memory_recall_visible_in_chat !== undefined ||
+        body.memory_write_visible_in_chat !== undefined;
       const otherFields = { ...body };
       delete otherFields.memory_recall_enabled;
       delete otherFields.memory_write_enabled;
+      delete otherFields.memory_recall_visible_in_chat;
+      delete otherFields.memory_write_visible_in_chat;
 
       if (Object.keys(otherFields).length > 0) {
         await api(`/v1/characters/${characterId}`, {
@@ -112,6 +127,8 @@ export default function CharacterEditPage() {
           body: JSON.stringify({
             memory_recall_enabled: memoryRecall,
             memory_write_enabled: memoryWrite,
+            memory_recall_visible_in_chat: memoryRecallVisibleInChat,
+            memory_write_visible_in_chat: memoryWriteVisibleInChat,
           }),
         });
       }
@@ -211,6 +228,32 @@ export default function CharacterEditPage() {
                         <Switch
                           checked={memoryWrite}
                           onCheckedChange={setMemoryWrite}
+                        />
+                      </div>
+                      <Separator />
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <Label>{t("memoryRecallVisibleInChat")}</Label>
+                          <p className="text-xs text-muted-foreground">
+                            {t("memoryRecallVisibleInChatDesc")}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={memoryRecallVisibleInChat}
+                          onCheckedChange={setMemoryRecallVisibleInChat}
+                        />
+                      </div>
+                      <Separator />
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <Label>{t("memoryWriteVisibleInChat")}</Label>
+                          <p className="text-xs text-muted-foreground">
+                            {t("memoryWriteVisibleInChatDesc")}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={memoryWriteVisibleInChat}
+                          onCheckedChange={setMemoryWriteVisibleInChat}
                         />
                       </div>
                     </CardContent>

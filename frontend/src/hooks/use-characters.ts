@@ -13,6 +13,8 @@ export interface Character {
   embedding_dim: number;
   memory_recall_enabled: boolean;
   memory_write_enabled: boolean;
+  memory_recall_visible_in_chat: boolean;
+  memory_write_visible_in_chat: boolean;
   prompt_template_id: string | null;
   diary_template_id: string | null;
   moment_template_id: string | null;

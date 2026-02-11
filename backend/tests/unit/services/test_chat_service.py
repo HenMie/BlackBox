@@ -1,6 +1,7 @@
 """Unit tests for app.services.chat -- deactivate_siblings, load_conversation_messages, build_llm_messages."""
 
 import uuid
+import json
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
@@ -13,6 +14,8 @@ from app.services.chat import (
     _sse_event,
 )
 from app.services.llm.base import LLMMessage
+from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation
 
 from tests.conftest import USER_ID, CONV_ID, MSG_ID, make_message
 
@@ -227,3 +230,260 @@ class TestSseEvent:
     def test_ends_with_double_newline(self):
         result = _sse_event("done", {})
         assert result.endswith("\n\n")
+
+
+def _make_scalar_result(value):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=value)
+    return result
+
+
+def _make_scalars_result(values):
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=values)))
+    return result
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_write(monkeypatch, mock_db):
+    """Recall/write continue while memory_trigger and memory_update are hidden."""
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember me")
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield "hello"
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_resolve_from_preset(db, preset_id):
+        return await _fake_resolve(db, USER_ID, "main_chat")
+
+    class _MemCtx:
+        world_anchor = {"a": 1}
+        mental_state = {"mood": "ok"}
+        characters = [{"name": "Alice"}]
+        chat_summaries = []
+        events = []
+        tasks = []
+
+        def to_prompt_text(self):
+            return "memory context"
+
+    async def _fake_load_memory_context(*args, **kwargs):
+        return _MemCtx()
+
+    async def _fake_embed_text(*args, **kwargs):
+        return [0.1, 0.2]
+
+    class _Retrieved:
+        content = "rag chunk"
+
+    async def _fake_retrieve(*args, **kwargs):
+        return [_Retrieved(), _Retrieved()]
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return []
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    class _FakeTask:
+        def __init__(self):
+            self.calls = []
+
+        async def kiq(self, **kwargs):
+            self.calls.append(kwargs)
+
+    fake_task = _FakeTask()
+
+    # build execute side effects: char lookup + message history query
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = True
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve_from_preset", _fake_resolve_from_preset)
+    monkeypatch.setattr(chat_module, "load_memory_context", _fake_load_memory_context)
+    monkeypatch.setattr(chat_module, "embed_text", _fake_embed_text)
+    monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    import types
+    import sys
+
+    fake_module = types.ModuleType("app.services.rag.writeback")
+    fake_module.memory_writeback_task = fake_task
+    sys.modules["app.services.rag.writeback"] = fake_module
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        lines = [line for line in payload.splitlines() if line.startswith("event:") or line.startswith("data:")]
+        event_name = lines[0].replace("event: ", "")
+        data_json = lines[1].replace("data: ", "")
+        events.append((event_name, json.loads(data_json)))
+
+    event_names = [name for name, _ in events]
+    assert "message_start" in event_names
+    assert "content_chunk" in event_names
+    assert "done" in event_names
+    assert "memory_trigger" not in event_names
+    assert "memory_update" not in event_names
+    assert len(fake_task.calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(monkeypatch, mock_db):
+    """memory_trigger payload contains loaded_tables and vector_hit_count."""
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember")
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield "ok"
+
+        adapter.stream = _stream
+        return adapter
+
+    class _MemCtx:
+        world_anchor = {"a": 1}
+        mental_state = {"mood": "ok"}
+        characters = [{"name": "Alice"}]
+        chat_summaries = [{"summary": "S"}]
+        events = [{"title": "E"}]
+        tasks = [{"title": "T", "status": "pending"}]
+
+        def to_prompt_text(self):
+            return "ctx"
+
+    async def _fake_load_memory_context(*args, **kwargs):
+        return _MemCtx()
+
+    async def _fake_embed_text(*args, **kwargs):
+        return [0.1]
+
+    class _Retrieved:
+        content = "x"
+
+    async def _fake_retrieve(*args, **kwargs):
+        return [_Retrieved(), _Retrieved(), _Retrieved()]
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return []
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    class _FakeTask:
+        async def kiq(self, **kwargs):
+            return None
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = True
+    character.memory_recall_visible_in_chat = True
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_memory_context", _fake_load_memory_context)
+    monkeypatch.setattr(chat_module, "embed_text", _fake_embed_text)
+    monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    import types
+    import sys
+
+    fake_module = types.ModuleType("app.services.rag.writeback")
+    fake_module.memory_writeback_task = _FakeTask()
+    sys.modules["app.services.rag.writeback"] = fake_module
+
+    memory_trigger_payload = None
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        lines = [line for line in payload.splitlines() if line.startswith("event:") or line.startswith("data:")]
+        event_name = lines[0].replace("event: ", "")
+        if event_name == "memory_trigger":
+            memory_trigger_payload = json.loads(lines[1].replace("data: ", ""))
+            break
+
+    assert memory_trigger_payload is not None
+    assert memory_trigger_payload["tables_loaded"] is True
+    assert set(memory_trigger_payload["loaded_tables"]) == {
+        "world_anchor",
+        "mental_state",
+        "characters",
+        "chat_summaries",
+        "events",
+        "tasks",
+    }
+    assert memory_trigger_payload["vector_hit_count"] == 3

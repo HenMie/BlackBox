@@ -14,7 +14,7 @@ from types import ModuleType
 os.environ["DATABASE_URL"] = "postgresql+asyncpg://test:test@localhost:5432/test_blackbox"
 os.environ["REDIS_URL"] = "redis://localhost:6379/15"
 os.environ["SECRET_KEY"] = "test-secret-key-for-testing-only"
-os.environ["ENCRYPTION_KEY"] = ""
+os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
 os.environ["STORAGE_PATH"] = "/tmp/blackbox-test-storage"
 
 # Inject a fake 'magic' module into sys.modules.
@@ -158,6 +158,8 @@ def make_character(**overrides) -> AICharacter:
         embedding_dim=4096,
         memory_recall_enabled=True,
         memory_write_enabled=True,
+        memory_recall_visible_in_chat=True,
+        memory_write_visible_in_chat=True,
         prompt_template_id=None,
         diary_template_id=None,
         moment_template_id=None,

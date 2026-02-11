@@ -15,6 +15,8 @@ export const mockCharacter = {
   embedding_dim: 4096,
   memory_recall_enabled: true,
   memory_write_enabled: true,
+  memory_recall_visible_in_chat: true,
+  memory_write_visible_in_chat: true,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };

@@ -1,7 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useChatStore } from "@/stores/chat-store";
-import type { SSEEvent } from "@/lib/sse";
-
 // We need to access handleSSEEvent indirectly through the store.
 // The store's sendMessage calls connectSSE which calls handleSSEEvent internally.
 // For direct testing of handleSSEEvent, we'll simulate state changes.
@@ -43,7 +41,9 @@ describe("useChatStore", () => {
       streamingMessageId: null,
       streamingContent: "",
       imageJobs: {},
+      pendingTableEdits: {},
       lastTokenUsage: null,
+      memoryStatus: { updatedAt: null },
       loading: false,
       sending: false,
       error: null,
@@ -184,6 +184,40 @@ describe("useChatStore", () => {
     const job = useChatStore.getState().imageJobs["job-1"];
     expect(job.status).toBe("completed");
     expect(job.url).toBe("https://example.com/image.png");
+  });
+
+  it("stores memory recall and write status", () => {
+    useChatStore.setState({ memoryStatus: { updatedAt: null } });
+
+    useChatStore.setState((s) => ({
+      memoryStatus: {
+        ...s.memoryStatus,
+        recall: {
+          message_id: "msg-1",
+          loaded_tables: ["world_anchor", "events"],
+          vector_hit_count: 2,
+          tables_loaded: true,
+        },
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    }));
+
+    useChatStore.setState((s) => ({
+      memoryStatus: {
+        ...s.memoryStatus,
+        write: {
+          message_id: "msg-1",
+          status: "enqueued",
+        },
+        updatedAt: "2026-01-01T00:00:01Z",
+      },
+    }));
+
+    const state = useChatStore.getState();
+    expect(state.memoryStatus.recall?.loaded_tables).toEqual(["world_anchor", "events"]);
+    expect(state.memoryStatus.recall?.vector_hit_count).toBe(2);
+    expect(state.memoryStatus.write?.status).toBe("enqueued");
+    expect(state.memoryStatus.updatedAt).toBe("2026-01-01T00:00:01Z");
   });
 
   it("handleSSEEvent for done finalizes streaming message", () => {
