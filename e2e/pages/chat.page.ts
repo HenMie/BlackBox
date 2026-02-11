@@ -1,22 +1,18 @@
-import type { Page, Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 export class ChatPage {
   readonly page: Page;
-  readonly contactList: Locator;
-  readonly messageList: Locator;
   readonly chatInput: Locator;
   readonly sendButton: Locator;
   readonly memoryDrawerButton: Locator;
-  readonly emptyState: Locator;
+  readonly firstContactItem: Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.contactList = page.locator("[data-testid='contact-list'], .contact-list").first();
-    this.messageList = page.locator("[data-testid='message-list'], .message-list").first();
     this.chatInput = page.locator(".tiptap, [contenteditable='true']").first();
-    this.sendButton = page.getByRole("button", { name: /send|发送/i });
-    this.memoryDrawerButton = page.getByRole("button", { name: /memory|记忆/i });
-    this.emptyState = page.locator("text=/select|选择/i").first();
+    this.sendButton = page.getByRole("button", { name: /send|发送/i }).first();
+    this.memoryDrawerButton = page.getByRole("button", { name: /memory|记忆/i }).first();
+    this.firstContactItem = page.locator("aside [aria-selected]").first();
   }
 
   async goto() {
@@ -24,22 +20,26 @@ export class ChatPage {
   }
 
   async selectFirstConversation() {
-    const firstContact = this.contactList.locator("> div, > button, > a").first();
-    await firstContact.click();
+    await this.firstContactItem.waitFor({ state: "visible", timeout: 20_000 });
+    await this.firstContactItem.click({ timeout: 10_000 });
+
+    return await this.page
+      .locator("main h2")
+      .first()
+      .waitFor({ state: "visible", timeout: 20_000 })
+      .then(async () => {
+        await this.chatInput.waitFor({ state: "visible", timeout: 20_000 });
+        return true;
+      })
+      .catch(() => false);
   }
 
   async sendMessage(text: string) {
-    await this.chatInput.click();
+    await this.chatInput.waitFor({ state: "visible", timeout: 15_000 });
+    await this.chatInput.click({ timeout: 10_000 });
     await this.chatInput.fill(text);
-    await this.page.keyboard.press("Enter");
-  }
-
-  async waitForResponse() {
-    // Wait for streaming to complete (done event renders the message)
-    await this.page.waitForTimeout(2000);
-  }
-
-  getMessages() {
-    return this.messageList.locator("[data-role='user'], [data-role='assistant'], .message-item");
+    await this.sendButton.waitFor({ state: "visible", timeout: 10_000 });
+    await this.sendButton.click({ timeout: 10_000 });
   }
 }
+

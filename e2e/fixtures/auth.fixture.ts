@@ -1,63 +1,321 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
-/**
- * Custom fixture that provides a pre-authenticated browser context.
- * Registers a new user (or logs in) and stores tokens in localStorage.
- */
+const AXON_BASE_URL = "https://axonhub.nr0.top";
+const AXON_API_KEY = "ah-6f4c56525eae5899b0b29a21fccf9d88a9890d82654e674142e1a5a77cdd6061";
+const CHAT_MODEL = "gemini-3-flash-preview";
+const EMBEDDING_MODEL = "Qwen3-Embedding-8B";
+const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
+const MOMENT_REQUEST_TIMEOUT_MS = 20_000;
 
-let cachedTokens: { access: string; refresh: string } | null = null;
+type Tokens = { access: string; refresh: string };
+type BootstrapData = {
+  tokens: Tokens;
+  characterId: string;
+  conversationId: string;
+  momentId?: string;
+};
 
-async function getTokens(baseURL: string): Promise<{ access: string; refresh: string }> {
-  if (cachedTokens) return cachedTokens;
+let cachedBootstrap: BootstrapData | null = null;
+let bootstrapPromise: Promise<BootstrapData> | null = null;
 
-  const email = `e2e-${Date.now()}@test.com`;
-  const password = "TestPassword123!";
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  // Try register
-  const res = await fetch(`${baseURL}/api/v1/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, display_name: "E2E Tester" }),
-  });
-
-  if (!res.ok) {
-    // If register fails (user exists), try login
-    const loginRes = await fetch(`${baseURL}/api/v1/auth/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password }),
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
     });
-    if (!loginRes.ok) throw new Error(`Auth failed: ${loginRes.status}`);
-    const data = await loginRes.json();
-    cachedTokens = { access: data.access_token, refresh: data.refresh_token };
-    return cachedTokens;
+  } catch (error) {
+    throw new Error(`${init.method ?? "GET"} ${url} failed: ${String(error)}`);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function postJSON<T>(
+  url: string,
+  body: unknown,
+  headers?: Record<string, string>,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(headers ?? {}),
+      },
+      body: JSON.stringify(body),
+    },
+    timeoutMs,
+  );
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`POST ${url} failed: ${response.status} ${text}`);
   }
 
-  const data = await res.json();
-  cachedTokens = { access: data.access_token, refresh: data.refresh_token };
-  return cachedTokens;
+  return (await response.json()) as T;
+}
+
+async function patchJSON<T>(
+  url: string,
+  body: unknown,
+  headers?: Record<string, string>,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        ...(headers ?? {}),
+      },
+      body: JSON.stringify(body),
+    },
+    timeoutMs,
+  );
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`PATCH ${url} failed: ${response.status} ${text}`);
+  }
+
+  return (await response.json()) as T;
+}
+
+async function getJSON<T>(
+  url: string,
+  headers?: Record<string, string>,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  const response = await fetchWithTimeout(
+    url,
+    {
+      method: "GET",
+      headers: headers ?? {},
+    },
+    timeoutMs,
+  );
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(`GET ${url} failed: ${response.status} ${text}`);
+  }
+
+  return (await response.json()) as T;
+}
+
+async function bootstrap(baseURL: string): Promise<BootstrapData> {
+  if (cachedBootstrap) return cachedBootstrap;
+  if (bootstrapPromise) return bootstrapPromise;
+
+  bootstrapPromise = (async () => {
+    const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+    const email = `e2e-real-${suffix}@test.com`;
+    const password = "TestPassword123!";
+
+    const auth = await postJSON<{ access_token: string; refresh_token: string }>(
+      `${baseURL}/api/v1/auth/register`,
+      { email, password, display_name: "E2E Real Tester" },
+    );
+
+    const tokens: Tokens = {
+      access: auth.access_token,
+      refresh: auth.refresh_token,
+    };
+    const authHeaders = { Authorization: `Bearer ${tokens.access}` };
+
+    await postJSON(
+      `${baseURL}/api/v1/providers/credentials`,
+      {
+        provider: "gemini",
+        api_key: AXON_API_KEY,
+      },
+      authHeaders,
+    );
+
+    await patchJSON(
+      `${baseURL}/api/v1/settings/models/main_chat`,
+      {
+        provider: "gemini",
+        model: CHAT_MODEL,
+        config: {
+          base_url: AXON_BASE_URL,
+        },
+      },
+      authHeaders,
+    );
+
+    await patchJSON(
+      `${baseURL}/api/v1/settings/models/embedding`,
+      {
+        provider: "gemini",
+        model: EMBEDDING_MODEL,
+        config: {
+          base_url: AXON_BASE_URL,
+        },
+      },
+      authHeaders,
+    );
+
+    await patchJSON(
+      `${baseURL}/api/v1/settings/models/memory_analysis`,
+      {
+        provider: "gemini",
+        model: CHAT_MODEL,
+        config: {
+          base_url: AXON_BASE_URL,
+        },
+      },
+      authHeaders,
+    );
+
+    const preset = await postJSON<{ id: string }>(
+      `${baseURL}/api/v1/model-presets`,
+      {
+        name: `E2E Gemini Preset ${suffix}`,
+        provider: "gemini",
+        api_key: AXON_API_KEY,
+        model_name: CHAT_MODEL,
+        base_url: AXON_BASE_URL,
+      },
+      authHeaders,
+    );
+
+    const scheme = await postJSON<{ id: string }>(
+      `${baseURL}/api/v1/prompt-schemes`,
+      {
+        name: `E2E Chat Scheme ${suffix}`,
+        scope: "chat",
+        model_preset_id: preset.id,
+        temperature: 0.7,
+        top_p: 1,
+        max_tokens: 1024,
+        enable_thinking: false,
+      },
+      authHeaders,
+    );
+
+    const character = await postJSON<{ id: string }>(
+      `${baseURL}/api/v1/characters`,
+      {
+        name: `E2E Real Character ${suffix}`,
+        persona: "你是一个简洁、友好的助手。",
+        chat_scheme_id: scheme.id,
+        memory_recall_enabled: true,
+        memory_write_enabled: true,
+        memory_recall_visible_in_chat: true,
+        memory_write_visible_in_chat: true,
+      },
+      authHeaders,
+    );
+
+    const conversation = await postJSON<{ id: string }>(
+      `${baseURL}/api/v1/conversations`,
+      {
+        character_id: character.id,
+        title: `E2E Real Conversation ${suffix}`,
+      },
+      authHeaders,
+    );
+
+    await postJSON(
+      `${baseURL}/api/v1/memory/world_anchor/${character.id}`,
+      {
+        recent_life_track: "最近专注于代码评审与自动化测试。",
+        content: {
+          location: "线上办公",
+          current_goal: "完成端到端回归",
+        },
+      },
+      authHeaders,
+    );
+
+    let momentId: string | undefined;
+    try {
+      const moment = await postJSON<{ id: string }>(
+        `${baseURL}/api/v1/moments/generate`,
+        {
+          character_id: character.id,
+          trigger_type: "manual",
+        },
+        authHeaders,
+        MOMENT_REQUEST_TIMEOUT_MS,
+      );
+      momentId = moment.id;
+    } catch {
+      // 动态生成依赖模型能力，失败时不阻塞主流程
+    }
+
+    cachedBootstrap = {
+      tokens,
+      characterId: character.id,
+      conversationId: conversation.id,
+      momentId,
+    };
+
+    return cachedBootstrap;
+  })();
+
+  try {
+    return await bootstrapPromise;
+  } finally {
+    bootstrapPromise = null;
+  }
 }
 
 type AuthFixtures = {
   authenticatedPage: Page;
+  authToken: string;
+  testCharacterId: string;
+  testConversationId: string;
+  testMomentId?: string;
 };
 
 export const test = base.extend<AuthFixtures>({
   authenticatedPage: async ({ page, baseURL }, use) => {
-    const tokens = await getTokens(baseURL!);
+    const seeded = await bootstrap(baseURL!);
 
-    // Navigate to a page first so we can set localStorage
-    await page.goto("/auth/login");
+    await page.goto("/auth/login", { waitUntil: "domcontentloaded" });
     await page.evaluate(
       ({ access, refresh }) => {
         localStorage.setItem("blackbox_access_token", access);
         localStorage.setItem("blackbox_refresh_token", refresh);
       },
-      tokens,
+      seeded.tokens,
     );
 
-    await page.goto("/");
+    await page.goto("/", { waitUntil: "domcontentloaded" });
     await use(page);
+  },
+
+  authToken: async ({ baseURL }, use) => {
+    const seeded = await bootstrap(baseURL!);
+    await use(seeded.tokens.access);
+  },
+
+  testCharacterId: async ({ baseURL }, use) => {
+    const seeded = await bootstrap(baseURL!);
+    await use(seeded.characterId);
+  },
+
+  testConversationId: async ({ baseURL }, use) => {
+    const seeded = await bootstrap(baseURL!);
+    await use(seeded.conversationId);
+  },
+
+  testMomentId: async ({ baseURL }, use) => {
+    const seeded = await bootstrap(baseURL!);
+    await use(seeded.momentId);
   },
 });
 

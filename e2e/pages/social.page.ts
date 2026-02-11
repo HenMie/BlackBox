@@ -1,53 +1,40 @@
-import type { Page, Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 export class SocialPage {
   readonly page: Page;
   readonly momentsTab: Locator;
   readonly diaryTab: Locator;
-  readonly characterAvatars: Locator;
   readonly momentCards: Locator;
-  readonly diaryCalendar: Locator;
-  readonly diaryEntry: Locator;
+  readonly emptyMomentsText: Locator;
 
   constructor(page: Page) {
     this.page = page;
-    this.momentsTab = page.getByRole("button", { name: /moments|朋友圈/i }).first();
-    this.diaryTab = page.getByRole("button", { name: /diary|日记/i }).first();
-    this.characterAvatars = page.locator(".character-avatar, [data-testid='character-avatars']");
-    this.momentCards = page.locator("[data-testid='moment-card'], .moment-card");
-    this.diaryCalendar = page.locator("[data-testid='diary-calendar'], .diary-calendar");
-    this.diaryEntry = page.locator("[data-testid='diary-entry'], .diary-entry");
+    this.momentsTab = page.getByRole("tab", { name: /moments|动态/i }).first();
+    this.diaryTab = page.getByRole("tab", { name: /diary|日记/i }).first();
+    this.momentCards = page.locator("article");
+    this.emptyMomentsText = page.locator("text=/暂无动态|no moments/i").first();
   }
 
   async goto() {
     await this.page.goto("/social");
   }
 
-  async switchToMoments() {
-    await this.momentsTab.click();
-  }
-
   async switchToDiary() {
-    await this.diaryTab.click();
+    await this.diaryTab.waitFor({ state: "visible", timeout: 10_000 });
+    await this.diaryTab.click({ timeout: 10_000 });
   }
 
-  async selectCharacter(index: number) {
-    const avatar = this.characterAvatars.locator("button, img").nth(index);
-    await avatar.click();
+  async hasMoments() {
+    const emptyVisible = await this.emptyMomentsText.isVisible().catch(() => false);
+    if (emptyVisible) return false;
+    const count = await this.momentCards.count();
+    return count > 0;
   }
 
   async likeMoment(index: number) {
     const card = this.momentCards.nth(index);
-    const likeBtn = card.getByRole("button", { name: /like|赞/i }).first();
-    await likeBtn.click();
-  }
-
-  async commentOnMoment(index: number, text: string) {
-    const card = this.momentCards.nth(index);
-    const commentBtn = card.getByRole("button", { name: /comment|评论/i }).first();
-    await commentBtn.click();
-    const input = card.locator("input, textarea").last();
-    await input.fill(text);
-    await input.press("Enter");
+    const likeBtn = card.locator("button").first();
+    await likeBtn.click({ timeout: 10_000 });
   }
 }
+

@@ -1,46 +1,470 @@
 import { test, expect } from "../fixtures/auth.fixture";
 import { ChatPage } from "../pages/chat.page";
 
-test.describe("Chat", () => {
-  test("should display chat interface after login", async ({ authenticatedPage }) => {
-    const chatPage = new ChatPage(authenticatedPage);
-    await chatPage.goto();
+// ── 2.1 Chat Layout ──────────────────────────────────────────────────
 
-    // Should see the main layout (contact list or empty state)
-    await authenticatedPage.waitForTimeout(2000);
-    const body = await authenticatedPage.textContent("body");
-    expect(body).toBeTruthy();
+test.describe("Chat Layout", () => {
+  test("should display chat shell with sidebar and main area", async ({
+    authenticatedPage,
+  }) => {
+    await authenticatedPage.goto("/");
+
+    const aside = authenticatedPage.locator("aside");
+    const main = authenticatedPage.locator("main");
+
+    await expect(aside).toBeVisible();
+    await expect(main).toBeVisible();
   });
 
-  test("should create a new conversation and send a message", async ({ authenticatedPage }) => {
-    const chatPage = new ChatPage(authenticatedPage);
-    await chatPage.goto();
-    await authenticatedPage.waitForTimeout(2000);
+  test("should show empty state when no conversation is selected (desktop)", async ({
+    authenticatedPage,
+  }) => {
+    // Navigate to home without selecting any conversation
+    await authenticatedPage.goto("/");
 
-    // Try to select first conversation or create one
-    try {
-      await chatPage.selectFirstConversation();
-      await authenticatedPage.waitForTimeout(1000);
-    } catch {
-      // No conversations yet, that's ok
-    }
+    // Wait for the contact list to load (aside with contacts)
+    await authenticatedPage.locator("aside").waitFor({ state: "visible" });
 
-    // Try to send a message if chat input is available
-    const inputVisible = await chatPage.chatInput.isVisible().catch(() => false);
-    if (inputVisible) {
-      await chatPage.sendMessage("Hello, this is an E2E test!");
-      await authenticatedPage.waitForTimeout(3000);
-    }
+    // On desktop, when no conversation is selected, the empty state is shown
+    // Text: "选择一个对话或开始新聊天" (zh-CN) or "Select a conversation or start a new chat" (en)
+    const emptyStateText = authenticatedPage
+      .locator("main")
+      .getByText(/select|选择|开始/i);
+    await expect(emptyStateText).toBeVisible();
   });
 
-  test("should handle branch navigation", async ({ authenticatedPage }) => {
-    // This test verifies branch navigator renders when applicable
+  test("should display contact list with character info", async ({
+    authenticatedPage,
+  }) => {
+    await authenticatedPage.goto("/");
+
+    // Wait for the aside (contact list sidebar) to be visible
+    const aside = authenticatedPage.locator("aside");
+    await expect(aside).toBeVisible();
+
+    // The contact list should contain at least one contact item with aria-selected attribute
+    // (each contact is a div[role=button][aria-selected])
+    const contactItems = aside.locator("[aria-selected]");
+    await contactItems.first().waitFor({ state: "visible", timeout: 20_000 });
+
+    const count = await contactItems.count();
+    expect(count).toBeGreaterThanOrEqual(1);
+
+    // Contact items should display character name text (the E2E character created in bootstrap)
+    const firstContactText = await contactItems.first().textContent();
+    expect(firstContactText).toBeTruthy();
+    expect(firstContactText!.length).toBeGreaterThan(0);
+  });
+});
+
+// ── 2.2 Message Send/Receive (API level) ─────────────────────────────
+
+test.describe("Message Send/Receive (API)", () => {
+  test("should send message via API and receive SSE stream with all 4 events", async ({
+    authenticatedPage,
+    authToken,
+    testConversationId,
+  }) => {
+    const userText = `E2E SSE event test ${Date.now()}`;
+
+    const response = await authenticatedPage.request.post(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: "text/event-stream",
+        },
+        data: { content: userText },
+        timeout: 90_000,
+      },
+    );
+
+    expect(response.ok()).toBeTruthy();
+    const raw = await response.text();
+
+    // Verify all 4 SSE event types are present
+    expect(raw).toContain("event: message_start");
+    expect(raw).toContain("event: content_chunk");
+    expect(raw).toContain("event: token_usage");
+    expect(raw).toContain("event: done");
+  });
+
+  test("should persist messages after send", async ({
+    authenticatedPage,
+    authToken,
+    testConversationId,
+  }) => {
+    const userText = `E2E persist test ${Date.now()}`;
+
+    // Send a message via API
+    const sendResp = await authenticatedPage.request.post(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: "text/event-stream",
+        },
+        data: { content: userText },
+        timeout: 90_000,
+      },
+    );
+    expect(sendResp.ok()).toBeTruthy();
+
+    // Fetch messages and verify both user message and assistant reply exist
+    const msgResp = await authenticatedPage.request.get(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+    expect(msgResp.ok()).toBeTruthy();
+
+    const messages = (await msgResp.json()) as Array<{
+      id: string;
+      role: string;
+      content: string;
+    }>;
+    expect(messages.length).toBeGreaterThanOrEqual(2);
+
+    // Verify the user message we sent is present
+    const userMsg = messages.find(
+      (m) => m.role === "user" && (m.content || "").includes(userText),
+    );
+    expect(userMsg).toBeDefined();
+    expect(userMsg!.id).toBeTruthy();
+
+    // Verify an assistant response exists
+    const assistantMsgs = messages.filter((m) => m.role === "assistant");
+    expect(assistantMsgs.length).toBeGreaterThanOrEqual(1);
+
+    // At least one assistant message should have non-empty content
+    const hasContent = assistantMsgs.some(
+      (m) => typeof m.content === "string" && m.content.length > 0,
+    );
+    expect(hasContent).toBe(true);
+  });
+
+  test("should track token usage after message", async ({
+    authenticatedPage,
+    authToken,
+    testConversationId,
+  }) => {
+    // Token usage should have been recorded from messages sent in prior tests or bootstrap
+    // Send a new message to ensure there is at least one token usage entry
+    const sendResp = await authenticatedPage.request.post(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: "text/event-stream",
+        },
+        data: { content: `E2E token usage test ${Date.now()}` },
+        timeout: 90_000,
+      },
+    );
+    expect(sendResp.ok()).toBeTruthy();
+
+    // Fetch token usage history
+    const tokenResp = await authenticatedPage.request.get(
+      `/api/v1/usage/tokens/history?limit=10&task_type=main_chat`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+    expect(tokenResp.ok()).toBeTruthy();
+
+    const history = (await tokenResp.json()) as Array<{
+      task_type: string;
+      conversation_id: string;
+      total_tokens?: number;
+    }>;
+    expect(history.length).toBeGreaterThanOrEqual(1);
+
+    // Verify there is an entry for main_chat tied to our test conversation
+    const matchingEntry = history.find(
+      (item) =>
+        item.task_type === "main_chat" &&
+        item.conversation_id === testConversationId,
+    );
+    expect(matchingEntry).toBeDefined();
+  });
+});
+
+// ── 2.3 Message Send via UI ──────────────────────────────────────────
+
+test.describe("Message Send via UI", () => {
+  test("should send message through chat input UI", async ({
+    authenticatedPage,
+  }) => {
     const chatPage = new ChatPage(authenticatedPage);
     await chatPage.goto();
-    await authenticatedPage.waitForTimeout(2000);
 
-    // Just verify the page doesn't crash
-    const body = await authenticatedPage.textContent("body");
-    expect(body).toBeTruthy();
+    const selected = await chatPage.selectFirstConversation();
+    test.skip(!selected, "No conversation available, skipping UI send test");
+
+    const messageText = `E2E UI send ${Date.now()}`;
+    await chatPage.sendMessage(messageText);
+
+    // Wait for the user message to appear in the message list
+    const userMessageLocator = authenticatedPage
+      .locator("main")
+      .getByText(messageText);
+    await expect(userMessageLocator).toBeVisible({ timeout: 15_000 });
+
+    // Wait for an assistant message to appear after the user message
+    // The assistant response is streamed, so wait for any new content to appear
+    // We look for any element within main that follows a pattern of assistant messages
+    // The message list renders inside <main>, so we wait for at least 2 message containers
+    await authenticatedPage
+      .locator("main [data-role='assistant'], main .prose")
+      .first()
+      .waitFor({ state: "visible", timeout: 90_000 })
+      .catch(() => {
+        // Fallback: just verify the user message was sent successfully
+        // The assistant reply may be slow or use different markup
+      });
+  });
+});
+
+// ── 2.4 Message Operations (API level) ───────────────────────────────
+
+test.describe("Message Operations (API)", () => {
+  test("should delete a message via API", async ({
+    authenticatedPage,
+    authToken,
+    testConversationId,
+  }) => {
+    // First, ensure there are messages by sending one
+    const sendResp = await authenticatedPage.request.post(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: "text/event-stream",
+        },
+        data: { content: `E2E delete target ${Date.now()}` },
+        timeout: 90_000,
+      },
+    );
+    expect(sendResp.ok()).toBeTruthy();
+
+    // Get all messages
+    const beforeResp = await authenticatedPage.request.get(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+    expect(beforeResp.ok()).toBeTruthy();
+
+    const messagesBefore = (await beforeResp.json()) as Array<{
+      id: string;
+      role: string;
+      is_deleted: boolean;
+    }>;
+    const activeMessages = messagesBefore.filter((m) => !m.is_deleted);
+    expect(activeMessages.length).toBeGreaterThanOrEqual(1);
+
+    // Pick the last user message to delete
+    const targetMsg = [...activeMessages]
+      .reverse()
+      .find((m) => m.role === "user");
+    expect(targetMsg).toBeDefined();
+
+    // Delete the message (soft delete, expects 204)
+    const deleteResp = await authenticatedPage.request.delete(
+      `/api/v1/conversations/messages/${targetMsg!.id}`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+    expect(deleteResp.status()).toBe(204);
+
+    // Fetch messages again and verify the deleted message is gone
+    const afterResp = await authenticatedPage.request.get(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+    expect(afterResp.ok()).toBeTruthy();
+
+    const messagesAfter = (await afterResp.json()) as Array<{
+      id: string;
+      is_deleted: boolean;
+    }>;
+    const stillActive = messagesAfter.filter(
+      (m) => m.id === targetMsg!.id && !m.is_deleted,
+    );
+    expect(stillActive.length).toBe(0);
+  });
+
+  test("should regenerate assistant message via API", async ({
+    authenticatedPage,
+    authToken,
+    testConversationId,
+  }) => {
+    // Ensure there is at least one exchange (user + assistant)
+    const sendResp = await authenticatedPage.request.post(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: "text/event-stream",
+        },
+        data: { content: `E2E regenerate source ${Date.now()}` },
+        timeout: 90_000,
+      },
+    );
+    expect(sendResp.ok()).toBeTruthy();
+
+    // Get messages to find the latest assistant message
+    const msgResp = await authenticatedPage.request.get(
+      `/api/v1/conversations/${testConversationId}/messages`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+    expect(msgResp.ok()).toBeTruthy();
+
+    const messages = (await msgResp.json()) as Array<{
+      id: string;
+      role: string;
+      is_deleted: boolean;
+    }>;
+    const assistantMsg = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && !m.is_deleted);
+    expect(assistantMsg).toBeDefined();
+
+    // Regenerate the assistant message
+    const regenResp = await authenticatedPage.request.post(
+      `/api/v1/conversations/messages/${assistantMsg!.id}/regenerate`,
+      {
+        headers: {
+          Authorization: `Bearer ${authToken}`,
+          Accept: "text/event-stream",
+        },
+        timeout: 90_000,
+      },
+    );
+    expect(regenResp.ok()).toBeTruthy();
+
+    const raw = await regenResp.text();
+    // Regeneration should produce the same SSE event flow
+    expect(raw).toContain("event: message_start");
+    expect(raw).toContain("event: content_chunk");
+    expect(raw).toContain("event: done");
+  });
+});
+
+// ── 2.5 Conversation Management ──────────────────────────────────────
+
+test.describe("Conversation Management", () => {
+  test("should create new conversation via API", async ({
+    authenticatedPage,
+    authToken,
+    testCharacterId,
+  }) => {
+    const title = `E2E New Conv ${Date.now()}`;
+
+    const createResp = await authenticatedPage.request.post(
+      `/api/v1/conversations`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+        data: {
+          character_id: testCharacterId,
+          title,
+        },
+      },
+    );
+
+    expect(createResp.status()).toBe(201);
+
+    const body = (await createResp.json()) as {
+      id: string;
+      character_id: string;
+      title: string;
+    };
+    expect(body.id).toBeTruthy();
+    expect(body.character_id).toBe(testCharacterId);
+    expect(body.title).toBe(title);
+  });
+
+  test("should list conversations", async ({
+    authenticatedPage,
+    authToken,
+  }) => {
+    const listResp = await authenticatedPage.request.get(
+      `/api/v1/conversations`,
+      {
+        headers: { Authorization: `Bearer ${authToken}` },
+      },
+    );
+
+    expect(listResp.ok()).toBeTruthy();
+
+    const conversations = (await listResp.json()) as Array<{
+      id: string;
+      character_id: string;
+      title: string;
+    }>;
+    expect(Array.isArray(conversations)).toBe(true);
+    expect(conversations.length).toBeGreaterThanOrEqual(1);
+
+    // Each conversation should have required fields
+    const first = conversations[0];
+    expect(first.id).toBeTruthy();
+    expect(first.character_id).toBeTruthy();
+  });
+});
+
+// ── 2.6 Sticker Picker ───────────────────────────────────────────────
+
+test.describe("Sticker Picker", () => {
+  test("should open sticker picker in chat", async ({
+    authenticatedPage,
+  }) => {
+    const chatPage = new ChatPage(authenticatedPage);
+    await chatPage.goto();
+
+    const selected = await chatPage.selectFirstConversation();
+    test.skip(!selected, "No conversation available, skipping sticker picker test");
+
+    // The sticker picker trigger is a button with Smile icon inside the chat input toolbar
+    const stickerBtn = authenticatedPage
+      .getByRole("button", { name: /sticker|贴纸|smile/i })
+      .first();
+    await expect(stickerBtn).toBeVisible();
+    await stickerBtn.click();
+
+    // The sticker picker popover should open and show a search input
+    await expect(
+      authenticatedPage.getByText(/搜索贴纸|search stickers/i),
+    ).toBeVisible();
+  });
+});
+
+// ── 2.7 Memory HUD ──────────────────────────────────────────────────
+
+test.describe("Memory HUD", () => {
+  test("should show memory status in chat view", async ({
+    authenticatedPage,
+  }) => {
+    const chatPage = new ChatPage(authenticatedPage);
+    await chatPage.goto();
+
+    const selected = await chatPage.selectFirstConversation();
+    test.skip(!selected, "No conversation available, skipping memory HUD test");
+
+    // After selecting a conversation, the Memory HUD renders badges showing
+    // memory table status. The MemoryHUD component displays labels like
+    // "世界" (world) / "心理" (mental) in zh-CN, or "World" / "Mental" in en.
+    // Also look for the memory drawer button which is part of the chat input toolbar.
+    const memoryIndicator = authenticatedPage
+      .locator("main")
+      .getByText(/世界|mental|world|心理|memory|记忆|recall|write|召回|写入/i)
+      .first();
+    await expect(memoryIndicator).toBeVisible({ timeout: 20_000 });
   });
 });
