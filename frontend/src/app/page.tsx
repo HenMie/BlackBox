@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { isAuthenticated } from "@/lib/auth";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
@@ -17,7 +16,6 @@ import { MessageSquare } from "lucide-react";
 import Link from "next/link";
 
 export default function Home() {
-  const router = useRouter();
   const t = useTranslations("chat");
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const sendMessage = useChatStore((s) => s.sendMessage);
@@ -28,16 +26,7 @@ export default function Home() {
 
   // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
-
+  const authed = useAuthGuard();
   if (!authed) return null;
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
@@ -56,6 +45,7 @@ export default function Home() {
       leftPanel={
         <ContactList onSelectConversation={handleSelectConversation} />
       }
+      mobileShowChat={mobileShowChat}
       mobileShowBack={mobileShowChat}
       onMobileBack={handleMobileBack}
       mobileTitle={currentChar?.name}
@@ -69,9 +59,9 @@ export default function Home() {
       }
       hideBottomNav={mobileShowChat}
     >
-      {/* Mobile: show contact list or chat */}
+      {/* Mobile: chat view (contact list is rendered via AppLayout leftPanel) */}
       <div className="flex h-full flex-col md:hidden">
-        {mobileShowChat && currentConversationId ? (
+        {mobileShowChat && currentConversationId && (
           <MobileChatView
             conversationId={currentConversationId}
             conv={currentConv}
@@ -80,10 +70,6 @@ export default function Home() {
             sending={sending}
             lastTokenUsage={lastTokenUsage}
             t={t}
-          />
-        ) : (
-          <ContactList
-            onSelectConversation={handleSelectConversation}
           />
         )}
       </div>

@@ -29,7 +29,8 @@
     "logout": "Logout",
     "newChat": "New Chat",
     "untitled": "Untitled",
-    "backToList": "Back"
+    "backToList": "Back",
+    "skipToContent": "Skip to main content"
   },
   "auth": {
     "login": "Login",
@@ -63,7 +64,8 @@
     "generatedImageAlt": "AI generated image",
     "send": "Send",
     "uploadFile": "Upload file",
-    "addImage": "Add image"
+    "addImage": "Add image",
+    "aiReplied": "AI replied: {content}"
   },
   "character": {
     "title": "Character",

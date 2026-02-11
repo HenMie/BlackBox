@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CharacterDialog } from "@/components/character-dialog";
@@ -30,9 +31,10 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
   const createConversation = useChatStore((s) => s.createConversation);
   const [charDialogOpen, setCharDialogOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    loadConversations();
+    loadConversations().finally(() => setLoading(false));
   }, [loadConversations]);
 
   // Build character lookup
@@ -168,7 +170,21 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
 
       {/* Contact List */}
       <div className="flex-1 overflow-y-auto">
-        {filteredItems.length === 0 && (
+        {loading && filteredItems.length === 0 && (
+          <div className="space-y-1">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-4 py-3">
+                <Skeleton className="h-12 w-12 rounded-full shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-3 w-40" />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {!loading && filteredItems.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-3 px-4 py-12 text-center">
             <MessageSquare className="size-10 text-muted-foreground/40" />
             <p className="text-sm text-muted-foreground">

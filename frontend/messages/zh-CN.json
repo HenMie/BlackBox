@@ -29,7 +29,8 @@
     "logout": "退出登录",
     "newChat": "新对话",
     "untitled": "未命名",
-    "backToList": "返回"
+    "backToList": "返回",
+    "skipToContent": "跳到主要内容"
   },
   "auth": {
     "login": "登录",
@@ -63,7 +64,8 @@
     "generatedImageAlt": "AI 生成图片",
     "send": "发送",
     "uploadFile": "上传文件",
-    "addImage": "添加图片"
+    "addImage": "添加图片",
+    "aiReplied": "AI 回复: {content}"
   },
   "character": {
     "title": "角色",

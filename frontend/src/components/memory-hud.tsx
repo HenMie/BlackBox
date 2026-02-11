@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useMemoryTable, type MemoryTableKey } from "@/hooks/use-memory";
 
 interface MemoryHUDProps {
@@ -39,7 +40,11 @@ function HUDItem({
   const label = t(labelKey);
 
   if (loading) {
-    return <Badge variant="outline" className="text-xs">{label}: ...</Badge>;
+    return (
+      <Badge variant="outline" className="text-xs gap-1.5">
+        {label}: <Skeleton className="h-3 w-16 inline-block" />
+      </Badge>
+    );
   }
 
   const record = records[0];

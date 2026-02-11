@@ -3,7 +3,8 @@
 import { useRef, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { isAuthenticated, clearTokens } from "@/lib/auth";
+import { clearTokens } from "@/lib/auth";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { Button } from "@/components/ui/button";
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
 import { api, ApiError } from "@/lib/api";
 import {
@@ -34,17 +36,8 @@ import { useTheme } from "next-themes";
 import { ModelPresetSection } from "@/components/settings/model-preset-section";
 
 export default function SettingsPage() {
-  const router = useRouter();
   const t = useTranslations("settings");
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
+  const authed = useAuthGuard();
 
   if (!authed) return null;
 
@@ -223,7 +216,26 @@ function EmbeddingImageConfigSection() {
   const t = useTranslations("settings");
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground">{t("loadingModelConfig")}</p>;
+    return (
+      <section className="space-y-4">
+        <div>
+          <Skeleton className="h-5 w-32 mb-2" />
+          <Skeleton className="h-4 w-64" />
+        </div>
+        <div className="space-y-3">
+          {Array.from({ length: 2 }).map((_, i) => (
+            <div key={i} className="rounded-xl border p-4 space-y-3">
+              <Skeleton className="h-4 w-24" />
+              <div className="flex gap-3">
+                <Skeleton className="h-9 w-[140px]" />
+                <Skeleton className="h-9 flex-1" />
+                <Skeleton className="h-9 w-16" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    );
   }
 
   const profileMap = new Map(profiles.map((p) => [p.task_type, p]));
@@ -458,7 +470,17 @@ function BackupManagementSection() {
       )}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">{t("loadingBackups")}</p>
+        <div className="space-y-2">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className="rounded-xl border px-4 py-3 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <Skeleton className="h-4 w-24" />
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <Skeleton className="h-8 w-16" />
+            </div>
+          ))}
+        </div>
       ) : backups.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("noBackups")}</p>
       ) : (

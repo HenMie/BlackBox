@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -9,7 +8,7 @@ import {
   Settings,
   ChevronLeft,
 } from "lucide-react";
-import { isAuthenticated } from "@/lib/auth";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -38,6 +37,8 @@ interface AppLayoutProps {
   mobileTitle?: string;
   /** Avatar for mobile chat header */
   mobileAvatar?: { src?: string; fallback: string };
+  /** Whether mobile is showing chat view (hides left panel) */
+  mobileShowChat?: boolean;
   /** Hide bottom tab bar on mobile (e.g., in chat view) */
   hideBottomNav?: boolean;
 }
@@ -49,19 +50,13 @@ export function AppLayout({
   onMobileBack,
   mobileTitle,
   mobileAvatar,
+  mobileShowChat,
   hideBottomNav,
 }: AppLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
+  const authed = useAuthGuard();
+  const t = useTranslations("nav");
 
   if (!authed) {
     return null;
@@ -71,6 +66,13 @@ export function AppLayout({
 
   return (
     <div className="relative flex h-dvh bg-background overflow-hidden">
+      {/* Skip-to-content link for keyboard navigation (WCAG 2.4.1) */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-primary-foreground focus:text-sm focus:font-medium focus:shadow-lg focus:outline-none"
+      >
+        {t("skipToContent")}
+      </a>
       {/* Ambient warm glow background — z-0 so it stays behind content */}
       <div className="pointer-events-none absolute inset-0 z-0 dark:block hidden">
         <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[oklch(0.20_0.03_45)] blur-[180px] opacity-60" />
@@ -98,7 +100,7 @@ export function AppLayout({
       </aside>
 
       {/* ── Main Content ─────────────────────── */}
-      <main className="relative z-10 flex flex-1 flex-col min-w-0">
+      <main id="main-content" tabIndex={-1} className="relative z-10 flex flex-1 flex-col min-w-0 focus:outline-none">
         {/* Mobile Header (for chat view with back button) */}
         {mobileShowBack && (
           <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-background/80 glass-sm">
@@ -124,8 +126,19 @@ export function AppLayout({
           </div>
         )}
 
+        {/* Mobile: Left panel content (e.g., contact list) */}
+        {leftPanel && !mobileShowChat && (
+          <div className="flex flex-1 flex-col md:hidden min-h-0">
+            {leftPanel}
+          </div>
+        )}
+
         {/* Content */}
-        <div className={cn("flex flex-1 flex-col min-h-0", !hideBottomNav && "pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0")}>
+        <div className={cn(
+          "flex flex-1 flex-col min-h-0",
+          !hideBottomNav && "pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0",
+          leftPanel && !mobileShowChat && "hidden md:flex"
+        )}>
           {children}
         </div>
       </main>

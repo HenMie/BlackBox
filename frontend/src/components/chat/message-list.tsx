@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useCallback } from "react";
+import { useRef, useEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
 import { useChatStore, type Message } from "@/stores/chat-store";
@@ -44,6 +44,23 @@ export function MessageList({ conversationId }: MessageListProps) {
     });
   }
 
+  // Track known message IDs to avoid re-playing animations on virtual remount
+  const knownIdsRef = useRef<Set<string>>(new Set());
+  const newMessageIds = useMemo(() => {
+    const newIds = new Set<string>();
+    for (const msg of displayMessages) {
+      if (!knownIdsRef.current.has(msg.id)) {
+        newIds.add(msg.id);
+      }
+    }
+    return newIds;
+  }, [displayMessages]);
+
+  // Sync known IDs after render (avoid side effects in useMemo)
+  useEffect(() => {
+    knownIdsRef.current = new Set(displayMessages.map((m) => m.id));
+  }, [displayMessages]);
+
   const parentRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
 
@@ -74,6 +91,26 @@ export function MessageList({ conversationId }: MessageListProps) {
     }
   }, [displayMessages.length, streamingContent, virtualizer]);
 
+  // ARIA live region: announce completed AI responses for screen readers
+  const prevStreamingIdRef = useRef<string | null>(null);
+  const [ariaAnnouncement, setAriaAnnouncement] = useState("");
+
+  useEffect(() => {
+    const prevId = prevStreamingIdRef.current;
+    prevStreamingIdRef.current = streamingMessageId ?? null;
+
+    // When streaming just finished (had an ID, now null), announce the message
+    if (prevId && !streamingMessageId) {
+      const completedMsg = displayMessages.find((m) => m.id === prevId);
+      if (completedMsg?.content) {
+        setAriaAnnouncement(t("aiReplied", { content: completedMsg.content.slice(0, 200) }));
+        // Clear after screen reader has time to read it
+        const timer = setTimeout(() => setAriaAnnouncement(""), 5000);
+        return () => clearTimeout(timer);
+      }
+    }
+  }, [streamingMessageId, displayMessages, t]);
+
   if (displayMessages.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center text-muted-foreground">
@@ -83,49 +120,61 @@ export function MessageList({ conversationId }: MessageListProps) {
   }
 
   return (
-    <div
-      ref={parentRef}
-      className="flex-1 overflow-y-auto bg-background"
-      onScroll={handleScroll}
-    >
+    <>
       <div
-        style={{
-          height: `${virtualizer.getTotalSize()}px`,
-          width: "100%",
-          position: "relative",
-        }}
+        ref={parentRef}
+        className="flex-1 overflow-y-auto bg-background"
+        onScroll={handleScroll}
       >
-        {virtualizer.getVirtualItems().map((virtualItem) => {
-          const msg = displayMessages[virtualItem.index];
-          const isStreaming = msg.id === streamingMessageId;
+        <div
+          style={{
+            height: `${virtualizer.getTotalSize()}px`,
+            width: "100%",
+            position: "relative",
+          }}
+        >
+          {virtualizer.getVirtualItems().map((virtualItem) => {
+            const msg = displayMessages[virtualItem.index];
+            const isStreaming = msg.id === streamingMessageId;
 
-          return (
-            <div
-              key={virtualItem.key}
-              data-index={virtualItem.index}
-              ref={virtualizer.measureElement}
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
-                transform: `translateY(${virtualItem.start}px)`,
-              }}
-            >
-              <MessageItem
-                message={msg}
-                isStreaming={isStreaming}
-                streamingContent={isStreaming ? streamingContent : undefined}
-                conversationId={conversationId}
-                imageJobs={imageJobs}
-                onRegenerate={regenerateMessage}
-                onEdit={editMessage}
-                onDelete={deleteMessage}
-              />
-            </div>
-          );
-        })}
+            return (
+              <div
+                key={virtualItem.key}
+                data-index={virtualItem.index}
+                ref={virtualizer.measureElement}
+                style={{
+                  position: "absolute",
+                  top: 0,
+                  left: 0,
+                  width: "100%",
+                  transform: `translateY(${virtualItem.start}px)`,
+                }}
+              >
+                <MessageItem
+                  message={msg}
+                  isNew={newMessageIds.has(msg.id)}
+                  isStreaming={isStreaming}
+                  streamingContent={isStreaming ? streamingContent : undefined}
+                  conversationId={conversationId}
+                  imageJobs={imageJobs}
+                  onRegenerate={regenerateMessage}
+                  onEdit={editMessage}
+                  onDelete={deleteMessage}
+                />
+              </div>
+            );
+          })}
+        </div>
       </div>
-    </div>
+      {/* ARIA live region for screen readers */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {ariaAnnouncement}
+      </div>
+    </>
   );
 }

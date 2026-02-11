@@ -6,13 +6,14 @@ import { Pencil, RefreshCw, Trash2, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { MessageSlideIn } from "@/components/motion";
+import { motion } from "framer-motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
 import type { Message, ImageJobState } from "@/stores/chat-store";
 
 interface MessageItemProps {
   message: Message;
+  isNew?: boolean;
   isStreaming?: boolean;
   streamingContent?: string;
   conversationId: string;
@@ -22,8 +23,30 @@ interface MessageItemProps {
   onDelete?: (messageId: string) => void;
 }
 
+function ConditionalSlideIn({
+  enabled,
+  fromRight,
+  children,
+}: {
+  enabled?: boolean;
+  fromRight?: boolean;
+  children: React.ReactNode;
+}) {
+  if (!enabled) return <>{children}</>;
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: fromRight ? 12 : -12 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
 export function MessageItem({
   message,
+  isNew,
   isStreaming,
   streamingContent,
   conversationId,
@@ -66,7 +89,7 @@ export function MessageItem({
   }
 
   return (
-    <MessageSlideIn fromRight={isUser}>
+    <ConditionalSlideIn enabled={isNew} fromRight={isUser}>
     <div
       className={cn(
         "group flex gap-2.5 px-4 py-2",
@@ -192,6 +215,6 @@ export function MessageItem({
         )}
       </div>
     </div>
-    </MessageSlideIn>
+    </ConditionalSlideIn>
   );
 }

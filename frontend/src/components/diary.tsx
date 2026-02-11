@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, BookOpen } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface DiaryCalendarProps {
   diaryDates: string[];
@@ -161,16 +162,22 @@ export function DiaryEntryView({
   selectedDate,
 }: DiaryEntryViewProps) {
   const t = useTranslations("diary");
-  const tc = useTranslations("common");
 
   if (loading) {
     return (
-      <div className="flex-1 rounded-2xl glass-panel p-6">
-        <div className="flex items-center justify-center py-16">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <div className="h-4 w-4 animate-spin rounded-full border-2 border-primary border-t-transparent" />
-            <span className="text-sm">{tc("loading")}</span>
+      <div className="flex-1 rounded-2xl glass-panel overflow-hidden">
+        <div className="border-b border-border px-5 py-4">
+          <div className="flex items-center gap-2.5">
+            <Skeleton className="h-8 w-8 rounded-lg" />
+            <Skeleton className="h-4 w-24" />
           </div>
+        </div>
+        <div className="p-5 space-y-3">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-3/4" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-5/6" />
         </div>
       </div>
     );

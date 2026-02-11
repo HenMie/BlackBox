@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { isAuthenticated } from "@/lib/auth";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { MomentsFeed } from "@/components/moments-feed";
@@ -13,11 +12,12 @@ import { useCharacters } from "@/hooks/use-characters";
 import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 type SocialTab = "moments" | "diary" | "calendar";
 
 export default function SocialPage() {
-  const router = useRouter();
+  const authed = useAuthGuard();
   const t = useTranslations("social");
   const { characters } = useCharacters();
   const [activeTab, setActiveTab] = useState<SocialTab>("moments");
@@ -35,16 +35,6 @@ export default function SocialPage() {
 
   const { entry, loading: entryLoading, fetchEntry } = useDiaryEntry(activeCharacterId);
   const { dates, fetchDates } = useDiaryDates(activeCharacterId);
-
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
 
   const handleSelectDate = useCallback(
     (date: string) => {
@@ -67,7 +57,11 @@ export default function SocialPage() {
   return (
     <AppLayout>
       <PageTransition>
-        <div className="flex h-full flex-col">
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => setActiveTab(v as SocialTab)}
+          className="flex h-full flex-col"
+        >
           {/* Header with Title + Tabs — Glass */}
           <div className="shrink-0 border-b border-border bg-background/60 glass-sm">
             <div className="px-4 pt-4 pb-0">
@@ -114,86 +108,53 @@ export default function SocialPage() {
               )}
 
               {/* Sub-tabs */}
-              <div className="flex gap-0">
-                <button
-                  onClick={() => setActiveTab("moments")}
-                  className={cn(
-                    "flex-1 pb-2.5 text-sm font-medium text-center transition-colors relative cursor-pointer",
-                    activeTab === "moments"
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
+              <TabsList variant="line" className="w-full px-0">
+                <TabsTrigger value="moments" className="flex-1 text-sm">
                   {t("moments")}
-                  {activeTab === "moments" && (
-                    <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
-                  )}
-                </button>
-                <button
-                  onClick={() => setActiveTab("diary")}
-                  className={cn(
-                    "flex-1 pb-2.5 text-sm font-medium text-center transition-colors relative cursor-pointer",
-                    activeTab === "diary"
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
+                </TabsTrigger>
+                <TabsTrigger value="diary" className="flex-1 text-sm">
                   {t("diary")}
-                  {activeTab === "diary" && (
-                    <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
-                  )}
-                </button>
-                <button
-                  onClick={() => setActiveTab("calendar")}
-                  className={cn(
-                    "flex-1 pb-2.5 text-sm font-medium text-center transition-colors relative cursor-pointer",
-                    activeTab === "calendar"
-                      ? "text-foreground"
-                      : "text-muted-foreground hover:text-foreground"
-                  )}
-                >
+                </TabsTrigger>
+                <TabsTrigger value="calendar" className="flex-1 text-sm">
                   {t("calendar")}
-                  {activeTab === "calendar" && (
-                    <span className="absolute bottom-0 left-1/2 [transform:translateX(-50%)] w-8 h-0.5 rounded-full bg-primary" />
-                  )}
-                </button>
-              </div>
+                </TabsTrigger>
+              </TabsList>
             </div>
           </div>
 
           {/* Content */}
-          <div className="flex-1 overflow-hidden">
-            {activeTab === "moments" ? (
-              <MomentsFeed characterId={activeCharacterId} />
-            ) : activeTab === "diary" ? (
-              <div className="h-full overflow-y-auto">
-                <div className="mx-auto max-w-2xl px-4 py-6">
-                  <div className="flex flex-col md:flex-row gap-6">
-                    <div className="w-full md:w-72 shrink-0">
-                      <DiaryCalendar
-                        diaryDates={dates}
-                        selectedDate={selectedDate}
-                        onSelectDate={handleSelectDate}
-                        onMonthChange={handleMonthChange}
-                      />
-                    </div>
-                    <DiaryEntryView
-                      entry={entry}
-                      loading={entryLoading}
+          <TabsContent value="moments" className="flex-1 overflow-hidden">
+            <MomentsFeed characterId={activeCharacterId} />
+          </TabsContent>
+          <TabsContent value="diary" className="flex-1 overflow-hidden">
+            <div className="h-full overflow-y-auto">
+              <div className="mx-auto max-w-2xl px-4 py-6">
+                <div className="flex flex-col md:flex-row gap-6">
+                  <div className="w-full md:w-72 shrink-0">
+                    <DiaryCalendar
+                      diaryDates={dates}
                       selectedDate={selectedDate}
+                      onSelectDate={handleSelectDate}
+                      onMonthChange={handleMonthChange}
                     />
                   </div>
+                  <DiaryEntryView
+                    entry={entry}
+                    loading={entryLoading}
+                    selectedDate={selectedDate}
+                  />
                 </div>
               </div>
-            ) : (
-              <div className="h-full overflow-y-auto">
-                <div className="mx-auto max-w-3xl px-4 py-6">
-                  <AnniversaryCalendar characterId={activeCharacterId} />
-                </div>
+            </div>
+          </TabsContent>
+          <TabsContent value="calendar" className="flex-1 overflow-hidden">
+            <div className="h-full overflow-y-auto">
+              <div className="mx-auto max-w-3xl px-4 py-6">
+                <AnniversaryCalendar characterId={activeCharacterId} />
               </div>
-            )}
-          </div>
-        </div>
+            </div>
+          </TabsContent>
+        </Tabs>
       </PageTransition>
     </AppLayout>
   );
