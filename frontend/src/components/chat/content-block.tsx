@@ -1,8 +1,13 @@
 "use client";
 
-import { FileIcon, Download } from "lucide-react";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
+import { FileIcon, Download, Sparkles, X } from "lucide-react";
 import { getMediaUrl } from "@/hooks/use-media";
 import type { MediaAttachment, ImageJobState } from "@/stores/chat-store";
+import { useChatStore } from "@/stores/chat-store";
+import { useTableFill, type FillInstruction } from "@/hooks/use-table-fill";
+import { TableFillPreview } from "@/components/memory/table-fill-preview";
 import { ImageGenPlaceholder } from "./image-gen-placeholder";
 
 interface ContentBlockProps {
@@ -10,9 +15,18 @@ interface ContentBlockProps {
   media?: MediaAttachment[];
   imageJobs?: Record<string, ImageJobState>;
   metadata?: Record<string, unknown> | null;
+  messageId?: string;
 }
 
-export function ContentBlock({ content, media, imageJobs, metadata }: ContentBlockProps) {
+export function ContentBlock({ content, media, imageJobs, metadata, messageId }: ContentBlockProps) {
+  const t = useTranslations("memory");
+  const pendingEdits = useChatStore((s) => messageId ? s.pendingTableEdits[messageId] : undefined);
+  const clearPendingTableEdits = useChatStore((s) => s.clearPendingTableEdits);
+  const characterId = useChatStore((s) => {
+    const convId = s.currentConversationId;
+    return convId ? s.conversations.find((c) => c.id === convId)?.character_id : undefined;
+  });
+
   const stickerMediaId = metadata?.sticker_id
     ? media?.[0]?.media_asset_id
     : null;
@@ -130,7 +144,77 @@ export function ContentBlock({ content, media, imageJobs, metadata }: ContentBlo
           ))}
         </div>
       )}
+
+      {/* Table edit suggestions */}
+      {pendingEdits && pendingEdits.length > 0 && messageId && characterId && (
+        <TableEditSuggestionCard
+          edits={pendingEdits}
+          characterId={characterId}
+          onDismiss={() => clearPendingTableEdits(messageId)}
+        />
+      )}
     </div>
+  );
+}
+
+// ---- Table edit suggestion card ----
+
+function TableEditSuggestionCard({
+  edits,
+  characterId,
+  onDismiss,
+}: {
+  edits: FillInstruction[];
+  characterId: string;
+  onDismiss: () => void;
+}) {
+  const t = useTranslations("memory");
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const { applying, applyResult, error, apply, reset } = useTableFill(characterId);
+
+  const response = { instructions: edits };
+
+  function handleClose() {
+    setPreviewOpen(false);
+    if (applyResult) {
+      onDismiss();
+    }
+    reset();
+  }
+
+  async function handleApply() {
+    await apply(edits);
+  }
+
+  return (
+    <>
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => setPreviewOpen(true)}
+          className="flex items-center gap-2 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-sm text-primary hover:bg-primary/10 transition-colors w-full text-left"
+        >
+          <Sparkles className="h-4 w-4 shrink-0" />
+          <span>{t("aiTableFill")} ({edits.length})</span>
+        </button>
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="absolute -top-1.5 -right-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground hover:bg-destructive hover:text-destructive-foreground transition-colors"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+      <TableFillPreview
+        open={previewOpen}
+        onOpenChange={(open) => { if (!open) handleClose(); }}
+        response={response}
+        onApply={handleApply}
+        applying={applying}
+        applyResult={applyResult}
+        error={error}
+      />
+    </>
   );
 }
 

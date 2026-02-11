@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { api } from "@/lib/api";
 import { connectSSE, type SSEEvent } from "@/lib/sse";
+import type { FillInstruction } from "@/hooks/use-table-fill";
 
 // ---- 类型 ----
 
@@ -65,6 +66,9 @@ interface ChatState {
   // 生图任务状态
   imageJobs: Record<string, ImageJobState>;
 
+  // AI 填表建议 (key = message_id)
+  pendingTableEdits: Record<string, FillInstruction[]>;
+
   // Token 用量 (最近一次 LLM 调用)
   lastTokenUsage: { provider: string; model: string; completion_tokens?: number } | null;
 
@@ -87,6 +91,7 @@ interface ChatState {
   switchBranch: (conversationId: string, messageId: string) => Promise<void>;
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   stopStreaming: () => void;
+  clearPendingTableEdits: (messageId: string) => void;
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -96,6 +101,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streamingMessageId: null,
   streamingContent: "",
   imageJobs: {},
+  pendingTableEdits: {},
   lastTokenUsage: null,
   loading: false,
   sending: false,
@@ -271,6 +277,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       set({ abortController: null, sending: false, streamingMessageId: null });
     }
   },
+
+  clearPendingTableEdits: (messageId: string) => {
+    set((s) => {
+      const { [messageId]: _, ...rest } = s.pendingTableEdits;
+      return { pendingTableEdits: rest };
+    });
+  },
 }));
 
 // ---- SSE 事件处理 ----
@@ -324,6 +337,20 @@ function handleSSEEvent(
           },
         },
       }));
+      break;
+    }
+    case "table_edit_suggestion": {
+      const payload = event.data as { message_id?: string; instructions?: FillInstruction[] };
+      const edits = payload.instructions ?? [];
+      const msgId = payload.message_id ?? get().streamingMessageId;
+      if (msgId && edits.length > 0) {
+        set((s) => ({
+          pendingTableEdits: {
+            ...s.pendingTableEdits,
+            [msgId]: edits,
+          },
+        }));
+      }
       break;
     }
     case "done": {

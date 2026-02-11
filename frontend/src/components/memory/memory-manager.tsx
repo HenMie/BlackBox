@@ -17,6 +17,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Label } from "@/components/ui/label";
+import { TableFillButton } from "@/components/memory/table-fill-button";
 
 const TABLE_KEY_TO_I18N: Record<string, string> = {
   world_anchor: "worldAnchor",
@@ -59,6 +60,10 @@ export function MemoryManager() {
         <p className="text-sm text-muted-foreground py-4">{t("noCharacterSelected")}</p>
       ) : (
         <>
+          <div className="flex items-center gap-2">
+            <TableFillButton characterId={selectedCharacterId} />
+          </div>
+
           {/* Memory tables tabs */}
           <Tabs defaultValue={MEMORY_TABLES[0].key}>
             <TabsList className="w-full flex-wrap">

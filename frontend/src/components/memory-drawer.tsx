@@ -22,6 +22,7 @@ import {
   type MemoryRecord,
 } from "@/hooks/use-memory";
 import { getFormComponent } from "@/components/memory/forms";
+import { TableFillButton } from "@/components/memory/table-fill-button";
 
 interface MemoryDrawerProps {
   characterId: string | null;
@@ -58,12 +59,15 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
         <SheetHeader className="px-4 pb-3 pt-0 shrink-0">
           <div className="flex items-center justify-between">
             <SheetTitle className="text-base font-semibold">{t("editor")}</SheetTitle>
-            <Link href="/settings/memory" onClick={() => onOpenChange?.(false)}>
+            <div className="flex items-center gap-1">
+              <TableFillButton characterId={characterId} />
+              <Link href="/settings/memory" onClick={() => onOpenChange?.(false)}>
               <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground h-7">
                 <Settings className="h-3 w-3" />
                 {t("openInSettings")}
               </Button>
             </Link>
+            </div>
           </div>
         </SheetHeader>
         <Tabs

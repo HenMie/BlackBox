@@ -16,6 +16,13 @@ from app.schemas.memory import (
     VisibilityConfigResponse,
     VisibilityConfigUpdate,
 )
+from app.schemas.table_fill import (
+    TableFillApplyRequest,
+    TableFillApplyResult,
+    TableFillRequest,
+    TableFillResponse,
+)
+from app.services.table_fill import apply_fill_instructions, generate_fill_instructions
 from app.services.memory import (
     VALID_TABLE_NAMES,
     ai_cas_update_record,
@@ -36,6 +43,43 @@ def _validate_table(table_name: str):
     if table_name not in VALID_TABLE_NAMES:
         raise HTTPException(status_code=400, detail=f"Invalid table: {table_name}")
     return get_model_class(table_name)
+
+
+# --- Table Fill ---
+
+
+@router.post("/table-fill/generate", response_model=TableFillResponse)
+async def generate_table_fill(
+    body: TableFillRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        result = await generate_fill_instructions(
+            db, user.id, body.character_id,
+            conversation_id=body.conversation_id,
+            table_names=body.table_names,
+        )
+        return result
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Table fill generation failed: {str(e)}")
+
+
+@router.post("/table-fill/apply", response_model=TableFillApplyResult)
+async def apply_table_fill(
+    body: TableFillApplyRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        result = await apply_fill_instructions(
+            db, user.id, body.character_id, body.instructions,
+        )
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Table fill apply failed: {str(e)}")
 
 
 # --- Memory CRUD ---

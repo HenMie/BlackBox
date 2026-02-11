@@ -1,0 +1,178 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { ChevronDown, CheckCircle2, XCircle } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+} from "@/components/ui/collapsible";
+import type { FillResponse, FillInstruction, ApplyResult } from "@/hooks/use-table-fill";
+
+interface TableFillPreviewProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  response: FillResponse | null;
+  onApply: () => void;
+  applying: boolean;
+  applyResult: ApplyResult | null;
+  error: string | null;
+}
+
+const OP_STYLES: Record<string, { border: string; variant: "default" | "secondary" | "outline" | "destructive" }> = {
+  insert: { border: "border-l-4 border-l-green-500", variant: "default" },
+  update: { border: "border-l-4 border-l-blue-500", variant: "secondary" },
+  delete: { border: "border-l-4 border-l-red-500", variant: "destructive" },
+};
+
+export function TableFillPreview({
+  open,
+  onOpenChange,
+  response,
+  onApply,
+  applying,
+  applyResult,
+  error,
+}: TableFillPreviewProps) {
+  const t = useTranslations("memory");
+
+  if (!response) return null;
+
+  const { instructions, thought } = response;
+
+  const grouped = instructions.reduce<Record<string, { instruction: FillInstruction; index: number }[]>>(
+    (acc, inst, idx) => {
+      const key = inst.table;
+      if (!acc[key]) acc[key] = [];
+      acc[key].push({ instruction: inst, index: idx });
+      return acc;
+    },
+    {},
+  );
+
+  const hasResults = !!applyResult;
+  const allSuccess = applyResult?.results.every((r) => r.success) ?? false;
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg max-h-[80vh] flex flex-col">
+        <DialogHeader>
+          <DialogTitle>{t("aiTableFill")}</DialogTitle>
+        </DialogHeader>
+
+        <ScrollArea className="flex-1 min-h-0 -mx-6 px-6">
+          <div className="space-y-4 py-2">
+            {thought && (
+              <Collapsible>
+                <CollapsibleTrigger className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
+                  <ChevronDown className="h-3.5 w-3.5" />
+                  {t("aiThought")}
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <p className="mt-2 text-sm text-muted-foreground whitespace-pre-wrap rounded-md bg-muted p-3">
+                    {thought}
+                  </p>
+                </CollapsibleContent>
+              </Collapsible>
+            )}
+
+            {instructions.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-4 text-center">
+                {t("noSuggestions")}
+              </p>
+            ) : (
+              Object.entries(grouped).map(([tableName, items]) => (
+                <div key={tableName} className="space-y-2">
+                  <h4 className="text-sm font-medium">
+                    {t("table")}: {tableName}
+                  </h4>
+                  {items.map(({ instruction, index }) => {
+                    const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;
+                    const result = applyResult?.results.find((r) => r.index === index);
+
+                    return (
+                      <div
+                        key={index}
+                        className={`rounded-md border ${style.border} p-3 space-y-1.5`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Badge variant={style.variant} className="text-[10px]">
+                            {instruction.op === "insert"
+                              ? t("opInsert")
+                              : instruction.op === "update"
+                                ? t("opUpdate")
+                                : t("opDelete")}
+                          </Badge>
+                          {instruction.record_id && (
+                            <span className="text-[10px] text-muted-foreground font-mono">
+                              {instruction.record_id.slice(0, 8)}
+                            </span>
+                          )}
+                          {result && (
+                            result.success ? (
+                              <CheckCircle2 className="h-3.5 w-3.5 text-green-500 ml-auto" />
+                            ) : (
+                              <XCircle className="h-3.5 w-3.5 text-red-500 ml-auto" />
+                            )
+                          )}
+                        </div>
+                        {instruction.data && Object.keys(instruction.data).length > 0 && (
+                          <div className="text-xs space-y-0.5">
+                            {Object.entries(instruction.data).map(([key, value]) => (
+                              <div key={key} className="flex gap-2">
+                                <span className="text-muted-foreground font-medium shrink-0">{key}:</span>
+                                <span className="text-foreground truncate">
+                                  {typeof value === "string" ? value : JSON.stringify(value)}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {result && !result.success && result.error && (
+                          <p className="text-xs text-red-500">{result.error}</p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+
+            {error && (
+              <p className="text-sm text-red-500">{t("tableFillError")}: {error}</p>
+            )}
+
+            {hasResults && (
+              <p className="text-sm font-medium text-center">
+                {allSuccess ? t("applySuccess") : t("applyPartialFail")}
+              </p>
+            )}
+          </div>
+        </ScrollArea>
+
+        <DialogFooter className="gap-2 sm:gap-0">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {t("cancelChanges")}
+          </Button>
+          {!hasResults && instructions.length > 0 && (
+            <Button onClick={onApply} disabled={applying}>
+              {applying
+                ? t("generating")
+                : t("applyNChanges", { count: instructions.length })}
+            </Button>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
