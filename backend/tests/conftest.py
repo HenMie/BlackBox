@@ -158,6 +158,12 @@ def make_character(**overrides) -> AICharacter:
         embedding_dim=4096,
         memory_recall_enabled=True,
         memory_write_enabled=True,
+        prompt_template_id=None,
+        diary_template_id=None,
+        moment_template_id=None,
+        chat_scheme_id=None,
+        diary_scheme_id=None,
+        moment_scheme_id=None,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )

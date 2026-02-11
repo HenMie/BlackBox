@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
+from app.models.prompt_scheme import PromptScheme
 
 
 # ---------------------------------------------------------------------------
@@ -147,6 +148,42 @@ _SCOPE_FK_MAP: dict[str, str] = {
     "moment": "moment_template_id",
 }
 
+_SCOPE_SCHEME_FK_MAP: dict[str, str] = {
+    "chat": "chat_scheme_id",
+    "diary": "diary_scheme_id",
+    "moment": "moment_scheme_id",
+}
+
+
+async def _load_bound_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID | None,
+    scope: str,
+) -> PromptScheme | None:
+    scheme_fk = _SCOPE_SCHEME_FK_MAP.get(scope)
+    if not character_id or not scheme_fk:
+        return None
+
+    char_result = await db.execute(
+        select(getattr(AICharacter, scheme_fk)).where(
+            AICharacter.id == character_id,
+            AICharacter.user_id == user_id,
+        )
+    )
+    scheme_id = char_result.scalar_one_or_none()
+    if not scheme_id:
+        return None
+
+    scheme_result = await db.execute(
+        select(PromptScheme).where(
+            PromptScheme.id == scheme_id,
+            PromptScheme.user_id == user_id,
+            PromptScheme.scope == scope,
+        )
+    )
+    return scheme_result.scalar_one_or_none()
+
 
 async def load_bound_template_blocks(
     db: AsyncSession,
@@ -155,6 +192,10 @@ async def load_bound_template_blocks(
     scope: str = "chat",
 ) -> list[PromptBlock]:
     """Load blocks from the template bound to a character via FK for a given scope."""
+    scheme = await _load_bound_scheme(db, user_id, character_id, scope)
+    if scheme and scheme.template_id:
+        return await _load_blocks(db, scheme.template_id)
+
     fk_attr = _SCOPE_FK_MAP.get(scope)
     if character_id and fk_attr:
         char_result = await db.execute(
@@ -196,6 +237,19 @@ async def load_template_config(
     Returns a dict with: model_preset_id, temperature, top_p, max_tokens,
     reasoning_effort, enable_thinking. Empty dict if no template is bound.
     """
+    scheme = await _load_bound_scheme(db, user_id, character_id, scope)
+    if scheme:
+        return {
+            "model_preset_id": scheme.model_preset_id,
+            "temperature": scheme.temperature,
+            "top_p": scheme.top_p,
+            "max_tokens": scheme.max_tokens,
+            "reasoning_effort": scheme.reasoning_effort,
+            "enable_thinking": scheme.enable_thinking,
+            "template_id": scheme.template_id,
+            "scheme_id": scheme.id,
+        }
+
     fk_attr = _SCOPE_FK_MAP.get(scope)
     if not character_id or not fk_attr:
         return {}

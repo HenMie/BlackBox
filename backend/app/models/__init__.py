@@ -16,6 +16,8 @@ from app.models.prompt import PromptTemplate, PromptBlock
 from app.models.token_usage import TokenUsageLedger, TokenUsageDaily, AsyncJob
 from app.models.provider import UserProviderCredential, UserModelProfile, ExternalDataSource
 from app.models.vector import ChatMemoryVector
+from app.models.table_fill_scheme import TableFillScheme
+from app.models.prompt_scheme import PromptScheme
 
 __all__ = [
     "User",
@@ -47,4 +49,6 @@ __all__ = [
     "UserModelProfile",
     "ExternalDataSource",
     "ChatMemoryVector",
+    "TableFillScheme",
+    "PromptScheme",
 ]

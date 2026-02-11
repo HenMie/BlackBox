@@ -1,0 +1,207 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db import get_db
+from app.deps import get_current_user
+from app.models.ai_character import AICharacter
+from app.models.prompt import PromptTemplate
+from app.models.prompt_scheme import PromptScheme
+from app.models.user import User
+from app.schemas.character import CharacterResponse
+from app.schemas.prompt_scheme import (
+    PromptSchemeCreate,
+    PromptSchemeResponse,
+    PromptSchemeUpdate,
+)
+
+router = APIRouter(prefix="/api/v1/prompt-schemes", tags=["prompt-schemes"])
+
+
+_SCOPE_SCHEME_FIELD_MAP = {
+    "chat": "chat_scheme_id",
+    "diary": "diary_scheme_id",
+    "moment": "moment_scheme_id",
+}
+
+
+async def _validate_template_scope(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scope: str,
+    template_id: uuid.UUID | None,
+) -> None:
+    if template_id is None:
+        return
+    result = await db.execute(
+        select(PromptTemplate).where(
+            PromptTemplate.id == template_id,
+            PromptTemplate.user_id == user_id,
+            PromptTemplate.scope == scope,
+        )
+    )
+    if not result.scalar_one_or_none():
+        raise HTTPException(status_code=400, detail=f"Invalid {scope} prompt template")
+
+
+async def _get_user_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scheme_id: uuid.UUID,
+) -> PromptScheme:
+    result = await db.execute(
+        select(PromptScheme).where(
+            PromptScheme.id == scheme_id,
+            PromptScheme.user_id == user_id,
+        )
+    )
+    scheme = result.scalar_one_or_none()
+    if not scheme:
+        raise HTTPException(status_code=404, detail="Prompt scheme not found")
+    return scheme
+
+
+async def _build_scheme_response(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    scheme: PromptScheme,
+) -> PromptSchemeResponse:
+    scheme_field = _SCOPE_SCHEME_FIELD_MAP[scheme.scope]
+    bind_count_result = await db.execute(
+        select(func.count(AICharacter.id)).where(
+            AICharacter.user_id == user_id,
+            getattr(AICharacter, scheme_field) == scheme.id,
+        )
+    )
+    bound_count = bind_count_result.scalar() or 0
+    data = PromptSchemeResponse.model_validate(scheme)
+    data.bound_character_count = bound_count
+    return data
+
+
+@router.post("", response_model=PromptSchemeResponse, status_code=status.HTTP_201_CREATED)
+async def create_prompt_scheme(
+    body: PromptSchemeCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await _validate_template_scope(db, user.id, body.scope, body.template_id)
+    scheme = PromptScheme(
+        user_id=user.id,
+        name=body.name,
+        scope=body.scope,
+        template_id=body.template_id,
+        model_preset_id=body.model_preset_id,
+        temperature=body.temperature,
+        top_p=body.top_p,
+        max_tokens=body.max_tokens,
+        reasoning_effort=body.reasoning_effort,
+        enable_thinking=body.enable_thinking,
+    )
+    db.add(scheme)
+    await db.commit()
+    await db.refresh(scheme)
+    return await _build_scheme_response(db, user.id, scheme)
+
+
+@router.get("", response_model=list[PromptSchemeResponse])
+async def list_prompt_schemes(
+    scope: str | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    stmt = select(PromptScheme).where(PromptScheme.user_id == user.id)
+    if scope:
+        stmt = stmt.where(PromptScheme.scope == scope)
+    stmt = stmt.order_by(PromptScheme.created_at)
+    result = await db.execute(stmt)
+    schemes = list(result.scalars().all())
+
+    if not schemes:
+        return []
+
+    responses: list[PromptSchemeResponse] = []
+    for scheme in schemes:
+        responses.append(await _build_scheme_response(db, user.id, scheme))
+    return responses
+
+
+@router.get("/{scheme_id}", response_model=PromptSchemeResponse)
+async def get_prompt_scheme(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    return await _build_scheme_response(db, user.id, scheme)
+
+
+@router.patch("/{scheme_id}", response_model=PromptSchemeResponse)
+async def update_prompt_scheme(
+    scheme_id: uuid.UUID,
+    body: PromptSchemeUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    update_data = body.model_dump(exclude_unset=True)
+    next_scope = update_data.get("scope", scheme.scope)
+    if "template_id" in update_data:
+        await _validate_template_scope(db, user.id, next_scope, update_data["template_id"])
+
+    if "scope" in update_data and "template_id" not in update_data and scheme.template_id is not None:
+        await _validate_template_scope(db, user.id, next_scope, scheme.template_id)
+
+    for key, value in update_data.items():
+        setattr(scheme, key, value)
+
+    await db.commit()
+    await db.refresh(scheme)
+    return await _build_scheme_response(db, user.id, scheme)
+
+
+@router.delete("/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_prompt_scheme(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme = await _get_user_scheme(db, user.id, scheme_id)
+
+    usage_stmt = select(AICharacter.id).where(
+        AICharacter.user_id == user.id,
+        or_(
+            AICharacter.chat_scheme_id == scheme_id,
+            AICharacter.diary_scheme_id == scheme_id,
+            AICharacter.moment_scheme_id == scheme_id,
+        ),
+    ).limit(1)
+    usage_result = await db.execute(usage_stmt)
+    if usage_result.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="Prompt scheme is bound by one or more characters",
+        )
+
+    await db.delete(scheme)
+    await db.commit()
+
+
+@router.get("/{scheme_id}/bound-characters", response_model=list[CharacterResponse])
+async def get_bound_characters(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    scheme_field = _SCOPE_SCHEME_FIELD_MAP[scheme.scope]
+    result = await db.execute(
+        select(AICharacter).where(
+            AICharacter.user_id == user.id,
+            getattr(AICharacter, scheme_field) == scheme_id,
+        )
+    )
+    return result.scalars().all()
+

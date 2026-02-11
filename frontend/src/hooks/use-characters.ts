@@ -16,6 +16,9 @@ export interface Character {
   prompt_template_id: string | null;
   diary_template_id: string | null;
   moment_template_id: string | null;
+  chat_scheme_id: string | null;
+  diary_scheme_id: string | null;
+  moment_scheme_id: string | null;
   created_at: string;
   updated_at: string;
 }

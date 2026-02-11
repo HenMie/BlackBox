@@ -21,7 +21,12 @@ def _make_template(**overrides) -> PromptTemplate:
         character_id=None,
         name="Test Template",
         scope="chat",
-        is_active=False,
+        model_preset_id=None,
+        temperature=0.7,
+        top_p=1.0,
+        max_tokens=4096,
+        reasoning_effort=None,
+        enable_thinking=False,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
@@ -62,7 +67,12 @@ async def test_create_template(client, mock_db):
         obj.character_id = None
         obj.name = "My Template"
         obj.scope = "chat"
-        obj.is_active = False
+        obj.model_preset_id = None
+        obj.temperature = 0.7
+        obj.top_p = 1.0
+        obj.max_tokens = 4096
+        obj.reasoning_effort = None
+        obj.enable_thinking = False
         obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
 

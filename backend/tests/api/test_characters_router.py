@@ -1,7 +1,7 @@
 """Tests for the characters router."""
 
 import uuid
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -23,7 +23,6 @@ async def test_create_character(client, mock_db):
         obj.embedding_model = None
         obj.embedding_dim = 4096
 
-    from unittest.mock import AsyncMock
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
     resp = await client.post("/api/v1/characters", json={
@@ -45,7 +44,6 @@ async def test_list_characters(client, mock_db):
     result = MagicMock()
     result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=chars)))
     mock_db.execute = MagicMock(return_value=result)
-    from unittest.mock import AsyncMock
     mock_db.execute = AsyncMock(return_value=result)
 
     resp = await client.get("/api/v1/characters")
@@ -62,7 +60,6 @@ async def test_get_character(client, mock_db):
     char = make_character()
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=char)
-    from unittest.mock import AsyncMock
     mock_db.execute = AsyncMock(return_value=result)
 
     resp = await client.get(f"/api/v1/characters/{CHAR_ID}")
@@ -77,7 +74,6 @@ async def test_get_character_not_found(client, mock_db):
     """GET /api/v1/characters/{id} returns 404 when not found."""
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=None)
-    from unittest.mock import AsyncMock
     mock_db.execute = AsyncMock(return_value=result)
 
     fake_id = uuid.uuid4()
@@ -93,7 +89,6 @@ async def test_delete_character(client, mock_db):
     char = make_character()
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=char)
-    from unittest.mock import AsyncMock
     mock_db.execute = AsyncMock(return_value=result)
 
     resp = await client.delete(f"/api/v1/characters/{CHAR_ID}")
@@ -107,7 +102,6 @@ async def test_update_memory_toggles(client, mock_db):
     char = make_character(memory_recall_enabled=True, memory_write_enabled=True)
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=char)
-    from unittest.mock import AsyncMock
     mock_db.execute = AsyncMock(return_value=result)
 
     resp = await client.patch(
@@ -117,3 +111,30 @@ async def test_update_memory_toggles(client, mock_db):
 
     assert resp.status_code == 200
     assert char.memory_recall_enabled is False
+
+
+@pytest.mark.asyncio
+async def test_update_character_with_scheme_binding(client, mock_db):
+    """PATCH /api/v1/characters/{id} accepts prompt scheme bindings."""
+    char = make_character()
+
+    class _Scheme:
+        scope = "chat"
+        user_id = USER_ID
+        id = uuid.uuid4()
+
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char)
+
+    scheme_result = MagicMock()
+    scheme_result.scalar_one_or_none = MagicMock(return_value=_Scheme())
+
+    mock_db.execute = AsyncMock(side_effect=[char_result, scheme_result])
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}",
+        json={"chat_scheme_id": str(_Scheme.id)},
+    )
+
+    assert resp.status_code == 200
+    assert str(char.chat_scheme_id) == str(_Scheme.id)

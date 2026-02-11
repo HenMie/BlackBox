@@ -1,0 +1,114 @@
+"""Tests for prompt schemes router."""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.models.prompt_scheme import PromptScheme
+from tests.conftest import USER_ID
+
+
+SCHEME_ID = uuid.UUID("00000000-0000-0000-0000-000000000061")
+
+
+def _make_scheme(**overrides) -> PromptScheme:
+    defaults = dict(
+        id=SCHEME_ID,
+        user_id=USER_ID,
+        name="Chat Scheme",
+        scope="chat",
+        template_id=None,
+        model_preset_id=None,
+        temperature=0.7,
+        top_p=1.0,
+        max_tokens=4096,
+        reasoning_effort=None,
+        enable_thinking=False,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    scheme = PromptScheme()
+    for key, value in defaults.items():
+        setattr(scheme, key, value)
+    return scheme
+
+
+@pytest.mark.asyncio
+async def test_create_prompt_scheme(client, mock_db):
+    def _refresh_side_effect(obj):
+        obj.id = SCHEME_ID
+        obj.user_id = USER_ID
+        obj.scope = "chat"
+        obj.name = "Main Chat"
+        obj.template_id = None
+        obj.model_preset_id = None
+        obj.temperature = 0.8
+        obj.top_p = 0.9
+        obj.max_tokens = 2048
+        obj.reasoning_effort = "medium"
+        obj.enable_thinking = True
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    count_result = MagicMock()
+    count_result.scalar = MagicMock(return_value=0)
+    mock_db.execute = AsyncMock(return_value=count_result)
+
+    resp = await client.post(
+        "/api/v1/prompt-schemes",
+        json={
+            "name": "Main Chat",
+            "scope": "chat",
+            "temperature": 0.8,
+            "top_p": 0.9,
+            "max_tokens": 2048,
+            "reasoning_effort": "medium",
+            "enable_thinking": True,
+        },
+    )
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["name"] == "Main Chat"
+    assert data["scope"] == "chat"
+    assert data["temperature"] == 0.8
+
+
+@pytest.mark.asyncio
+async def test_list_prompt_schemes(client, mock_db):
+    scheme = _make_scheme()
+    list_result = MagicMock()
+    list_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[scheme])))
+    count_result = MagicMock()
+    count_result.scalar = MagicMock(return_value=0)
+    mock_db.execute = AsyncMock(side_effect=[list_result, count_result])
+
+    resp = await client.get("/api/v1/prompt-schemes?scope=chat")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["name"] == "Chat Scheme"
+
+
+@pytest.mark.asyncio
+async def test_delete_prompt_scheme_in_use_returns_409(client, mock_db):
+    scheme = _make_scheme()
+    get_result = MagicMock()
+    get_result.scalar_one_or_none = MagicMock(return_value=scheme)
+
+    in_use_result = MagicMock()
+    in_use_result.scalar_one_or_none = MagicMock(return_value=uuid.uuid4())
+
+    mock_db.execute = AsyncMock(side_effect=[get_result, in_use_result])
+
+    resp = await client.delete(f"/api/v1/prompt-schemes/{SCHEME_ID}")
+
+    assert resp.status_code == 409
+    assert "bound" in resp.json()["detail"].lower()
+

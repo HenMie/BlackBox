@@ -11,6 +11,7 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
+from app.models.prompt_scheme import PromptScheme
 from app.models.user import User
 from app.schemas.character import CharacterResponse
 from app.schemas.prompt import (
@@ -76,6 +77,53 @@ async def _load_blocks(db: AsyncSession, template_id: uuid.UUID) -> list[PromptB
     return list(result.scalars().all())
 
 
+async def _count_template_bindings(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> dict[uuid.UUID, int]:
+    """按作用域统计模板绑定次数（scheme 优先，legacy 兜底）。"""
+    scheme_map_result = await db.execute(
+        select(PromptScheme.id, PromptScheme.template_id).where(
+            PromptScheme.user_id == user_id
+        )
+    )
+    scheme_to_template: dict[uuid.UUID, uuid.UUID] = {
+        sid: tid
+        for sid, tid in scheme_map_result.all()
+        if sid is not None and tid is not None
+    }
+
+    bind_result = await db.execute(
+        select(
+            AICharacter.prompt_template_id,
+            AICharacter.diary_template_id,
+            AICharacter.moment_template_id,
+            AICharacter.chat_scheme_id,
+            AICharacter.diary_scheme_id,
+            AICharacter.moment_scheme_id,
+        ).where(AICharacter.user_id == user_id)
+    )
+
+    count_map: dict[uuid.UUID, int] = {}
+    for row in bind_result.all():
+        legacy_tids = row[:3]
+        scheme_ids = row[3:]
+
+        for idx in range(3):
+            scheme_id = scheme_ids[idx]
+            if scheme_id is not None:
+                tid = scheme_to_template.get(scheme_id)
+                if tid is not None:
+                    count_map[tid] = count_map.get(tid, 0) + 1
+                continue
+
+            legacy_tid = legacy_tids[idx]
+            if legacy_tid is not None:
+                count_map[legacy_tid] = count_map.get(legacy_tid, 0) + 1
+
+    return count_map
+
+
 # ---------------------------------------------------------------------------
 # 9.1 Template CRUD
 # ---------------------------------------------------------------------------
@@ -91,6 +139,12 @@ async def create_template(
         character_id=body.character_id,
         name=body.name,
         scope=body.scope,
+        model_preset_id=body.model_preset_id,
+        temperature=body.temperature,
+        top_p=body.top_p,
+        max_tokens=body.max_tokens,
+        reasoning_effort=body.reasoning_effort,
+        enable_thinking=body.enable_thinking,
     )
     db.add(tpl)
     await db.commit()
@@ -116,19 +170,7 @@ async def list_templates(
 
     # Compute bound_character_count for each template
     if templates:
-        bind_stmt = select(
-            AICharacter.prompt_template_id,
-            AICharacter.diary_template_id,
-            AICharacter.moment_template_id,
-        ).where(AICharacter.user_id == user.id)
-        bind_result = await db.execute(bind_stmt)
-        bind_rows = bind_result.all()
-
-        count_map: dict[uuid.UUID, int] = {}
-        for row in bind_rows:
-            for tid in row:
-                if tid is not None:
-                    count_map[tid] = count_map.get(tid, 0) + 1
+        count_map = await _count_template_bindings(db, user.id)
 
         response = []
         for t in templates:
@@ -149,18 +191,8 @@ async def get_template(
     tpl = await _get_user_template(db, user.id, template_id)
     blocks = await _load_blocks(db, tpl.id)
 
-    # Count bound characters
-    bind_count_result = await db.execute(
-        select(func.count(AICharacter.id)).where(
-            AICharacter.user_id == user.id,
-            or_(
-                AICharacter.prompt_template_id == tpl.id,
-                AICharacter.diary_template_id == tpl.id,
-                AICharacter.moment_template_id == tpl.id,
-            ),
-        )
-    )
-    bound_count = bind_count_result.scalar() or 0
+    count_map = await _count_template_bindings(db, user.id)
+    bound_count = count_map.get(tpl.id, 0)
 
     resp = TemplateWithBlocksResponse(
         **{k: getattr(tpl, k) for k in TemplateResponse.model_fields if k != "bound_character_count"},
@@ -218,6 +250,12 @@ async def duplicate_template(
         character_id=None,
         name=f"{src.name} (副本)",
         scope=src.scope,
+        model_preset_id=src.model_preset_id,
+        temperature=src.temperature,
+        top_p=src.top_p,
+        max_tokens=src.max_tokens,
+        reasoning_effort=src.reasoning_effort,
+        enable_thinking=src.enable_thinking,
     )
     db.add(new_tpl)
     await db.flush()
@@ -273,7 +311,28 @@ async def get_bound_characters(
             ),
         )
     )
-    return result.scalars().all()
+    bound = list(result.scalars().all())
+
+    scheme_result = await db.execute(
+        select(AICharacter)
+        .join(
+            PromptScheme,
+            or_(
+                AICharacter.chat_scheme_id == PromptScheme.id,
+                AICharacter.diary_scheme_id == PromptScheme.id,
+                AICharacter.moment_scheme_id == PromptScheme.id,
+            ),
+        )
+        .where(
+            AICharacter.user_id == user.id,
+            PromptScheme.template_id == template_id,
+        )
+    )
+    for c in scheme_result.scalars().all():
+        if all(existing.id != c.id for existing in bound):
+            bound.append(c)
+
+    return bound
 
 
 # ---------------------------------------------------------------------------

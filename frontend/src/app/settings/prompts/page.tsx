@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
 import { isAuthenticated } from "@/lib/auth";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -70,6 +70,7 @@ function PromptsContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const selectedId = searchParams.get("id");
+  const schemeId = searchParams.get("schemeId");
   const t = useTranslations("prompts");
   const te = useTranslations("prompts.editor");
   const tc = useTranslations("common");
@@ -85,6 +86,30 @@ function PromptsContent() {
     Array<{ id: string; name: string; avatar_url: string | null }>
   >([]);
   const [showCreate, setShowCreate] = useState(false);
+
+  useEffect(() => {
+    if (selectedId || !schemeId) return;
+    let cancelled = false;
+
+    api<{ template_id: string | null }>(`/v1/prompt-schemes/${schemeId}`)
+      .then((scheme) => {
+        if (cancelled) return;
+        if (scheme.template_id) {
+          router.replace(`/settings/prompts?id=${scheme.template_id}`);
+        } else {
+          router.replace("/settings/prompts");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          router.replace("/settings/prompts");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, schemeId, router]);
 
   // Canvas ref for flush
   const canvasRef = useRef<PromptCanvasRef>(null);
@@ -172,6 +197,17 @@ function PromptsContent() {
     await handleDuplicate(selectedId);
   }
 
+  async function handleTemplateUpdate(fields: Record<string, unknown>) {
+    if (!selectedId) return;
+    try {
+      await updateTemplate(selectedId, fields as Parameters<typeof updateTemplate>[1]);
+      refreshTemplate();
+      refreshTemplates();
+    } catch {
+      // ignore
+    }
+  }
+
   return (
     <div className="flex h-full">
       {/* Sidebar */}
@@ -218,6 +254,7 @@ function PromptsContent() {
                 onNameChange={handleNameChange}
                 onScopeChange={handleScopeChange}
                 onDuplicate={handleEditorDuplicate}
+                onTemplateUpdate={handleTemplateUpdate}
               />
               <PromptCanvas
                 ref={canvasRef}

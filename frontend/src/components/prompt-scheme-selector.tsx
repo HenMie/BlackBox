@@ -20,7 +20,11 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useTemplates, createTemplate } from "@/hooks/use-prompts";
+import {
+  createPromptScheme,
+  usePromptSchemes,
+} from "@/hooks/use-prompt-schemes";
+import { createTemplate } from "@/hooks/use-prompts";
 
 interface PromptSchemeSelectorProps {
   scope: "chat" | "diary" | "moment";
@@ -38,7 +42,7 @@ export function PromptSchemeSelector({
   label,
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
-  const { templates, loading, refresh } = useTemplates(scope);
+  const { schemes, loading, refresh } = usePromptSchemes(scope);
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -55,12 +59,17 @@ export function PromptSchemeSelector({
     if (!newName.trim()) return;
     setCreating(true);
     try {
-      const tpl = await createTemplate({
+      const template = await createTemplate({
         name: newName.trim(),
         scope,
       });
+      const scheme = await createPromptScheme({
+        name: newName.trim(),
+        scope,
+        template_id: template.id,
+      });
       await refresh();
-      onChange(tpl.id);
+      onChange(scheme.id);
       setCreateOpen(false);
       setNewName("");
     } catch {
@@ -86,12 +95,12 @@ export function PromptSchemeSelector({
             <SelectItem value={NONE_VALUE}>
               {t("noScheme")}
             </SelectItem>
-            {templates.map((tpl) => (
-              <SelectItem key={tpl.id} value={tpl.id}>
-                {tpl.name}
-                {tpl.bound_character_count > 0 && (
+            {schemes.map((scheme) => (
+              <SelectItem key={scheme.id} value={scheme.id}>
+                {scheme.name}
+                {scheme.bound_character_count > 0 && (
                   <span className="ml-2 text-xs text-muted-foreground">
-                    ({tpl.bound_character_count})
+                    ({scheme.bound_character_count})
                   </span>
                 )}
               </SelectItem>

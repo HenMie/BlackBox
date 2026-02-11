@@ -4,15 +4,15 @@ import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { fetchBoundCharacters } from "@/hooks/use-prompts";
+import { fetchSchemeBoundCharacters } from "@/hooks/use-prompt-schemes";
 
 interface SchemeImpactWarningProps {
-  templateId: string;
+  schemeId: string;
   currentCharacterId: string;
 }
 
 export function SchemeImpactWarning({
-  templateId,
+  schemeId,
   currentCharacterId,
 }: SchemeImpactWarningProps) {
   const t = useTranslations("character");
@@ -22,7 +22,7 @@ export function SchemeImpactWarning({
 
   useEffect(() => {
     let cancelled = false;
-    fetchBoundCharacters(templateId).then((chars) => {
+    fetchSchemeBoundCharacters(schemeId).then((chars) => {
       if (cancelled) return;
       setOtherCharacters(
         chars.filter((c) => c.id !== currentCharacterId)
@@ -33,7 +33,7 @@ export function SchemeImpactWarning({
     return () => {
       cancelled = true;
     };
-  }, [templateId, currentCharacterId]);
+  }, [schemeId, currentCharacterId]);
 
   if (otherCharacters.length === 0) return null;
 

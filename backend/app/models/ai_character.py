@@ -41,6 +41,21 @@ class AICharacter(Base):
         ForeignKey("prompt_templates.id", ondelete="SET NULL"),
         nullable=True, index=True,
     )
+    chat_scheme_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("prompt_schemes.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
+    diary_scheme_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("prompt_schemes.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
+    moment_scheme_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("prompt_schemes.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

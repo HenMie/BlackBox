@@ -13,6 +13,9 @@ class CharacterCreate(BaseModel):
     prompt_template_id: uuid.UUID | None = None
     diary_template_id: uuid.UUID | None = None
     moment_template_id: uuid.UUID | None = None
+    chat_scheme_id: uuid.UUID | None = None
+    diary_scheme_id: uuid.UUID | None = None
+    moment_scheme_id: uuid.UUID | None = None
 
 
 class CharacterUpdate(BaseModel):
@@ -22,6 +25,9 @@ class CharacterUpdate(BaseModel):
     prompt_template_id: uuid.UUID | None = None
     diary_template_id: uuid.UUID | None = None
     moment_template_id: uuid.UUID | None = None
+    chat_scheme_id: uuid.UUID | None = None
+    diary_scheme_id: uuid.UUID | None = None
+    moment_scheme_id: uuid.UUID | None = None
 
 
 class CharacterResponse(BaseModel):
@@ -37,6 +43,9 @@ class CharacterResponse(BaseModel):
     prompt_template_id: uuid.UUID | None
     diary_template_id: uuid.UUID | None
     moment_template_id: uuid.UUID | None
+    chat_scheme_id: uuid.UUID | None
+    diary_scheme_id: uuid.UUID | None
+    moment_scheme_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
 

@@ -37,9 +37,9 @@ export default function CharacterEditPage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [memoryRecall, setMemoryRecall] = useState(true);
   const [memoryWrite, setMemoryWrite] = useState(true);
-  const [promptTemplateId, setPromptTemplateId] = useState<string | null>(null);
-  const [diaryTemplateId, setDiaryTemplateId] = useState<string | null>(null);
-  const [momentTemplateId, setMomentTemplateId] = useState<string | null>(null);
+  const [chatSchemeId, setChatSchemeId] = useState<string | null>(null);
+  const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
+  const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
   const [authed, setAuthed] = useState(false);
 
   useEffect(() => {
@@ -61,9 +61,9 @@ export default function CharacterEditPage() {
       setAvatarUrl(data.avatar_url);
       setMemoryRecall(data.memory_recall_enabled);
       setMemoryWrite(data.memory_write_enabled);
-      setPromptTemplateId(data.prompt_template_id);
-      setDiaryTemplateId(data.diary_template_id);
-      setMomentTemplateId(data.moment_template_id);
+      setChatSchemeId(data.chat_scheme_id ?? null);
+      setDiarySchemeId(data.diary_scheme_id ?? null);
+      setMomentSchemeId(data.moment_scheme_id ?? null);
     } catch {
       setCharacter(null);
     } finally {
@@ -83,9 +83,9 @@ export default function CharacterEditPage() {
       if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
       if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
       if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
-      if (promptTemplateId !== character.prompt_template_id) body.prompt_template_id = promptTemplateId;
-      if (diaryTemplateId !== character.diary_template_id) body.diary_template_id = diaryTemplateId;
-      if (momentTemplateId !== character.moment_template_id) body.moment_template_id = momentTemplateId;
+      if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
+      if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
+      if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
 
       if (Object.keys(body).length === 0) {
         setSaveMsg({ type: "success", text: t("saveSuccess") });
@@ -226,17 +226,17 @@ export default function CharacterEditPage() {
                       <div className="space-y-2">
                         <PromptSchemeSelector
                           scope="chat"
-                          value={promptTemplateId}
-                          onChange={setPromptTemplateId}
+                          value={chatSchemeId}
+                          onChange={setChatSchemeId}
                           label={t("chatScheme")}
                         />
-                        {promptTemplateId && (
+                        {chatSchemeId && (
                           <>
                             <SchemeImpactWarning
-                              templateId={promptTemplateId}
+                              schemeId={chatSchemeId}
                               currentCharacterId={characterId}
                             />
-                            <EditSchemeLink templateId={promptTemplateId} />
+                            <EditSchemeLink schemeId={chatSchemeId} />
                           </>
                         )}
                       </div>
@@ -247,17 +247,17 @@ export default function CharacterEditPage() {
                       <div className="space-y-2">
                         <PromptSchemeSelector
                           scope="diary"
-                          value={diaryTemplateId}
-                          onChange={setDiaryTemplateId}
+                          value={diarySchemeId}
+                          onChange={setDiarySchemeId}
                           label={t("diaryScheme")}
                         />
-                        {diaryTemplateId && (
+                        {diarySchemeId && (
                           <>
                             <SchemeImpactWarning
-                              templateId={diaryTemplateId}
+                              schemeId={diarySchemeId}
                               currentCharacterId={characterId}
                             />
-                            <EditSchemeLink templateId={diaryTemplateId} />
+                            <EditSchemeLink schemeId={diarySchemeId} />
                           </>
                         )}
                       </div>
@@ -268,17 +268,17 @@ export default function CharacterEditPage() {
                       <div className="space-y-2">
                         <PromptSchemeSelector
                           scope="moment"
-                          value={momentTemplateId}
-                          onChange={setMomentTemplateId}
+                          value={momentSchemeId}
+                          onChange={setMomentSchemeId}
                           label={t("momentScheme")}
                         />
-                        {momentTemplateId && (
+                        {momentSchemeId && (
                           <>
                             <SchemeImpactWarning
-                              templateId={momentTemplateId}
+                              schemeId={momentSchemeId}
                               currentCharacterId={characterId}
                             />
-                            <EditSchemeLink templateId={momentTemplateId} />
+                            <EditSchemeLink schemeId={momentSchemeId} />
                           </>
                         )}
                       </div>
@@ -316,10 +316,10 @@ export default function CharacterEditPage() {
   );
 }
 
-function EditSchemeLink({ templateId }: { templateId: string }) {
+function EditSchemeLink({ schemeId }: { schemeId: string }) {
   const t = useTranslations("character");
   return (
-    <Link href={`/settings/prompts/${templateId}`}>
+    <Link href={`/settings/prompts?schemeId=${schemeId}`}>
       <Button
         type="button"
         variant="ghost"
