@@ -37,3 +37,6 @@ backend/storage/
 
 # Misc
 *.log
+# Test artifacts
+.coverage*
+backend/test_startup.py
