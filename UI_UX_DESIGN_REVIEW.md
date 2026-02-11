@@ -18,7 +18,7 @@
 
 ### 发现的问题
 
-**[High] 硬编码 OKLCH 值散落在组件中**
+**[High] ✅ 硬编码 OKLCH 值散落在组件中**
 
 在 `app-layout.tsx` 和 `auth/layout.tsx` 中，氛围光效果的 OKLCH 值直接硬编码在 className 中（如 `bg-[oklch(0.20_0.03_45)]`），而非引用设计令牌。这导致：
 - 主题一致性无法通过令牌系统管控
@@ -26,7 +26,7 @@
 
 > **建议**: 在 `globals.css` 中为氛围光定义专用 CSS 变量（如 `--ambient-warm-1`, `--ambient-warm-2`），在明暗主题中分别赋值，组件引用变量而非裸值。
 
-**[Medium] 排版尺寸缺乏系统化约束**
+**[Medium] ✅ 排版尺寸缺乏系统化约束**
 
 当前使用了 `text-xl`、`text-lg`、`text-sm`、`text-xs`、`text-[14px]`、`text-[15px]`、`text-[11px]`、`text-[10px]` 等混合 Tailwind 标准类和任意值。尤其在聊天区域：
 - `message-item.tsx` 使用 `text-[14px]`
@@ -37,7 +37,7 @@
 
 > **建议**: 建立明确的排版阶梯（如 body-lg=15px, body=14px, caption=12px, micro=11px），通过 Tailwind 的 `@theme` 扩展或 CSS 变量统一管控。限制任意值使用不超过 3 种尺寸。
 
-**[Medium] 半透明背景值不一致**
+**[Medium] ✅ 半透明背景值不一致**
 
 Card 背景在暗色主题中定义为 `oklch(0.19 0.010 55 / 55%)`，但组件中存在多种不同透明度的临时写法：
 - `bg-background/60`（social 页头部）
@@ -48,7 +48,7 @@ Card 背景在暗色主题中定义为 `oklch(0.19 0.010 55 / 55%)`，但组件�
 
 > **建议**: 将常用的透明度层级收敛为 3-4 个语义化令牌（如 `--surface-overlay`, `--surface-panel`, `--surface-header`），避免组件间透明度漂移导致视觉层次混乱。
 
-**[Low] 阴影系统缺乏统一令牌**
+**[Low] ✅ 阴影系统缺乏统一令牌**
 
 不同位置使用了 `shadow-lg`、`shadow-xl`、`shadow-2xl`、`shadow-sm`、`shadow-md`，以及自定义暗色阴影 `dark:shadow-black/30` 和 `dark:shadow-[0_0_16px_hsl(var(--primary)/0.25)]`。缺少统一的阴影语义层级。
 
@@ -73,19 +73,19 @@ Card 背景在暗色主题中定义为 `oklch(0.19 0.010 55 / 55%)`，但组件�
 
 > **建议**: 移动端应复用同一个 `ContactList` 实例，通过 CSS 可见性或条件渲染控制显示，而非创建两个独立组件实例。
 
-**[Medium] 社交页日记视图在窄屏下的布局紧凑度不足**
+**[Medium] ✅ 社交页日记视图在窄屏下的布局紧凑度不足**
 
 日记采用 `flex-col md:flex-row` 布局，移动端时日历和日记内容垂直堆叠。日历组件固定 `md:w-72`，在 md 断点处（768px）左右分栏时，日记内容区仅剩 ~440px（扣除 padding），空间较紧张。
 
 > **建议**: 将分栏断点提升至 `lg`（1024px），或在 `md` 断点下让日历以折叠/抽屉形式呈现，将更多横向空间留给日记内容阅读。
 
-**[Medium] 设置页缺少分组导航**
+**[Medium] ✅ 设置页缺少分组导航**
 
 设置页将所有设置项以平铺 `Separator` 分隔的方式垂直排列，共 9 个区块。在内容较长时缺乏快速跳转能力。
 
 > **建议**: 增加顶部锚点导航或 sticky 分组标题，让用户可以快速定位到目标设置区块。或考虑将设置分为"通用"、"AI 模型"、"数据管理"三个顶级分组。
 
-**[Low] 底部导航栏高度使用固定 3.5rem**
+**[Low] ✅ 底部导航栏高度使用固定 3.5rem**
 
 `app-layout.tsx` 的 `pb-[calc(3.5rem+env(safe-area-inset-bottom))]` 使用了硬编码的 3.5rem。如果底部导航的实际高度因内容变化而改变，padding 将与导航不匹配。
 
@@ -111,19 +111,19 @@ Card 背景在暗色主题中定义为 `oklch(0.19 0.010 55 / 55%)`，但组件�
 
 > **建议**: 在虚拟化列表中禁用 `MessageSlideIn` 动画，或仅对新增消息（通过消息 ID 比对）应用入场动画，对已有消息直接渲染最终状态。
 
-**[Medium] 附件菜单缺少动画退出效果**
+**[Medium] ✅ 附件菜单缺少动画退出效果**
 
-附件弹出菜单使用了入场动画，但关闭时是即刻消失（React 条件渲染卸载）。缺少退出动画导致交互感受突兀。
+附件弹出菜单已替换为 shadcn/ui 的 `DropdownMenu` 组件，自带 Radix UI 的进场/退场动画。
 
 > **建议**: 使用 Framer Motion 的 `AnimatePresence` 包裹附件菜单，添加对应的 `exit` 动画。
 
-**[Medium] 页面切换缺少 AnimatePresence 协调**
+**[Medium] ✅ 页面切换缺少 AnimatePresence 协调**
 
 `PageTransition` 组件只有入场动画，没有包裹在 `AnimatePresence` 中进行新旧页面的协调过渡。当在 Messages/Social/Settings 三个 Tab 之间切换时，旧页面直接消失，新页面淡入，缺乏连贯性。
 
 > **建议**: 在 `AppLayout` 的内容区域添加 `AnimatePresence mode="wait"`，使页面切换具有出场+入场的完整过渡。
 
-**[Low] 联系人列表 FadeIn 延迟在重新渲染时会重复播放**
+**[Low] ✅ 联系人列表 FadeIn 延迟在重新渲染时会重复播放**
 
 使用 `FadeIn delay={i * 0.03}` 为每个联系人添加级联淡入。但列表因搜索过滤或对话更新而重新渲染时，所有项目都会重新播放动画，造成不必要的视觉干扰。
 
@@ -151,19 +151,19 @@ Card 背景在暗色主题中定义为 `oklch(0.19 0.010 55 / 55%)`，但组件�
 
 > **建议**: 使用 shadcn/ui 的 `Tabs` 组件（已存在于 `src/components/ui/tabs.tsx`）重构社交页子 Tab，或手动添加完整的 ARIA 属性。
 
-**[Medium] 桌面端图标导航缺少文字标签可见性**
+**[Medium] ✅ 桌面端图标导航缺少文字标签可见性**
 
 图标栏使用 `title` 属性提供文字提示，但 `title` 属性在触控设备上不可用，且桌面端需要鼠标悬停等待才能看到。
 
 > **建议**: 使用 shadcn/ui 的 `Tooltip` 组件替代 `title` 属性，提供即时的悬停提示。或在图标下方添加 10px 的微型文字标签（类似 iOS Tab Bar）。
 
-**[Medium] 设置子页面缺少面包屑或层级指示**
+**[Medium] ✅ 设置子页面缺少面包屑或层级指示**
 
 设置的子页面（prompts、memory、tokens、stickers、characters/[id]）仅有一个返回按钮，缺少当前位置的文字指示。
 
 > **建议**: 在设置子页面的顶部添加简洁的面包屑路径（如"设置 > 角色 > [角色名]"），或至少在返回按钮旁显示父页面名称。
 
-**[Low] 没有 404 / 未找到页面的处理**
+**[Low] ✅ 没有 404 / 未找到页面的处理**
 
 当前路由结构中未发现 `not-found.tsx` 页面。用户访问无效路由时的体验未知。
 
@@ -199,25 +199,25 @@ AI 回复通过 SSE 流式传输，内容逐字追加到消息气泡中。但消
 
 > **建议**: 在消息列表末尾添加一个 `aria-live="polite"` 的隐藏区域，当流式消息完成时，将完整回复文本注入该区域供屏幕阅读器播报。避免在流式传输过程中频繁更新 live region。
 
-**[High] Moment Card 图片的 alt 文本为空**
+**[High] ✅ Moment Card 图片的 alt 文本为空**
 
 `moment-card.tsx` 的 `<img alt="">` 使用了空 alt。对于社交动态中 AI 生成的图片，空 alt 意味着屏幕阅读器用户完全无法了解图片内容。
 
 > **建议**: 使用 moment 的 `content` 文本作为图片的 `alt` 描述，或提供"AI 生成的配图"等通用描述。
 
-**[High] 消息操作按钮缺少 aria-label**
+**[High] ✅ 消息操作按钮缺少 aria-label**
 
 消息的复制、编辑、重新生成、删除按钮仅使用 `title` 属性，但 `title` 不等同于 `aria-label`。部分屏幕阅读器不会读出 `title`。
 
 > **建议**: 为所有图标按钮添加 `aria-label` 属性，或在按钮内部添加 `<span className="sr-only">` 文本。
 
-**[Medium] 暗色主题下 muted-foreground 的对比度可能不足**
+**[Medium] ✅ 暗色主题下 muted-foreground 的对比度可能不足**
 
 暗色主题的 `--muted-foreground` 为 `oklch(0.55 0.010 55)`，背景为 `oklch(0.14 0.010 55)`。经过 OKLCH 亮度差估算，对比度约为 3.5:1，可能未达到 WCAG AA 要求的 4.5:1（普通文本）。
 
 > **建议**: 将暗色主题的 `--muted-foreground` 亮度从 0.55 提升至 0.60-0.62，以确保 4.5:1 以上的对比度。
 
-**[Medium] 自定义日历组件缺少键盘导航**
+**[Medium] ✅ 自定义日历组件缺少键盘导航**
 
 日历格使用裸 `<button>` 元素，虽然可以 Tab 聚焦，但缺少箭头键在日期之间移动的键盘支持（WCAG grid pattern）。42 个日期格的 Tab 导航效率极低。
 
@@ -257,7 +257,7 @@ if (!authed) return null;
 
 > **建议**: 确认 `button.tsx` 中是否包含这些自定义变体。如果缺失，消息操作按钮可能无法获得预期的样式。
 
-**[Medium] 附件菜单使用了自定义浮层而非 Popover/DropdownMenu**
+**[Medium] ✅ 附件菜单使用了自定义浮层而非 Popover/DropdownMenu**
 
 `chat-input.tsx` 手动实现了一个弹出菜单（通过绝对定位 + fixed 遮罩），而非使用已有的 `Popover` 或 `DropdownMenu` 组件。这导致：
 - 缺失 Radix UI 的焦点管理和 Escape 键关闭
@@ -266,7 +266,7 @@ if (!authed) return null;
 
 > **建议**: 使用 `DropdownMenu` 组件重构附件菜单，获得开箱即用的可访问性和交互支持。
 
-**[Low] MomentCard 中 "MoreHorizontal" 按钮无实际功能**
+**[Low] ✅ MomentCard 中 "MoreHorizontal" 按钮无实际功能**
 
 渲染了一个更多操作按钮（三个点），但没有绑定任何 `onClick` 处理函数。这是一个不可操作的 UI 元素，可能误导用户。
 
@@ -296,19 +296,19 @@ if (!authed) return null;
 
 > **建议**: 对于简单的 2-3 字段表单（登录、注册），当前模式可以接受。但对于设置页中的多字段编辑表单，建议引入 React Hook Form + Zod schema 验证，统一错误显示和 dirty 检测逻辑。
 
-**[Medium] 密码字段没有显示/隐藏切换**
+**[Medium] ✅ 密码字段没有显示/隐藏切换**
 
 登录和注册页面的密码输入框是标准的 `type="password"`，没有"显示密码"的切换按钮。在移动端输入密码时，用户无法确认输入内容，增加了错误率。
 
 > **建议**: 在密码 Input 右侧添加 Eye/EyeOff 切换图标按钮。
 
-**[Medium] 备份恢复和导入使用了 `confirm()` 原生对话框**
+**[Medium] ✅ 备份恢复和导入使用了 `confirm()` 原生对话框**
 
 使用了浏览器原生 `confirm()`，这破坏了 glassmorphism 设计语言的沉浸感，且无法被样式化。
 
 > **建议**: 使用 shadcn/ui 的 `AlertDialog` 组件替代 `confirm()`，保持视觉一致性。
 
-**[Low] 聊天评论输入框的 focus-visible ring 被移除**
+**[Low] ✅ 聊天评论输入框的 focus-visible ring 被移除**
 
 `moment-card.tsx` 的评论 Input 使用了 `focus-visible:ring-0`，移除了焦点指示器。这使键盘用户无法判断输入框是否已获得焦点。
 
@@ -338,13 +338,13 @@ if (!authed) return null;
 
 > **建议**: 创建统一的 `LoadingSection` 组件（含骨架屏变体），至少包含：卡片骨架、列表项骨架、文本块骨架三种模式。将 `Skeleton` 组件加入组件库。
 
-**[Medium] 空状态设计不够统一**
+**[Medium] ✅ 空状态设计不够统一**
 
-空状态存在多种形态，图标大小、间距和文案风格不一致。
+已创建统一的 `EmptyState` 组件（`frontend/src/components/empty-state.tsx`），接受 icon、title、description、action 参数。
 
 > **建议**: 创建一个统一的 `EmptyState` 组件，接受 icon、title、description、action（可选的 CTA 按钮）参数。
 
-**[Medium] 联系人列表缺少初始加载状态**
+**[Medium] ✅ 联系人列表缺少初始加载状态**
 
 调用了 `loadConversations()` 但没有对应的加载状态 UI。首次加载时，列表区域可能短暂显示空状态然后突然填充内容。
 
@@ -363,25 +363,25 @@ if (!authed) return null;
 
 ### 发现的问题
 
-**[High] 移动端聊天返回没有手势支持**
+**[High] ✅ 移动端聊天返回没有手势支持**
 
 当前移动端从聊天视图返回联系人列表只能通过顶部的 `ChevronLeft` 按钮。缺少从左边缘右滑返回的手势支持，这在即时通讯类应用中是用户高度期望的交互模式。
 
 > **建议**: 使用 Framer Motion 的 `drag` 特性或专门的手势库，为聊天视图添加从左边缘向右滑动返回的手势。设定触发阈值为 100px 或屏幕宽度的 30%。
 
-**[Medium] 社交页角色头像行在多角色时缺少边缘渐隐**
+**[Medium] ✅ 社交页角色头像行在多角色时缺少边缘渐隐**
 
 角色头像行使用 `overflow-x-auto scrollbar-none`，当角色数量超出屏幕宽度时可以横向滚动。但缺少边缘的渐隐遮罩，用户可能不知道右侧还有更多角色。
 
 > **建议**: 在头像行容器的右侧添加一个 `pointer-events-none` 的渐变遮罩层，视觉提示还有更多内容可滚动。
 
-**[Medium] PWA 安装体验未被引导**
+**[Medium] ✅ PWA 安装体验未被引导**
 
 项目支持 PWA（manifest.json + sw.js），但在 UI 中没有发现安装提示或引导。
 
 > **建议**: 监听 `beforeinstallprompt` 事件，在首次访问时通过一个柔和的 Banner 或 Toast 提示用户安装到主屏幕。
 
-**[Low] 移动端聊天头部信息密度略高**
+**[Low] ✅ 移动端聊天头部信息密度略高**
 
 当同时显示 Memory HUD + Memory Status Strip + Token Display 时，顶部固定区域约占 17-20% 垂直空间，压缩了消息阅读区域。
 
@@ -400,20 +400,20 @@ if (!authed) return null;
 
 ### 发现的问题
 
-**[Medium] 相对时间格式化使用了手动计算而非 Intl.RelativeTimeFormat**
+**[Medium] ✅ 相对时间格式化使用了手动计算而非 Intl.RelativeTimeFormat**
 
 `moment-card.tsx` 和 `contact-list.tsx` 中各自独立实现了相对时间计算（"刚刚"、"X分钟前"等），且两处实现不同。
 
 > **建议**: 创建统一的 `useRelativeTime(dateStr)` Hook，内部使用 `Intl.RelativeTimeFormat` 并结合 next-intl 的翻译系统。
 
-**[Medium] 部分 UI 文本可能遗漏翻译**
+**[Medium] ✅ 部分 UI 文本可能遗漏翻译**
 
 - `moment-card.tsx` 硬编码了 "AI" 字符串作为显示名
 - `message-item.tsx` 硬编码了 "U" 和 "AI" 作为头像文字
 
 > **建议**: 将角色的显示名从翻译文件或角色数据中获取，而非硬编码。
 
-**[Low] 翻译 key 的回退策略不明确**
+**[Low] ✅ 翻译 key 的回退策略不明确**
 
 当翻译 key 不存在时，next-intl 默认显示 key 本身。项目中未发现 `onError` 或 `getMessageFallback` 的自定义配置。
 
@@ -448,10 +448,10 @@ if (!authed) return null;
 | P1 | High | 社交页子 Tab 添加完整 ARIA 语义 | 社交页可访问性 | ✅ 已完成 |
 | P1 | High | 消除 ContactList 双实例渲染 | 首页性能 | ✅ 已完成 |
 | P1 | High | 引入骨架屏替换纯文本加载状态 | 全局感知性能 | ✅ 已完成 |
-| P2 | Medium | 暗色主题 muted-foreground 对比度提升 | 全局可读性 | |
-| P2 | Medium | 提取认证守卫为统一 Hook/组件 | 代码可维护性 | ✅ 已完成 (附带) |
-| P2 | Medium | 移动端添加滑动返回手势 | 聊天移动体验 | |
-| P2 | Medium | 附件菜单改用 DropdownMenu 组件 | 聊天输入可访问性 | |
+| P2 | Medium | 暗色主题 muted-foreground 对比度提升 | 全局可读性 | ✅ 已完成 |
+| P2 | Medium | 提取认证守卫为统一 Hook/组件 | 代码可维护性 | ✅ 已完成 |
+| P2 | Medium | 移动端添加滑动返回手势 | 聊天移动体验 | ✅ 已完成 |
+| P2 | Medium | 附件菜单改用 DropdownMenu 组件 | 聊天输入可访问性 | ✅ 已完成 |
 
 ---
 
@@ -472,3 +472,51 @@ if (!authed) return null;
 | `frontend/src/app/settings/page.tsx` | 分组导航、confirm()、表单验证 |
 | `frontend/src/app/auth/login/page.tsx` | 密码显示切换 |
 | `frontend/src/components/contact-list.tsx` | 加载状态、FadeIn 重复 |
+
+---
+
+## 全量改进状态追踪（截至 2026-02-12）
+
+### ✅ 全部完成（39 项）
+
+| # | 严重性 | 改进项 | 文件 |
+|---|--------|--------|------|
+| 1 | Critical | Skip-to-content 跳转链接 | app-layout.tsx |
+| 2 | Critical | 流式消息 ARIA live region | message-list.tsx |
+| 3 | High | 虚拟化列表动画冲突修复 | message-list.tsx, message-item.tsx |
+| 4 | High | 社交页子 Tab ARIA 语义 | social/page.tsx (Tabs 组件) |
+| 5 | High | ContactList 双实例消除 | page.tsx (AppLayout leftPanel) |
+| 6 | High | 骨架屏替换纯文本加载 | settings/page.tsx, contact-list.tsx |
+| 7 | High | 认证守卫统一 Hook | use-auth-guard.ts |
+| 8 | High | 硬编码 OKLCH → CSS 变量 | globals.css, app-layout.tsx |
+| 9 | High | 消息操作按钮 aria-label | message-item.tsx |
+| 10 | High | Moment Card 图片 alt | moment-card.tsx |
+| 11 | High | 移动端滑动返回手势 | page.tsx (MobileSwipeContainer) |
+| 12 | Medium | 排版尺寸令牌系统 | globals.css |
+| 13 | Medium | Surface 透明度语义令牌 | globals.css |
+| 14 | Medium | 日记断点 md→lg | social/page.tsx |
+| 15 | Medium | 设置页锚点导航 | settings/page.tsx |
+| 16 | Medium | 桌面图标 Tooltip | app-layout.tsx |
+| 17 | Medium | muted-foreground 对比度 0.55→0.61 | globals.css |
+| 18 | Medium | 附件菜单 DropdownMenu | chat-input.tsx |
+| 19 | Medium | 密码显隐切换 | login/page.tsx, register/page.tsx |
+| 20 | Medium | confirm()→AlertDialog | settings/page.tsx |
+| 21 | Medium | 头像行渐隐遮罩 | social/page.tsx |
+| 22 | Medium | 统一相对时间 Hook | use-relative-time.ts, moment-card.tsx |
+| 23 | Medium | characterName 替代硬编码 AI | moment-card.tsx, moments-feed.tsx |
+| 24 | Medium | AnimatePresence 页面过渡协调 | app-layout.tsx |
+| 25 | Medium | 日历 roving tabindex + 方向键 | diary.tsx |
+| 26 | Medium | 设置子页面面包屑 (prompts) | prompts/page.tsx |
+| 27 | Medium | EmptyState 组件实际引用 | moments-feed.tsx, contact-list.tsx |
+| 28 | Medium | "AI" 回退文本 i18n 化 | moment-card.tsx, zh-CN.json, en.json |
+| 29 | Medium | PWA 安装引导 | use-pwa-install.ts, app-layout.tsx |
+| 30 | Low | 阴影系统令牌 | globals.css |
+| 31 | Low | 底部导航高度 CSS 变量 | globals.css, app-layout.tsx |
+| 32 | Low | FadeIn 重渲染跳过 | contact-list.tsx |
+| 33 | Low | 404 页面 | not-found.tsx |
+| 34 | Low | MoreHorizontal 按钮移除 | moment-card.tsx |
+| 35 | Low | 评论 focus ring | moment-card.tsx |
+| 36 | Low | 联系人列表骨架屏 | contact-list.tsx |
+| 37 | Low | 移动端头部密度合并 | page.tsx |
+| 38 | Low | 翻译 key 回退策略 | i18n/request.ts |
+| 39 | Medium | EmptyState 统一组件 | empty-state.tsx |
