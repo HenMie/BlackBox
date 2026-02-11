@@ -237,7 +237,7 @@ test.describe("Auth Guard", () => {
     await expect(page).toHaveURL(/\/auth\/login/);
   });
 
-  test("should redirect to login when tokens are invalid", async ({ page }) => {
+  test("should clear tokens when they are invalid", async ({ page }) => {
     // Navigate to a page to get localStorage context
     await page.goto("/auth/login", { waitUntil: "domcontentloaded" });
 
@@ -247,40 +247,30 @@ test.describe("Auth Guard", () => {
       localStorage.setItem("blackbox_refresh_token", "garbage.invalid.refresh");
     });
 
-    // Visit the protected home page
+    // Visit the protected home page — the auth guard only checks token presence,
+    // so the page loads. However, any API call (e.g. loading conversations) will
+    // return 401, which triggers the api() wrapper's refresh flow. The refresh
+    // also fails (garbage refresh token), so clearTokens() is called.
     await page.goto("/");
 
-    // The auth guard checks isAuthenticated() which only checks token existence,
-    // but the first API call will fail with 401, triggering refresh which also
-    // fails, clearing tokens. The app should eventually redirect to login.
-    // However, useAuthGuard only checks localStorage presence, so the page may
-    // render initially. We verify that the page either stays on home (with garbage
-    // tokens that pass the localStorage check) or redirects.
-    // Since isAuthenticated() just checks !!getAccessToken(), garbage tokens WILL
-    // pass the guard. The redirect happens when API calls fail.
-    // We verify the tokens are set (guard passes) but API calls would fail.
-    const hasToken = await page.evaluate(() =>
-      !!localStorage.getItem("blackbox_access_token"),
-    );
+    // Wait for the API call that returns 401, triggering the token-clearing flow
+    await page.waitForResponse(
+      (resp) => resp.url().includes("/api/v1/") && resp.status() === 401,
+      { timeout: 15_000 },
+    ).catch(() => {
+      // The 401 may have already fired before we started waiting, so fall through
+    });
 
-    // If the app makes an API call on mount that triggers 401 -> refresh -> fail -> clear -> redirect,
-    // we should end up at login. If not, the garbage token at least passes the initial guard.
-    // Wait for potential redirect (the home page loads conversations which triggers 401)
-    try {
-      await page.waitForURL(/\/auth\/login/, { timeout: 10_000 });
-      // Redirected to login after API failure cleared tokens
-      await expect(page).toHaveURL(/\/auth\/login/);
-    } catch {
-      // If no redirect happened within timeout, the guard only checks presence.
-      // Verify tokens were cleared by failed API calls.
+    // Poll until tokens are cleared from localStorage (the api() wrapper calls
+    // clearTokens() asynchronously after the refresh attempt fails)
+    await expect(async () => {
       const tokensAfter = await page.evaluate(() => ({
         access: localStorage.getItem("blackbox_access_token"),
         refresh: localStorage.getItem("blackbox_refresh_token"),
       }));
-      // Tokens should have been cleared by failed refresh attempt
-      // (the api() wrapper calls clearTokens() when refresh fails)
       expect(tokensAfter.access).toBeNull();
-    }
+      expect(tokensAfter.refresh).toBeNull();
+    }).toPass({ timeout: 15_000 });
   });
 
   test("should verify refresh token API works", async ({ page, baseURL }) => {

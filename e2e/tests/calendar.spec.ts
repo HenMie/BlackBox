@@ -15,13 +15,14 @@ test.describe("Calendar API", () => {
     expect(response.ok()).toBeTruthy();
 
     const body = (await response.json()) as {
-      festivals: unknown[];
-      anniversaries: unknown[];
+      items: unknown[];
+      year: number;
+      month: number;
     };
-    expect(body).toHaveProperty("festivals");
-    expect(body).toHaveProperty("anniversaries");
-    expect(Array.isArray(body.festivals)).toBeTruthy();
-    expect(Array.isArray(body.anniversaries)).toBeTruthy();
+    expect(body).toHaveProperty("items");
+    expect(body).toHaveProperty("year");
+    expect(body).toHaveProperty("month");
+    expect(Array.isArray(body.items)).toBeTruthy();
   });
 
   test("should list festival preferences", async ({
@@ -37,8 +38,9 @@ test.describe("Calendar API", () => {
     );
     expect(response.ok()).toBeTruthy();
 
-    const preferences = await response.json();
-    expect(Array.isArray(preferences)).toBeTruthy();
+    const body = (await response.json()) as { items: unknown[] };
+    expect(body).toHaveProperty("items");
+    expect(Array.isArray(body.items)).toBeTruthy();
   });
 
   test("should update festival preference", async ({

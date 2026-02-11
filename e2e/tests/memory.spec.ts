@@ -284,6 +284,16 @@ test.describe("Memory Visibility", () => {
   }) => {
     const headers = { Authorization: `Bearer ${authToken}` };
 
+    // Ensure at least one visibility config exists by upserting first
+    const setupResp = await authenticatedPage.request.patch(
+      `/api/v1/memory/visibility/${testCharacterId}/world_anchor`,
+      {
+        headers,
+        data: { visible: true, trigger_mode: "always" },
+      },
+    );
+    expect(setupResp.ok()).toBeTruthy();
+
     const response = await authenticatedPage.request.get(
       `/api/v1/memory/visibility/${testCharacterId}`,
       { headers },
@@ -292,6 +302,7 @@ test.describe("Memory Visibility", () => {
     expect(response.ok()).toBeTruthy();
     const configs = await response.json();
     expect(Array.isArray(configs)).toBeTruthy();
+    expect((configs as Array<unknown>).length).toBeGreaterThan(0);
   });
 
   test("should update visibility config", async ({

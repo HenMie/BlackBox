@@ -23,9 +23,11 @@ export class CharacterEditPage {
     // Breadcrumb text: "Settings / Edit Character" or "设置 / 编辑角色"
     this.breadcrumb = page.getByText(/设置 \/|Settings \//i).first();
 
-    // Name input is inside a Card with a Label reading "名称" or "Name"
+    // Name input is inside a Card with a Label reading "名称" or "Name".
+    // Use div.space-y-1 to scope within the label+input wrapper and avoid
+    // matching the hidden file input from AvatarUploader.
     this.nameInput = page
-      .locator("div")
+      .locator("div.space-y-1")
       .filter({ has: page.getByText(/^(名称|Name)$/) })
       .locator("input")
       .first();

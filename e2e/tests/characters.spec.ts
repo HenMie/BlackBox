@@ -57,10 +57,7 @@ test.describe("Character Creation", () => {
   });
 
   test("should create character via API", async ({ authenticatedPage, authToken }) => {
-    const headers = {
-      Authorization: `Bearer ${authToken}`,
-      "Content-Type": "application/json",
-    };
+    const headers = { Authorization: `Bearer ${authToken}` };
 
     const uniqueName = `E2E API Char ${Date.now()}`;
 
@@ -137,10 +134,7 @@ test.describe("Character Edit Page", () => {
   });
 
   test("should toggle memory settings via API", async ({ authenticatedPage, authToken, testCharacterId }) => {
-    const headers = {
-      Authorization: `Bearer ${authToken}`,
-      "Content-Type": "application/json",
-    };
+    const headers = { Authorization: `Bearer ${authToken}` };
 
     // First, get current state
     const getResp = await authenticatedPage.request.get(`/api/v1/characters/${testCharacterId}`, {
@@ -194,10 +188,7 @@ test.describe("Character Edit Page", () => {
 
 test.describe("Character Deletion (API)", () => {
   test("should delete a character via API", async ({ authenticatedPage, authToken }) => {
-    const headers = {
-      Authorization: `Bearer ${authToken}`,
-      "Content-Type": "application/json",
-    };
+    const headers = { Authorization: `Bearer ${authToken}` };
 
     // Step 1: Create a disposable character
     const createResp = await authenticatedPage.request.post("/api/v1/characters", {

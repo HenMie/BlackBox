@@ -35,11 +35,10 @@ test.describe("Social - Character Selection", () => {
     const socialPage = new SocialPage(authenticatedPage);
     await socialPage.goto();
 
-    // The avatar row is a scrollable container with character avatar buttons
-    const avatarButtons = authenticatedPage.locator(
-      "div.overflow-x-auto button"
-    );
-    await expect(avatarButtons.first()).toBeVisible();
+    // The avatar row renders flex-col buttons with character avatars.
+    // Wait for at least one avatar button to appear (characters load async).
+    const avatarButtons = socialPage.characterAvatarButtons;
+    await expect(avatarButtons.first()).toBeVisible({ timeout: 15_000 });
     const count = await avatarButtons.count();
     expect(count).toBeGreaterThanOrEqual(1);
   });
@@ -123,20 +122,21 @@ test.describe("Social - Moments", () => {
     testCharacterId,
   }) => {
     const response = await authenticatedPage.request.get(
-      `/api/v1/moments/feed?character_id=${testCharacterId}`,
+      `/api/v1/moments/feed`,
       {
         headers: { Authorization: `Bearer ${authToken}` },
+        params: { character_id: testCharacterId },
       }
     );
     expect(response.ok()).toBeTruthy();
 
     const body = (await response.json()) as {
-      items: unknown[];
+      moments: unknown[];
       next_cursor: string | null;
     };
-    expect(body).toHaveProperty("items");
+    expect(body).toHaveProperty("moments");
     expect(body).toHaveProperty("next_cursor");
-    expect(Array.isArray(body.items)).toBeTruthy();
+    expect(Array.isArray(body.moments)).toBeTruthy();
   });
 });
 
@@ -179,8 +179,9 @@ test.describe("Social - Diary", () => {
     );
     expect(response.ok()).toBeTruthy();
 
-    const entries = await response.json();
-    expect(Array.isArray(entries)).toBeTruthy();
+    const body = (await response.json()) as { entries: unknown[]; total: number };
+    expect(body).toHaveProperty("entries");
+    expect(Array.isArray(body.entries)).toBeTruthy();
   });
 });
 

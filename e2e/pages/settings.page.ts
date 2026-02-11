@@ -10,11 +10,11 @@ export class SettingsPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.providerSection = page.locator("text=/provider|API/i").first();
-    this.modelConfigSection = page.locator("text=/model|模型/i").first();
-    this.languageSection = page.locator("text=/language|语言/i").first();
-    this.backupSection = page.locator("text=/backup|备份/i").first();
-    this.tokenUsageSection = page.locator("text=/token|用量/i").first();
+    this.providerSection = page.getByText(/provider|API/i).first();
+    this.modelConfigSection = page.getByText(/model|模型/i).first();
+    this.languageSection = page.getByText(/language|语言/i).first();
+    this.backupSection = page.getByText(/backup|备份/i).first();
+    this.tokenUsageSection = page.getByText(/token|用量/i).first();
   }
 
   async goto() {

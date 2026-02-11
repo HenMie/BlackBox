@@ -12,13 +12,13 @@ test.describe("Stickers", () => {
     test.skip(!selected, "No conversation available, skipping sticker picker test");
 
     const stickerBtn = authenticatedPage
-      .getByRole("button", { name: /sticker|贴纸|smile/i })
+      .locator("button:has(svg.lucide-smile)")
       .first();
     await expect(stickerBtn).toBeVisible();
     await stickerBtn.click();
 
     await expect(
-      authenticatedPage.getByText(/搜索贴纸|search stickers/i),
+      authenticatedPage.getByPlaceholder(/搜索贴纸|search stickers/i),
     ).toBeVisible();
   });
 
