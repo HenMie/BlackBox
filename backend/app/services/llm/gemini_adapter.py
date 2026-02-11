@@ -58,15 +58,22 @@ class GeminiAdapter(LLMAdapter):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> LLMResponse:
         contents, system_instruction = self._build_contents(messages)
+        gen_config: dict = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+            "topP": top_p,
+        }
+        if thinking:
+            gen_config["thinkingConfig"] = {"thinkingBudget": max_tokens}
         payload: dict = {
             "contents": contents,
-            "generationConfig": {
-                "temperature": temperature,
-                "maxOutputTokens": max_tokens,
-            },
+            "generationConfig": gen_config,
         }
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
@@ -92,15 +99,22 @@ class GeminiAdapter(LLMAdapter):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> AsyncIterator[str]:
         contents, system_instruction = self._build_contents(messages)
+        gen_config: dict = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+            "topP": top_p,
+        }
+        if thinking:
+            gen_config["thinkingConfig"] = {"thinkingBudget": max_tokens}
         payload: dict = {
             "contents": contents,
-            "generationConfig": {
-                "temperature": temperature,
-                "maxOutputTokens": max_tokens,
-            },
+            "generationConfig": gen_config,
         }
         if system_instruction:
             payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}

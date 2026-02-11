@@ -59,6 +59,9 @@ class OpenAIAdapter(LLMAdapter):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> LLMResponse:
         payload = {
@@ -66,8 +69,11 @@ class OpenAIAdapter(LLMAdapter):
             "messages": self._build_messages(messages),
             "temperature": temperature,
             "max_tokens": max_tokens,
+            "top_p": top_p,
             **kwargs,
         }
+        if reasoning_effort is not None:
+            payload["reasoning_effort"] = reasoning_effort
         async with httpx.AsyncClient(timeout=120) as client:
             resp = await client.post(
                 f"{self.base_url}/chat/completions",
@@ -91,6 +97,9 @@ class OpenAIAdapter(LLMAdapter):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> AsyncIterator[str]:
         payload = {
@@ -98,9 +107,12 @@ class OpenAIAdapter(LLMAdapter):
             "messages": self._build_messages(messages),
             "temperature": temperature,
             "max_tokens": max_tokens,
+            "top_p": top_p,
             "stream": True,
             **kwargs,
         }
+        if reasoning_effort is not None:
+            payload["reasoning_effort"] = reasoning_effort
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
                 "POST",

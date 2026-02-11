@@ -24,16 +24,14 @@ import { api, ApiError } from "@/lib/api";
 import {
   useCredentials,
   useModelProfiles,
-  TASK_TYPES,
   PROVIDERS,
-  type Credential,
-  type ValidateResult,
 } from "@/hooks/use-providers";
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import { useBackups, type BackupInfo } from "@/hooks/use-backup";
 import { LocaleSwitcher } from "@/components/locale-switcher";
 import { LogOut } from "lucide-react";
 import { useTheme } from "next-themes";
+import { ModelPresetSection } from "@/components/settings/model-preset-section";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -63,9 +61,9 @@ export default function SettingsPage() {
       <Separator />
       <ThemeSection />
       <Separator />
-      <ProviderCredentialsSection />
+      <ModelPresetSection />
       <Separator />
-      <ModelConfigSection />
+      <EmbeddingImageConfigSection />
       <Separator />
       <PromptTemplatesSection />
       <Separator />
@@ -217,170 +215,9 @@ function TokenUsageSection() {
   );
 }
 
-// ── Provider Credentials ────────────────────────────────────────────
+// ── Embedding & Image Generation Config ──────────────────────────
 
-function ProviderCredentialsSection() {
-  const { credentials, loading, refresh } = useCredentials();
-  const t = useTranslations("settings");
-
-  if (loading) {
-    return <p className="text-sm text-muted-foreground">{t("loadingCredentials")}</p>;
-  }
-
-  return (
-    <section className="space-y-4">
-      <div>
-        <h2 className="text-lg font-medium">{t("apiKeys")}</h2>
-        <p className="text-sm text-muted-foreground">
-          {t("apiKeysDesc")}
-        </p>
-      </div>
-
-      {credentials.length > 0 && (
-        <div className="space-y-2">
-          {credentials.map((cred) => (
-            <CredentialRow key={cred.id} credential={cred} onChanged={refresh} />
-          ))}
-        </div>
-      )}
-
-      <AddCredentialForm onAdded={refresh} />
-    </section>
-  );
-}
-
-function CredentialRow({
-  credential,
-  onChanged,
-}: {
-  credential: Credential;
-  onChanged: () => void;
-}) {
-  const [validating, setValidating] = useState(false);
-  const [validateMsg, setValidateMsg] = useState("");
-  const [deleting, setDeleting] = useState(false);
-  const t = useTranslations("settings");
-  const tc = useTranslations("common");
-
-  async function handleValidate() {
-    setValidateMsg("");
-    setValidating(true);
-    try {
-      const result = await api<ValidateResult>(
-        `/v1/providers/credentials/${credential.id}/validate`,
-        { method: "POST" }
-      );
-      setValidateMsg(result.message);
-      onChanged();
-    } catch (err) {
-      setValidateMsg(err instanceof ApiError ? err.message : tc("validationFailed"));
-    } finally {
-      setValidating(false);
-    }
-  }
-
-  async function handleDelete() {
-    if (!confirm(t("deleteKeyConfirm", { provider: credential.provider }))) return;
-    setDeleting(true);
-    try {
-      await api(`/v1/providers/credentials/${credential.id}`, { method: "DELETE" });
-      onChanged();
-    } catch {
-      // ignore
-    } finally {
-      setDeleting(false);
-    }
-  }
-
-  return (
-    <Card>
-      <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3 px-4">
-        <div className="flex items-center gap-3">
-          <span className="font-medium text-sm">{credential.provider}</span>
-          <code className="text-xs text-muted-foreground">{credential.key_hint}</code>
-          <Badge variant={credential.is_valid ? "secondary" : "destructive"} className="text-xs">
-            {credential.is_valid ? t("valid") : t("invalid")}
-          </Badge>
-        </div>
-        <div className="flex items-center gap-2">
-          {validateMsg && <span className="text-xs text-muted-foreground">{validateMsg}</span>}
-          <Button variant="outline" size="sm" onClick={handleValidate} disabled={validating}>
-            {validating ? "..." : t("test")}
-          </Button>
-          <Button variant="ghost" size="sm" className="text-destructive" onClick={handleDelete} disabled={deleting}>
-            {tc("delete")}
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function AddCredentialForm({ onAdded }: { onAdded: () => void }) {
-  const [provider, setProvider] = useState("");
-  const [apiKey, setApiKey] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const t = useTranslations("settings");
-  const tc = useTranslations("common");
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (!provider || !apiKey) return;
-    setError("");
-    setSaving(true);
-    try {
-      await api("/v1/providers/credentials", {
-        method: "POST",
-        body: JSON.stringify({ provider, api_key: apiKey }),
-      });
-      setApiKey("");
-      setProvider("");
-      onAdded();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("failedToAddKey"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row sm:items-end gap-3">
-      <div className="space-y-1">
-        <Label className="text-xs">{t("provider")}</Label>
-        <Select value={provider} onValueChange={setProvider}>
-          <SelectTrigger className="w-[140px]">
-            <SelectValue placeholder={tc("select")} />
-          </SelectTrigger>
-          <SelectContent>
-            {PROVIDERS.map((p) => (
-              <SelectItem key={p.key} value={p.key}>
-                {p.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex-1 space-y-1">
-        <Label className="text-xs">{t("apiKey")}</Label>
-        <Input
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-          placeholder={t("apiKeyPlaceholder")}
-        />
-      </div>
-      <Button type="submit" disabled={saving || !provider || !apiKey}>
-        {saving ? tc("adding") : tc("add")}
-      </Button>
-      {error && <span className="text-xs text-destructive">{error}</span>}
-    </form>
-  );
-}
-
-// ── Model Configuration ────────────────────────────────────────────
-
-function ModelConfigSection() {
+function EmbeddingImageConfigSection() {
   const { profiles, loading, refresh } = useModelProfiles();
   const { credentials } = useCredentials();
   const t = useTranslations("settings");
@@ -389,17 +226,13 @@ function ModelConfigSection() {
     return <p className="text-sm text-muted-foreground">{t("loadingModelConfig")}</p>;
   }
 
-  // Build lookup: task_type -> profile
   const profileMap = new Map(profiles.map((p) => [p.task_type, p]));
-  // Available providers = those with a credential
   const availableProviders = [...new Set(credentials.map((c) => c.provider))];
 
-  const taskTypeLabels: Record<string, string> = {
-    main_chat: t("taskTypes.main_chat"),
-    embedding: t("taskTypes.embedding"),
-    memory_analysis: t("taskTypes.memory_analysis"),
-    image_generation: t("taskTypes.image_generation"),
-  };
+  const taskTypes = [
+    { key: "embedding", label: t("taskTypes.embedding") },
+    { key: "image_generation", label: t("taskTypes.image_generation") },
+  ];
 
   return (
     <section className="space-y-4">
@@ -415,11 +248,11 @@ function ModelConfigSection() {
       )}
 
       <div className="space-y-3">
-        {TASK_TYPES.map((tt) => (
-          <TaskTypeRow
+        {taskTypes.map((tt) => (
+          <EmbeddingImageTaskRow
             key={tt.key}
             taskType={tt.key}
-            label={taskTypeLabels[tt.key] ?? tt.label}
+            label={tt.label}
             current={profileMap.get(tt.key) ?? null}
             availableProviders={availableProviders}
             onSaved={refresh}
@@ -430,7 +263,7 @@ function ModelConfigSection() {
   );
 }
 
-function TaskTypeRow({
+function EmbeddingImageTaskRow({
   taskType,
   label,
   current,

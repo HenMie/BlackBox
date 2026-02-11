@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
-from app.models.prompt import PromptBlock
+from app.models.prompt import PromptBlock, PromptTemplate
 
 
 # ---------------------------------------------------------------------------
@@ -183,3 +183,45 @@ def rendered_blocks_to_text(blocks: list[RenderedBlock]) -> str:
     """Concatenate rendered blocks into a single system prompt string."""
     parts = [b.content for b in blocks if b.role == "system"]
     return "\n\n".join(parts) if parts else ""
+
+
+async def load_template_config(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID | None,
+    scope: str = "chat",
+) -> dict:
+    """Load model parameters from the template bound to a character for a given scope.
+
+    Returns a dict with: model_preset_id, temperature, top_p, max_tokens,
+    reasoning_effort, enable_thinking. Empty dict if no template is bound.
+    """
+    fk_attr = _SCOPE_FK_MAP.get(scope)
+    if not character_id or not fk_attr:
+        return {}
+
+    char_result = await db.execute(
+        select(getattr(AICharacter, fk_attr)).where(
+            AICharacter.id == character_id,
+            AICharacter.user_id == user_id,
+        )
+    )
+    bound_template_id = char_result.scalar_one_or_none()
+    if not bound_template_id:
+        return {}
+
+    tmpl_result = await db.execute(
+        select(PromptTemplate).where(PromptTemplate.id == bound_template_id)
+    )
+    tmpl = tmpl_result.scalar_one_or_none()
+    if not tmpl:
+        return {}
+
+    return {
+        "model_preset_id": tmpl.model_preset_id,
+        "temperature": tmpl.temperature,
+        "top_p": tmpl.top_p,
+        "max_tokens": tmpl.max_tokens,
+        "reasoning_effort": tmpl.reasoning_effort,
+        "enable_thinking": tmpl.enable_thinking,
+    }

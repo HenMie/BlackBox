@@ -6,7 +6,7 @@ from collections.abc import Callable
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.provider import UserModelProfile, UserProviderCredential
+from app.models.provider import ModelPreset, UserModelProfile, UserProviderCredential
 from app.services.llm.base import LLMAdapter
 from app.services.llm.openai_adapter import OpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
@@ -101,3 +101,26 @@ class ModelPolicy:
         base_url = _normalize_base_url(provider, config.get("base_url"))
 
         return adapter_cls(api_key=api_key, model=model, base_url=base_url)
+
+    @staticmethod
+    async def resolve_from_preset(
+        db: AsyncSession,
+        preset_id: uuid.UUID,
+    ) -> LLMAdapter:
+        """Resolve an LLMAdapter from a ModelPreset record."""
+        result = await db.execute(
+            select(ModelPreset).where(ModelPreset.id == preset_id)
+        )
+        preset = result.scalar_one_or_none()
+        if not preset:
+            raise ValueError(f"ModelPreset not found: {preset_id}")
+
+        from app.services.crypto import decrypt_api_key
+        api_key = decrypt_api_key(preset.encrypted_key)
+
+        adapter_cls = _ADAPTER_MAP.get(preset.provider)
+        if not adapter_cls:
+            raise ValueError(f"Unsupported provider: {preset.provider}")
+
+        base_url = _normalize_base_url(preset.provider, preset.base_url)
+        return adapter_cls(api_key=api_key, model=preset.model_name, base_url=base_url)

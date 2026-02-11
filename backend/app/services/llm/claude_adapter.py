@@ -73,15 +73,23 @@ class ClaudeAdapter(LLMAdapter):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> LLMResponse:
         converted, system = self._build_messages(messages)
+        if thinking:
+            temperature = 1.0
         payload: dict = {
             "model": self.model,
             "messages": converted,
             "max_tokens": max_tokens,
             "temperature": temperature,
+            "top_p": top_p,
         }
+        if thinking:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": max_tokens}
         if system:
             payload["system"] = system
 
@@ -110,16 +118,24 @@ class ClaudeAdapter(LLMAdapter):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> AsyncIterator[str]:
         converted, system = self._build_messages(messages)
+        if thinking:
+            temperature = 1.0
         payload: dict = {
             "model": self.model,
             "messages": converted,
             "max_tokens": max_tokens,
             "temperature": temperature,
+            "top_p": top_p,
             "stream": True,
         }
+        if thinking:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": max_tokens}
         if system:
             payload["system"] = system
 

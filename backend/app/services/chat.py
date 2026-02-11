@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import AsyncIterator
@@ -16,6 +17,7 @@ from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
     load_bound_template_blocks,
+    load_template_config,
     rendered_blocks_to_text,
 )
 from app.services.rag.embedding import embed_text
@@ -142,6 +144,13 @@ async def stream_chat_response(
         recall_enabled = character.memory_recall_enabled if character else False
         write_enabled = character.memory_write_enabled if character else False
 
+        # Load template config for preset-based adapter resolution
+        tmpl_config = await load_template_config(
+            db, user_id, conversation.character_id, scope="chat",
+        )
+        if tmpl_config.get("model_preset_id"):
+            adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+
         # Load and assemble prompt template (9.4)
         blocks = await load_bound_template_blocks(
             db, user_id, conversation.character_id, scope="chat",
@@ -209,7 +218,14 @@ async def stream_chat_response(
 
         llm_messages = build_llm_messages(history, system_prompt=system_prompt)
 
-        async for chunk in adapter.stream(llm_messages):
+        async for chunk in adapter.stream(
+            llm_messages,
+            temperature=tmpl_config.get("temperature", 0.7),
+            max_tokens=tmpl_config.get("max_tokens", 4096),
+            top_p=tmpl_config.get("top_p", 1.0),
+            reasoning_effort=tmpl_config.get("reasoning_effort"),
+            thinking=tmpl_config.get("enable_thinking", False),
+        ):
             collected_content.append(chunk)
             event_seq += 1
             yield _sse_event("content_chunk", {
@@ -323,6 +339,35 @@ async def stream_chat_response(
             "model": adapter.model,
             "completion_tokens": est_completion,
         }, event_id=str(event_seq))
+
+        # Extract <tableEdit> blocks from AI response (inline table edit suggestion)
+        if assistant_msg.content and "<tableEdit>" in assistant_msg.content:
+            try:
+                te_match = re.search(
+                    r"<tableEdit>(.*?)</tableEdit>",
+                    assistant_msg.content,
+                    re.DOTALL,
+                )
+                if te_match:
+                    te_json_str = te_match.group(1).strip()
+                    te_data = json.loads(te_json_str)
+                    event_seq += 1
+                    yield _sse_event("table_edit_suggestion", {
+                        "message_id": str(assistant_msg.id),
+                        "instructions": te_data if isinstance(te_data, list) else te_data.get("instructions", []),
+                    }, event_id=str(event_seq))
+
+                    # Remove the <tableEdit> block from stored content
+                    cleaned = re.sub(
+                        r"\s*<tableEdit>.*?</tableEdit>\s*",
+                        "",
+                        assistant_msg.content,
+                        flags=re.DOTALL,
+                    ).strip()
+                    assistant_msg.content = cleaned
+                    await db.commit()
+            except Exception as e:
+                logger.warning("tableEdit extraction failed (non-fatal): %s", e)
 
     except Exception as e:
         assistant_msg.content = "".join(collected_content) or None

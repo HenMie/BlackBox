@@ -24,6 +24,7 @@ from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
     load_bound_template_blocks,
+    load_template_config,
     rendered_blocks_to_text,
 )
 from app.services.rag.embedding import embed_texts
@@ -116,13 +117,21 @@ async def generate_diary_content(
     user_prompt = f"日期：{target_date}\n\n记忆上下文：\n{memory_text}" if memory_text else f"日期：{target_date}\n\n（今天没有特别的记忆记录，写一篇平淡但温馨的日记）"
 
     adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
+
+    tmpl_config = await load_template_config(db, user_id, character_id, scope="diary")
+    if tmpl_config.get("model_preset_id"):
+        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+
     resp = await adapter.generate(
         [
             LLMMessage(role="system", content=system_prompt),
             LLMMessage(role="user", content=user_prompt),
         ],
-        temperature=0.8,
-        max_tokens=2048,
+        temperature=tmpl_config.get("temperature", 0.8),
+        max_tokens=tmpl_config.get("max_tokens", 2048),
+        top_p=tmpl_config.get("top_p", 1.0),
+        reasoning_effort=tmpl_config.get("reasoning_effort"),
+        thinking=tmpl_config.get("enable_thinking", False),
     )
     return resp.content
 

@@ -20,6 +20,7 @@ from app.models.user import User
 from app.models.vector import ChatMemoryVector
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
+from app.services.prompt import load_template_config
 from app.services.rag.embedding import embed_texts
 from app.services.rag.scorer import score_importance
 from app.services.rag.trigger import load_memory_context
@@ -58,13 +59,21 @@ async def generate_moment_content(
     user_prompt = f"记忆上下文：\n{memory_text}" if memory_text else "（没有特别的记忆记录，发一条日常的朋友圈）"
 
     adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
+
+    tmpl_config = await load_template_config(db, user_id, character_id, scope="moment")
+    if tmpl_config.get("model_preset_id"):
+        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+
     resp = await adapter.generate(
         [
             LLMMessage(role="system", content=_DEFAULT_MOMENT_PROMPT),
             LLMMessage(role="user", content=user_prompt),
         ],
-        temperature=0.9,
-        max_tokens=512,
+        temperature=tmpl_config.get("temperature", 0.9),
+        max_tokens=tmpl_config.get("max_tokens", 512),
+        top_p=tmpl_config.get("top_p", 1.0),
+        reasoning_effort=tmpl_config.get("reasoning_effort"),
+        thinking=tmpl_config.get("enable_thinking", False),
     )
     return resp.content
 
@@ -158,6 +167,11 @@ async def generate_ai_reply(
 ) -> str:
     """Generate AI reply to a user comment on a moment."""
     adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
+
+    tmpl_config = await load_template_config(db, user_id, character_id, scope="moment")
+    if tmpl_config.get("model_preset_id"):
+        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+
     resp = await adapter.generate(
         [
             LLMMessage(role="system", content=_DEFAULT_REPLY_PROMPT),
@@ -166,8 +180,11 @@ async def generate_ai_reply(
                 content=f"你的朋友圈内容：{moment_content}\n\n用户的评论：{user_comment}",
             ),
         ],
-        temperature=0.8,
-        max_tokens=256,
+        temperature=tmpl_config.get("temperature", 0.8),
+        max_tokens=tmpl_config.get("max_tokens", 256),
+        top_p=tmpl_config.get("top_p", 1.0),
+        reasoning_effort=tmpl_config.get("reasoning_effort"),
+        thinking=tmpl_config.get("enable_thinking", False),
     )
     return resp.content
 

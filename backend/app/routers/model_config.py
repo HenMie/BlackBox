@@ -10,7 +10,7 @@ from app.schemas.provider import ModelProfileResponse, ModelProfileUpsert
 
 router = APIRouter(prefix="/api/v1/settings/models", tags=["model-config"])
 
-VALID_TASK_TYPES = {"main_chat", "embedding", "memory_analysis", "image_generation"}
+VALID_TASK_TYPES = {"embedding", "image_generation"}
 
 
 @router.get("", response_model=list[ModelProfileResponse])

@@ -12,12 +12,24 @@ class TemplateCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     scope: str = Field("chat", pattern="^(chat|diary|moment)$")
     character_id: uuid.UUID | None = None
+    model_preset_id: uuid.UUID | None = None
+    temperature: float = Field(0.7, ge=0, le=2)
+    top_p: float = Field(1.0, ge=0, le=1)
+    max_tokens: int = Field(4096, ge=1, le=65536)
+    reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
+    enable_thinking: bool = False
 
 
 class TemplateUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=100)
     scope: str | None = Field(None, pattern="^(chat|diary|moment)$")
     character_id: uuid.UUID | None = None
+    model_preset_id: uuid.UUID | None = None
+    temperature: float | None = Field(None, ge=0, le=2)
+    top_p: float | None = Field(None, ge=0, le=1)
+    max_tokens: int | None = Field(None, ge=1, le=65536)
+    reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
+    enable_thinking: bool | None = None
 
 
 class TemplateResponse(BaseModel):
@@ -27,6 +39,12 @@ class TemplateResponse(BaseModel):
     name: str
     scope: str
     bound_character_count: int = 0
+    model_preset_id: uuid.UUID | None
+    temperature: float
+    top_p: float
+    max_tokens: int
+    reasoning_effort: str | None
+    enable_thinking: bool
     created_at: datetime
     updated_at: datetime
 

@@ -16,6 +16,7 @@ from app.schemas.provider import (
 )
 from app.services.crypto import decrypt_api_key, encrypt_api_key
 
+# DEPRECATED: Use /api/v1/model-presets instead. Kept for backward compatibility.
 router = APIRouter(prefix="/api/v1/providers/credentials", tags=["providers"])
 
 _VALIDATION_ENDPOINTS: dict[str, dict] = {

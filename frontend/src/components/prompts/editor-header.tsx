@@ -1,9 +1,11 @@
 "use client";
 
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -20,6 +22,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Copy } from "lucide-react";
 import { type TemplateWithBlocks } from "@/hooks/use-prompts";
+import { useModelPresets } from "@/hooks/use-model-presets";
 
 interface EditorHeaderProps {
   template: TemplateWithBlocks;
@@ -31,9 +34,11 @@ interface EditorHeaderProps {
   onNameChange: (name: string) => void;
   onScopeChange: (scope: string) => void;
   onDuplicate: () => void;
+  onTemplateUpdate: (fields: Record<string, unknown>) => void;
 }
 
 const SCOPES = ["chat", "diary", "moment"] as const;
+const REASONING_EFFORTS = ["low", "medium", "high"] as const;
 
 export function EditorHeader({
   template,
@@ -41,12 +46,31 @@ export function EditorHeader({
   onNameChange,
   onScopeChange,
   onDuplicate,
+  onTemplateUpdate,
 }: EditorHeaderProps) {
   const [editing, setEditing] = useState(false);
   const [nameValue, setNameValue] = useState(template.name);
   const inputRef = useRef<HTMLInputElement>(null);
+  const debounceRef = useRef<ReturnType<typeof setTimeout>>(null);
   const t = useTranslations("prompts");
   const scopeLabels = t.raw("scopes") as Record<string, string>;
+  const { presets } = useModelPresets();
+
+  const debouncedUpdate = useCallback(
+    (fields: Record<string, unknown>) => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        onTemplateUpdate(fields);
+      }, 300);
+    },
+    [onTemplateUpdate]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
 
   // Sync name when template changes
   useEffect(() => {
@@ -83,78 +107,210 @@ export function EditorHeader({
   const extraCount = Math.max(0, boundCharacters.length - 3);
 
   return (
-    <div className="flex items-center gap-3 flex-wrap">
-      {/* Name - inline edit */}
-      {editing ? (
-        <Input
-          ref={inputRef}
-          className="h-8 w-64 text-sm"
-          value={nameValue}
-          onChange={(e) => setNameValue(e.target.value)}
-          onKeyDown={handleKeyDown}
-          onBlur={handleSave}
-        />
-      ) : (
-        <h1
-          className="text-lg font-semibold cursor-pointer hover:text-primary transition-colors"
-          onClick={() => {
-            setNameValue(template.name);
-            setEditing(true);
-          }}
-        >
-          {template.name}
-        </h1>
-      )}
-
-      {/* Scope selector */}
-      <Select value={template.scope} onValueChange={onScopeChange}>
-        <SelectTrigger className="h-7 w-auto text-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {SCOPES.map((s) => (
-            <SelectItem key={s} value={s}>
-              {scopeLabels[s] ?? s}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-
-      {/* Right side */}
-      <div className="ml-auto flex items-center gap-2">
-        {/* Avatar group */}
-        {boundCharacters.length > 0 && (
-          <TooltipProvider>
-            <div className="flex items-center -space-x-1.5">
-              {visibleChars.map((char) => (
-                <Tooltip key={char.id}>
-                  <TooltipTrigger asChild>
-                    <Avatar className="h-6 w-6 border-2 border-background">
-                      <AvatarImage src={char.avatar_url ?? undefined} />
-                      <AvatarFallback className="text-[10px]">
-                        {char.name[0]?.toUpperCase()}
-                      </AvatarFallback>
-                    </Avatar>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    <p className="text-xs">{char.name}</p>
-                  </TooltipContent>
-                </Tooltip>
-              ))}
-              {extraCount > 0 && (
-                <div className="flex items-center justify-center h-6 w-6 rounded-full bg-muted border-2 border-background text-[10px] font-medium">
-                  +{extraCount}
-                </div>
-              )}
-            </div>
-          </TooltipProvider>
+    <div className="space-y-3">
+      {/* Row 1: Name + Scope + Right-side buttons (existing) */}
+      <div className="flex items-center gap-3 flex-wrap">
+        {/* Name - inline edit */}
+        {editing ? (
+          <Input
+            ref={inputRef}
+            className="h-8 w-64 text-sm"
+            value={nameValue}
+            onChange={(e) => setNameValue(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={handleSave}
+          />
+        ) : (
+          <h1
+            className="text-lg font-semibold cursor-pointer hover:text-primary transition-colors"
+            onClick={() => {
+              setNameValue(template.name);
+              setEditing(true);
+            }}
+          >
+            {template.name}
+          </h1>
         )}
 
-        {/* Duplicate button */}
-        <Button variant="outline" size="sm" onClick={onDuplicate}>
-          <Copy className="size-3.5 mr-1" />
-          {t("duplicate")}
-        </Button>
+        {/* Scope selector */}
+        <Select value={template.scope} onValueChange={onScopeChange}>
+          <SelectTrigger className="h-7 w-auto text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {SCOPES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {scopeLabels[s] ?? s}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {/* Right side */}
+        <div className="ml-auto flex items-center gap-2">
+          {/* Avatar group */}
+          {boundCharacters.length > 0 && (
+            <TooltipProvider>
+              <div className="flex items-center -space-x-1.5">
+                {visibleChars.map((char) => (
+                  <Tooltip key={char.id}>
+                    <TooltipTrigger asChild>
+                      <Avatar className="h-6 w-6 border-2 border-background">
+                        <AvatarImage src={char.avatar_url ?? undefined} />
+                        <AvatarFallback className="text-[10px]">
+                          {char.name[0]?.toUpperCase()}
+                        </AvatarFallback>
+                      </Avatar>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                      <p className="text-xs">{char.name}</p>
+                    </TooltipContent>
+                  </Tooltip>
+                ))}
+                {extraCount > 0 && (
+                  <div className="flex items-center justify-center h-6 w-6 rounded-full bg-muted border-2 border-background text-[10px] font-medium">
+                    +{extraCount}
+                  </div>
+                )}
+              </div>
+            </TooltipProvider>
+          )}
+
+          {/* Duplicate button */}
+          <Button variant="outline" size="sm" onClick={onDuplicate}>
+            <Copy className="size-3.5 mr-1" />
+            {t("duplicate")}
+          </Button>
+        </div>
+      </div>
+
+      {/* Row 2: Model configuration */}
+      <div className="flex items-center gap-4 flex-wrap text-sm">
+        {/* Model Preset */}
+        <div className="flex items-center gap-1.5">
+          <Label className="text-xs text-muted-foreground whitespace-nowrap">
+            {t("editor.modelPreset")}
+          </Label>
+          <Select
+            value={template.model_preset_id ?? "__none__"}
+            onValueChange={(v) =>
+              debouncedUpdate({
+                model_preset_id: v === "__none__" ? null : v,
+              })
+            }
+          >
+            <SelectTrigger className="h-7 w-40 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">--</SelectItem>
+              {presets.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name} ({p.model_name})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Temperature */}
+        <div className="flex items-center gap-1.5">
+          <Label className="text-xs text-muted-foreground whitespace-nowrap">
+            {t("editor.temperature")}
+          </Label>
+          <input
+            type="range"
+            min={0}
+            max={2}
+            step={0.1}
+            value={template.temperature}
+            onChange={(e) =>
+              debouncedUpdate({ temperature: parseFloat(e.target.value) })
+            }
+            className="w-20 h-1.5 accent-primary"
+          />
+          <span className="text-xs tabular-nums w-7 text-center">
+            {template.temperature.toFixed(1)}
+          </span>
+        </div>
+
+        {/* Top P */}
+        <div className="flex items-center gap-1.5">
+          <Label className="text-xs text-muted-foreground whitespace-nowrap">
+            {t("editor.topP")}
+          </Label>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={template.top_p}
+            onChange={(e) =>
+              debouncedUpdate({ top_p: parseFloat(e.target.value) })
+            }
+            className="w-20 h-1.5 accent-primary"
+          />
+          <span className="text-xs tabular-nums w-7 text-center">
+            {template.top_p.toFixed(2)}
+          </span>
+        </div>
+
+        {/* Max Tokens */}
+        <div className="flex items-center gap-1.5">
+          <Label className="text-xs text-muted-foreground whitespace-nowrap">
+            {t("editor.maxTokens")}
+          </Label>
+          <Input
+            type="number"
+            min={1}
+            className="h-7 w-24 text-xs"
+            value={template.max_tokens}
+            onChange={(e) =>
+              debouncedUpdate({ max_tokens: parseInt(e.target.value, 10) || 0 })
+            }
+          />
+        </div>
+
+        {/* Reasoning Effort */}
+        <div className="flex items-center gap-1.5">
+          <Label className="text-xs text-muted-foreground whitespace-nowrap">
+            {t("editor.reasoningEffort")}
+          </Label>
+          <Select
+            value={template.reasoning_effort ?? "__none__"}
+            onValueChange={(v) =>
+              debouncedUpdate({
+                reasoning_effort: v === "__none__" ? null : v,
+              })
+            }
+          >
+            <SelectTrigger className="h-7 w-24 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">--</SelectItem>
+              {REASONING_EFFORTS.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {r}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {/* Enable Thinking */}
+        <div className="flex items-center gap-1.5">
+          <Label className="text-xs text-muted-foreground whitespace-nowrap">
+            {t("editor.enableThinking")}
+          </Label>
+          <Switch
+            size="sm"
+            checked={template.enable_thinking}
+            onCheckedChange={(checked) =>
+              debouncedUpdate({ enable_thinking: checked })
+            }
+          />
+        </div>
       </div>
     </div>
   );

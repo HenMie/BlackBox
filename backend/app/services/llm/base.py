@@ -60,6 +60,9 @@ class LLMAdapter(abc.ABC):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> LLMResponse:
         ...
@@ -71,6 +74,9 @@ class LLMAdapter(abc.ABC):
         *,
         temperature: float = 0.7,
         max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
         **kwargs,
     ) -> AsyncIterator[str]:
         ...
