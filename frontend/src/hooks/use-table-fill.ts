@@ -26,6 +26,22 @@ export interface ApplyResult {
   results: InstructionResult[];
 }
 
+export interface TableFillGenerateOptions {
+  conversationId?: string;
+  tableNames?: string[];
+  schemeId?: string | null;
+  promptText?: string | null;
+}
+
+export interface TableFillScheme {
+  id: string;
+  user_id: string;
+  name: string;
+  prompt_text: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export function useTableFill(characterId: string | null) {
   const [generating, setGenerating] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -33,7 +49,7 @@ export function useTableFill(characterId: string | null) {
   const [applyResult, setApplyResult] = useState<ApplyResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const generate = useCallback(async (conversationId?: string, tableNames?: string[]) => {
+  const generate = useCallback(async (options: TableFillGenerateOptions = {}) => {
     if (!characterId) return;
     setGenerating(true);
     setError(null);
@@ -41,8 +57,11 @@ export function useTableFill(characterId: string | null) {
     setApplyResult(null);
     try {
       const payload: Record<string, unknown> = { character_id: characterId };
-      if (conversationId) payload.conversation_id = conversationId;
-      if (tableNames) payload.table_names = tableNames;
+      if (options.conversationId) payload.conversation_id = options.conversationId;
+      if (options.tableNames) payload.table_names = options.tableNames;
+      if (options.schemeId) payload.scheme_id = options.schemeId;
+      const trimmedPrompt = options.promptText?.trim();
+      if (trimmedPrompt) payload.prompt_text = trimmedPrompt;
       const data = await api<FillResponse>("/v1/memory/table-fill/generate", {
         method: "POST",
         body: JSON.stringify(payload),
@@ -79,4 +98,62 @@ export function useTableFill(characterId: string | null) {
   }, []);
 
   return { generating, applying, response, applyResult, error, generate, apply, reset };
+}
+
+export function useTableFillSchemes(locale?: string) {
+  const [schemes, setSchemes] = useState<TableFillScheme[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
+      const data = await api<TableFillScheme[]>(`/v1/memory/table-fill/schemes${query}`);
+      setSchemes(data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Load schemes failed");
+      setSchemes([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [locale]);
+
+  return { schemes, loading, error, refresh };
+}
+
+export async function createTableFillScheme(body: {
+  name: string;
+  prompt_text: string;
+}) {
+  return api<TableFillScheme>("/v1/memory/table-fill/schemes", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function updateTableFillScheme(
+  id: string,
+  body: Partial<{
+    name: string;
+    prompt_text: string;
+  }>
+) {
+  return api<TableFillScheme>(`/v1/memory/table-fill/schemes/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteTableFillScheme(id: string) {
+  return api(`/v1/memory/table-fill/schemes/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export async function duplicateTableFillScheme(id: string) {
+  return api<TableFillScheme>(`/v1/memory/table-fill/schemes/${id}/duplicate`, {
+    method: "POST",
+  });
 }

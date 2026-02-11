@@ -179,7 +179,19 @@
     "tableFillError": "填表失败",
     "applied": "已应用",
     "failed": "失败",
-    "table": "表"
+    "table": "表",
+    "fillScheme": "填表方案",
+    "fillSchemePlaceholder": "选择方案",
+    "fillSchemeCustom": "自定义（不保存）",
+    "schemeName": "方案名称",
+    "schemeNamePlaceholder": "例如：日常记忆填表",
+    "createScheme": "创建方案",
+    "saveScheme": "保存方案",
+    "deleteScheme": "删除方案",
+    "duplicateScheme": "复制方案",
+    "schemeDeleteConfirm": "确认删除该填表方案？",
+    "fillPrompt": "填表提示词",
+    "fillPromptPlaceholder": "请输入填表提示词"
   },
   "diary": {
     "weekdays": ["日", "一", "二", "三", "四", "五", "六"],

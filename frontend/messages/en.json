@@ -179,7 +179,19 @@
     "tableFillError": "Table fill failed",
     "applied": "Applied",
     "failed": "Failed",
-    "table": "Table"
+    "table": "Table",
+    "fillScheme": "Fill Scheme",
+    "fillSchemePlaceholder": "Select a scheme",
+    "fillSchemeCustom": "Custom (Not Saved)",
+    "schemeName": "Scheme Name",
+    "schemeNamePlaceholder": "e.g. Daily Memory Fill",
+    "createScheme": "Create Scheme",
+    "saveScheme": "Save Scheme",
+    "deleteScheme": "Delete Scheme",
+    "duplicateScheme": "Duplicate Scheme",
+    "schemeDeleteConfirm": "Delete this fill scheme?",
+    "fillPrompt": "Fill Prompt",
+    "fillPromptPlaceholder": "Enter fill prompt text"
   },
   "diary": {
     "weekdays": ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
