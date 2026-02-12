@@ -18,11 +18,11 @@ import {
 } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { setTokens } from "@/lib/auth";
+import { resolveRegisterErrorKey } from "@/lib/login-error";
 
 export default function RegisterPage() {
   const router = useRouter();
   const t = useTranslations("auth");
-  const tc = useTranslations("common");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
@@ -53,9 +53,9 @@ export default function RegisterPage() {
       router.push("/");
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message);
+        setError(t(resolveRegisterErrorKey(err)));
       } else {
-        setError(tc("error"));
+        setError(t("registerFailed"));
       }
     } finally {
       setLoading(false);

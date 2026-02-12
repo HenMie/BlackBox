@@ -50,7 +50,13 @@
     "creatingAccount": "Creating account...",
     "createAccount": "Create account",
     "hasAccount": "Already have an account?",
-    "optional": "Optional"
+    "optional": "Optional",
+    "invalidCredentials": "Account not found or password is incorrect. Please try again.",
+    "accountDisabled": "This account has been disabled. Please contact support.",
+    "loginFailed": "Login failed. Please try again later.",
+    "emailAlreadyRegistered": "This email is already registered. Please sign in directly.",
+    "invalidRegistration": "Registration info is invalid. Please check and try again.",
+    "registerFailed": "Registration failed. Please try again later."
   },
   "chat": {
     "inputPlaceholder": "Type a message...",
@@ -213,7 +219,9 @@
     "roleSystem": "System",
     "roleUser": "User",
     "roleAssistant": "Assistant",
-    "blockEmpty": "No blocks yet. Click below to add one."
+    "blockEmpty": "No blocks yet. Click below to add one.",
+    "defaultSchemeReadonly": "Default scheme, view and copy only",
+    "defaultScheme": "Default"
   },
   "diary": {
     "weekdays": [
@@ -231,6 +239,7 @@
   },
   "moments": {
     "noMoments": "No moments yet",
+    "loadFailed": "Failed to load moments. Please try again later.",
     "likes": "{count} likes",
     "viewOneComment": "View 1 comment",
     "viewAllComments": "View all {count} comments",
@@ -252,6 +261,7 @@
   },
   "calendar": {
     "title": "Anniversary Calendar",
+    "loadFailed": "Failed to load calendar. Please try again later.",
     "noCharacter": "Please select a character first",
     "yearMonth": "{month}/{year}",
     "dayItems": "Items for selected day",
@@ -318,7 +328,13 @@
     "hideKey": "Hide key",
     "createFailed": "Create failed",
     "updateFailed": "Update failed",
-    "deleteFailed": "Delete failed"
+    "deleteFailed": "Delete failed",
+    "validateSuccess": "Validation passed",
+    "validateFailed": "Validation request failed",
+    "type": "Type",
+    "typeText": "Text",
+    "typeEmbedding": "Embedding",
+    "typeImageGeneration": "Image Gen"
   },
   "settings": {
     "title": "Settings",
@@ -334,8 +350,9 @@
     "deleteKeyConfirm": "Delete {provider} API key?",
     "failedToAddKey": "Failed to add key",
     "modelAssignment": "Model Assignment",
-    "modelAssignmentDesc": "Assign a provider and model to each task type. Only providers with added API keys are shown.",
-    "addKeyFirst": "Add an API key above first.",
+    "modelAssignmentDesc": "Select a model preset for embedding and image generation tasks.",
+    "addPresetFirst": "Add a model preset above first.",
+    "selectPreset": "Model Preset",
     "loadingModelConfig": "Loading model config...",
     "model": "Model",
     "modelPlaceholder": "e.g. gpt-4o, gemini-2.0-flash",
@@ -349,6 +366,7 @@
       "title": "Token Usage (Last 30 Days)",
       "total": "Total: {tokens} tokens",
       "noData": "No usage data yet.",
+      "loadFailed": "Failed to load token usage. Please try again later.",
       "byTaskType": "By Task Type",
       "barTitle": "{date}: {tokens} tokens"
     },
@@ -511,7 +529,11 @@
     "noFound": "No stickers found",
     "noStickers": "No stickers yet",
     "packNamePlaceholder": "Pack name",
+    "packName": "Pack Name",
     "addSticker": "Add Sticker",
+    "renamePack": "Rename Pack",
+    "renamePackDialogTitle": "Rename Sticker Pack",
+    "renamePackFailed": "Failed to rename pack",
     "noStickersInPack": "No stickers in this pack yet.",
     "selectOrCreatePack": "Select a sticker pack or create a new one.",
     "addStickerDialogTitle": "Add Sticker",
@@ -534,6 +556,7 @@
   "upload": {
     "previewAlt": "Preview",
     "dropOrClick": "Drop file here or click to browse",
-    "maxSize": "Max {size}MB"
+    "maxSize": "Max {size}MB",
+    "uploadFailed": "Upload failed. Please try again later."
   }
 }

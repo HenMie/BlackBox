@@ -18,11 +18,11 @@ import {
 } from "@/components/ui/card";
 import { api, ApiError } from "@/lib/api";
 import { setTokens } from "@/lib/auth";
+import { resolveLoginErrorKey } from "@/lib/login-error";
 
 export default function LoginPage() {
   const router = useRouter();
   const t = useTranslations("auth");
-  const tc = useTranslations("common");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -48,9 +48,9 @@ export default function LoginPage() {
       router.push("/");
     } catch (err) {
       if (err instanceof ApiError) {
-        setError(err.message);
+        setError(t(resolveLoginErrorKey(err)));
       } else {
-        setError(tc("error"));
+        setError(t("loginFailed"));
       }
     } finally {
       setLoading(false);

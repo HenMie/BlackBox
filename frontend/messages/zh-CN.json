@@ -50,7 +50,13 @@
     "creatingAccount": "创建账号中...",
     "createAccount": "创建账号",
     "hasAccount": "已有账号？",
-    "optional": "可选"
+    "optional": "可选",
+    "invalidCredentials": "账号不存在或密码错误，请重试",
+    "accountDisabled": "账号已被禁用，请联系管理员",
+    "loginFailed": "登录失败，请稍后重试",
+    "emailAlreadyRegistered": "该邮箱已注册，请直接登录",
+    "invalidRegistration": "注册信息有误，请检查后重试",
+    "registerFailed": "注册失败，请稍后重试"
   },
   "chat": {
     "inputPlaceholder": "输入消息...",
@@ -213,7 +219,9 @@
     "roleSystem": "系统",
     "roleUser": "用户",
     "roleAssistant": "助手",
-    "blockEmpty": "暂无区块，点击下方添加"
+    "blockEmpty": "暂无区块，点击下方添加",
+    "defaultSchemeReadonly": "默认方案，仅可查看和复制",
+    "defaultScheme": "默认"
   },
   "diary": {
     "weekdays": [
@@ -231,6 +239,7 @@
   },
   "moments": {
     "noMoments": "暂无动态",
+    "loadFailed": "加载动态失败，请稍后重试",
     "likes": "{count} 次赞",
     "viewOneComment": "查看 1 条评论",
     "viewAllComments": "查看全部 {count} 条评论",
@@ -252,6 +261,7 @@
   },
   "calendar": {
     "title": "纪念日历",
+    "loadFailed": "加载日历失败，请稍后重试",
     "noCharacter": "请先选择角色",
     "yearMonth": "{year}年{month}月",
     "dayItems": "当天事项",
@@ -318,7 +328,13 @@
     "hideKey": "隐藏密钥",
     "createFailed": "创建失败",
     "updateFailed": "更新失败",
-    "deleteFailed": "删除失败"
+    "deleteFailed": "删除失败",
+    "validateSuccess": "验证通过",
+    "validateFailed": "验证请求失败",
+    "type": "类型",
+    "typeText": "文本",
+    "typeEmbedding": "嵌入",
+    "typeImageGeneration": "生图"
   },
   "settings": {
     "title": "设置",
@@ -334,8 +350,9 @@
     "deleteKeyConfirm": "删除 {provider} API 密钥？",
     "failedToAddKey": "添加密钥失败",
     "modelAssignment": "模型分配",
-    "modelAssignmentDesc": "为每种任务类型分配提供商和模型。仅显示已添加 API 密钥的提供商。",
-    "addKeyFirst": "请先在上方添加 API 密钥。",
+    "modelAssignmentDesc": "为嵌入和图像生成任务选择模型方案。",
+    "addPresetFirst": "请先在上方添加模型方案。",
+    "selectPreset": "模型方案",
     "loadingModelConfig": "加载模型配置中...",
     "model": "模型",
     "modelPlaceholder": "例如：gpt-4o，gemini-2.0-flash",
@@ -349,6 +366,7 @@
       "title": "Token 用量（近 30 天）",
       "total": "总计：{tokens} tokens",
       "noData": "暂无用量数据。",
+      "loadFailed": "加载 Token 用量失败，请稍后重试",
       "byTaskType": "按任务类型",
       "barTitle": "{date}：{tokens} tokens"
     },
@@ -511,7 +529,11 @@
     "noFound": "未找到贴纸",
     "noStickers": "暂无贴纸",
     "packNamePlaceholder": "分组名称",
+    "packName": "分组名称",
     "addSticker": "添加贴纸",
+    "renamePack": "重命名分组",
+    "renamePackDialogTitle": "重命名贴纸分组",
+    "renamePackFailed": "重命名分组失败",
     "noStickersInPack": "该分组还没有贴纸。",
     "selectOrCreatePack": "请选择一个贴纸分组或新建分组。",
     "addStickerDialogTitle": "添加贴纸",
@@ -534,6 +556,7 @@
   "upload": {
     "previewAlt": "预览",
     "dropOrClick": "拖拽文件到这里，或点击浏览",
-    "maxSize": "最大 {size}MB"
+    "maxSize": "最大 {size}MB",
+    "uploadFailed": "上传失败，请稍后重试"
   }
 }
