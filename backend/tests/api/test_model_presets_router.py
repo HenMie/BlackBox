@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -23,6 +23,7 @@ def _make_preset(**overrides) -> ModelPreset:
         encrypted_key="encrypted-value",
         key_hint="sk-a...7890",
         model_name="gpt-4o-mini",
+        preset_type="text",
         is_valid=True,
         created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
@@ -46,6 +47,7 @@ async def test_create_preset(client, mock_db):
         obj.base_url = "https://example.com/v1"
         obj.key_hint = "sk-a...7890"
         obj.model_name = "gpt-4o-mini"
+        obj.preset_type = "text"
         obj.is_valid = True
         obj.created_at = datetime(2026, 2, 1, tzinfo=timezone.utc)
         obj.updated_at = datetime(2026, 2, 1, tzinfo=timezone.utc)
@@ -155,8 +157,6 @@ async def test_decrypt_preset_key(client, mock_db):
     result.scalar_one_or_none = MagicMock(return_value=preset)
     mock_db.execute = AsyncMock(return_value=result)
 
-    from unittest.mock import patch
-
     with patch("app.routers.model_presets.decrypt_api_key", return_value="sk-decrypted"):
         resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/decrypt")
 
@@ -164,3 +164,23 @@ async def test_decrypt_preset_key(client, mock_db):
     data = resp.json()
     assert data["id"] == str(PRESET_ID)
     assert data["api_key"] == "sk-decrypted"
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_uses_custom_base_url(client, mock_db):
+    """POST /api/v1/model-presets/{id}/validate 应传递 preset.base_url 做校验。"""
+    preset = _make_preset(base_url="https://custom-gateway.example/v1", encrypted_key="cipher-text")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=preset)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.model_presets.decrypt_api_key", return_value="sk-decrypted"), \
+         patch("app.routers.model_presets.validate_api_key", new=AsyncMock(return_value=(True, "API key is valid"))) as mock_validate:
+        resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    mock_validate.assert_awaited_once_with(
+        preset.provider,
+        "sk-decrypted",
+        base_url="https://custom-gateway.example/v1",
+    )

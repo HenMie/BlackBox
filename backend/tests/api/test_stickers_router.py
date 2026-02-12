@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.models.media import StickerPack, Sticker
+from app.models.media import MediaAsset, StickerPack, Sticker
 from tests.conftest import USER_ID
 
 
@@ -48,6 +48,26 @@ def _make_sticker(**overrides) -> Sticker:
     return sticker
 
 
+def _make_media_asset(**overrides) -> MediaAsset:
+    defaults = dict(
+        id=MEDIA_ASSET_ID,
+        user_id=USER_ID,
+        filename="sticker.png",
+        storage_path="uploads/test/sticker.png",
+        mime_type="image/png",
+        file_size=1024,
+        checksum="abc123",
+        width=100,
+        height=100,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    asset = MediaAsset()
+    for k, v in defaults.items():
+        setattr(asset, k, v)
+    return asset
+
+
 @pytest.mark.asyncio
 async def test_create_pack(client, mock_db):
     """POST /api/v1/stickers/packs creates a sticker pack."""
@@ -82,6 +102,21 @@ async def test_list_packs(client, mock_db):
     data = resp.json()
     assert len(data) == 1
     assert data[0]["name"] == "Test Pack"
+
+
+@pytest.mark.asyncio
+async def test_update_pack_name(client, mock_db):
+    """PATCH /api/v1/stickers/packs/{id} updates pack name."""
+    pack = _make_pack(name="Old Pack")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=pack)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(f"/api/v1/stickers/packs/{PACK_ID}", json={"name": "New Pack"})
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["name"] == "New Pack"
 
 
 @pytest.mark.asyncio
@@ -137,3 +172,24 @@ async def test_search_stickers(client, mock_db):
     data = resp.json()
     assert len(data) == 1
     assert data[0]["label"] == "happy"
+
+
+@pytest.mark.asyncio
+async def test_add_sticker_rejects_large_media(client, mock_db):
+    """POST /api/v1/stickers/packs/{id}/stickers 在媒体超过5MB时返回 413。"""
+    pack = _make_pack()
+    large_asset = _make_media_asset(file_size=6 * 1024 * 1024)
+
+    result_pack = MagicMock()
+    result_pack.scalar_one_or_none = MagicMock(return_value=pack)
+    result_asset = MagicMock()
+    result_asset.scalar_one_or_none = MagicMock(return_value=large_asset)
+    mock_db.execute = AsyncMock(side_effect=[result_pack, result_asset])
+
+    resp = await client.post(f"/api/v1/stickers/packs/{PACK_ID}/stickers", json={
+        "media_asset_id": str(MEDIA_ASSET_ID),
+        "label": "big sticker",
+    })
+
+    assert resp.status_code == 413
+    assert "5MB" in resp.json()["detail"]
