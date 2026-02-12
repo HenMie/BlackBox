@@ -198,15 +198,14 @@ async def add_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from app.services.table_fill import get_table_fill_scheme as get_scheme
-    existing = await get_scheme(db, user.id, scheme_id)
-    if existing and existing.is_default:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default scheme")
-    block = await create_block(
-        db, user.id, scheme_id,
-        role=body.role, title=body.title, content=body.content,
-        enabled=body.enabled, order_no=body.order_no,
-    )
+    try:
+        block = await create_block(
+            db, user.id, scheme_id,
+            role=body.role, title=body.title, content=body.content,
+            enabled=body.enabled, order_no=body.order_no,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return block
@@ -222,21 +221,14 @@ async def edit_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from sqlalchemy import select as sa_select
-    from app.models.table_fill_scheme import TableFillSchemeBlock as BlockModel, TableFillScheme as SchemeModel
-    check_result = await db.execute(
-        sa_select(SchemeModel.is_default)
-        .join(BlockModel, BlockModel.scheme_id == SchemeModel.id)
-        .where(BlockModel.id == block_id, SchemeModel.user_id == user.id)
-    )
-    is_default = check_result.scalar_one_or_none()
-    if is_default:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default scheme")
-    block = await update_block(
-        db, user.id, block_id,
-        role=body.role, title=body.title, content=body.content,
-        enabled=body.enabled, order_no=body.order_no,
-    )
+    try:
+        block = await update_block(
+            db, user.id, block_id,
+            role=body.role, title=body.title, content=body.content,
+            enabled=body.enabled, order_no=body.order_no,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not block:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
     return block
@@ -251,17 +243,10 @@ async def remove_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from sqlalchemy import select as sa_select
-    from app.models.table_fill_scheme import TableFillSchemeBlock as BlockModel, TableFillScheme as SchemeModel
-    check_result = await db.execute(
-        sa_select(SchemeModel.is_default)
-        .join(BlockModel, BlockModel.scheme_id == SchemeModel.id)
-        .where(BlockModel.id == block_id, SchemeModel.user_id == user.id)
-    )
-    is_default = check_result.scalar_one_or_none()
-    if is_default:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default scheme")
-    deleted = await delete_block(db, user.id, block_id)
+    try:
+        deleted = await delete_block(db, user.id, block_id)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not deleted:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
 
@@ -273,11 +258,10 @@ async def reorder_scheme_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    from app.services.table_fill import get_table_fill_scheme as get_scheme
-    existing = await get_scheme(db, user.id, scheme_id)
-    if existing and existing.is_default:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default scheme")
-    success = await reorder_blocks(db, user.id, scheme_id, body.block_ids)
+    try:
+        success = await reorder_blocks(db, user.id, scheme_id, body.block_ids)
+    except ValueError as e:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return {"ok": True}

@@ -19,6 +19,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    # ── Phase 0: extensions ─────────────────────────────────────
+    op.execute("CREATE EXTENSION IF NOT EXISTS vector")
+
     # ── Phase 1: base tables (no circular deps) ──────────────────
 
     op.create_table(

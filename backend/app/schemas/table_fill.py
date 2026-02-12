@@ -62,7 +62,7 @@ class TableFillSchemeBlockUpdate(BaseModel):
 
 
 class TableFillSchemeBlockResponse(TimestampedResponse):
-    schema_id: uuid.UUID
+    scheme_id: uuid.UUID
     role: str
     title: str
     content: str

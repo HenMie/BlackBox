@@ -131,6 +131,9 @@ async def test_list_table_fill_schemes(client, mock_db):
         item.user_id = USER_ID
         item.name = "Default"
         item.prompt_text = "prompt"
+        item.is_default = True
+        item.temperature = 0.3
+        item.blocks = []
         from datetime import datetime, timezone
         item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -146,6 +149,48 @@ async def test_list_table_fill_schemes(client, mock_db):
         _, kwargs = mock_list.await_args
         assert kwargs["locale"] is None
 
+
+
+@pytest.mark.asyncio
+async def test_list_table_fill_schemes_with_blocks(client, mock_db):
+    """GET /api/v1/memory/table-fill/schemes serializes nested blocks correctly."""
+    with patch("app.routers.memory.list_table_fill_schemes", new_callable=AsyncMock) as mock_list:
+        scheme_id = uuid.uuid4()
+        block_id = uuid.uuid4()
+
+        block = MagicMock()
+        block.id = block_id
+        block.scheme_id = scheme_id
+        block.role = "system"
+        block.title = "默认填表参考"
+        block.content = "content"
+        block.enabled = True
+        block.order_no = 0
+        from datetime import datetime, timezone
+        block.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        block.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        item = MagicMock()
+        item.id = scheme_id
+        item.user_id = USER_ID
+        item.name = "默认方案"
+        item.prompt_text = ""
+        item.is_default = True
+        item.temperature = 0.3
+        item.blocks = [block]
+        item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        mock_list.return_value = [item]
+
+        resp = await client.get("/api/v1/memory/table-fill/schemes")
+
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data) == 1
+        assert len(data[0]["blocks"]) == 1
+        assert data[0]["blocks"][0]["id"] == str(block_id)
+        assert data[0]["blocks"][0]["scheme_id"] == str(scheme_id)
 
 @pytest.mark.asyncio
 async def test_list_table_fill_schemes_with_locale(client, mock_db):
@@ -170,6 +215,9 @@ async def test_duplicate_table_fill_scheme(client, mock_db):
         item.user_id = USER_ID
         item.name = "Default (副本)"
         item.prompt_text = "prompt"
+        item.is_default = False
+        item.temperature = 0.3
+        item.blocks = []
         from datetime import datetime, timezone
         item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -203,6 +251,9 @@ async def test_create_table_fill_scheme(client, mock_db):
         item.user_id = USER_ID
         item.name = "My Scheme"
         item.prompt_text = "prompt"
+        item.is_default = False
+        item.temperature = 0.3
+        item.blocks = []
         from datetime import datetime, timezone
         item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -232,6 +283,21 @@ async def test_update_table_fill_scheme_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_update_table_fill_scheme_default_forbidden(client, mock_db):
+    """PATCH /api/v1/memory/table-fill/schemes/{id} returns 403 for default scheme."""
+    with patch("app.routers.memory.update_table_fill_scheme", new_callable=AsyncMock) as mock_update:
+        mock_update.side_effect = ValueError("Cannot modify default scheme")
+
+        resp = await client.patch(
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}",
+            json={"name": "updated"},
+        )
+
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Cannot modify default scheme"
+
+
+@pytest.mark.asyncio
 async def test_delete_table_fill_scheme_not_found(client, mock_db):
     """DELETE /api/v1/memory/table-fill/schemes/{id} returns 404 when missing."""
     with patch("app.routers.memory.delete_table_fill_scheme", new_callable=AsyncMock) as mock_delete:
@@ -240,3 +306,15 @@ async def test_delete_table_fill_scheme_not_found(client, mock_db):
 
         assert resp.status_code == 404
         assert resp.json()["detail"] == "Scheme not found"
+
+
+@pytest.mark.asyncio
+async def test_delete_table_fill_scheme_default_forbidden(client, mock_db):
+    """DELETE /api/v1/memory/table-fill/schemes/{id} returns 403 for default scheme."""
+    with patch("app.routers.memory.delete_table_fill_scheme", new_callable=AsyncMock) as mock_delete:
+        mock_delete.side_effect = ValueError("Cannot delete default scheme")
+
+        resp = await client.delete(f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}")
+
+        assert resp.status_code == 403
+        assert resp.json()["detail"] == "Cannot delete default scheme"
