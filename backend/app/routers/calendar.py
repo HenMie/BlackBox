@@ -13,6 +13,7 @@ from app.models.ai_character import AICharacter
 from app.models.calendar import FestivalPreference
 from app.models.memory import MemoryEvent
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.calendar import (
     AnniversaryCreate,
     AnniversaryResponse,
@@ -28,28 +29,13 @@ router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"])
 
 
 _FESTIVAL_CATALOG: dict[str, dict[str, int | str]] = {
-    "new_year": {"title": "元旦", "month": 1, "day": 1},
-    "valentines_day": {"title": "情人节", "month": 2, "day": 14},
-    "qixi": {"title": "七夕", "month": 8, "day": 22},
-    "mid_autumn": {"title": "中秋节", "month": 9, "day": 17},
-    "national_day": {"title": "国庆节", "month": 10, "day": 1},
-    "christmas": {"title": "圣诞节", "month": 12, "day": 25},
+    "new_year": {"title": "\u5143\u65e6", "month": 1, "day": 1},
+    "valentines_day": {"title": "\u60c5\u4eba\u8282", "month": 2, "day": 14},
+    "qixi": {"title": "\u4e03\u5915", "month": 8, "day": 22},
+    "mid_autumn": {"title": "\u4e2d\u79cb\u8282", "month": 9, "day": 17},
+    "national_day": {"title": "\u56fd\u5e86\u8282", "month": 10, "day": 1},
+    "christmas": {"title": "\u5723\u8bde\u8282", "month": 12, "day": 25},
 }
-
-
-async def _ensure_user_character(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    character_id: uuid.UUID,
-) -> None:
-    result = await db.execute(
-        select(AICharacter.id).where(
-            AICharacter.id == character_id,
-            AICharacter.user_id == user_id,
-        )
-    )
-    if result.scalar_one_or_none() is None:
-        raise HTTPException(status_code=404, detail="Character not found")
 
 
 def _anniversary_date_from_event(event: MemoryEvent) -> date | None:
@@ -104,7 +90,7 @@ async def get_calendar_month(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _ensure_user_character(db, user.id, character_id)
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     pref_result = await db.execute(
         select(FestivalPreference).where(
@@ -167,7 +153,7 @@ async def list_festival_preferences(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _ensure_user_character(db, user.id, character_id)
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     result = await db.execute(
         select(FestivalPreference).where(
@@ -206,10 +192,10 @@ async def patch_festival_preference(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _ensure_user_character(db, user.id, character_id)
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     if festival_code not in _FESTIVAL_CATALOG:
-        raise HTTPException(status_code=404, detail="Festival not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Festival not found")
 
     result = await db.execute(
         select(FestivalPreference).where(
@@ -247,7 +233,7 @@ async def create_anniversary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _ensure_user_character(db, user.id, character_id)
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     event_dt = datetime(
         body.date.year,
@@ -296,11 +282,11 @@ async def _get_user_anniversary_event(
     )
     event = result.scalar_one_or_none()
     if event is None:
-        raise HTTPException(status_code=404, detail="Anniversary not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Anniversary not found")
 
     payload = event.content or {}
     if payload.get("kind") != "anniversary":
-        raise HTTPException(status_code=404, detail="Anniversary not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Anniversary not found")
     return event
 
 
@@ -315,7 +301,7 @@ async def update_anniversary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _ensure_user_character(db, user.id, character_id)
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
     event = await _get_user_anniversary_event(db, user.id, character_id, event_id)
 
     update_fields = body.model_dump(exclude_unset=True)
@@ -363,8 +349,7 @@ async def delete_anniversary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _ensure_user_character(db, user.id, character_id)
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
     event = await _get_user_anniversary_event(db, user.id, character_id, event_id)
     await db.delete(event)
     await db.commit()
-

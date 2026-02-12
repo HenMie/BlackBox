@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import TaskType
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.provider import UserModelProfile
@@ -10,13 +11,7 @@ from app.schemas.provider import ModelProfileResponse, ModelProfileUpsert
 
 router = APIRouter(prefix="/api/v1/settings/models", tags=["model-config"])
 
-VALID_TASK_TYPES = {
-    "main_chat",
-    "embedding",
-    "memory_analysis",
-    "image_generation",
-    "vision",
-}
+VALID_TASK_TYPES = set(TaskType)
 
 
 @router.get("", response_model=list[ModelProfileResponse])
@@ -39,7 +34,7 @@ async def get_model_profile(
     db: AsyncSession = Depends(get_db),
 ):
     if task_type not in VALID_TASK_TYPES:
-        raise HTTPException(status_code=400, detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}")
 
     result = await db.execute(
         select(UserModelProfile).where(
@@ -49,7 +44,7 @@ async def get_model_profile(
     )
     profile = result.scalar_one_or_none()
     if not profile:
-        raise HTTPException(status_code=404, detail=f"No model configured for {task_type}")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"No model configured for {task_type}")
     return profile
 
 
@@ -61,7 +56,7 @@ async def upsert_model_profile(
     db: AsyncSession = Depends(get_db),
 ):
     if task_type not in VALID_TASK_TYPES:
-        raise HTTPException(status_code=400, detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}")
 
     result = await db.execute(
         select(UserModelProfile).where(

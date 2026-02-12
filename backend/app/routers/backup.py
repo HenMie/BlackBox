@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.constants import JobStatus, JobType
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.token_usage import AsyncJob
@@ -19,6 +20,7 @@ from app.schemas.backup import (
     RestoreRequest,
     RestoreResponse,
 )
+from app.shortcuts import get_or_404, get_or_404_by
 from app.services.backup import (
     import_user_data,
     list_backups,
@@ -49,13 +51,13 @@ async def trigger_restore(
     # Validate backup exists
     backups = list_backups(user.id)
     if not any(b["filename"] == body.filename for b in backups):
-        raise HTTPException(status_code=404, detail="Backup not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup not found")
 
     # Create async job
     job = AsyncJob(
         user_id=user.id,
-        job_type="restore",
-        status="pending",
+        job_type=JobType.RESTORE,
+        status=JobStatus.PENDING,
         payload={"filename": body.filename},
     )
     db.add(job)
@@ -80,8 +82,8 @@ async def trigger_export(
     """Start async data export. Returns a job ID to poll for status."""
     job = AsyncJob(
         user_id=user.id,
-        job_type="export",
-        status="pending",
+        job_type=JobType.EXPORT,
+        status=JobStatus.PENDING,
     )
     db.add(job)
     await db.commit()
@@ -103,22 +105,15 @@ async def download_export(
     db: AsyncSession = Depends(get_db),
 ):
     """Download a completed export file."""
-    result = await db.execute(
-        select(AsyncJob).where(
-            AsyncJob.id == job_id,
-            AsyncJob.user_id == user.id,
-            AsyncJob.job_type == "export",
-        )
+    job = await get_or_404_by(
+        db, AsyncJob, id=job_id, user_id=user.id, job_type=JobType.EXPORT,
     )
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Export job not found")
-    if job.status != "completed":
-        raise HTTPException(status_code=400, detail=f"Export not ready, status: {job.status}")
+    if job.status != JobStatus.COMPLETED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Export not ready, status: {job.status}")
 
     file_path = Path(job.result["path"])
     if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Export file not found on disk")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export file not found on disk")
 
     return FileResponse(
         path=str(file_path),
@@ -136,7 +131,7 @@ async def trigger_import(
 ):
     """Import user data from an uploaded archive. Mode: replace."""
     if not file.filename or not file.filename.endswith((".tar.gz", ".tgz")):
-        raise HTTPException(status_code=400, detail="File must be a .tar.gz archive")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File must be a .tar.gz archive")
 
     # Stream upload to a temp file to avoid loading 500MB into RAM
     tmp_dir = Path(settings.STORAGE_PATH) / "tmp"
@@ -150,14 +145,14 @@ async def trigger_import(
             while chunk := await file.read(1024 * 1024):
                 total_size += len(chunk)
                 if total_size > max_size:
-                    raise HTTPException(status_code=400, detail="Archive too large (max 500MB)")
+                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Archive too large (max 500MB)")
                 f.write(chunk)
 
         # Create async job for tracking
         job = AsyncJob(
             user_id=user.id,
-            job_type="import",
-            status="running",
+            job_type=JobType.IMPORT,
+            status=JobStatus.RUNNING,
             payload={"mode": mode, "filename": file.filename},
         )
         db.add(job)
@@ -171,15 +166,15 @@ async def trigger_import(
         job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == job.id))
         job = job_result.scalar_one()
         if result["status"] == "ok":
-            job.status = "completed"
+            job.status = JobStatus.COMPLETED
             job.result = result
         else:
-            job.status = "failed"
+            job.status = JobStatus.FAILED
             job.error_message = result.get("error", "")[:500]
         await db.commit()
 
         if result["status"] != "ok":
-            raise HTTPException(status_code=500, detail=result.get("error", "Import failed"))
+            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=result.get("error", "Import failed"))
 
         return ImportResponse(
             job_id=job.id,
@@ -199,15 +194,7 @@ async def get_job_status(
     db: AsyncSession = Depends(get_db),
 ):
     """Check the status of a backup/export/import job."""
-    result = await db.execute(
-        select(AsyncJob).where(
-            AsyncJob.id == job_id,
-            AsyncJob.user_id == user.id,
-        )
-    )
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=404, detail="Job not found")
+    job = await get_or_404(db, AsyncJob, id=job_id, user_id=user.id)
 
     return JobStatusResponse(
         id=job.id,

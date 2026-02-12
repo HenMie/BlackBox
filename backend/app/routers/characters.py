@@ -7,60 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
-from app.models.prompt import PromptTemplate
-from app.models.prompt_scheme import PromptScheme
+from app.shortcuts import get_or_404
 from app.models.user import User
 from app.schemas.character import CharacterCreate, CharacterResponse, CharacterUpdate
 from app.schemas.memory import MemoryToggleUpdate
+from app.services.character import validate_template_bindings, validate_scheme_bindings
 
 router = APIRouter(prefix="/api/v1/characters", tags=["characters"])
-
-_TEMPLATE_SCOPE_MAP = {
-    "prompt_template_id": "chat",
-    "diary_template_id": "diary",
-    "moment_template_id": "moment",
-}
-
-_SCHEME_SCOPE_MAP = {
-    "chat_scheme_id": "chat",
-    "diary_scheme_id": "diary",
-    "moment_scheme_id": "moment",
-}
-
-
-async def _validate_template_bindings(
-    db: AsyncSession, user_id: uuid.UUID, data: dict,
-) -> None:
-    """Validate that template IDs exist, belong to user, and match expected scope."""
-    for field, expected_scope in _TEMPLATE_SCOPE_MAP.items():
-        tid = data.get(field)
-        if tid is not None:
-            result = await db.execute(
-                select(PromptTemplate).where(
-                    PromptTemplate.id == tid,
-                    PromptTemplate.user_id == user_id,
-                    PromptTemplate.scope == expected_scope,
-                )
-            )
-            if not result.scalar_one_or_none():
-                raise HTTPException(400, f"Invalid {expected_scope} prompt template")
-
-
-async def _validate_scheme_bindings(
-    db: AsyncSession, user_id: uuid.UUID, data: dict,
-) -> None:
-    for field, expected_scope in _SCHEME_SCOPE_MAP.items():
-        sid = data.get(field)
-        if sid is not None:
-            result = await db.execute(
-                select(PromptScheme).where(
-                    PromptScheme.id == sid,
-                    PromptScheme.user_id == user_id,
-                    PromptScheme.scope == expected_scope,
-                )
-            )
-            if not result.scalar_one_or_none():
-                raise HTTPException(400, f"Invalid {expected_scope} prompt scheme")
 
 
 @router.post("", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)
@@ -70,8 +23,8 @@ async def create_character(
     db: AsyncSession = Depends(get_db),
 ):
     create_data = body.model_dump()
-    await _validate_template_bindings(db, user.id, create_data)
-    await _validate_scheme_bindings(db, user.id, create_data)
+    await validate_template_bindings(db, user.id, create_data)
+    await validate_scheme_bindings(db, user.id, create_data)
 
     character = AICharacter(
         user_id=user.id,
@@ -112,7 +65,7 @@ async def get_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await _get_user_character(db, user.id, character_id)
+    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
     return character
 
 
@@ -123,11 +76,11 @@ async def update_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await _get_user_character(db, user.id, character_id)
+    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     update_data = body.model_dump(exclude_unset=True)
-    await _validate_template_bindings(db, user.id, update_data)
-    await _validate_scheme_bindings(db, user.id, update_data)
+    await validate_template_bindings(db, user.id, update_data)
+    await validate_scheme_bindings(db, user.id, update_data)
 
     for key, value in update_data.items():
         setattr(character, key, value)
@@ -143,7 +96,7 @@ async def delete_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await _get_user_character(db, user.id, character_id)
+    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
     await db.delete(character)
     await db.commit()
 
@@ -155,7 +108,7 @@ async def update_memory_toggles(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await _get_user_character(db, user.id, character_id)
+    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     if body.memory_recall_enabled is not None:
         character.memory_recall_enabled = body.memory_recall_enabled
@@ -168,19 +121,4 @@ async def update_memory_toggles(
 
     await db.commit()
     await db.refresh(character)
-    return character
-
-
-async def _get_user_character(
-    db: AsyncSession, user_id: uuid.UUID, character_id: uuid.UUID
-) -> AICharacter:
-    result = await db.execute(
-        select(AICharacter).where(
-            AICharacter.id == character_id,
-            AICharacter.user_id == user_id,
-        )
-    )
-    character = result.scalar_one_or_none()
-    if not character:
-        raise HTTPException(status_code=404, detail="Character not found")
     return character

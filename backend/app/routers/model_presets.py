@@ -1,6 +1,5 @@
 import uuid
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,22 +16,14 @@ from app.schemas.model_preset import (
     ModelPresetUpdate,
     ModelPresetValidateResponse,
 )
-from app.services.crypto import decrypt_api_key, encrypt_api_key
+from app.constants import PresetType
+from app.shortcuts import get_or_404
+from app.services.crypto import decrypt_api_key, encrypt_api_key, make_key_hint
+from app.services.provider_validation import validate_api_key
+
+VALID_PRESET_TYPES = set(PresetType)
 
 router = APIRouter(prefix="/api/v1/model-presets", tags=["model-presets"])
-
-_VALIDATION_ENDPOINTS: dict[str, dict] = {
-    "openai": {"url": "https://api.openai.com/v1/models", "header": "Authorization", "prefix": "Bearer "},
-    "claude": {"url": "https://api.anthropic.com/v1/models", "header": "x-api-key", "prefix": "", "extra_headers": {"anthropic-version": "2023-06-01"}},
-    "gemini": {"url": "https://generativelanguage.googleapis.com/v1beta/models?key={key}", "header": None, "prefix": ""},
-    "novelai": {"url": "https://api.novelai.net/user/information", "header": "Authorization", "prefix": "Bearer "},
-}
-
-
-def _make_key_hint(api_key: str) -> str:
-    if len(api_key) <= 8:
-        return "****"
-    return f"{api_key[:4]}...{api_key[-4:]}"
 
 
 @router.post("", response_model=ModelPresetResponse, status_code=status.HTTP_201_CREATED)
@@ -41,14 +32,20 @@ async def create_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if body.preset_type not in VALID_PRESET_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid preset_type. Must be one of: {sorted(VALID_PRESET_TYPES)}",
+        )
     preset = ModelPreset(
         user_id=user.id,
         name=body.name,
         provider=body.provider,
         base_url=body.base_url,
         encrypted_key=encrypt_api_key(body.api_key),
-        key_hint=_make_key_hint(body.api_key),
+        key_hint=make_key_hint(body.api_key),
         model_name=body.model_name,
+        preset_type=body.preset_type,
     )
     db.add(preset)
     await db.commit()
@@ -60,12 +57,15 @@ async def create_preset(
 async def list_presets(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
+    preset_type: str | None = None,
 ):
-    result = await db.execute(
+    stmt = (
         select(ModelPreset)
         .where(ModelPreset.user_id == user.id)
-        .order_by(ModelPreset.created_at)
     )
+    if preset_type is not None:
+        stmt = stmt.where(ModelPreset.preset_type == preset_type)
+    result = await db.execute(stmt.order_by(ModelPreset.created_at))
     return result.scalars().all()
 
 
@@ -75,15 +75,7 @@ async def get_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(ModelPreset).where(
-            ModelPreset.id == preset_id,
-            ModelPreset.user_id == user.id,
-        )
-    )
-    preset = result.scalar_one_or_none()
-    if not preset:
-        raise HTTPException(status_code=404, detail="Preset not found")
+    preset = await get_or_404(db, ModelPreset, id=preset_id, user_id=user.id)
     return preset
 
 
@@ -94,15 +86,7 @@ async def update_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(ModelPreset).where(
-            ModelPreset.id == preset_id,
-            ModelPreset.user_id == user.id,
-        )
-    )
-    preset = result.scalar_one_or_none()
-    if not preset:
-        raise HTTPException(status_code=404, detail="Preset not found")
+    preset = await get_or_404(db, ModelPreset, id=preset_id, user_id=user.id)
 
     if body.name is not None:
         preset.name = body.name
@@ -112,9 +96,16 @@ async def update_preset(
         preset.base_url = body.base_url
     if body.api_key is not None:
         preset.encrypted_key = encrypt_api_key(body.api_key)
-        preset.key_hint = _make_key_hint(body.api_key)
+        preset.key_hint = make_key_hint(body.api_key)
     if body.model_name is not None:
         preset.model_name = body.model_name
+    if body.preset_type is not None:
+        if body.preset_type not in VALID_PRESET_TYPES:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid preset_type. Must be one of: {sorted(VALID_PRESET_TYPES)}",
+            )
+        preset.preset_type = body.preset_type
 
     await db.commit()
     await db.refresh(preset)
@@ -127,15 +118,7 @@ async def delete_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(ModelPreset).where(
-            ModelPreset.id == preset_id,
-            ModelPreset.user_id == user.id,
-        )
-    )
-    preset = result.scalar_one_or_none()
-    if not preset:
-        raise HTTPException(status_code=404, detail="Preset not found")
+    preset = await get_or_404(db, ModelPreset, id=preset_id, user_id=user.id)
 
     # Check if any PromptTemplate references this preset
     ref_result = await db.execute(
@@ -145,7 +128,7 @@ async def delete_preset(
     )
     if ref_result.scalar_one_or_none():
         raise HTTPException(
-            status_code=409,
+            status_code=status.HTTP_409_CONFLICT,
             detail="Preset is referenced by one or more prompt templates",
         )
 
@@ -159,15 +142,7 @@ async def decrypt_preset_key(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(ModelPreset).where(
-            ModelPreset.id == preset_id,
-            ModelPreset.user_id == user.id,
-        )
-    )
-    preset = result.scalar_one_or_none()
-    if not preset:
-        raise HTTPException(status_code=404, detail="Preset not found")
+    preset = await get_or_404(db, ModelPreset, id=preset_id, user_id=user.id)
 
     api_key = decrypt_api_key(preset.encrypted_key)
     return ModelPresetDecryptResponse(id=preset.id, api_key=api_key)
@@ -179,48 +154,18 @@ async def validate_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(ModelPreset).where(
-            ModelPreset.id == preset_id,
-            ModelPreset.user_id == user.id,
-        )
-    )
-    preset = result.scalar_one_or_none()
-    if not preset:
-        raise HTTPException(status_code=404, detail="Preset not found")
+    preset = await get_or_404(db, ModelPreset, id=preset_id, user_id=user.id)
 
     api_key = decrypt_api_key(preset.encrypted_key)
-    config = _VALIDATION_ENDPOINTS.get(preset.provider)
+    is_valid, message = await validate_api_key(
+        preset.provider,
+        api_key,
+        base_url=preset.base_url,
+    )
 
-    if not config:
-        return ModelPresetValidateResponse(
-            id=preset.id, is_valid=True, message="Validation not supported for this provider",
-        )
+    preset.is_valid = is_valid
+    await db.commit()
 
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            url = config["url"].format(key=api_key)
-            headers = {}
-            if config.get("header"):
-                headers[config["header"]] = f"{config['prefix']}{api_key}"
-            if extra := config.get("extra_headers"):
-                headers.update(extra)
-            method = config.get("method", "GET")
-            resp = await client.request(method, url, headers=headers)
-
-        if resp.status_code < 400:
-            preset.is_valid = True
-            await db.commit()
-            return ModelPresetValidateResponse(
-                id=preset.id, is_valid=True, message="API key is valid",
-            )
-        else:
-            preset.is_valid = False
-            await db.commit()
-            return ModelPresetValidateResponse(
-                id=preset.id, is_valid=False, message=f"Validation failed: HTTP {resp.status_code}",
-            )
-    except httpx.HTTPError as e:
-        return ModelPresetValidateResponse(
-            id=preset.id, is_valid=False, message=f"Connection error: {e}",
-        )
+    return ModelPresetValidateResponse(
+        id=preset.id, is_valid=is_valid, message=message,
+    )

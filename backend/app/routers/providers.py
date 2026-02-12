@@ -1,6 +1,5 @@
 import uuid
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,23 +13,12 @@ from app.schemas.provider import (
     CredentialResponse,
     CredentialValidateResponse,
 )
-from app.services.crypto import decrypt_api_key, encrypt_api_key
+from app.shortcuts import get_or_404
+from app.services.crypto import decrypt_api_key, encrypt_api_key, make_key_hint
+from app.services.provider_validation import validate_api_key
 
 # DEPRECATED: Use /api/v1/model-presets instead. Kept for backward compatibility.
 router = APIRouter(prefix="/api/v1/providers/credentials", tags=["providers"])
-
-_VALIDATION_ENDPOINTS: dict[str, dict] = {
-    "openai": {"url": "https://api.openai.com/v1/models", "header": "Authorization", "prefix": "Bearer "},
-    "claude": {"url": "https://api.anthropic.com/v1/models", "header": "x-api-key", "prefix": "", "extra_headers": {"anthropic-version": "2023-06-01"}},
-    "gemini": {"url": "https://generativelanguage.googleapis.com/v1beta/models?key={key}", "header": None, "prefix": ""},
-    "novelai": {"url": "https://api.novelai.net/user/information", "header": "Authorization", "prefix": "Bearer "},
-}
-
-
-def _make_key_hint(api_key: str) -> str:
-    if len(api_key) <= 8:
-        return "****"
-    return f"{api_key[:4]}...{api_key[-4:]}"
 
 
 @router.post("", response_model=CredentialResponse, status_code=status.HTTP_201_CREATED)
@@ -50,7 +38,7 @@ async def add_credential(
     if existing:
         # Update existing
         existing.encrypted_key = encrypt_api_key(body.api_key)
-        existing.key_hint = _make_key_hint(body.api_key)
+        existing.key_hint = make_key_hint(body.api_key)
         existing.is_valid = True
         await db.commit()
         await db.refresh(existing)
@@ -60,7 +48,7 @@ async def add_credential(
         user_id=user.id,
         provider=body.provider,
         encrypted_key=encrypt_api_key(body.api_key),
-        key_hint=_make_key_hint(body.api_key),
+        key_hint=make_key_hint(body.api_key),
         is_valid=True,
     )
     db.add(credential)
@@ -88,15 +76,7 @@ async def delete_credential(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(UserProviderCredential).where(
-            UserProviderCredential.id == credential_id,
-            UserProviderCredential.user_id == user.id,
-        )
-    )
-    credential = result.scalar_one_or_none()
-    if not credential:
-        raise HTTPException(status_code=404, detail="Credential not found")
+    credential = await get_or_404(db, UserProviderCredential, id=credential_id, user_id=user.id)
     await db.delete(credential)
     await db.commit()
 
@@ -107,49 +87,14 @@ async def validate_credential(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(
-        select(UserProviderCredential).where(
-            UserProviderCredential.id == credential_id,
-            UserProviderCredential.user_id == user.id,
-        )
-    )
-    credential = result.scalar_one_or_none()
-    if not credential:
-        raise HTTPException(status_code=404, detail="Credential not found")
+    credential = await get_or_404(db, UserProviderCredential, id=credential_id, user_id=user.id)
 
     api_key = decrypt_api_key(credential.encrypted_key)
-    provider = credential.provider
-    config = _VALIDATION_ENDPOINTS.get(provider)
+    is_valid, message = await validate_api_key(credential.provider, api_key)
 
-    if not config:
-        return CredentialValidateResponse(
-            provider=provider, is_valid=True, message="Validation not supported for this provider"
-        )
+    credential.is_valid = is_valid
+    await db.commit()
 
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            url = config["url"].format(key=api_key)
-            headers = {}
-            if config.get("header"):
-                headers[config["header"]] = f"{config['prefix']}{api_key}"
-            if extra := config.get("extra_headers"):
-                headers.update(extra)
-            method = config.get("method", "GET")
-            resp = await client.request(method, url, headers=headers)
-
-        if resp.status_code < 400:
-            credential.is_valid = True
-            await db.commit()
-            return CredentialValidateResponse(
-                provider=provider, is_valid=True, message="API key is valid"
-            )
-        else:
-            credential.is_valid = False
-            await db.commit()
-            return CredentialValidateResponse(
-                provider=provider, is_valid=False, message=f"Validation failed: HTTP {resp.status_code}"
-            )
-    except httpx.HTTPError as e:
-        return CredentialValidateResponse(
-            provider=provider, is_valid=False, message=f"Connection error: {e}"
-        )
+    return CredentialValidateResponse(
+        provider=credential.provider, is_valid=is_valid, message=message,
+    )

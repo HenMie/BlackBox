@@ -13,6 +13,7 @@ from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.character import CharacterResponse
 from app.schemas.prompt import (
     BlockCreate,
@@ -39,21 +40,6 @@ router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 # Helpers
 # ---------------------------------------------------------------------------
 
-async def _get_user_template(
-    db: AsyncSession, user_id: uuid.UUID, template_id: uuid.UUID,
-) -> PromptTemplate:
-    result = await db.execute(
-        select(PromptTemplate).where(
-            PromptTemplate.id == template_id,
-            PromptTemplate.user_id == user_id,
-        )
-    )
-    tpl = result.scalar_one_or_none()
-    if not tpl:
-        raise HTTPException(status_code=404, detail="Template not found")
-    return tpl
-
-
 async def _get_block(
     db: AsyncSession, user_id: uuid.UUID, block_id: uuid.UUID,
 ) -> PromptBlock:
@@ -64,7 +50,7 @@ async def _get_block(
     )
     block = result.scalar_one_or_none()
     if not block:
-        raise HTTPException(status_code=404, detail="Block not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
     return block
 
 
@@ -188,7 +174,7 @@ async def get_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await _get_user_template(db, user.id, template_id)
+    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     blocks = await _load_blocks(db, tpl.id)
 
     count_map = await _count_template_bindings(db, user.id)
@@ -209,7 +195,7 @@ async def update_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await _get_user_template(db, user.id, template_id)
+    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     update_data = body.model_dump(exclude_unset=True)
 
     for key, value in update_data.items():
@@ -226,7 +212,7 @@ async def delete_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await _get_user_template(db, user.id, template_id)
+    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     await db.delete(tpl)
     await db.commit()
 
@@ -242,7 +228,7 @@ async def duplicate_template(
     db: AsyncSession = Depends(get_db),
 ):
     """Deep-copy a template and all its blocks."""
-    src = await _get_user_template(db, user.id, template_id)
+    src = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     src_blocks = await _load_blocks(db, src.id)
 
     new_tpl = PromptTemplate(
@@ -300,7 +286,7 @@ async def get_bound_characters(
     db: AsyncSession = Depends(get_db),
 ):
     """Return all characters that have this template bound (any scope FK)."""
-    await _get_user_template(db, user.id, template_id)
+    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     result = await db.execute(
         select(AICharacter).where(
             AICharacter.user_id == user.id,
@@ -350,7 +336,7 @@ async def create_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_user_template(db, user.id, template_id)
+    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     block = PromptBlock(
         template_id=template_id,
         role=body.role,
@@ -372,7 +358,7 @@ async def list_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_user_template(db, user.id, template_id)
+    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     return await _load_blocks(db, template_id)
 
 
@@ -409,14 +395,14 @@ async def reorder_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_user_template(db, user.id, template_id)
+    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
     blocks = await _load_blocks(db, template_id)
     block_map = {b.id: b for b in blocks}
 
     for order, bid in enumerate(body.block_ids):
         if bid not in block_map:
             raise HTTPException(
-                status_code=400,
+                status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Block {bid} does not belong to this template",
             )
         block_map[bid].order_no = order
@@ -435,7 +421,7 @@ async def render_preview(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await _get_user_template(db, user.id, body.template_id)
+    tpl = await get_or_404(db, PromptTemplate, id=body.template_id, user_id=user.id)
     blocks = await _load_blocks(db, tpl.id)
 
     # Build variable context from user-provided variables

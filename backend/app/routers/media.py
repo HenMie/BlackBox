@@ -12,6 +12,7 @@ from app.deps import get_current_user
 from app.models.media import MediaAsset
 from app.models.user import User
 from app.schemas.media import MediaAssetResponse
+from app.shortcuts import get_or_404
 from app.services.media import (
     build_storage_path,
     compute_checksum,
@@ -33,20 +34,20 @@ async def upload_file(
     db: AsyncSession = Depends(get_db),
 ):
     if not file.filename:
-        raise HTTPException(status_code=400, detail="Filename is required")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Filename is required")
 
     try:
         data = await read_upload(file)
     except ValueError as e:
-        raise HTTPException(status_code=413, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(e))
 
     if not data:
-        raise HTTPException(status_code=400, detail="Empty file")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty file")
 
     try:
         mime_type = validate_mime_type(data, file.filename)
     except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
 
     checksum = compute_checksum(data)
     width, height = get_image_dimensions(data, mime_type)
@@ -94,11 +95,11 @@ async def serve_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    asset = await _get_user_asset(db, user.id, media_id)
+    asset = await get_or_404(db, MediaAsset, id=media_id, user_id=user.id)
     file_path = Path(settings.STORAGE_PATH) / asset.storage_path
 
     if not file_path.exists():
-        raise HTTPException(status_code=404, detail="File not found on disk")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
     return FileResponse(
         path=str(file_path),
@@ -113,22 +114,7 @@ async def delete_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    asset = await _get_user_asset(db, user.id, media_id)
+    asset = await get_or_404(db, MediaAsset, id=media_id, user_id=user.id)
     await delete_file(asset.storage_path)
     await db.delete(asset)
     await db.commit()
-
-
-async def _get_user_asset(
-    db: AsyncSession, user_id: uuid.UUID, media_id: uuid.UUID
-) -> MediaAsset:
-    result = await db.execute(
-        select(MediaAsset).where(
-            MediaAsset.id == media_id,
-            MediaAsset.user_id == user_id,
-        )
-    )
-    asset = result.scalar_one_or_none()
-    if not asset:
-        raise HTTPException(status_code=404, detail="Media asset not found")
-    return asset

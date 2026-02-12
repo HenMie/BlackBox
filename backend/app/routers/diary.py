@@ -51,7 +51,7 @@ async def list_diary_entries(
 ):
     """List diary entries for a character within a date range."""
     if from_date > to_date:
-        raise HTTPException(status_code=400, detail="'from' must be <= 'to'")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="'from' must be <= 'to'")
 
     result = await db.execute(
         select(AIDiaryEntry).where(

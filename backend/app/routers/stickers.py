@@ -8,6 +8,7 @@ from app.db import get_db
 from app.deps import get_current_user
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.sticker import (
     StickerCreate,
     StickerMatchResult,
@@ -21,6 +22,8 @@ from app.schemas.sticker import (
 from app.services.sticker import match_sticker_by_keyword
 
 router = APIRouter(prefix="/api/v1/stickers", tags=["stickers"])
+STICKER_MAX_SIZE_MB = 5
+STICKER_MAX_SIZE_BYTES = STICKER_MAX_SIZE_MB * 1024 * 1024
 
 
 # ── Sticker Packs ──────────────────────────────────────────────────
@@ -57,7 +60,7 @@ async def get_pack(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pack = await _get_user_pack(db, user.id, pack_id)
+    pack = await get_or_404(db, StickerPack, id=pack_id, user_id=user.id)
     stickers_result = await db.execute(
         select(Sticker).where(Sticker.pack_id == pack.id).order_by(Sticker.created_at)
     )
@@ -79,7 +82,7 @@ async def update_pack(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pack = await _get_user_pack(db, user.id, pack_id)
+    pack = await get_or_404(db, StickerPack, id=pack_id, user_id=user.id)
     for key, value in body.model_dump(exclude_unset=True).items():
         setattr(pack, key, value)
     await db.commit()
@@ -93,7 +96,7 @@ async def delete_pack(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pack = await _get_user_pack(db, user.id, pack_id)
+    pack = await get_or_404(db, StickerPack, id=pack_id, user_id=user.id)
     await db.delete(pack)
     await db.commit()
 
@@ -107,17 +110,23 @@ async def add_sticker(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    pack = await _get_user_pack(db, user.id, pack_id)
+    pack = await get_or_404(db, StickerPack, id=pack_id, user_id=user.id)
 
     # Verify media asset belongs to user
-    asset = await db.execute(
+    asset_result = await db.execute(
         select(MediaAsset).where(
             MediaAsset.id == body.media_asset_id,
             MediaAsset.user_id == user.id,
         )
     )
-    if not asset.scalar_one_or_none():
-        raise HTTPException(status_code=404, detail="Media asset not found")
+    asset = asset_result.scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media asset not found")
+    if asset.file_size > STICKER_MAX_SIZE_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"Sticker file exceeds maximum size of {STICKER_MAX_SIZE_MB}MB",
+        )
 
     sticker = Sticker(
         pack_id=pack.id,
@@ -203,21 +212,6 @@ async def match_sticker(
 
 # ── Helpers ────────────────────────────────────────────────────────
 
-async def _get_user_pack(
-    db: AsyncSession, user_id: uuid.UUID, pack_id: uuid.UUID
-) -> StickerPack:
-    result = await db.execute(
-        select(StickerPack).where(
-            StickerPack.id == pack_id,
-            StickerPack.user_id == user_id,
-        )
-    )
-    pack = result.scalar_one_or_none()
-    if not pack:
-        raise HTTPException(status_code=404, detail="Sticker pack not found")
-    return pack
-
-
 async def _get_user_sticker(
     db: AsyncSession, user_id: uuid.UUID, sticker_id: uuid.UUID
 ) -> Sticker:
@@ -231,5 +225,5 @@ async def _get_user_sticker(
     )
     sticker = result.scalar_one_or_none()
     if not sticker:
-        raise HTTPException(status_code=404, detail="Sticker not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sticker not found")
     return sticker

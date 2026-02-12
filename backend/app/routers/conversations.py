@@ -5,11 +5,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import ConversationStatus, MessageRole
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.conversation import Conversation, Message, MessageMedia
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.conversation import (
     BranchSwitch,
     ConversationCreate,
@@ -27,21 +29,6 @@ router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 
 # ---- helpers ----
 
-async def _get_user_conversation(
-    db: AsyncSession, user_id: uuid.UUID, conversation_id: uuid.UUID
-) -> Conversation:
-    result = await db.execute(
-        select(Conversation).where(
-            Conversation.id == conversation_id,
-            Conversation.user_id == user_id,
-        )
-    )
-    conv = result.scalar_one_or_none()
-    if not conv:
-        raise HTTPException(status_code=404, detail="Conversation not found")
-    return conv
-
-
 async def _get_user_message(
     db: AsyncSession, user_id: uuid.UUID, message_id: uuid.UUID
 ) -> Message:
@@ -56,7 +43,7 @@ async def _get_user_message(
     )
     msg = result.scalar_one_or_none()
     if not msg:
-        raise HTTPException(status_code=404, detail="Message not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
     return msg
 
 
@@ -72,7 +59,7 @@ async def _validate_parent(
     )
     parent = result.scalar_one_or_none()
     if not parent:
-        raise HTTPException(status_code=400, detail="parent_id not found in this conversation")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="parent_id not found in this conversation")
     return parent
 
 
@@ -149,7 +136,7 @@ async def create_conversation(
 
 @router.get("", response_model=list[ConversationResponse])
 async def list_conversations(
-    status_filter: str = "active",
+    status_filter: str = ConversationStatus.ACTIVE,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -158,7 +145,7 @@ async def list_conversations(
         .where(Conversation.user_id == user.id)
         .order_by(Conversation.updated_at.desc())
     )
-    if status_filter in ("active", "archived"):
+    if status_filter in (ConversationStatus.ACTIVE, ConversationStatus.ARCHIVED):
         query = query.where(Conversation.status == status_filter)
     result = await db.execute(query)
     return result.scalars().all()
@@ -170,7 +157,7 @@ async def get_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_user_conversation(db, user.id, conversation_id)
+    return await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
 
 
 @router.patch("/{conversation_id}", response_model=ConversationResponse)
@@ -180,7 +167,7 @@ async def update_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await _get_user_conversation(db, user.id, conversation_id)
+    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     update_data = body.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(conv, key, value)
@@ -197,7 +184,7 @@ async def list_messages(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_user_conversation(db, user.id, conversation_id)
+    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     result = await db.execute(
         select(Message)
         .where(
@@ -219,10 +206,10 @@ async def send_message(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await _get_user_conversation(db, user.id, conversation_id)
+    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
 
     if not body.content and not body.sticker_id and not body.media_asset_ids:
-        raise HTTPException(status_code=400, detail="Either content, sticker_id, or media_asset_ids is required")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Either content, sticker_id, or media_asset_ids is required")
 
     # Validate parent_id if provided
     if body.parent_id is not None:
@@ -239,7 +226,7 @@ async def send_message(
         found = {a.id for a in result.scalars().all()}
         missing = set(body.media_asset_ids) - found
         if missing:
-            raise HTTPException(status_code=400, detail=f"Media assets not found: {[str(m) for m in missing]}")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Media assets not found: {[str(m) for m in missing]}")
 
     # Resolve sticker metadata if sending a sticker
     sticker_meta: dict | None = None
@@ -252,7 +239,7 @@ async def send_message(
         )
         sticker = sticker_result.scalar_one_or_none()
         if not sticker:
-            raise HTTPException(status_code=404, detail="Sticker not found")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sticker not found")
         sticker_meta = {
             "sticker_id": str(sticker.id),
             "sticker_label": sticker.label,
@@ -264,7 +251,7 @@ async def send_message(
     user_msg = Message(
         conversation_id=conv.id,
         parent_id=body.parent_id,
-        role="user",
+        role=MessageRole.USER,
         content=body.content,
         is_active=True,
         metadata_=sticker_meta,
@@ -315,11 +302,11 @@ async def switch_branch(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_user_conversation(db, user.id, conversation_id)
+    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     msg = await _get_user_message(db, user.id, body.message_id)
 
     if msg.conversation_id != conversation_id:
-        raise HTTPException(status_code=400, detail="Message does not belong to this conversation")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message does not belong to this conversation")
 
     await deactivate_siblings(db, msg.parent_id, conversation_id, msg.id)
     msg.is_active = True
@@ -337,7 +324,7 @@ async def list_branches(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await _get_user_conversation(db, user.id, conversation_id)
+    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     query = select(Message).where(
         Message.conversation_id == conversation_id,
         Message.is_deleted == False,  # noqa: E712
@@ -361,10 +348,10 @@ async def regenerate_message(
     db: AsyncSession = Depends(get_db),
 ):
     original = await _get_user_message(db, user.id, message_id)
-    if original.role != "assistant":
-        raise HTTPException(status_code=400, detail="Can only regenerate assistant messages")
+    if original.role != MessageRole.ASSISTANT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Can only regenerate assistant messages")
 
-    conv = await _get_user_conversation(db, user.id, original.conversation_id)
+    conv = await get_or_404(db, Conversation, id=original.conversation_id, user_id=user.id)
 
     # Assign regen group
     regen_group = original.regen_group_id or uuid.uuid4()
@@ -377,14 +364,14 @@ async def regenerate_message(
 
     # Find the parent (user) message
     if not original.parent_id:
-        raise HTTPException(status_code=400, detail="Cannot regenerate: no parent message found")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot regenerate: no parent message found")
 
     result = await db.execute(
         select(Message).where(Message.id == original.parent_id)
     )
     parent_msg = result.scalar_one_or_none()
     if not parent_msg:
-        raise HTTPException(status_code=400, detail="Cannot regenerate: parent message not found")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot regenerate: parent message not found")
 
     return _streaming_response(
         stream_chat_response(db, user.id, conv, parent_msg, regen_group_id=regen_group)
@@ -401,10 +388,10 @@ async def edit_message(
     db: AsyncSession = Depends(get_db),
 ):
     original = await _get_user_message(db, user.id, message_id)
-    if original.role != "user":
-        raise HTTPException(status_code=400, detail="Can only edit user messages")
+    if original.role != MessageRole.USER:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Can only edit user messages")
 
-    conv = await _get_user_conversation(db, user.id, original.conversation_id)
+    conv = await get_or_404(db, Conversation, id=original.conversation_id, user_id=user.id)
 
     # Deactivate original branch
     original.is_active = False
@@ -413,7 +400,7 @@ async def edit_message(
     new_msg = Message(
         conversation_id=original.conversation_id,
         parent_id=original.parent_id,
-        role="user",
+        role=MessageRole.USER,
         content=body.content,
         is_active=True,
     )

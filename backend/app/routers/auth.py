@@ -12,6 +12,7 @@ from app.auth import (
     is_refresh_token_used,
     verify_password,
 )
+from app.constants import UserStatus
 from app.db import get_db
 from app.models.user import User
 from app.schemas.auth import (
@@ -38,7 +39,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(status_code=409, detail="Email already registered")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
     await db.refresh(user)
 
     return TokenResponse(
@@ -60,10 +61,10 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     )
 
     if not user or not password_valid:
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
 
-    if user.status != "active":
-        raise HTTPException(status_code=403, detail="Account disabled")
+    if user.status != UserStatus.ACTIVE:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
 
     return TokenResponse(
         access_token=create_access_token(str(user.id)),
@@ -75,14 +76,14 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
 async def refresh(body: RefreshRequest):
     payload = decode_token(body.refresh_token)
     if not payload or payload.get("type") != "refresh":
-        raise HTTPException(status_code=401, detail="Invalid refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 
     jti = payload.get("jti")
     if not jti:
-        raise HTTPException(status_code=401, detail="Invalid refresh token")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 
     if await is_refresh_token_used(jti):
-        raise HTTPException(status_code=401, detail="Token has been revoked")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been revoked")
 
     await blacklist_refresh_token(jti)
 

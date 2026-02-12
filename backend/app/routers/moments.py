@@ -5,10 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select, func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import ActorType, InteractionType
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.social import AIMoment, AIMomentInteraction, AIMomentMedia
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.moments import (
     MomentCommentCreate,
     MomentFeedResponse,
@@ -70,11 +72,11 @@ async def _enrich_moments(
                 created_at=inter.created_at,
             )
         )
-        if inter.interaction_type == "like":
+        if inter.interaction_type == InteractionType.LIKE:
             like_counts[inter.moment_id] = like_counts.get(inter.moment_id, 0) + 1
-            if inter.user_id == user_id and inter.actor_type == "user":
+            if inter.user_id == user_id and inter.actor_type == ActorType.USER:
                 user_likes.add(inter.moment_id)
-        elif inter.interaction_type == "comment":
+        elif inter.interaction_type == InteractionType.COMMENT:
             comment_counts[inter.moment_id] = comment_counts.get(inter.moment_id, 0) + 1
 
     return [
@@ -123,7 +125,7 @@ async def get_moments_feed(
         try:
             cursor_dt = datetime.fromisoformat(cursor)
         except ValueError:
-            raise HTTPException(status_code=400, detail="Invalid cursor format")
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid cursor format")
         query = query.where(AIMoment.published_at < cursor_dt)
 
     query = query.limit(limit + 1)  # Fetch one extra to determine if there's a next page
@@ -151,15 +153,15 @@ async def like_moment(
     db: AsyncSession = Depends(get_db),
 ):
     """Like a moment. Idempotent — liking again removes the like (toggle)."""
-    moment = await _get_user_moment(db, user.id, moment_id)
+    moment = await get_or_404(db, AIMoment, id=moment_id, user_id=user.id)
 
     # Check if already liked
     existing = await db.execute(
         select(AIMomentInteraction).where(
             AIMomentInteraction.moment_id == moment_id,
             AIMomentInteraction.user_id == user.id,
-            AIMomentInteraction.interaction_type == "like",
-            AIMomentInteraction.actor_type == "user",
+            AIMomentInteraction.interaction_type == InteractionType.LIKE,
+            AIMomentInteraction.actor_type == ActorType.USER,
         )
     )
     like = existing.scalar_one_or_none()
@@ -172,8 +174,8 @@ async def like_moment(
     interaction = AIMomentInteraction(
         moment_id=moment_id,
         user_id=user.id,
-        interaction_type="like",
-        actor_type="user",
+        interaction_type=InteractionType.LIKE,
+        actor_type=ActorType.USER,
     )
     db.add(interaction)
     await db.commit()
@@ -194,14 +196,14 @@ async def comment_on_moment(
     db: AsyncSession = Depends(get_db),
 ):
     """Comment on a moment. Triggers async AI reply."""
-    moment = await _get_user_moment(db, user.id, moment_id)
+    moment = await get_or_404(db, AIMoment, id=moment_id, user_id=user.id)
 
     interaction = AIMomentInteraction(
         moment_id=moment_id,
         user_id=user.id,
-        interaction_type="comment",
+        interaction_type=InteractionType.COMMENT,
         content=body.content,
-        actor_type="user",
+        actor_type=ActorType.USER,
     )
     db.add(interaction)
     await db.commit()
@@ -229,7 +231,7 @@ async def list_interactions(
     db: AsyncSession = Depends(get_db),
 ):
     """List all interactions (likes + comments) for a moment."""
-    await _get_user_moment(db, user.id, moment_id)
+    await get_or_404(db, AIMoment, id=moment_id, user_id=user.id)
 
     result = await db.execute(
         select(AIMomentInteraction)
@@ -262,20 +264,3 @@ async def trigger_moment_generation(
     moment = moment_result.scalar_one()
     enriched = await _enrich_moments(db, [moment], user.id)
     return enriched[0]
-
-
-# ---- helpers ----
-
-async def _get_user_moment(
-    db: AsyncSession, user_id: uuid.UUID, moment_id: uuid.UUID
-) -> AIMoment:
-    result = await db.execute(
-        select(AIMoment).where(
-            AIMoment.id == moment_id,
-            AIMoment.user_id == user_id,
-        )
-    )
-    moment = result.scalar_one_or_none()
-    if not moment:
-        raise HTTPException(status_code=404, detail="Moment not found")
-    return moment

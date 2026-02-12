@@ -4,12 +4,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import PromptScope
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptTemplate
 from app.models.prompt_scheme import PromptScheme
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.character import CharacterResponse
 from app.schemas.prompt_scheme import (
     PromptSchemeCreate,
@@ -21,9 +23,9 @@ router = APIRouter(prefix="/api/v1/prompt-schemes", tags=["prompt-schemes"])
 
 
 _SCOPE_SCHEME_FIELD_MAP = {
-    "chat": "chat_scheme_id",
-    "diary": "diary_scheme_id",
-    "moment": "moment_scheme_id",
+    PromptScope.CHAT: "chat_scheme_id",
+    PromptScope.DIARY: "diary_scheme_id",
+    PromptScope.MOMENT: "moment_scheme_id",
 }
 
 
@@ -43,24 +45,7 @@ async def _validate_template_scope(
         )
     )
     if not result.scalar_one_or_none():
-        raise HTTPException(status_code=400, detail=f"Invalid {scope} prompt template")
-
-
-async def _get_user_scheme(
-    db: AsyncSession,
-    user_id: uuid.UUID,
-    scheme_id: uuid.UUID,
-) -> PromptScheme:
-    result = await db.execute(
-        select(PromptScheme).where(
-            PromptScheme.id == scheme_id,
-            PromptScheme.user_id == user_id,
-        )
-    )
-    scheme = result.scalar_one_or_none()
-    if not scheme:
-        raise HTTPException(status_code=404, detail="Prompt scheme not found")
-    return scheme
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid {scope} prompt template")
 
 
 async def _build_scheme_response(
@@ -134,7 +119,7 @@ async def get_prompt_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
     return await _build_scheme_response(db, user.id, scheme)
 
 
@@ -145,7 +130,7 @@ async def update_prompt_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
     update_data = body.model_dump(exclude_unset=True)
     next_scope = update_data.get("scope", scheme.scope)
     if "template_id" in update_data:
@@ -168,7 +153,7 @@ async def delete_prompt_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
 
     usage_stmt = select(AICharacter.id).where(
         AICharacter.user_id == user.id,
@@ -181,7 +166,7 @@ async def delete_prompt_scheme(
     usage_result = await db.execute(usage_stmt)
     if usage_result.scalar_one_or_none() is not None:
         raise HTTPException(
-            status_code=409,
+            status_code=status.HTTP_409_CONFLICT,
             detail="Prompt scheme is bound by one or more characters",
         )
 
@@ -195,7 +180,7 @@ async def get_bound_characters(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await _get_user_scheme(db, user.id, scheme_id)
+    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
     scheme_field = _SCOPE_SCHEME_FIELD_MAP[scheme.scope]
     result = await db.execute(
         select(AICharacter).where(
