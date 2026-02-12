@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse
+
 
 # --- Provider Credentials ---
 
@@ -13,15 +15,10 @@ class CredentialCreate(BaseModel):
     api_key: str = Field(..., min_length=1)
 
 
-class CredentialResponse(BaseModel):
-    id: uuid.UUID
+class CredentialResponse(TimestampedResponse):
     provider: str
     key_hint: str | None
     is_valid: bool
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class CredentialValidateResponse(BaseModel):
@@ -38,13 +35,8 @@ class ModelProfileUpsert(BaseModel):
     config: dict | None = None
 
 
-class ModelProfileResponse(BaseModel):
-    id: uuid.UUID
+class ModelProfileResponse(TimestampedResponse):
     task_type: str
     provider: str
     model: str
     config: dict | None
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}

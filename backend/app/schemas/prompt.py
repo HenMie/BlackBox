@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse
+
 
 # --- Prompt Templates ---
 
@@ -32,8 +34,7 @@ class TemplateUpdate(BaseModel):
     enable_thinking: bool | None = None
 
 
-class TemplateResponse(BaseModel):
-    id: uuid.UUID
+class TemplateResponse(TimestampedResponse):
     user_id: uuid.UUID
     character_id: uuid.UUID | None
     name: str
@@ -45,10 +46,6 @@ class TemplateResponse(BaseModel):
     max_tokens: int
     reasoning_effort: str | None
     enable_thinking: bool
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class TemplateWithBlocksResponse(TemplateResponse):
@@ -75,8 +72,7 @@ class BlockUpdate(BaseModel):
     priority: int | None = Field(None, ge=0, le=100)
 
 
-class BlockResponse(BaseModel):
-    id: uuid.UUID
+class BlockResponse(TimestampedResponse):
     template_id: uuid.UUID
     role: str
     title: str
@@ -84,10 +80,6 @@ class BlockResponse(BaseModel):
     enabled: bool
     order_no: int
     priority: int
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class BlockReorder(BaseModel):

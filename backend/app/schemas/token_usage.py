@@ -5,8 +5,10 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
+from app.schemas.base import OrmBase
 
-class TokenUsageEntry(BaseModel):
+
+class TokenUsageEntry(OrmBase):
     id: uuid.UUID
     conversation_id: uuid.UUID | None
     provider: str
@@ -17,8 +19,6 @@ class TokenUsageEntry(BaseModel):
     total_tokens: int
     estimated_cost: float
     created_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class TokenUsageSummary(BaseModel):

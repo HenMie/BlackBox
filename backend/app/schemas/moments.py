@@ -5,8 +5,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import OrmBase
 
-class MomentInteractionResponse(BaseModel):
+
+class MomentInteractionResponse(OrmBase):
     id: uuid.UUID
     moment_id: uuid.UUID
     user_id: uuid.UUID
@@ -15,18 +17,14 @@ class MomentInteractionResponse(BaseModel):
     actor_type: str
     created_at: datetime
 
-    model_config = {"from_attributes": True}
 
-
-class MomentMediaResponse(BaseModel):
+class MomentMediaResponse(OrmBase):
     id: uuid.UUID
     media_asset_id: uuid.UUID
     display_order: int
 
-    model_config = {"from_attributes": True}
 
-
-class MomentResponse(BaseModel):
+class MomentResponse(OrmBase):
     id: uuid.UUID
     user_id: uuid.UUID
     character_id: uuid.UUID
@@ -39,8 +37,6 @@ class MomentResponse(BaseModel):
     like_count: int = 0
     comment_count: int = 0
     user_liked: bool = False
-
-    model_config = {"from_attributes": True}
 
 
 class MomentFeedResponse(BaseModel):

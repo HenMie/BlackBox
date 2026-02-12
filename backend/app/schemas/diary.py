@@ -5,8 +5,10 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
+from app.schemas.base import OrmBase
 
-class DiaryEntryResponse(BaseModel):
+
+class DiaryEntryResponse(OrmBase):
     id: uuid.UUID
     user_id: uuid.UUID
     character_id: uuid.UUID
@@ -14,8 +16,6 @@ class DiaryEntryResponse(BaseModel):
     content: str
     scope: str
     created_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class DiaryListResponse(BaseModel):

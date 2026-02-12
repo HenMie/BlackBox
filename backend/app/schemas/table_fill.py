@@ -4,6 +4,8 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 from typing import Literal
 
+from app.schemas.base import TimestampedResponse
+
 
 class TableFillRequest(BaseModel):
     character_id: uuid.UUID
@@ -59,18 +61,13 @@ class TableFillSchemeBlockUpdate(BaseModel):
     order_no: int | None = None
 
 
-class TableFillSchemeBlockResponse(BaseModel):
-    id: uuid.UUID
-    scheme_id: uuid.UUID
+class TableFillSchemeBlockResponse(TimestampedResponse):
+    schema_id: uuid.UUID
     role: str
     title: str
     content: str
     enabled: bool
     order_no: int
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class BlockReorderRequest(BaseModel):
@@ -92,14 +89,10 @@ class TableFillSchemeUpdate(BaseModel):
     temperature: float | None = None
 
 
-class TableFillSchemeResponse(BaseModel):
-    id: uuid.UUID
+class TableFillSchemeResponse(TimestampedResponse):
     user_id: uuid.UUID
     name: str
     prompt_text: str
     temperature: float
+    is_default: bool
     blocks: list[TableFillSchemeBlockResponse]
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}

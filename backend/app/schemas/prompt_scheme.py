@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse
+
 
 class PromptSchemeCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
@@ -30,8 +32,7 @@ class PromptSchemeUpdate(BaseModel):
     enable_thinking: bool | None = None
 
 
-class PromptSchemeResponse(BaseModel):
-    id: uuid.UUID
+class PromptSchemeResponse(TimestampedResponse):
     user_id: uuid.UUID
     name: str
     scope: str
@@ -43,7 +44,3 @@ class PromptSchemeResponse(BaseModel):
     reasoning_effort: str | None
     enable_thinking: bool
     bound_character_count: int = 0
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}

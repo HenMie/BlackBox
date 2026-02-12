@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse, CreatedOnlyResponse, OrmBase
+
 
 # --- Conversations ---
 
@@ -18,15 +20,10 @@ class ConversationUpdate(BaseModel):
     status: str | None = Field(None, pattern="^(active|archived)$")
 
 
-class ConversationResponse(BaseModel):
-    id: uuid.UUID
+class ConversationResponse(TimestampedResponse):
     character_id: uuid.UUID
     title: str | None
     status: str
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 # --- Messages ---
@@ -42,18 +39,15 @@ class MessageEdit(BaseModel):
     content: str = Field(..., min_length=1)
 
 
-class MediaAttachment(BaseModel):
+class MediaAttachment(OrmBase):
     id: uuid.UUID
     media_asset_id: uuid.UUID
     mime_type: str
     filename: str
     display_order: int
 
-    model_config = {"from_attributes": True}
 
-
-class MessageResponse(BaseModel):
-    id: uuid.UUID
+class MessageResponse(CreatedOnlyResponse):
     conversation_id: uuid.UUID
     parent_id: uuid.UUID | None
     regen_group_id: uuid.UUID | None
@@ -63,9 +57,6 @@ class MessageResponse(BaseModel):
     is_deleted: bool
     metadata: dict | None = None
     media: list[MediaAttachment] = []
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class BranchInfo(BaseModel):

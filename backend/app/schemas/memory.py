@@ -3,8 +3,10 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import OrmBase
 
-class MemoryRecordResponse(BaseModel):
+
+class MemoryRecordResponse(OrmBase):
     id: uuid.UUID
     user_id: uuid.UUID
     character_id: uuid.UUID
@@ -23,8 +25,6 @@ class MemoryRecordResponse(BaseModel):
     source_date: datetime | None = None
     event_date: datetime | None = None
     recent_life_track: str | None = None
-
-    model_config = {"from_attributes": True}
 
 
 class MemoryRecordCreate(BaseModel):
@@ -60,14 +60,12 @@ class MemoryAICASUpdate(BaseModel):
     expected_version: int
 
 
-class VisibilityConfigResponse(BaseModel):
+class VisibilityConfigResponse(OrmBase):
     id: uuid.UUID
     table_name: str
     visible: bool
     display_order: int
     trigger_mode: str
-
-    model_config = {"from_attributes": True}
 
 
 class VisibilityConfigUpdate(BaseModel):
@@ -83,12 +81,10 @@ class MemoryToggleUpdate(BaseModel):
     memory_write_visible_in_chat: bool | None = None
 
 
-class AuditLogResponse(BaseModel):
+class AuditLogResponse(OrmBase):
     id: uuid.UUID
     table_name: str
     record_id: uuid.UUID
     source: str
     change_patch: dict | None = None
     created_at: datetime
-
-    model_config = {"from_attributes": True}

@@ -1,5 +1,7 @@
 from pydantic import BaseModel, EmailStr, Field
 
+from app.schemas.base import OrmBase
+
 
 class RegisterRequest(BaseModel):
     email: EmailStr
@@ -22,11 +24,9 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
-class UserResponse(BaseModel):
+class UserResponse(OrmBase):
     id: str
     email: str
     display_name: str | None
     timezone: str
     status: str
-
-    model_config = {"from_attributes": True}

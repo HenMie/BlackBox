@@ -3,6 +3,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse, CreatedOnlyResponse
+
 
 class StickerPackCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
@@ -14,14 +16,9 @@ class StickerPackUpdate(BaseModel):
     cover_url: str | None = None
 
 
-class StickerPackResponse(BaseModel):
-    id: uuid.UUID
+class StickerPackResponse(TimestampedResponse):
     name: str
     cover_url: str | None
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class StickerPackWithStickers(StickerPackResponse):
@@ -41,16 +38,12 @@ class StickerUpdate(BaseModel):
     emotion_tags: str | None = Field(None, max_length=500)
 
 
-class StickerResponse(BaseModel):
-    id: uuid.UUID
+class StickerResponse(CreatedOnlyResponse):
     pack_id: uuid.UUID
     media_asset_id: uuid.UUID
     label: str
     trigger_keywords: str | None
     emotion_tags: str | None
-    created_at: datetime
-
-    model_config = {"from_attributes": True}
 
 
 class StickerMatchResult(BaseModel):

@@ -3,6 +3,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse
+
 
 class CharacterCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
@@ -30,8 +32,7 @@ class CharacterUpdate(BaseModel):
     moment_scheme_id: uuid.UUID | None = None
 
 
-class CharacterResponse(BaseModel):
-    id: uuid.UUID
+class CharacterResponse(TimestampedResponse):
     name: str
     avatar_url: str | None
     persona: str | None
@@ -48,7 +49,3 @@ class CharacterResponse(BaseModel):
     chat_scheme_id: uuid.UUID | None
     diary_scheme_id: uuid.UUID | None
     moment_scheme_id: uuid.UUID | None
-    created_at: datetime
-    updated_at: datetime
-
-    model_config = {"from_attributes": True}

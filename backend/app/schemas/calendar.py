@@ -5,6 +5,8 @@ import datetime as dt
 
 from pydantic import BaseModel, Field
 
+from app.schemas.base import TimestampedResponse, OrmBase
+
 
 class CalendarItem(BaseModel):
     type: str
@@ -20,14 +22,12 @@ class CalendarMonthResponse(BaseModel):
     items: list[CalendarItem]
 
 
-class FestivalPreferenceResponse(BaseModel):
+class FestivalPreferenceResponse(OrmBase):
     id: uuid.UUID | None = None
     festival_code: str
     enabled: bool
     title_override: str | None = None
     note: str | None = None
-
-    model_config = {"from_attributes": True}
 
 
 class FestivalPreferenceListResponse(BaseModel):
@@ -52,12 +52,7 @@ class AnniversaryUpdate(BaseModel):
     note: str | None = None
 
 
-class AnniversaryResponse(BaseModel):
-    id: uuid.UUID
+class AnniversaryResponse(TimestampedResponse):
     title: str
     date: dt.date | None = None
     note: str | None = None
-    created_at: dt.datetime
-    updated_at: dt.datetime
-
-    model_config = {"from_attributes": True}
