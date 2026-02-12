@@ -1,22 +1,19 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Integer, String, Text, DateTime, func, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, IDMixin, TimestampMixin, CreatedAtMixin
 
 
-class MemoryWorldAnchor(Base):
+class MemoryWorldAnchor(IDMixin, TimestampMixin, Base):
     __tablename__ = "memory_world_anchor"
     __table_args__ = (
         UniqueConstraint("user_id", "character_id", name="uq_world_anchor_user_char"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -28,23 +25,14 @@ class MemoryWorldAnchor(Base):
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     recent_life_track: Mapped[str | None] = mapped_column(Text)
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
-class MemoryMentalState(Base):
+class MemoryMentalState(IDMixin, TimestampMixin, Base):
     __tablename__ = "memory_mental_state"
     __table_args__ = (
         UniqueConstraint("user_id", "character_id", name="uq_mental_state_user_char"),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -55,20 +43,11 @@ class MemoryMentalState(Base):
     )
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
-class MemoryCharacter(Base):
+class MemoryCharacter(IDMixin, TimestampMixin, Base):
     __tablename__ = "memory_characters"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -83,20 +62,11 @@ class MemoryCharacter(Base):
     recent_dynamics: Mapped[str | None] = mapped_column(Text)
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
-class MemoryTask(Base):
+class MemoryTask(IDMixin, TimestampMixin, Base):
     __tablename__ = "memory_tasks"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -109,20 +79,11 @@ class MemoryTask(Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
-class MemoryChatSummary(Base):
+class MemoryChatSummary(IDMixin, CreatedAtMixin, Base):
     __tablename__ = "memory_chat_summaries"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -135,17 +96,11 @@ class MemoryChatSummary(Base):
     source_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
 
 
-class MemoryEvent(Base):
+class MemoryEvent(IDMixin, TimestampMixin, Base):
     __tablename__ = "memory_events"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -159,9 +114,3 @@ class MemoryEvent(Base):
     description: Mapped[str | None] = mapped_column(Text)
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )

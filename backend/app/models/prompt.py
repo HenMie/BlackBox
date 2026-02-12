@@ -1,19 +1,15 @@
 import uuid
-from datetime import datetime
 
-from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text, DateTime, func
+from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, IDMixin, TimestampMixin
 
 
-class PromptTemplate(Base):
+class PromptTemplate(IDMixin, TimestampMixin, Base):
     __tablename__ = "prompt_templates"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -34,20 +30,11 @@ class PromptTemplate(Base):
     max_tokens: Mapped[int] = mapped_column(Integer, default=4096)
     reasoning_effort: Mapped[str | None] = mapped_column(String(20))
     enable_thinking: Mapped[bool] = mapped_column(Boolean, default=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
-class PromptBlock(Base):
+class PromptBlock(IDMixin, TimestampMixin, Base):
     __tablename__ = "prompt_blocks"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     template_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("prompt_templates.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -58,9 +45,3 @@ class PromptBlock(Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     order_no: Mapped[int] = mapped_column(Integer, default=0)
     priority: Mapped[int] = mapped_column(Integer, default=50)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )

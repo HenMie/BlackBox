@@ -1,14 +1,13 @@
 import uuid
-from datetime import datetime
 
-from sqlalchemy import ForeignKey, Integer, String, Text, DateTime, func, UniqueConstraint
+from sqlalchemy import ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db import Base
+from app.db import Base, IDMixin, TimestampMixin, CreatedAtMixin
 
 
-class MemoryVisibilityConfig(Base):
+class MemoryVisibilityConfig(IDMixin, TimestampMixin, Base):
     __tablename__ = "memory_visibility_config"
     __table_args__ = (
         UniqueConstraint(
@@ -17,9 +16,6 @@ class MemoryVisibilityConfig(Base):
         ),
     )
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -32,20 +28,11 @@ class MemoryVisibilityConfig(Base):
     visible: Mapped[bool] = mapped_column(default=True)
     display_order: Mapped[int] = mapped_column(Integer, default=0)
     trigger_mode: Mapped[str] = mapped_column(String(20), default="always")
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
 
 
-class MemoryAuditLog(Base):
+class MemoryAuditLog(IDMixin, CreatedAtMixin, Base):
     __tablename__ = "memory_audit_log"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False, index=True,
@@ -58,6 +45,3 @@ class MemoryAuditLog(Base):
     record_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False)
     change_patch: Mapped[dict | None] = mapped_column(JSONB)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
