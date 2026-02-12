@@ -122,10 +122,11 @@ class OpenAIAdapter(LLMAdapter):
             ) as resp:
                 resp.raise_for_status()
                 async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
+                    line = line.strip()
+                    if not line.startswith("data:"):
                         continue
-                    data_str = line[6:]
-                    if data_str.strip() == "[DONE]":
+                    data_str = line[5:].lstrip()
+                    if data_str == "[DONE]":
                         break
                     chunk = json.loads(data_str)
                     delta = chunk["choices"][0].get("delta", {})

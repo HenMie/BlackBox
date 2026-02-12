@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message, MessageMedia
-from app.services.llm.base import LLMMessage
+from app.services.llm.base import LLMAdapter, LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
@@ -133,7 +133,6 @@ async def stream_chat_response(
     # Stream content from LLM
     collected_content: list[str] = []
     try:
-        adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
         history = await load_conversation_messages(db, conversation.id)
 
         # Load AI character for memory toggle checks (8.8)
@@ -154,8 +153,14 @@ async def stream_chat_response(
         tmpl_config = await load_template_config(
             db, user_id, conversation.character_id, scope="chat",
         )
+
+        # Resolve LLM adapter: preset from template config takes priority,
+        # then fall back to user's per-task-type model profile.
+        adapter: LLMAdapter | None = None
         if tmpl_config.get("model_preset_id"):
             adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
+        if adapter is None:
+            adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
 
         # Load and assemble prompt template (9.4)
         blocks = await load_bound_template_blocks(
