@@ -26,6 +26,7 @@ build/
 .claude/
 .ccg/
 .zcf/
+.omc/
 .playwright-mcp/
 
 # OS
@@ -40,3 +41,11 @@ backend/storage/
 # Test artifacts
 .coverage*
 backend/test_startup.py
+**/test-results/
+**/playwright-report/
+
+# Temporary / generated
+tmp/
+nul
+full-flow-e2e-report.md
+playwright-full-e2e-test.md
