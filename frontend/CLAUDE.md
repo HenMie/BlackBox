@@ -3,16 +3,16 @@
 # Frontend Module
 
 BlackBox 前端模块基于 Next.js 16 App Router，负责认证、聊天、社交、
-设置、国际化、PWA 和交互体验。
+设置、日历、国际化、PWA 和交互体验。
 
-## 🎯 模块职责
+## 模块职责
 
 - 通过 REST API 与后端通信
 - 管理 JWT 与自动刷新
 - 通过 SSE 驱动流式聊天
 - 提供桌面端/移动端一致体验
 
-## 🚀 入口与启动
+## 入口与启动
 
 - 入口布局：`src/app/layout.tsx`
 - 首页：`src/app/page.tsx`
@@ -30,7 +30,7 @@ npm run start
 
 说明：Docker 镜像运行命令为 `node server.js`（standalone 输出）。
 
-## 🧭 页面路由（App Router）
+## 页面路由（App Router）
 
 | 路由 | 页面文件 | 说明 |
 |------|----------|------|
@@ -47,11 +47,14 @@ npm run start
 
 当前不存在独立 `/diary` 与 `/moments` 页面目录，统一在 `/social` 内承载。
 
-## 🧠 关键实现
+## 关键实现
 
 - API 客户端：`src/lib/api.ts`
   - 基于 `NEXT_PUBLIC_API_URL`（默认 `/api`）
   - 401 自动刷新 token 并重试
+- 登录/注册错误处理：`src/lib/login-error.ts`
+  - 类型化错误键（`LoginErrorKey` / `RegisterErrorKey`）
+  - 根据 HTTP 状态码和错误消息映射到 i18n 键
 - SSE 客户端：`src/lib/sse.ts`
   - 使用 `fetch + ReadableStream` 解析 SSE（POST）
 - 状态管理：`src/stores/chat-store.ts`（Zustand）
@@ -59,13 +62,53 @@ npm run start
   - 语言：`zh-CN`（默认）、`en`
 - PWA：`public/manifest.json`、`public/sw.js`、`src/components/sw-registrar.tsx`
 
-## 🧱 依赖与脚本
+## Hooks（16 个）
+
+| Hook 文件 | 职责 |
+|-----------|------|
+| `use-auth-guard.ts` | 认证守卫 |
+| `use-backup.ts` | 数据备份/恢复 |
+| `use-calendar.ts` | 日历/纪念日 |
+| `use-characters.ts` | 角色管理 |
+| `use-diary.ts` | 日记数据 |
+| `use-media.ts` | 媒体上传/列表 |
+| `use-memory.ts` | 记忆表 CRUD |
+| `use-model-presets.ts` | 模型预设管理 |
+| `use-moments.ts` | 动态 feed |
+| `use-prompt-schemes.ts` | 提示词方案 |
+| `use-prompts.ts` | 提示词模板 |
+| `use-providers.ts` | LLM 提供商凭证 |
+| `use-pwa-install.ts` | PWA 安装提示 |
+| `use-relative-time.ts` | 相对时间格式化 |
+| `use-stickers.ts` | 贴纸管理 |
+| `use-table-fill.ts` | 表格填充 |
+| `use-token-usage.ts` | Token 用量统计 |
+
+## 组件结构（48 个非 UI 组件）
+
+### 聊天组件 (`components/chat/`)
+`chat-input`, `content-block`, `message-item`, `message-list`, `branch-navigator`, `image-gen-placeholder`, `index`
+
+### 记忆组件 (`components/memory/`)
+`memory-form-base`, `memory-table-view`, `memory-manager`, `memory-audit-log`, `memory-visibility-config`, `json-field-editor`, `table-fill-button`, `table-fill-preview`, `forms/` (6 种表单)
+
+### 提示词组件 (`components/prompts/`)
+`highlight-textarea`, `variable-injector`, `inline-block-card`, `prompt-sidebar`, `prompt-preview`, `prompt-canvas`, `editor-header`
+
+### 设置组件 (`components/settings/`)
+`model-preset-dialog`, `model-preset-section`
+
+### 通用组件
+`app-layout`, `character-dialog`, `character-sidebar`, `contact-list`, `diary`, `file-uploader`, `image-lightbox`, `locale-switcher`, `memory-drawer`, `memory-hud`, `memory-status-strip`, `moment-card`, `moments-feed`, `motion`, `prompt-scheme-selector`, `scheme-impact-warning`, `sticker-grid`, `sticker-picker`, `sw-registrar`, `theme-provider`, `theme-toggle`, `token-display`, `token-stats-cards`, `token-ledger-table`, `token-usage-chart`, `avatar-uploader`, `anniversary-calendar`, `empty-state`
+
+## 依赖与脚本
 
 核心依赖（节选）：
 
 - `next` 16.1.6、`react` 19.2.3、`typescript` 5
-- `zustand`、`next-intl`、`next-themes`
-- `framer-motion`、`@tiptap/*`、`@dnd-kit/*`
+- `zustand` 5、`next-intl` 4、`next-themes`
+- `framer-motion` 12、`@tiptap/*` 3、`@dnd-kit/*`
+- `@tanstack/react-virtual`、`radix-ui`、`sonner`、`lucide-react`
 
 脚本：
 
@@ -75,41 +118,46 @@ npm run start
 - `npm run lint`
 - `npm run test` / `npm run test:watch` / `npm run test:coverage`
 
-## 🧪 测试与质量
+## 测试与质量
 
-- 已配置 Vitest + Testing Library + jsdom + msw
-- 测试目录：`frontend/tests`
-- 覆盖组件、hooks、stores、lib
+- 框架：Vitest 4 + Testing Library + jsdom + MSW 2 (API mocking)
+- 测试目录：`frontend/tests/`
+- 32 个测试文件，覆盖：
+  - **Lib 测试** (4)：api, auth, sse, login-error
+  - **Hooks 测试** (12)：backup, calendar, characters, diary, media, memory, model-presets (尚无), moments, prompts, providers, stickers, token-usage
+  - **Store 测试** (1)：chat-store
+  - **组件测试** (15)：chat (5: message-item, chat-input, branch-navigator, message-list, content-block), contact-list, diary, locale-switcher, memory-hud, moment-card, moments-feed, sticker-picker, token-usage-chart
+- Mock 服务器：`tests/mocks/server.ts` + `tests/mocks/handlers.ts`
+- 测试 setup：`tests/setup.ts`
 
 常用命令：
 
 ```bash
 cd frontend
 npm test
-```
-
-或在仓库根目录：
-
-```bash
+# 或
 make test-frontend
 ```
 
-## 📁 目录概览（简版）
+## 目录概览
 
 ```text
 frontend/
 ├── src/
-│   ├── app/
-│   ├── components/
-│   ├── hooks/
-│   ├── stores/
-│   ├── lib/
-│   └── i18n/
-├── messages/
-├── public/
-├── tests/
+│   ├── app/          # 10 页面路由
+│   ├── components/   # 48 业务组件 + 18 UI 组件
+│   ├── hooks/        # 16 数据 hooks
+│   ├── stores/       # Zustand store
+│   ├── lib/          # 5 工具模块 (api, auth, sse, login-error, utils)
+│   └── i18n/         # 国际化配置
+├── messages/         # zh-CN.json, en.json
+├── public/           # 静态资源 + PWA
+├── tests/            # 32 测试文件
 ├── package.json
 ├── next.config.ts
+├── vitest.config.ts
+├── tsconfig.json
+├── eslint.config.mjs
 └── Dockerfile
 ```
 
@@ -117,6 +165,7 @@ frontend/
 
 | Date | Action | Details |
 |------|--------|---------|
+| 2026-02-12 | Updated | 全量重扫：hooks 更新至 16 个（新增 use-calendar, use-table-fill, use-model-presets, use-prompt-schemes, use-auth-guard, use-relative-time, use-pwa-install）；组件更新至 48 个（新增 settings/、anniversary-calendar、empty-state 等）；lib 新增 login-error.ts；测试更新至 32 个文件（新增 login-error, calendar, characters, chat-store 等）；完善组件分类 |
 | 2026-02-11 | Updated | 同步到最新代码状态：修正路由清单（含 settings 子路由）、移除独立 diary/moments 页面描述、修正 API rewrite 地址、补充 Vitest 测试现状与命令 |
 | 2026-02-10 | Updated | 补充社交页面、i18n、PWA、新组件与 hooks 文档 |
 | 2026-02-09 | Created | 初始扫描与文档建立 |
