@@ -45,7 +45,7 @@ export function MomentsFeed({ characterId, characterName }: MomentsFeedProps) {
   if (error) {
     return (
       <div className="flex flex-1 items-center justify-center p-4 text-destructive">
-        {error}
+        {t("loadFailed")}
       </div>
     );
   }

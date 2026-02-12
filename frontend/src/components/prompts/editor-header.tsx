@@ -55,6 +55,7 @@ export function EditorHeader({
   const t = useTranslations("prompts");
   const scopeLabels = t.raw("scopes") as Record<string, string>;
   const { presets } = useModelPresets();
+  const textPresets = presets.filter((p) => p.preset_type === "text");
 
   const debouncedUpdate = useCallback(
     (fields: Record<string, unknown>) => {
@@ -204,7 +205,7 @@ export function EditorHeader({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="__none__">--</SelectItem>
-              {presets.map((p) => (
+              {textPresets.map((p) => (
                 <SelectItem key={p.id} value={p.id}>
                   {p.name} ({p.model_name})
                 </SelectItem>

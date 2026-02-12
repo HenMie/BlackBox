@@ -239,7 +239,7 @@ export function AnniversaryCalendar({ characterId }: AnniversaryCalendarProps) {
         </div>
 
         {loading && <p className="mt-3 text-xs text-muted-foreground">{tc("loading")}</p>}
-        {error && <p className="mt-3 text-xs text-destructive">{error}</p>}
+        {error && <p className="mt-3 text-xs text-destructive">{t("loadFailed")}</p>}
       </div>
 
       <div className="rounded-2xl border bg-card p-4">

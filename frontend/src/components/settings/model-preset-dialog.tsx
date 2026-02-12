@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -28,13 +28,18 @@ import {
   updateModelPreset,
   decryptPresetKey,
 } from "@/hooks/use-model-presets";
-import { ApiError } from "@/lib/api";
 
 const PROVIDERS = [
   { key: "openai", label: "OpenAI" },
   { key: "gemini", label: "Gemini" },
   { key: "claude", label: "Claude" },
   { key: "novelai", label: "NovelAI" },
+] as const;
+
+const PRESET_TYPES = [
+  { key: "text", labelKey: "typeText" },
+  { key: "embedding", labelKey: "typeEmbedding" },
+  { key: "image_generation", labelKey: "typeImageGeneration" },
 ] as const;
 
 interface ModelPresetDialogProps {
@@ -53,31 +58,32 @@ export function ModelPresetDialog({
   const t = useTranslations("modelPresets");
   const tc = useTranslations("common");
 
-  const [name, setName] = useState(preset?.name ?? "");
-  const [provider, setProvider] = useState(preset?.provider ?? "");
-  const [baseUrl, setBaseUrl] = useState(preset?.base_url ?? "");
+  const [name, setName] = useState("");
+  const [provider, setProvider] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
-  const [modelName, setModelName] = useState(preset?.model_name ?? "");
+  const [modelName, setModelName] = useState("");
+  const [presetType, setPresetType] = useState("text");
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [decrypted, setDecrypted] = useState(false);
 
-  function resetForm() {
-    setName(preset?.name ?? "");
-    setProvider(preset?.provider ?? "");
-    setBaseUrl(preset?.base_url ?? "");
-    setApiKey("");
-    setModelName(preset?.model_name ?? "");
-    setShowKey(false);
-    setError("");
-    setDecrypted(false);
-  }
+  useEffect(() => {
+    if (open) {
+      setName(preset?.name ?? "");
+      setProvider(preset?.provider ?? "");
+      setBaseUrl(preset?.base_url ?? "");
+      setApiKey("");
+      setModelName(preset?.model_name ?? "");
+      setPresetType(preset?.preset_type ?? "text");
+      setShowKey(false);
+      setError("");
+      setDecrypted(false);
+    }
+  }, [open, preset]);
 
   function handleOpenChange(next: boolean) {
-    if (next) {
-      resetForm();
-    }
     onOpenChange(next);
   }
 
@@ -99,24 +105,20 @@ export function ModelPresetDialog({
     setSaving(true);
     try {
       if (preset) {
-        const body: ModelPresetUpdate = { name, provider, model_name: modelName };
+        const body: ModelPresetUpdate = { name, provider, model_name: modelName, preset_type: presetType };
         if (baseUrl.trim()) body.base_url = baseUrl.trim();
         if (apiKey) body.api_key = apiKey;
         await updateModelPreset(preset.id, body);
       } else {
         if (!apiKey) return;
-        const body: ModelPresetCreate = { name, provider, api_key: apiKey, model_name: modelName };
+        const body: ModelPresetCreate = { name, provider, api_key: apiKey, model_name: modelName, preset_type: presetType };
         if (baseUrl.trim()) body.base_url = baseUrl.trim();
         await createModelPreset(body);
       }
       onSaved();
       onOpenChange(false);
-    } catch (err) {
-      if (err instanceof ApiError && err.message.trim()) {
-        setError(err.message);
-      } else {
-        setError(preset ? t("updateFailed") : t("createFailed"));
-      }
+    } catch {
+      setError(preset ? t("updateFailed") : t("createFailed"));
     } finally {
       setSaving(false);
     }
@@ -188,6 +190,22 @@ export function ModelPresetDialog({
           <div className="space-y-1">
             <Label className="text-xs">{t("modelName")}</Label>
             <Input value={modelName} onChange={(e) => setModelName(e.target.value)} />
+          </div>
+
+          <div className="space-y-1">
+            <Label className="text-xs">{t("type")}</Label>
+            <Select value={presetType} onValueChange={setPresetType}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PRESET_TYPES.map((pt) => (
+                  <SelectItem key={pt.key} value={pt.key}>
+                    {t(pt.labelKey)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           {error && <p className="text-xs text-destructive">{error}</p>}

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Sparkles, Loader2, Plus, Trash2, ChevronDown, ChevronRight } from "lucide-react";
+import { Sparkles, Loader2, Plus, Trash2, ChevronDown, ChevronRight, Lock, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   createSchemeBlock,
@@ -201,6 +201,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
 
   const blocks = selectedScheme?.blocks ?? [];
   const hasBlocks = blocks.length > 0;
+  const isDefaultScheme = selectedScheme?.is_default ?? false;
 
   return (
     <div className="w-full space-y-3 rounded-md border p-3">
@@ -234,14 +235,14 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
             value={schemeName}
             onChange={(e) => setSchemeName(e.target.value)}
             placeholder={t("schemeNamePlaceholder")}
-            disabled={savingScheme}
+            disabled={savingScheme || isDefaultScheme}
           />
         </div>
 
         <Button
           variant="outline"
           onClick={!useCustomPrompt && selectedSchemeId ? handleSaveScheme : handleCreateScheme}
-          disabled={savingScheme || !schemeName.trim()}
+          disabled={savingScheme || !schemeName.trim() || isDefaultScheme}
         >
           {savingScheme ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {!useCustomPrompt && selectedSchemeId ? t("saveScheme") : t("createScheme")}
@@ -250,7 +251,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
         <Button
           variant="outline"
           onClick={handleDeleteScheme}
-          disabled={useCustomPrompt || !selectedSchemeId || savingScheme}
+          disabled={useCustomPrompt || !selectedSchemeId || savingScheme || isDefaultScheme}
         >
           {t("deleteScheme")}
         </Button>
@@ -282,11 +283,12 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
                     setSelectedSchemeId(scheme.id);
                   }}
                   className={[
-                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors",
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1",
                     selected ? "border-primary bg-primary/10 text-primary" : "border-border text-muted-foreground hover:text-foreground",
                     highlighted ? "ring-2 ring-primary/60" : "",
                   ].join(" ")}
                 >
+                  {scheme.is_default && <Lock className="h-3 w-3" />}
                   {scheme.name}
                 </button>
               );
@@ -309,6 +311,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
             value={temperature}
             onChange={(e) => setTemperature(parseFloat(e.target.value))}
             className="w-full max-w-xs accent-primary h-1.5 cursor-pointer"
+            disabled={isDefaultScheme}
           />
         </div>
       )}
@@ -316,7 +319,15 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
       {/* Block editor */}
       {!useCustomPrompt && selectedSchemeId && (
         <div className="space-y-2">
-          <Label className="text-xs text-muted-foreground">{t("fillPrompt")}</Label>
+          <div className="flex items-center gap-2">
+            <Label className="text-xs text-muted-foreground">{t("fillPrompt")}</Label>
+            {isDefaultScheme && (
+              <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                <Lock className="h-3 w-3" />
+                {t("defaultSchemeReadonly")}
+              </span>
+            )}
+          </div>
           {!hasBlocks && (
             <p className="text-xs text-muted-foreground py-2">{t("blockEmpty")}</p>
           )}
@@ -325,9 +336,12 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
               key={block.id}
               block={block}
               onRefresh={refreshSchemes}
+              readOnly={isDefaultScheme}
             />
           ))}
-          <AddBlockButton schemeId={selectedSchemeId} onCreated={refreshSchemes} />
+          {!isDefaultScheme && (
+            <AddBlockButton schemeId={selectedSchemeId} onCreated={refreshSchemes} />
+          )}
         </div>
       )}
 
@@ -359,9 +373,11 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
 function BlockCard({
   block,
   onRefresh,
+  readOnly = false,
 }: {
   block: TableFillSchemeBlock;
   onRefresh: () => Promise<void>;
+  readOnly?: boolean;
 }) {
   const t = useTranslations("memory");
   const [expanded, setExpanded] = useState(false);
@@ -424,20 +440,24 @@ function BlockCard({
           {roleLabel[block.role] ?? block.role}
         </Badge>
         <span className="text-sm truncate flex-1">{block.title}</span>
-        <Switch
-          checked={enabled}
-          onCheckedChange={handleToggleEnabled}
-          onClick={(e) => e.stopPropagation()}
-          className="shrink-0 scale-75"
-        />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
-          onClick={(e) => { e.stopPropagation(); handleDelete(); }}
-        >
-          <Trash2 className="h-3 w-3" />
-        </Button>
+        {!readOnly && (
+          <Switch
+            checked={enabled}
+            onCheckedChange={handleToggleEnabled}
+            onClick={(e) => e.stopPropagation()}
+            className="shrink-0 scale-75"
+          />
+        )}
+        {!readOnly && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
+            onClick={(e) => { e.stopPropagation(); handleDelete(); }}
+          >
+            <Trash2 className="h-3 w-3" />
+          </Button>
+        )}
       </div>
 
       {/* Expanded editor */}
@@ -446,7 +466,7 @@ function BlockCard({
           <div className="grid gap-2 grid-cols-[100px_1fr]">
             <div className="space-y-1">
               <Label className="text-xs text-muted-foreground">{t("blockRole")}</Label>
-              <Select value={role} onValueChange={setRole}>
+              <Select value={role} onValueChange={setRole} disabled={readOnly}>
                 <SelectTrigger className="h-8 text-xs">
                   <SelectValue />
                 </SelectTrigger>
@@ -464,6 +484,7 @@ function BlockCard({
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder={t("blockTitlePlaceholder")}
                 className="h-8 text-xs"
+                disabled={readOnly}
               />
             </div>
           </div>
@@ -475,18 +496,21 @@ function BlockCard({
               value={content}
               onChange={(e) => setContent(e.target.value)}
               placeholder={t("blockContentPlaceholder")}
+              readOnly={readOnly}
             />
             <p className="text-[10px] text-muted-foreground">
               {"{character_name}"} {"{character_persona}"} {"{table_desc}"}
             </p>
           </div>
 
-          <div className="flex justify-end">
-            <Button size="sm" onClick={handleSave} disabled={saving || !title.trim() || !content.trim()}>
-              {saving ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
-              {t("saveScheme")}
-            </Button>
-          </div>
+          {!readOnly && (
+            <div className="flex justify-end">
+              <Button size="sm" onClick={handleSave} disabled={saving || !title.trim() || !content.trim()}>
+                {saving ? <Loader2 className="h-3 w-3 animate-spin mr-1" /> : null}
+                {t("saveScheme")}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

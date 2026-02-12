@@ -149,7 +149,7 @@ export function TableFillPreview({
             )}
 
             {error && (
-              <p className="text-sm text-red-500">{t("tableFillError")}: {error}</p>
+              <p className="text-sm text-red-500">{t("tableFillError")}</p>
             )}
 
             {hasResults && (

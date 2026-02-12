@@ -73,7 +73,7 @@ export function TokenUsageChart() {
       </CardHeader>
       <CardContent>
         {loading && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p className="text-sm text-destructive">{t("loadFailed")}</p>}
         {!loading && dailyData.length === 0 && (
           <p className="text-sm text-muted-foreground">{t("noData")}</p>
         )}

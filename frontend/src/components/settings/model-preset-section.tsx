@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,12 @@ import {
   type ModelPreset,
 } from "@/hooks/use-model-presets";
 import { ModelPresetDialog } from "./model-preset-dialog";
+
+const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
+  text: "typeText",
+  embedding: "typeEmbedding",
+  image_generation: "typeImageGeneration",
+};
 
 export function ModelPresetSection() {
   const { presets, loading, refresh } = useModelPresets();
@@ -90,10 +97,15 @@ function PresetCard({
   async function handleValidate() {
     setValidating(true);
     try {
-      await validatePreset(preset.id);
+      const result = await validatePreset(preset.id);
       onValidated();
+      if (result.is_valid) {
+        toast.success(t("validateSuccess"));
+      } else {
+        toast.error(t("invalid"));
+      }
     } catch {
-      // ignore
+      toast.error(t("validateFailed"));
     } finally {
       setValidating(false);
     }
@@ -106,7 +118,7 @@ function PresetCard({
       await deleteModelPreset(preset.id);
       onDeleted();
     } catch {
-      // ignore
+      toast.error(t("deleteFailed"));
     } finally {
       setDeleting(false);
     }
@@ -120,10 +132,10 @@ function PresetCard({
           <Badge variant="secondary" className="text-xs shrink-0">
             {preset.provider}
           </Badge>
+          <Badge variant="outline" className="text-xs shrink-0">
+            {t(PRESET_TYPE_LABEL_KEYS[preset.preset_type] ?? "typeText")}
+          </Badge>
           <code className="text-xs text-muted-foreground truncate">{preset.model_name}</code>
-          {preset.key_hint && (
-            <code className="text-xs text-muted-foreground shrink-0">{preset.key_hint}</code>
-          )}
           {preset.is_valid ? (
             <CheckCircle className="size-3.5 text-green-500 shrink-0" />
           ) : (

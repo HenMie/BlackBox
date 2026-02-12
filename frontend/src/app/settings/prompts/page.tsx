@@ -4,8 +4,8 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
-import { isAuthenticated } from "@/lib/auth";
-import { api, ApiError } from "@/lib/api";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
+import { api } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,18 +45,9 @@ import PromptCanvas, {
 const SCOPES = ["chat", "diary", "moment"] as const;
 
 export default function PromptsPage() {
-  const router = useRouter();
   const t = useTranslations("prompts");
   const ts = useTranslations("settings");
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
+  const authed = useAuthGuard();
 
   if (!authed) return null;
 
@@ -91,7 +82,6 @@ function PromptsContent() {
   const schemeId = searchParams.get("schemeId");
   const t = useTranslations("prompts");
   const te = useTranslations("prompts.editor");
-  const tc = useTranslations("common");
 
   // Data
   const {
@@ -135,7 +125,6 @@ function PromptsContent() {
   // Load bound characters when selectedId changes
   useEffect(() => {
     if (!selectedId) {
-      setBoundCharacters([]);
       return;
     }
     let cancelled = false;
@@ -325,8 +314,8 @@ function CreateTemplateForm({
     try {
       const tpl = await createTemplate({ name: name.trim(), scope });
       onCreated(tpl);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t("failedToCreate"));
+    } catch {
+      setError(t("failedToCreate"));
     } finally {
       setSaving(false);
     }

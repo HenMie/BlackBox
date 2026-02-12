@@ -5,8 +5,8 @@ import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { isAuthenticated } from "@/lib/auth";
-import { api, ApiError } from "@/lib/api";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
+import { api } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { AvatarUploader } from "@/components/avatar-uploader";
@@ -43,17 +43,7 @@ export default function CharacterEditPage() {
   const [chatSchemeId, setChatSchemeId] = useState<string | null>(null);
   const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-      return;
-    }
-    setAuthed(true);
-    fetchCharacter();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [characterId]);
+  const authed = useAuthGuard();
 
   const fetchCharacter = useCallback(async () => {
     try {
@@ -75,6 +65,11 @@ export default function CharacterEditPage() {
       setLoading(false);
     }
   }, [characterId]);
+
+  useEffect(() => {
+    if (!authed) return;
+    fetchCharacter();
+  }, [authed, fetchCharacter]);
 
   const handleSave = async () => {
     if (!character) return;
@@ -136,10 +131,10 @@ export default function CharacterEditPage() {
 
       await fetchCharacter();
       setSaveMsg({ type: "success", text: t("saveSuccess") });
-    } catch (err) {
+    } catch {
       setSaveMsg({
         type: "error",
-        text: err instanceof ApiError ? err.message : t("saveFailed"),
+        text: t("saveFailed"),
       });
     } finally {
       setSaving(false);

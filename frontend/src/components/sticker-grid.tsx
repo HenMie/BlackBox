@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Plus, Trash2, Package } from "lucide-react";
+import { Plus, Trash2, Package, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,12 +24,17 @@ import { getMediaUrl, type MediaAsset } from "@/hooks/use-media";
 
 export function StickerGrid() {
   const t = useTranslations("stickers");
-  const { packs, createPack, deletePack } = useStickerPacks();
+  const tc = useTranslations("common");
+  const { packs, createPack, updatePack, deletePack } = useStickerPacks();
   const [selectedPackId, setSelectedPackId] = useState<string | null>(null);
   const [newPackName, setNewPackName] = useState("");
   const [addStickerOpen, setAddStickerOpen] = useState(false);
+  const [renamePackOpen, setRenamePackOpen] = useState(false);
+  const [renamePackName, setRenamePackName] = useState("");
+  const [renamePackError, setRenamePackError] = useState("");
+  const [renamingPack, setRenamingPack] = useState(false);
 
-  const { pack: activePack, addSticker, deleteSticker } =
+  const { pack: activePack, addSticker, deleteSticker, refresh: refreshActivePack } =
     useStickerPackDetail(selectedPackId);
 
   async function handleCreatePack() {
@@ -37,6 +42,30 @@ export function StickerGrid() {
     const pack = await createPack(newPackName.trim());
     setNewPackName("");
     setSelectedPackId(pack.id);
+  }
+
+  function handleOpenRenamePack() {
+    if (!activePack) return;
+    setRenamePackName(activePack.name);
+    setRenamePackError("");
+    setRenamePackOpen(true);
+  }
+
+  async function handleRenamePackSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activePack || !renamePackName.trim()) return;
+
+    setRenamingPack(true);
+    setRenamePackError("");
+    try {
+      await updatePack(activePack.id, renamePackName.trim());
+      setRenamePackOpen(false);
+      await refreshActivePack();
+    } catch {
+      setRenamePackError(t("renamePackFailed"));
+    } finally {
+      setRenamingPack(false);
+    }
   }
 
   return (
@@ -59,9 +88,18 @@ export function StickerGrid() {
         <ScrollArea className="flex-1">
           <div className="flex flex-col gap-1">
             {packs.map((pack) => (
-              <button
+              <div
                 key={pack.id}
+                role="button"
+                tabIndex={0}
+                aria-pressed={selectedPackId === pack.id}
                 onClick={() => setSelectedPackId(pack.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedPackId(pack.id);
+                  }
+                }}
                 className={`group flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
                   selectedPackId === pack.id
                     ? "bg-primary text-primary-foreground"
@@ -71,6 +109,7 @@ export function StickerGrid() {
                 <Package className="size-4 shrink-0" />
                 <span className="flex-1 truncate">{pack.name}</span>
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon-xs"
                   onClick={(e) => {
@@ -82,7 +121,7 @@ export function StickerGrid() {
                 >
                   <Trash2 className="size-3" />
                 </Button>
-              </button>
+              </div>
             ))}
           </div>
         </ScrollArea>
@@ -94,10 +133,16 @@ export function StickerGrid() {
           <>
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-semibold">{activePack.name}</h3>
-              <Button size="sm" onClick={() => setAddStickerOpen(true)}>
-                <Plus className="size-4" />
-                {t("addSticker")}
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button variant="outline" size="sm" onClick={handleOpenRenamePack}>
+                  <Pencil className="size-4" />
+                  {t("renamePack")}
+                </Button>
+                <Button size="sm" onClick={() => setAddStickerOpen(true)}>
+                  <Plus className="size-4" />
+                  {t("addSticker")}
+                </Button>
+              </div>
             </div>
 
             {activePack.stickers.length === 0 ? (
@@ -138,6 +183,51 @@ export function StickerGrid() {
               onOpenChange={setAddStickerOpen}
               onAdd={addSticker}
             />
+
+            <Dialog
+              open={renamePackOpen}
+              onOpenChange={(v) => {
+                setRenamePackOpen(v);
+                if (!v) setRenamePackError("");
+              }}
+            >
+              <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                  <DialogTitle>{t("renamePackDialogTitle")}</DialogTitle>
+                </DialogHeader>
+                <form onSubmit={handleRenamePackSubmit} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="rename-pack-name">{t("packName")}</Label>
+                    <Input
+                      id="rename-pack-name"
+                      value={renamePackName}
+                      onChange={(e) => setRenamePackName(e.target.value)}
+                      required
+                      maxLength={100}
+                      placeholder={t("packNamePlaceholder")}
+                    />
+                  </div>
+                  {renamePackError && (
+                    <p className="text-sm text-destructive">{renamePackError}</p>
+                  )}
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setRenamePackOpen(false)}
+                    >
+                      {tc("cancel")}
+                    </Button>
+                    <Button
+                      type="submit"
+                      disabled={renamingPack || !renamePackName.trim()}
+                    >
+                      {renamingPack ? tc("saving") : tc("save")}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
           </>
         ) : (
           <div className="flex flex-1 items-center justify-center">
@@ -205,6 +295,7 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
         <form onSubmit={handleSubmit} className="space-y-4">
           <FileUploader
             accept="image/*"
+            maxSizeMB={5}
             onUploaded={(asset: MediaAsset) => setMediaAssetId(asset.id)}
           />
           {mediaAssetId && (

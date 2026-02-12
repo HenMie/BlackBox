@@ -14,7 +14,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import type { Character } from "@/hooks/use-characters";
 
 interface CharacterDialogProps {
@@ -76,9 +76,8 @@ export function CharacterDialog({
       if (isEdit) {
         onOpenChange(false);
       }
-    } catch (err) {
-      if (err instanceof ApiError) setError(err.message);
-      else setError(tc("error"));
+    } catch {
+      setError(isEdit ? t("saveFailed") : tc("createFailed"));
     } finally {
       setLoading(false);
     }

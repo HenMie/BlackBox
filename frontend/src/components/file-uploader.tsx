@@ -115,7 +115,7 @@ export function FileUploader({
       />
 
       {error && (
-        <p className="text-sm text-destructive">{error}</p>
+        <p className="text-sm text-destructive">{t("uploadFailed")}</p>
       )}
     </div>
   );

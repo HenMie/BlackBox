@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useEffect, useCallback } from "react";
+import { useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { clearTokens } from "@/lib/auth";
@@ -9,7 +9,6 @@ import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -22,12 +21,15 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import {
-  useCredentials,
   useModelProfiles,
   PROVIDERS,
 } from "@/hooks/use-providers";
+import {
+  useModelPresets,
+  type ModelPreset,
+} from "@/hooks/use-model-presets";
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import { useBackups, type BackupInfo } from "@/hooks/use-backup";
 import { LocaleSwitcher } from "@/components/locale-switcher";
@@ -245,9 +247,11 @@ function TokenUsageSection() {
 // ── Embedding & Image Generation Config ──────────────────────────
 
 function EmbeddingImageConfigSection() {
-  const { profiles, loading, refresh } = useModelProfiles();
-  const { credentials } = useCredentials();
+  const { profiles, loading: profilesLoading, refresh } = useModelProfiles();
+  const { presets, loading: presetsLoading } = useModelPresets();
   const t = useTranslations("settings");
+
+  const loading = profilesLoading || presetsLoading;
 
   if (loading) {
     return (
@@ -261,8 +265,7 @@ function EmbeddingImageConfigSection() {
             <div key={i} className="rounded-xl border p-4 space-y-3">
               <Skeleton className="h-4 w-24" />
               <div className="flex gap-3">
-                <Skeleton className="h-9 w-[140px]" />
-                <Skeleton className="h-9 flex-1" />
+                <Skeleton className="h-9 w-[200px]" />
                 <Skeleton className="h-9 w-16" />
               </div>
             </div>
@@ -273,11 +276,10 @@ function EmbeddingImageConfigSection() {
   }
 
   const profileMap = new Map(profiles.map((p) => [p.task_type, p]));
-  const availableProviders = [...new Set(credentials.map((c) => c.provider))];
 
   const taskTypes = [
-    { key: "embedding", label: t("taskTypes.embedding") },
-    { key: "image_generation", label: t("taskTypes.image_generation") },
+    { key: "embedding", label: t("taskTypes.embedding"), presetType: "embedding" },
+    { key: "image_generation", label: t("taskTypes.image_generation"), presetType: "image_generation" },
   ];
 
   return (
@@ -289,8 +291,8 @@ function EmbeddingImageConfigSection() {
         </p>
       </div>
 
-      {availableProviders.length === 0 && (
-        <p className="text-sm text-muted-foreground">{t("addKeyFirst")}</p>
+      {presets.length === 0 && (
+        <p className="text-sm text-muted-foreground">{t("addPresetFirst")}</p>
       )}
 
       <div className="space-y-3">
@@ -300,7 +302,7 @@ function EmbeddingImageConfigSection() {
             taskType={tt.key}
             label={tt.label}
             current={profileMap.get(tt.key) ?? null}
-            availableProviders={availableProviders}
+            presets={presets.filter((p) => p.preset_type === tt.presetType)}
             onSaved={refresh}
           />
         ))}
@@ -313,44 +315,41 @@ function EmbeddingImageTaskRow({
   taskType,
   label,
   current,
-  availableProviders,
+  presets,
   onSaved,
 }: {
   taskType: string;
   label: string;
   current: { provider: string; model: string; config?: Record<string, unknown> | null } | null;
-  availableProviders: string[];
+  presets: ModelPreset[];
   onSaved: () => void;
 }) {
-  const [provider, setProvider] = useState(current?.provider ?? "");
-  const [model, setModel] = useState(current?.model ?? "");
-  const [baseUrl, setBaseUrl] = useState((current?.config?.base_url as string) ?? "");
+  const currentPresetId = (current?.config?.model_preset_id as string) ?? "";
+  const [selectedPresetId, setSelectedPresetId] = useState(currentPresetId);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const t = useTranslations("settings");
   const tc = useTranslations("common");
 
-  const dirty =
-    provider !== (current?.provider ?? "") ||
-    model !== (current?.model ?? "") ||
-    baseUrl !== ((current?.config?.base_url as string) ?? "");
+  const dirty = selectedPresetId !== currentPresetId;
+  const selectedPreset = presets.find((p) => p.id === selectedPresetId);
 
   async function handleSave() {
-    if (!provider || !model) return;
+    if (!selectedPreset) return;
     setError("");
     setSaving(true);
     try {
-      const config: Record<string, unknown> = {};
-      if (baseUrl.trim()) {
-        config.base_url = baseUrl.trim();
-      }
       await api(`/v1/settings/models/${taskType}`, {
         method: "PATCH",
-        body: JSON.stringify({ provider, model, config }),
+        body: JSON.stringify({
+          provider: selectedPreset.provider,
+          model: selectedPreset.model_name,
+          config: { model_preset_id: selectedPreset.id },
+        }),
       });
       onSaved();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : tc("saveFailed"));
+    } catch {
+      setError(tc("saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -367,43 +366,25 @@ function EmbeddingImageTaskRow({
         )}
       </CardHeader>
       <CardContent className="px-4 pb-3">
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
-            <div className="space-y-1">
-              <Label className="text-xs">{t("provider")}</Label>
-              <Select value={provider} onValueChange={setProvider}>
-                <SelectTrigger className="w-[140px]">
-                  <SelectValue placeholder={tc("select")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableProviders.map((p) => (
-                    <SelectItem key={p} value={p}>
-                      {PROVIDERS.find((pp) => pp.key === p)?.label ?? p}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex-1 space-y-1">
-              <Label className="text-xs">{t("model")}</Label>
-              <Input
-                value={model}
-                onChange={(e) => setModel(e.target.value)}
-                placeholder={t("modelPlaceholder")}
-              />
-            </div>
-            <Button size="sm" onClick={handleSave} disabled={saving || !dirty || !provider || !model}>
-              {saving ? "..." : tc("save")}
-            </Button>
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex-1 space-y-1">
+            <Label className="text-xs">{t("selectPreset")}</Label>
+            <Select value={selectedPresetId} onValueChange={setSelectedPresetId}>
+              <SelectTrigger>
+                <SelectValue placeholder={tc("select")} />
+              </SelectTrigger>
+              <SelectContent>
+                {presets.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name} ({PROVIDERS.find((pp) => pp.key === p.provider)?.label ?? p.provider} / {p.model_name})
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
-          <div className="space-y-1">
-            <Label className="text-xs">{t("baseUrl")}</Label>
-            <Input
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder={t("baseUrlPlaceholder")}
-            />
-          </div>
+          <Button size="sm" onClick={handleSave} disabled={saving || !dirty || !selectedPresetId}>
+            {saving ? "..." : tc("save")}
+          </Button>
         </div>
         {error && <p className="text-xs text-destructive mt-1">{error}</p>}
       </CardContent>
@@ -433,8 +414,8 @@ function BackupManagementSection() {
     try {
       const result = await startExport();
       setActionMsg(t("exportStarted", { jobId: result.job_id }));
-    } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : t("exportFailed"));
+    } catch {
+      setActionMsg(t("exportFailed"));
     } finally {
       setBusy(false);
     }
@@ -464,8 +445,12 @@ function BackupManagementSection() {
         refresh();
         pendingImportRef.current = null;
       }
-    } catch (err) {
-      setActionMsg(err instanceof ApiError ? err.message : confirmAction.type === "restore" ? t("restoreFailed") : t("importFailed"));
+    } catch {
+      setActionMsg(
+        confirmAction.type === "restore"
+          ? t("restoreFailed")
+          : t("importFailed"),
+      );
     } finally {
       setBusy(false);
     }
