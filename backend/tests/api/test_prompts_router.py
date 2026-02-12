@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -103,6 +103,31 @@ async def test_list_templates(client, mock_db):
     data = resp.json()
     assert len(data) == 1
     assert data[0]["name"] == "Test Template"
+
+
+@pytest.mark.asyncio
+async def test_list_templates_auto_init_when_empty(client, mock_db):
+    """GET /api/v1/prompts/templates auto-initializes defaults for empty users."""
+    empty_result = MagicMock()
+    empty_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
+
+    seeded = _make_template(name="默认对话模板")
+    seeded_result = MagicMock()
+    seeded_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[seeded])))
+
+    mock_db.execute = AsyncMock(side_effect=[empty_result, seeded_result])
+
+    with (
+        patch("app.routers.prompts.ensure_default_prompt_templates", AsyncMock()) as ensure_mock,
+        patch("app.routers.prompts._count_template_bindings", AsyncMock(return_value={})),
+    ):
+        resp = await client.get("/api/v1/prompts/templates")
+
+    assert resp.status_code == 200
+    ensure_mock.assert_awaited_once_with(mock_db, USER_ID)
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["name"] == "默认对话模板"
 
 
 @pytest.mark.asyncio

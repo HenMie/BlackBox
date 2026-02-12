@@ -32,6 +32,7 @@ from app.services.prompt import (
     assemble_prompt,
     estimate_tokens,
 )
+from app.services.prompt_defaults import ensure_default_prompt_templates
 
 router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 
@@ -153,6 +154,10 @@ async def list_templates(
     stmt = stmt.order_by(PromptTemplate.created_at)
     result = await db.execute(stmt)
     templates = result.scalars().all()
+    if not templates:
+        await ensure_default_prompt_templates(db, user.id)
+        result = await db.execute(stmt)
+        templates = result.scalars().all()
 
     # Compute bound_character_count for each template
     if templates:
