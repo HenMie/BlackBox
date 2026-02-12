@@ -74,7 +74,16 @@ class ModelPolicy:
         if provider in _NO_EMBED_PROVIDERS and task_type == "embedding":
             raise ValueError(f"Provider '{provider}' does not support embedding")
 
-        # 3. Find the user's credential for this provider
+        # 3. If config references a model preset, resolve via preset
+        config = profile.config or {}
+        preset_id = config.get("model_preset_id")
+        if preset_id:
+            try:
+                return await ModelPolicy.resolve_from_preset(db, uuid.UUID(str(preset_id)))
+            except ValueError:
+                pass  # Fall through to credential-based lookup
+
+        # 4. Find the user's credential for this provider (legacy path)
         result = await db.execute(
             select(UserProviderCredential).where(
                 UserProviderCredential.user_id == user_id,
@@ -84,20 +93,29 @@ class ModelPolicy:
         )
         credential = result.scalar_one_or_none()
         if not credential:
+            # 5. Fall back: find any model preset with matching provider
+            result = await db.execute(
+                select(ModelPreset).where(
+                    ModelPreset.user_id == user_id,
+                    ModelPreset.provider == provider,
+                ).limit(1)
+            )
+            preset = result.scalar_one_or_none()
+            if preset:
+                return await ModelPolicy.resolve_from_preset(db, preset.id)
             raise ValueError(f"No valid API key for provider={provider}")
 
-        # 4. Decrypt the API key
+        # 6. Decrypt the API key
         if decrypt_fn is None:
             from app.services.crypto import decrypt_api_key
             decrypt_fn = decrypt_api_key
         api_key = decrypt_fn(credential.encrypted_key)
 
-        # 5. Build adapter
+        # 7. Build adapter
         adapter_cls = _ADAPTER_MAP.get(provider)
         if not adapter_cls:
             raise ValueError(f"Unsupported provider: {provider}")
 
-        config = profile.config or {}
         base_url = _normalize_base_url(provider, config.get("base_url"))
 
         return adapter_cls(api_key=api_key, model=model, base_url=base_url)

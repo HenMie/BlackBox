@@ -37,3 +37,10 @@ def decrypt_api_key(encrypted: str) -> str:
     ciphertext = raw[_NONCE_SIZE:]
     aesgcm = AESGCM(key)
     return aesgcm.decrypt(nonce, ciphertext, None).decode()
+
+
+def make_key_hint(api_key: str) -> str:
+    """Generate a masked hint for display (e.g. 'sk-a...b1c2')."""
+    if len(api_key) <= 8:
+        return "****"
+    return f"{api_key[:4]}...{api_key[-4:]}"
