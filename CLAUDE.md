@@ -1,16 +1,18 @@
 # BlackBox
 
-AI companion with long-term memory -- a full-stack web application combining RAG-powered structured memory, multi-LLM gateway, streaming chat with branching, sticker system, prompt template engine, image generation, social features (diary/moments), data backup/restore, and i18n support.
+AI companion with long-term memory -- a full-stack web application combining RAG-powered structured memory, multi-LLM gateway, streaming chat with branching, sticker system, prompt template engine, image generation, social features (diary/moments), anniversary calendar, data backup/restore, and i18n support.
 
 ## Architecture Overview
 
-- **Backend**: Python 3.12 / FastAPI + SQLAlchemy 2.0 (async) + PostgreSQL (pgvector) + Redis + TaskIQ
-- **Frontend**: Next.js 16 (App Router) / React 19 / TypeScript / Tailwind CSS 4 / Zustand / shadcn/ui / next-intl
-- **Infrastructure**: Docker Compose (pgvector/pg16, redis:7-alpine, backend, frontend)
+- **Backend**: Python 3.12 / FastAPI 0.115 + SQLAlchemy 2.0 (async) + PostgreSQL (pgvector/pg16) + Redis 7 + TaskIQ
+- **Frontend**: Next.js 16.1 (App Router) / React 19.2 / TypeScript 5 / Tailwind CSS 4 / Zustand 5 / shadcn/ui / next-intl 4
+- **E2E Testing**: Playwright 1.50 (separate `e2e/` package, 15 spec files, 133+ test cases)
+- **Infrastructure**: Docker Compose (pgvector/pg16, redis:7-alpine, backend, frontend) + Makefile + PowerShell orchestrator
 - **Auth**: JWT (HS256) with access/refresh token rotation, bcrypt password hashing, Redis token blacklist
-- **LLM Integration**: Multi-provider adapter pattern (OpenAI, DeepSeek, Gemini, Claude, NovelAI) with per-task routing
+- **LLM Integration**: Multi-provider adapter pattern (OpenAI, DeepSeek, Gemini, Claude, NovelAI) with per-task routing and ModelPreset system
 - **Task Queue**: TaskIQ with Redis backend for async jobs (memory writeback, image generation, backup/restore)
 - **Data Isolation**: All data scoped by `user_id`; memory further scoped by `character_id`
+- **Error Handling**: Centralized `AppError` exception hierarchy with global exception handler in `main.py`
 - **i18n**: next-intl with zh-CN (default) and en locales, cookie-based locale detection
 
 ## Module Structure
@@ -19,34 +21,44 @@ AI companion with long-term memory -- a full-stack web application combining RAG
 graph TD
     A["BlackBox"] --> B["backend"]
     A --> C["frontend"]
-    A --> D["openspec"]
-    A --> E["scripts"]
+    A --> D["e2e"]
+    A --> E["openspec"]
+    A --> F["scripts"]
 
-    B --> B1["app/routers (13)"]
-    B --> B2["app/models (12)"]
-    B --> B3["app/services"]
-    B --> B4["app/services/llm"]
-    B --> B5["app/services/rag"]
-    B --> B6["alembic (12 migrations)"]
+    B --> B1["app/routers (16)"]
+    B --> B2["app/models (14)"]
+    B --> B3["app/schemas (17)"]
+    B --> B4["app/services (20)"]
+    B --> B5["app/services/llm (5)"]
+    B --> B6["app/services/rag (7)"]
+    B --> B7["alembic (1 consolidated migration)"]
+    B --> B8["tests (28 test files)"]
 
-    C --> C1["src/app (7 routes)"]
-    C --> C2["src/components (42 files)"]
-    C --> C3["src/hooks (10 files)"]
+    C --> C1["src/app (10 pages)"]
+    C --> C2["src/components (48 files)"]
+    C --> C3["src/hooks (16 files)"]
     C --> C4["src/stores"]
-    C --> C5["src/lib"]
+    C --> C5["src/lib (5 files)"]
     C --> C6["src/i18n"]
+    C --> C7["tests (32 test files)"]
+
+    D --> D1["tests (15 spec files)"]
+    D --> D2["pages (5 page objects)"]
+    D --> D3["fixtures"]
 
     click B "./backend/CLAUDE.md" "Backend module docs"
     click C "./frontend/CLAUDE.md" "Frontend module docs"
+    click D "./e2e/CLAUDE.md" "E2E module docs"
 ```
 
 ## Module Index
 
 | Module | Path | Language | Description |
 |--------|------|----------|-------------|
-| backend | `backend/` | Python | FastAPI REST API server with 13 router modules, LLM gateway, RAG pipeline, memory system, image gen, social, backup |
-| frontend | `frontend/` | TypeScript | Next.js 16 App Router SPA with auth, chat, social (diary+moments), settings, i18n (zh-CN/en) |
-| openspec | `openspec/` | Markdown | Design specifications and task tracking (18 capability specs + dev-local-config) |
+| backend | `backend/` | Python | FastAPI REST API server with 16 router modules, LLM gateway with ModelPreset, RAG pipeline, memory system, image gen, social, calendar, backup |
+| frontend | `frontend/` | TypeScript | Next.js 16 App Router SPA with auth, chat, social (diary+moments), settings, calendar, i18n (zh-CN/en) |
+| e2e | `e2e/` | TypeScript | Playwright E2E test suite with 15 spec files, Page Object pattern, 133+ test cases across 14 modules |
+| openspec | `openspec/` | Markdown | Design specifications and task tracking (18 capability specs + framework optimization docs) |
 | scripts | `scripts/` | PowerShell | Windows one-click dev environment orchestrator (Start/Stop/Status) |
 
 ## Run & Develop
@@ -56,6 +68,7 @@ graph TD
 - Docker & Docker Compose (for PostgreSQL + Redis)
 - Python 3.12+ with venv (backend)
 - Node.js 20+ with npm (frontend)
+- GNU Make (optional, for `make` commands)
 
 ### One-Click (Windows)
 
@@ -68,6 +81,19 @@ pwsh scripts/dev-orchestrator.ps1 Stop
 
 # Check status
 pwsh scripts/dev-orchestrator.ps1 Status
+```
+
+### Makefile (Cross-Platform)
+
+```bash
+make dev-setup     # First-time setup (venv, deps, env files)
+make dev           # Start full dev stack (infra + backend + frontend)
+make dev-infra     # Start Docker infra only
+make dev-migrate   # Run Alembic migrations
+make test          # Run all unit tests (backend + frontend)
+make test-backend  # Run backend pytest suite
+make test-frontend # Run frontend vitest suite
+make test-e2e      # Run Playwright E2E tests
 ```
 
 ### Manual Local Development
@@ -114,8 +140,26 @@ docker compose up --build -d
 
 ## Test Strategy
 
-- **Status**: No test framework or test files currently exist in the repository.
-- **Recommendation**: Add pytest (backend) and Vitest/Playwright (frontend).
+### Backend (pytest)
+
+- Framework: pytest with `asyncio_mode = "auto"`, coverage via `--cov=app`
+- Test structure: `backend/tests/` with subdirectories `api/`, `unit/services/`, `unit/rag/`, `llm/`
+- 28 test files covering: 16 API router tests, 10 service unit tests, 4 RAG unit tests, 2 LLM tests, 1 settings test, 1 auth utils test
+- Run: `cd backend && python -m pytest` or `make test-backend`
+
+### Frontend (Vitest)
+
+- Framework: Vitest 4 + Testing Library + jsdom + MSW for API mocking
+- Test structure: `frontend/tests/` with subdirectories `unit/lib/`, `unit/hooks/`, `unit/stores/`, `components/`
+- 32 test files covering: 4 lib tests, 12 hooks tests, 1 store test, 15 component tests
+- Run: `cd frontend && npm test` or `make test-frontend`
+
+### E2E (Playwright)
+
+- Framework: Playwright 1.50, Chromium project, Page Object pattern
+- Test structure: `e2e/tests/` with 15 spec files + `e2e/pages/` with 5 page objects
+- 133+ test cases across: auth, chat, characters, memory, prompts, stickers, media, social, calendar, settings, model-presets, backup, tokens, navigation, full-flow
+- Run: `cd e2e && npx playwright test` or `make test-e2e`
 
 ## API Overview
 
@@ -124,49 +168,67 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 | Domain | Prefix | Key Operations |
 |--------|--------|----------------|
 | Auth | `/auth` | register, login, refresh |
-| Characters | `/characters` | CRUD, memory toggles |
+| Calendar | `/calendar` | month view, anniversaries CRUD, festival preferences |
+| Characters | `/characters` | CRUD, memory toggles, template/scheme bindings |
 | Conversations | `/conversations` | CRUD, messages (SSE streaming), branches, regenerate, edit |
-| Memory | `/memory` | CRUD by table type, AI CAS update, visibility config |
+| Memory | `/memory` | CRUD by table type, AI CAS update, visibility config, table-fill |
 | Media | `/media` | upload, list, serve, delete |
 | Stickers | `/stickers` | packs CRUD, stickers CRUD, search, keyword match |
 | Providers | `/providers/credentials` | CRUD, validate API keys |
 | Model Config | `/settings/models` | per-task-type model assignment |
+| Model Presets | `/model-presets` | CRUD for reusable model+key configurations |
 | Prompts | `/prompts` | templates CRUD, blocks CRUD, reorder, render preview |
+| Prompt Schemes | `/prompt-schemes` | prompt scheme CRUD (chat/diary/moment scopes) |
 | Diary | `/diary` | get by date, list by range, dates calendar, generate |
 | Moments | `/moments` | feed (cursor-based), like (toggle), comment, interactions, generate |
-| Token Usage | `/usage/tokens` | history, daily summary, manual aggregation |
+| Token Usage | `/usage/tokens` | history, daily summary, manual aggregation, task_type filter |
 | Backup | `/data` | list backups, restore, export, download, import, job status |
 
 ## Coding Conventions
 
-- **Backend**:
-  - Async-first (all DB operations via `AsyncSession`)
-  - Pydantic v2 schemas for request/response validation
-  - SQLAlchemy 2.0 mapped columns with type annotations
-  - UUID primary keys everywhere
-  - Alembic for sequential numbered migrations (`0001_`, `0002_`, ...)
-  - Services layer separates business logic from routers
-  - Router files map 1:1 to API domains (13 routers currently)
-  - TaskIQ for async background tasks (memory writeback, image gen, backup)
+### Backend
 
-- **Frontend**:
-  - Next.js App Router (`src/app/` directories)
-  - Client components (`"use client"`) for interactive pages
-  - Zustand for global state (chat store)
-  - Custom hooks (`use-*.ts`) for API data fetching (10 hooks)
-  - shadcn/ui + Radix UI primitives for components
-  - `api()` wrapper with automatic token refresh
-  - SSE streaming via fetch + ReadableStream (not EventSource)
-  - i18n via next-intl with cookie-based locale (`zh-CN` default, `en`)
-  - Framer Motion for page transitions
-  - Tiptap rich text editor for chat input
+- Async-first (all DB operations via `AsyncSession`)
+- Pydantic v2 schemas for request/response validation
+  - Base schemas in `app/schemas/base.py` (`OrmBase`, `TimestampedResponse`, `CreatedOnlyResponse`)
+- SQLAlchemy 2.0 mapped columns with type annotations
+  - DB mixins in `app/db.py` (`IDMixin`, `TimestampMixin`, `CreatedAtMixin`, `UserScopedMixin`)
+- UUID primary keys everywhere
+- Centralized string constants via `StrEnum` in `app/constants.py` (UserStatus, MemoryTable, TaskType, LLMProvider, etc.)
+- Centralized business exceptions in `app/exceptions.py` (`AppError`, `NotFoundError`, `ConflictError`, `ValidationError`, `ForbiddenError`)
+- Generic resource retrieval via `app/shortcuts.py` (`get_or_404`, `get_or_404_by`)
+- Alembic for migrations (consolidated into single `0001_initial.py`)
+- Services layer separates business logic from routers
+- Router files map 1:1 to API domains (16 routers currently)
+- TaskIQ for async background tasks (memory writeback, image gen, backup)
+
+### Frontend
+
+- Next.js App Router (`src/app/` directories)
+- Client components (`"use client"`) for interactive pages
+- Zustand for global state (chat store)
+- Custom hooks (`use-*.ts`) for API data fetching (16 hooks)
+- shadcn/ui + Radix UI primitives for components
+- `api()` wrapper with automatic token refresh (`src/lib/api.ts`)
+- Login/register error resolution via typed error keys (`src/lib/login-error.ts`)
+- SSE streaming via fetch + ReadableStream (not EventSource) (`src/lib/sse.ts`)
+- i18n via next-intl with cookie-based locale (`zh-CN` default, `en`)
+- Framer Motion for page transitions
+- Tiptap rich text editor for chat input
 
 ## AI Usage Guidelines
 
 - The project uses OpenSpec for design and task tracking (`openspec/` directory).
 - When modifying backend code, ensure router/schema/service/model layers stay consistent.
+- Use the centralized constants from `app/constants.py` (StrEnum) instead of raw strings.
+- Use the exception classes from `app/exceptions.py` for business errors; they are auto-handled by the global exception handler.
+- Use `get_or_404()` / `get_or_404_by()` from `app/shortcuts.py` for resource lookups.
+- Use base schemas from `app/schemas/base.py` (`TimestampedResponse`, `CreatedOnlyResponse`) for response models.
 - Memory tables have a version-based CAS (Compare-And-Swap) mechanism -- respect `version` fields.
 - LLM adapters follow an abstract base class pattern (`LLMAdapter`); new providers must implement `generate`, `stream`, `embed`, and `normalize_usage`.
+- The `ModelPolicy` class in `services/llm/gateway.py` resolves (user, task_type) to an adapter instance, with ModelPreset support.
+- The `validate_api_key()` function in `services/provider_validation.py` probes provider endpoints with custom base_url fallback.
+- The `validate_template_bindings()` and `validate_scheme_bindings()` in `services/character.py` enforce scope-matching for prompt templates/schemes.
 - Prompt template variables use `{{namespace.key}}` syntax.
 - The sticker system uses `[sticker:keyword]` markers in LLM output for automatic matching.
 - Image generation uses `image###(...)###` tag markers in LLM output for inline image generation.
@@ -176,5 +238,6 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 
 | Date | Action | Details |
 |------|--------|---------|
+| 2026-02-12 | Updated | Full rescan: added e2e module (Playwright 15 specs, 133+ cases); updated to 16 routers (added calendar); updated to 14 models (added calendar, table_fill_scheme); documented new backend framework files (constants.py, exceptions.py, shortcuts.py, schemas/base.py, services/character.py, services/provider_validation.py); updated test strategy with actual counts (28 backend + 32 frontend + 15 e2e); noted alembic migration consolidation to single 0001_initial.py; added Makefile commands; added frontend login-error.ts; updated hook count to 16 |
 | 2026-02-10 | Updated | Added 4 new routers (diary, moments, backup, token_usage) to API overview; documented TaskIQ async jobs, image generation pipeline, i18n support, dev orchestrator script, social page routing, new frontend components and hooks |
 | 2026-02-09 | Created | Initial architecture scan and documentation generation |
