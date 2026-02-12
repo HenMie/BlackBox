@@ -51,6 +51,7 @@ export interface TableFillScheme {
   name: string;
   prompt_text: string;
   temperature: number;
+  is_default: boolean;
   blocks: TableFillSchemeBlock[];
   created_at: string;
   updated_at: string;
@@ -81,8 +82,8 @@ export function useTableFill(characterId: string | null) {
         body: JSON.stringify(payload),
       });
       setResponse(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Generation failed");
+    } catch {
+      setError("Failed to generate table-fill suggestions");
     } finally {
       setGenerating(false);
     }
@@ -98,8 +99,8 @@ export function useTableFill(characterId: string | null) {
         body: JSON.stringify({ character_id: characterId, instructions }),
       });
       setApplyResult(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Apply failed");
+    } catch {
+      setError("Failed to apply table-fill suggestions");
     } finally {
       setApplying(false);
     }
@@ -127,8 +128,8 @@ export function useTableFillSchemes(locale?: string) {
       const query = locale ? `?locale=${encodeURIComponent(locale)}` : "";
       const data = await api<TableFillScheme[]>(`/v1/memory/table-fill/schemes${query}`);
       setSchemes(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Load schemes failed");
+    } catch {
+      setError("Failed to load table-fill schemes");
       setSchemes([]);
     } finally {
       setLoading(false);

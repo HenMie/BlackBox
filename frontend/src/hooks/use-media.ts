@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -40,9 +40,8 @@ export function useMediaUpload() {
 
       setProgress(100);
       return asset;
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Upload failed";
-      setError(msg);
+    } catch {
+      setError("Failed to upload file");
       return null;
     } finally {
       setUploading(false);
@@ -63,8 +62,8 @@ export function useMediaList() {
       const data = await api<MediaAsset[]>("/v1/media");
       setAssets(data);
       setError(null);
-    } catch (err) {
-      if (err instanceof ApiError) setError(err.message);
+    } catch {
+      setError("Failed to load media assets");
     } finally {
       setLoading(false);
     }

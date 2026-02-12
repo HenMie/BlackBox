@@ -47,8 +47,8 @@ export function useTokenHistory() {
       const qs = query.toString();
       const data = await api<TokenUsageEntry[]>(`/v1/usage/tokens/history${qs ? `?${qs}` : ""}`);
       setEntries(data);
-    } catch (err) {
-      setError(String(err));
+    } catch {
+      setError("Failed to load token usage history");
     } finally {
       setLoading(false);
     }
@@ -75,8 +75,8 @@ export function useTokenSummary() {
       const qs = query.toString();
       const data = await api<TokenUsageSummary[]>(`/v1/usage/tokens/summary${qs ? `?${qs}` : ""}`);
       setSummary(data);
-    } catch (err) {
-      setError(String(err));
+    } catch {
+      setError("Failed to load token usage summary");
     } finally {
       setLoading(false);
     }

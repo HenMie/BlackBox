@@ -145,7 +145,7 @@ describe("useCalendar", () => {
     });
 
     expect(result.current.loading).toBe(false);
-    expect(result.current.error).toBe("calendar boom");
+    expect(result.current.error).toBe("Failed to load calendar");
   });
 
   it("characterId 为空时的行为符合预期", async () => {
@@ -171,4 +171,3 @@ describe("useCalendar", () => {
     expect(result.current.loading).toBe(false);
   });
 });
-

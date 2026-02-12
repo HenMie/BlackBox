@@ -71,6 +71,18 @@ describe("api", () => {
     expect(headers.get("Content-Type")).toBeNull();
   });
 
+  it("does not auto-set Content-Type for POST without body", async () => {
+    mockFetchResponse({ ok: true });
+
+    await api("/v1/test", {
+      method: "POST",
+    });
+
+    const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
+    const headers = call[1].headers as Headers;
+    expect(headers.get("Content-Type")).toBeNull();
+  });
+
   it("retries on 401 with token refresh", async () => {
     localStorage.setItem("blackbox_access_token", "old-token");
     localStorage.setItem("blackbox_refresh_token", "refresh-token");

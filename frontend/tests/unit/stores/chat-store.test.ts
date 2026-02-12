@@ -84,7 +84,7 @@ describe("useChatStore", () => {
 
     const state = useChatStore.getState();
     expect(state.conversations).toEqual([]);
-    expect(state.error).toContain("Network error");
+    expect(state.error).toBe("Failed to load conversations");
     expect(state.loading).toBe(false);
   });
 

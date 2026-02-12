@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export interface MomentInteraction {
   id: string;
@@ -61,8 +61,8 @@ export function useMomentsFeed(characterId?: string | null) {
       setMoments((prev) => [...prev, ...data.moments]);
       cursorRef.current = data.next_cursor;
       hasMoreRef.current = data.next_cursor !== null;
-    } catch (err) {
-      if (err instanceof ApiError) setError(err.message);
+    } catch {
+      setError("Failed to load moments feed");
     } finally {
       setLoading(false);
     }
@@ -84,8 +84,8 @@ export function useMomentsFeed(characterId?: string | null) {
       setMoments(data.moments);
       cursorRef.current = data.next_cursor;
       hasMoreRef.current = data.next_cursor !== null;
-    } catch (err) {
-      if (err instanceof ApiError) setError(err.message);
+    } catch {
+      setError("Failed to load moments feed");
     } finally {
       setLoading(false);
     }

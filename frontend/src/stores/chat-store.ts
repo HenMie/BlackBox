@@ -5,6 +5,10 @@ import { api } from "@/lib/api";
 import { connectSSE, type SSEEvent } from "@/lib/sse";
 import type { FillInstruction } from "@/hooks/use-table-fill";
 
+const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
+const ERROR_LOAD_MESSAGES = "Failed to load messages";
+const ERROR_SEND_MESSAGE = "Message send failed";
+
 // ---- 类型 ----
 
 export interface Conversation {
@@ -136,8 +140,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const data = await api<Conversation[]>("/v1/conversations");
       set({ conversations: data });
-    } catch (err) {
-      set({ error: String(err) });
+    } catch {
+      set({ error: ERROR_LOAD_CONVERSATIONS });
     } finally {
       set({ loading: false });
     }
@@ -170,8 +174,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     try {
       const data = await api<Message[]>(`/v1/conversations/${conversationId}/messages`);
       set({ messages: data });
-    } catch (err) {
-      set({ error: String(err) });
+    } catch {
+      set({ error: ERROR_LOAD_MESSAGES });
     } finally {
       set({ loading: false });
     }
@@ -214,8 +218,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       {
         lastEventId: get().lastEventId || undefined,
         onEvent: (event) => handleSSEEvent(event, set, get),
-        onError: (err) => {
-          set({ sending: false, error: err.message });
+        onError: () => {
+          set({ sending: false, error: ERROR_SEND_MESSAGE });
         },
         onClose: () => {
           set({ sending: false, streamingMessageId: null });
@@ -239,8 +243,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       {},
       {
         onEvent: (event) => handleSSEEvent(event, set, get),
-        onError: (err) => {
-          set({ sending: false, error: err.message });
+        onError: () => {
+          set({ sending: false, error: ERROR_SEND_MESSAGE });
         },
         onClose: () => {
           set({ sending: false, streamingMessageId: null });
@@ -263,8 +267,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
       { content },
       {
         onEvent: (event) => handleSSEEvent(event, set, get),
-        onError: (err) => {
-          set({ sending: false, error: err.message });
+        onError: () => {
+          set({ sending: false, error: ERROR_SEND_MESSAGE });
         },
         onClose: () => {
           set({ sending: false, streamingMessageId: null });
@@ -309,8 +313,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   clearPendingTableEdits: (messageId: string) => {
     set((s) => {
-      const { [messageId]: _, ...rest } = s.pendingTableEdits;
-      return { pendingTableEdits: rest };
+      const next = { ...s.pendingTableEdits };
+      delete next[messageId];
+      return { pendingTableEdits: next };
     });
   },
 }));

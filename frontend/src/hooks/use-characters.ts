@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export interface Character {
   id: string;
@@ -36,10 +36,8 @@ export function useCharacters() {
       const data = await api<Character[]>("/v1/characters");
       setCharacters(data);
       setError(null);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      }
+    } catch {
+      setError("Failed to load characters");
     } finally {
       setLoading(false);
     }

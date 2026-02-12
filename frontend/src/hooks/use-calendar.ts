@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export interface CalendarItem {
   type: "festival" | "anniversary";
@@ -78,12 +78,8 @@ export function useCalendar(characterId: string | null) {
           `/v1/calendar/${characterId}?${query.toString()}`,
         );
         setItems(data.items);
-      } catch (err) {
-        if (err instanceof ApiError) {
-          setError(err.message);
-        } else {
-          setError("load calendar failed");
-        }
+      } catch {
+        setError("Failed to load calendar");
       } finally {
         setLoading(false);
       }
@@ -102,10 +98,8 @@ export function useCalendar(characterId: string | null) {
         `/v1/calendar/${characterId}/festivals/preferences`,
       );
       setPreferences(data.items);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        setError(err.message);
-      }
+    } catch {
+      setError("Failed to load festival preferences");
     }
   }, [characterId]);
 

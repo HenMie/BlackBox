@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 
 export interface Sticker {
   id: string;
@@ -36,8 +36,8 @@ export function useStickerPacks() {
       const data = await api<StickerPack[]>("/v1/stickers/packs");
       setPacks(data);
       setError(null);
-    } catch (err) {
-      if (err instanceof ApiError) setError(err.message);
+    } catch {
+      setError("Failed to load sticker packs");
     } finally {
       setLoading(false);
     }
@@ -56,12 +56,21 @@ export function useStickerPacks() {
     return pack;
   }, []);
 
+  const updatePack = useCallback(async (id: string, name: string) => {
+    const pack = await api<StickerPack>(`/v1/stickers/packs/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+    setPacks((prev) => prev.map((p) => (p.id === id ? pack : p)));
+    return pack;
+  }, []);
+
   const deletePack = useCallback(async (id: string) => {
     await api(`/v1/stickers/packs/${id}`, { method: "DELETE" });
     setPacks((prev) => prev.filter((p) => p.id !== id));
   }, []);
 
-  return { packs, loading, error, refresh, createPack, deletePack };
+  return { packs, loading, error, refresh, createPack, updatePack, deletePack };
 }
 
 export function useStickerPackDetail(packId: string | null) {

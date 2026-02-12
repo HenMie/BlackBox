@@ -12,6 +12,7 @@ export interface ModelPreset {
   base_url: string | null;
   key_hint: string | null;
   model_name: string;
+  preset_type: string;
   is_valid: boolean;
   created_at: string;
   updated_at: string;
@@ -23,6 +24,7 @@ export interface ModelPresetCreate {
   base_url?: string;
   api_key: string;
   model_name: string;
+  preset_type?: string;
 }
 
 export interface ModelPresetUpdate {
@@ -31,6 +33,7 @@ export interface ModelPresetUpdate {
   base_url?: string;
   api_key?: string;
   model_name?: string;
+  preset_type?: string;
 }
 
 // --- Hook ---

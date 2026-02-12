@@ -34,7 +34,7 @@ export function useDiaryEntry(characterId: string | null) {
           if (err.status === 404) {
             setError(null); // no entry for this date is not an error
           } else {
-            setError(err.message);
+            setError("Failed to load diary entry");
           }
         }
       } finally {
