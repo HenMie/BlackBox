@@ -90,9 +90,9 @@ test.describe("Register Flow", () => {
     await expect(page).toHaveURL(/\/auth\/register/, { timeout: 10_000 });
     await expect(registerPage.errorMessage.first()).toBeVisible({ timeout: 10_000 });
 
-    // The backend returns "Email already registered"
+    // 前端应展示友好提示
     await expect(registerPage.errorMessage.first()).toContainText(
-      /email already registered|already|已注册|已存在/i,
+      /该邮箱已注册，请直接登录|already registered\. please sign in directly/i,
     );
   });
 
@@ -169,9 +169,9 @@ test.describe("Login Flow", () => {
     await expect(page).toHaveURL(/\/auth\/login/, { timeout: 10_000 });
     await expect(loginPage.errorMessage.first()).toBeVisible({ timeout: 10_000 });
 
-    // Backend returns "Invalid credentials"
+    // 前端应展示友好提示
     await expect(loginPage.errorMessage.first()).toContainText(
-      /invalid credentials|invalid|错误|失败/i,
+      /账号不存在或密码错误|account not found or password is incorrect/i,
     );
   });
 
@@ -186,9 +186,9 @@ test.describe("Login Flow", () => {
     await expect(page).toHaveURL(/\/auth\/login/, { timeout: 10_000 });
     await expect(loginPage.errorMessage.first()).toBeVisible({ timeout: 10_000 });
 
-    // Backend returns "Invalid credentials" for both wrong-password and no-user
+    // 账号不存在与密码错误都使用同一条友好提示
     await expect(loginPage.errorMessage.first()).toContainText(
-      /invalid credentials|invalid|错误|失败/i,
+      /账号不存在或密码错误|account not found or password is incorrect/i,
     );
   });
 
@@ -271,6 +271,10 @@ test.describe("Auth Guard", () => {
       expect(tokensAfter.access).toBeNull();
       expect(tokensAfter.refresh).toBeNull();
     }).toPass({ timeout: 15_000 });
+
+    // 登录态失效后，应自动跳转到登录页
+    await page.waitForURL(/\/auth\/login/, { timeout: 15_000 });
+    await expect(page).toHaveURL(/\/auth\/login/);
   });
 
   test("should verify refresh token API works", async ({ page, baseURL }) => {

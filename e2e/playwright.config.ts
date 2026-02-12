@@ -24,6 +24,13 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: "**/full-flow.spec.ts",
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "full-flow",
+      testMatch: "**/full-flow.spec.ts",
+      retries: 0,
       use: { ...devices["Desktop Chrome"] },
     },
   ],
