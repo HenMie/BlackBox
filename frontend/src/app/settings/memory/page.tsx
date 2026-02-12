@@ -1,9 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { isAuthenticated } from "@/lib/auth";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { MemoryManager } from "@/components/memory/memory-manager";
@@ -12,18 +10,9 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 export default function MemorySettingsPage() {
-  const router = useRouter();
   const t = useTranslations("memory");
   const ts = useTranslations("settings");
-  const [authed, setAuthed] = useState(false);
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
+  const authed = useAuthGuard();
 
   if (!authed) return null;
 

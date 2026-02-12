@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { isAuthenticated } from "@/lib/auth";
+import { isAuthenticated, onAuthStateChanged } from "@/lib/auth";
 
 /**
  * Redirects unauthenticated users to /auth/login.
@@ -10,15 +10,19 @@ import { isAuthenticated } from "@/lib/auth";
  */
 export function useAuthGuard(): boolean {
   const router = useRouter();
-  const [authed, setAuthed] = useState(false);
+  const [authed, setAuthed] = useState(() => isAuthenticated());
 
   useEffect(() => {
-    if (!isAuthenticated()) {
+    return onAuthStateChanged(() => {
+      setAuthed(isAuthenticated());
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!authed) {
       router.replace("/auth/login");
-    } else {
-      setAuthed(true);
     }
-  }, [router]);
+  }, [authed, router]);
 
   return authed;
 }

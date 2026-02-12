@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
+  AUTH_STATE_CHANGED_EVENT,
   getAccessToken,
   getRefreshToken,
   setTokens,
   clearTokens,
   isAuthenticated,
+  onAuthStateChanged,
 } from "@/lib/auth";
 
 describe("auth utilities", () => {
@@ -51,5 +53,37 @@ describe("auth utilities", () => {
 
   it("isAuthenticated returns false when access token does not exist", () => {
     expect(isAuthenticated()).toBe(false);
+  });
+
+  it("setTokens dispatches auth state change event", () => {
+    const listener = vi.fn();
+    window.addEventListener(AUTH_STATE_CHANGED_EVENT, listener);
+
+    setTokens("access", "refresh");
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    window.removeEventListener(AUTH_STATE_CHANGED_EVENT, listener);
+  });
+
+  it("clearTokens dispatches auth state change event", () => {
+    const listener = vi.fn();
+    window.addEventListener(AUTH_STATE_CHANGED_EVENT, listener);
+
+    clearTokens();
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    window.removeEventListener(AUTH_STATE_CHANGED_EVENT, listener);
+  });
+
+  it("onAuthStateChanged can subscribe and unsubscribe", () => {
+    const listener = vi.fn();
+    const unsubscribe = onAuthStateChanged(listener);
+
+    window.dispatchEvent(new Event(AUTH_STATE_CHANGED_EVENT));
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    window.dispatchEvent(new Event(AUTH_STATE_CHANGED_EVENT));
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });

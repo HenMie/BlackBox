@@ -6,9 +6,11 @@ interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
 }
 
-let refreshPromise: Promise<boolean> | null = null;
+type RefreshStatus = "success" | "invalid" | "network";
 
-async function refreshTokens(): Promise<boolean> {
+let refreshPromise: Promise<RefreshStatus> | null = null;
+
+async function refreshTokens(): Promise<RefreshStatus> {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = doRefresh();
@@ -19,9 +21,12 @@ async function refreshTokens(): Promise<boolean> {
   }
 }
 
-async function doRefresh(): Promise<boolean> {
+async function doRefresh(): Promise<RefreshStatus> {
   const refreshToken = getRefreshToken();
-  if (!refreshToken) return false;
+  if (!refreshToken) {
+    clearTokens();
+    return "invalid";
+  }
 
   try {
     const res = await fetch(`${API_BASE}/v1/auth/refresh`, {
@@ -32,15 +37,15 @@ async function doRefresh(): Promise<boolean> {
 
     if (!res.ok) {
       clearTokens();
-      return false;
+      return "invalid";
     }
 
     const data = await res.json();
     setTokens(data.access_token, data.refresh_token);
-    return true;
+    return "success";
   } catch {
     // 网络错误不清除 token，可能是临时故障
-    return false;
+    return "network";
   }
 }
 
@@ -66,13 +71,16 @@ export async function api<T = unknown>(
   let res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
 
   if (res.status === 401 && !skipAuth) {
-    const refreshed = await refreshTokens();
-    if (refreshed) {
+    const refreshStatus = await refreshTokens();
+    if (refreshStatus === "success") {
       const newToken = getAccessToken();
       if (newToken) {
         headers.set("Authorization", `Bearer ${newToken}`);
       }
       res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
+      if (res.status === 401) {
+        clearTokens();
+      }
     }
   }
 

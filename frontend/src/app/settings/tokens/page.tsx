@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { isAuthenticated } from "@/lib/auth";
+import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
 import { TokenStatsCards } from "@/components/token-stats-cards";
@@ -32,23 +31,14 @@ const TASK_TYPES = [
 ] as const;
 
 export default function TokenDetailPage() {
-  const router = useRouter();
   const t = useTranslations("settings");
-  const [authed, setAuthed] = useState(false);
+  const authed = useAuthGuard();
   const [dateRange, setDateRange] = useState<"7d" | "30d" | "90d">("30d");
   const [taskTypeFilter, setTaskTypeFilter] = useState("all");
   const [page, setPage] = useState(0);
 
-  const { summary, loading: summaryLoading, fetch: fetchSummary } = useTokenSummary();
+  const { summary, fetch: fetchSummary } = useTokenSummary();
   const { entries, loading: historyLoading, fetch: fetchHistory } = useTokenHistory();
-
-  useEffect(() => {
-    if (!isAuthenticated()) {
-      router.replace("/auth/login");
-    } else {
-      setAuthed(true);
-    }
-  }, [router]);
 
   const { fromDate, toDate } = useMemo(() => {
     const to = new Date();
