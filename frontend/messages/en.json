@@ -73,7 +73,11 @@
     "send": "Send",
     "uploadFile": "Upload file",
     "addImage": "Add image",
-    "aiReplied": "AI replied: {content}"
+    "aiReplied": "AI replied: {content}",
+    "errorNoModel": "No chat model configured. Please go to Settings to set up a model preset.",
+    "errorNoApiKey": "API key is missing or invalid. Please go to Settings to add a valid API key.",
+    "errorGeneric": "Error generating AI response: {detail}",
+    "goToSettings": "Go to Settings"
   },
   "character": {
     "title": "Character",

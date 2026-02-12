@@ -1,6 +1,7 @@
 "use client";
 
-import { getAccessToken } from "@/lib/auth";
+import { getAccessToken, clearTokens } from "@/lib/auth";
+import { refreshTokens } from "@/lib/api";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
@@ -27,22 +28,40 @@ export async function connectSSE(
   options: SSEClientOptions,
 ): Promise<AbortController> {
   const controller = new AbortController();
-  const token = getAccessToken();
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    Accept: "text/event-stream",
+  const buildHeaders = (): Record<string, string> => {
+    const h: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "text/event-stream",
+    };
+    const t = getAccessToken();
+    if (t) h["Authorization"] = `Bearer ${t}`;
+    if (options.lastEventId) h["Last-Event-ID"] = options.lastEventId;
+    return h;
   };
-  if (token) headers["Authorization"] = `Bearer ${token}`;
-  if (options.lastEventId) headers["Last-Event-ID"] = options.lastEventId;
 
   try {
-    const res = await fetch(`${API_BASE}${path}`, {
+    let res = await fetch(`${API_BASE}${path}`, {
       method: "POST",
-      headers,
+      headers: buildHeaders(),
       body: JSON.stringify(body),
       signal: controller.signal,
     });
+
+    // 401 时自动刷新 token 并重试一次
+    if (res.status === 401) {
+      const status = await refreshTokens();
+      if (status === "success") {
+        res = await fetch(`${API_BASE}${path}`, {
+          method: "POST",
+          headers: buildHeaders(),
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        });
+      } else {
+        clearTokens();
+      }
+    }
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: "Stream request failed" }));
@@ -57,6 +76,10 @@ export async function connectSSE(
 
     // 异步读取并解析 SSE
     (async () => {
+      let currentEvent = "";
+      let currentData = "";
+      let currentId = "";
+
       try {
         while (true) {
           const { done, value } = await reader.read();
@@ -66,10 +89,6 @@ export async function connectSSE(
           // 兼容 \r\n 和 \n 换行
           const lines = buffer.replace(/\r\n/g, "\n").split("\n");
           buffer = lines.pop() || "";
-
-          let currentEvent = "";
-          let currentData = "";
-          let currentId = "";
 
           for (const rawLine of lines) {
             const line = rawLine.trimEnd();

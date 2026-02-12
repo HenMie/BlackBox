@@ -3,6 +3,8 @@
 import { useRef, useEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
+import { AlertCircle, Settings } from "lucide-react";
+import Link from "next/link";
 import { useChatStore, type Message } from "@/stores/chat-store";
 import { MessageItem } from "./message-item";
 
@@ -18,6 +20,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   const editMessage = useChatStore((s) => s.editMessage);
   const deleteMessage = useChatStore((s) => s.deleteMessage);
   const imageJobs = useChatStore((s) => s.imageJobs);
+  const error = useChatStore((s) => s.error);
   const t = useTranslations("chat");
 
   // 只显示活跃且未删除的消息
@@ -165,6 +168,9 @@ export function MessageList({ conversationId }: MessageListProps) {
             );
           })}
         </div>
+        {error && (
+          <ChatErrorBanner error={error} t={t} />
+        )}
       </div>
       {/* ARIA live region for screen readers */}
       <div
@@ -176,5 +182,44 @@ export function MessageList({ conversationId }: MessageListProps) {
         {ariaAnnouncement}
       </div>
     </>
+  );
+}
+
+function ChatErrorBanner({
+  error,
+  t,
+}: {
+  error: string;
+  t: ReturnType<typeof useTranslations>;
+}) {
+  const needsSettings =
+    error.includes("No model configured") ||
+    error.includes("No valid API key");
+
+  let message: string;
+  if (error.includes("No model configured")) {
+    message = t("errorNoModel");
+  } else if (error.includes("No valid API key")) {
+    message = t("errorNoApiKey");
+  } else {
+    message = t("errorGeneric", { detail: error });
+  }
+
+  return (
+    <div className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      <div className="flex items-start gap-2.5">
+        <AlertCircle className="mt-0.5 size-4 shrink-0" />
+        <span>{message}</span>
+      </div>
+      {needsSettings && (
+        <Link
+          href="/settings"
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+        >
+          <Settings className="size-3.5" />
+          {t("goToSettings")}
+        </Link>
+      )}
+    </div>
   );
 }

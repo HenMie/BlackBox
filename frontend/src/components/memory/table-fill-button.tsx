@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Sparkles, Loader2, Plus, Trash2, ChevronDown, ChevronRight, Lock, Copy } from "lucide-react";
+import { Sparkles, Loader2, Plus, Trash2, ChevronDown, ChevronRight, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   createSchemeBlock,
@@ -72,6 +72,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
     () => schemes.find((item) => item.id === selectedSchemeId) ?? null,
     [schemes, selectedSchemeId]
   );
+  const isDefaultScheme = selectedScheme?.is_default ?? false;
 
   useEffect(() => { refreshSchemes(); }, [refreshSchemes]);
 
@@ -144,6 +145,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
 
   async function handleSaveScheme() {
     if (!selectedSchemeId || !schemeName.trim()) return;
+    if (isDefaultScheme) return;
     setSavingScheme(true);
     try {
       await updateTableFillScheme(selectedSchemeId, {
@@ -158,6 +160,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
 
   async function handleDeleteScheme() {
     if (!selectedSchemeId) return;
+    if (isDefaultScheme) return;
     if (!confirm(t("schemeDeleteConfirm"))) return;
     setSavingScheme(true);
     try {
@@ -201,7 +204,6 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
 
   const blocks = selectedScheme?.blocks ?? [];
   const hasBlocks = blocks.length > 0;
-  const isDefaultScheme = selectedScheme?.is_default ?? false;
 
   return (
     <div className="w-full space-y-3 rounded-md border p-3">
@@ -242,7 +244,7 @@ export function TableFillButton({ characterId, conversationId }: TableFillButton
         <Button
           variant="outline"
           onClick={!useCustomPrompt && selectedSchemeId ? handleSaveScheme : handleCreateScheme}
-          disabled={savingScheme || !schemeName.trim() || isDefaultScheme}
+          disabled={savingScheme || !schemeName.trim() || (!useCustomPrompt && !!selectedSchemeId && isDefaultScheme)}
         >
           {savingScheme ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
           {!useCustomPrompt && selectedSchemeId ? t("saveScheme") : t("createScheme")}

@@ -35,6 +35,7 @@ interface QueuedAttachment {
 
 export function ChatInput({ onSend, disabled, className, characterId, onMemoryOpen }: ChatInputProps) {
   const [attachments, setAttachments] = useState<QueuedAttachment[]>([]);
+  const [hasText, setHasText] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -59,6 +60,9 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
         placeholder: t("inputPlaceholder"),
       }),
     ],
+    onUpdate: ({ editor: e }) => {
+      setHasText(!!e.getText().trim());
+    },
     editorProps: {
       attributes: {
         class:
@@ -100,6 +104,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
 
     onSend(payload);
     editor?.commands.clearContent();
+    setHasText(false);
     setAttachments([]);
   }, [editor, attachments, disabled, uploading, onSend]);
 
@@ -145,7 +150,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
-  const hasContent = !!editor?.getText().trim() || attachments.length > 0;
+  const hasContent = hasText || attachments.length > 0;
 
   return (
     <div className={cn("px-3 pb-3 pt-1.5 sm:px-4 sm:pb-4", className)}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
@@ -66,11 +66,17 @@ export default function PromptsPage() {
           </div>
         </div>
         <div className="flex-1 min-h-0">
-          <PromptsContent />
+          <Suspense fallback={<PromptsContentFallback />}>
+            <PromptsContent />
+          </Suspense>
         </div>
       </div>
     </AppLayout>
   );
+}
+
+function PromptsContentFallback() {
+  return <div className="h-full" aria-hidden="true" />;
 }
 
 // --- Master-Detail Layout ---

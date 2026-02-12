@@ -10,7 +10,7 @@ type RefreshStatus = "success" | "invalid" | "network";
 
 let refreshPromise: Promise<RefreshStatus> | null = null;
 
-async function refreshTokens(): Promise<RefreshStatus> {
+export async function refreshTokens(): Promise<RefreshStatus> {
   if (refreshPromise) return refreshPromise;
 
   refreshPromise = doRefresh();

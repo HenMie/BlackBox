@@ -73,7 +73,11 @@
     "send": "发送",
     "uploadFile": "上传文件",
     "addImage": "添加图片",
-    "aiReplied": "AI 回复: {content}"
+    "aiReplied": "AI 回复: {content}",
+    "errorNoModel": "尚未配置聊天模型，请前往设置页面配置模型方案。",
+    "errorNoApiKey": "API 密钥无效或未配置，请前往设置页面添加有效的 API 密钥。",
+    "errorGeneric": "AI 生成回复时出错：{detail}",
+    "goToSettings": "前往设置"
   },
   "character": {
     "title": "角色",

@@ -165,12 +165,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingContent: "",
       imageJobs: {},
       memoryStatus: { updatedAt: null },
+      error: null,
     });
     await get().loadMessages(id);
   },
 
   loadMessages: async (conversationId) => {
-    set({ loading: true, error: null });
+    set({ loading: true });
     try {
       const data = await api<Message[]>(`/v1/conversations/${conversationId}/messages`);
       set({ messages: data });
@@ -204,6 +205,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sending: true,
       error: null,
       streamingContent: "",
+      lastEventId: null,
     }));
 
     const body: Record<string, unknown> = {};

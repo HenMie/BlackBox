@@ -10,19 +10,24 @@ import { isAuthenticated, onAuthStateChanged } from "@/lib/auth";
  */
 export function useAuthGuard(): boolean {
   const router = useRouter();
-  const [authed, setAuthed] = useState(() => isAuthenticated());
+  const [authed, setAuthed] = useState(false);
+  const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    return onAuthStateChanged(() => {
+    const syncAuthState = () => {
       setAuthed(isAuthenticated());
-    });
+      setReady(true);
+    };
+
+    syncAuthState();
+    return onAuthStateChanged(syncAuthState);
   }, []);
 
   useEffect(() => {
-    if (!authed) {
+    if (ready && !authed) {
       router.replace("/auth/login");
     }
-  }, [authed, router]);
+  }, [authed, ready, router]);
 
-  return authed;
+  return ready && authed;
 }
