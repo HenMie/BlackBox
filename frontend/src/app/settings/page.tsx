@@ -27,6 +27,7 @@ import {
   PROVIDERS,
 } from "@/hooks/use-providers";
 import {
+  filterPresetsByType,
   useModelPresets,
   type ModelPreset,
 } from "@/hooks/use-model-presets";
@@ -248,7 +249,7 @@ function TokenUsageSection() {
 
 function EmbeddingImageConfigSection() {
   const { profiles, loading: profilesLoading, refresh } = useModelProfiles();
-  const { presets, loading: presetsLoading } = useModelPresets();
+  const { presets, loading: presetsLoading, error: presetsError } = useModelPresets();
   const t = useTranslations("settings");
 
   const loading = profilesLoading || presetsLoading;
@@ -295,6 +296,10 @@ function EmbeddingImageConfigSection() {
         <p className="text-sm text-muted-foreground">{t("addPresetFirst")}</p>
       )}
 
+      {presetsError && (
+        <p className="text-xs text-destructive">{presetsError}</p>
+      )}
+
       <div className="space-y-3">
         {taskTypes.map((tt) => (
           <EmbeddingImageTaskRow
@@ -302,7 +307,7 @@ function EmbeddingImageConfigSection() {
             taskType={tt.key}
             label={tt.label}
             current={profileMap.get(tt.key) ?? null}
-            presets={presets.filter((p) => p.preset_type === tt.presetType)}
+            presets={filterPresetsByType(presets, tt.presetType as "embedding" | "image_generation")}
             onSaved={refresh}
           />
         ))}

@@ -72,6 +72,21 @@ async def test_create_preset(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_create_preset_rejects_invalid_type(client, mock_db):
+    """POST /api/v1/model-presets 对非法 preset_type 返回 400。"""
+    resp = await client.post("/api/v1/model-presets", json={
+        "name": "Bad Type",
+        "provider": "openai",
+        "api_key": "sk-abcd1234",
+        "model_name": "gpt-4o-mini",
+        "preset_type": "unknown_type",
+    })
+
+    assert resp.status_code == 400
+    assert "Invalid preset_type" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_list_presets(client, mock_db):
     """GET /api/v1/model-presets 返回预设列表。"""
     presets = [_make_preset()]
@@ -86,6 +101,57 @@ async def test_list_presets(client, mock_db):
     assert len(data) == 1
     assert data[0]["id"] == str(PRESET_ID)
     assert data[0]["provider"] == "openai"
+
+
+@pytest.mark.asyncio
+async def test_list_presets_normalizes_legacy_image_type_and_commits(client, mock_db):
+    """GET /api/v1/model-presets 会把历史 image 类型规范化成 image_generation。"""
+    legacy = _make_preset(
+        provider="openai",
+        model_name="dall-e-3",
+        preset_type="image",
+    )
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[legacy])))
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get("/api/v1/model-presets")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data[0]["preset_type"] == "image_generation"
+    assert legacy.preset_type == "image_generation"
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_list_presets_can_filter_with_legacy_alias(client, mock_db):
+    """GET /api/v1/model-presets?preset_type=image 应按 image_generation 过滤。"""
+    image_preset = _make_preset(
+        id=uuid.uuid4(),
+        provider="novelai",
+        model_name="nai-diffusion-4-5-full",
+        preset_type="text",
+    )
+    text_preset = _make_preset(
+        id=uuid.uuid4(),
+        provider="openai",
+        model_name="gpt-4o-mini",
+        preset_type="text",
+    )
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[image_preset, text_preset])))
+    filtered_result = MagicMock()
+    filtered_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[image_preset])))
+    mock_db.execute = AsyncMock(side_effect=[result, filtered_result])
+
+    resp = await client.get("/api/v1/model-presets?preset_type=image")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["id"] == str(image_preset.id)
+    assert data[0]["preset_type"] == "image_generation"
 
 
 @pytest.mark.asyncio
@@ -112,6 +178,22 @@ async def test_update_preset(client, mock_db):
     assert data["name"] == "Secondary"
     assert data["model_name"] == "gpt-4.1-mini"
     assert data["base_url"] == "https://api.openai.com/v1"
+
+
+@pytest.mark.asyncio
+async def test_update_preset_rejects_invalid_type(client, mock_db):
+    """PATCH /api/v1/model-presets/{id} 对非法 preset_type 返回 400。"""
+    preset = _make_preset()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=preset)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(f"/api/v1/model-presets/{PRESET_ID}", json={
+        "preset_type": "bad_type",
+    })
+
+    assert resp.status_code == 400
+    assert "Invalid preset_type" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio

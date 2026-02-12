@@ -22,7 +22,7 @@ const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
 };
 
 export function ModelPresetSection() {
-  const { presets, loading, refresh } = useModelPresets();
+  const { presets, loading, error, refresh } = useModelPresets();
   const t = useTranslations("modelPresets");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPreset, setEditingPreset] = useState<ModelPreset | null>(null);
@@ -68,6 +68,8 @@ export function ModelPresetSection() {
           ))}
         </div>
       )}
+
+      {error && <p className="text-xs text-destructive">{error}</p>}
 
       <ModelPresetDialog
         open={dialogOpen}

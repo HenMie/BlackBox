@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Copy } from "lucide-react";
 import { type TemplateWithBlocks } from "@/hooks/use-prompts";
-import { useModelPresets } from "@/hooks/use-model-presets";
+import { filterPresetsByType, useModelPresets } from "@/hooks/use-model-presets";
 
 interface EditorHeaderProps {
   template: TemplateWithBlocks;
@@ -55,7 +55,7 @@ export function EditorHeader({
   const t = useTranslations("prompts");
   const scopeLabels = t.raw("scopes") as Record<string, string>;
   const { presets } = useModelPresets();
-  const textPresets = presets.filter((p) => p.preset_type === "text");
+  const textPresets = filterPresetsByType(presets, "text");
 
   const debouncedUpdate = useCallback(
     (fields: Record<string, unknown>) => {

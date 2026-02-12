@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ApiError, api } from "@/lib/api";
 
 // --- Types ---
 
@@ -16,6 +16,12 @@ export interface ModelPreset {
   is_valid: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export type CanonicalPresetType = "text" | "embedding" | "image_generation";
+
+export interface NormalizedModelPreset extends ModelPreset {
+  preset_type: CanonicalPresetType;
 }
 
 export interface ModelPresetCreate {
@@ -36,19 +42,94 @@ export interface ModelPresetUpdate {
   preset_type?: string;
 }
 
+const EMBEDDING_ALIASES = new Set(["embed", "embeddings"]);
+const IMAGE_ALIASES = new Set([
+  "image",
+  "images",
+  "img",
+  "image_gen",
+  "imagegen",
+  "image_generation",
+  "image-generation",
+]);
+
+const IMAGE_MODEL_HINTS = [
+  "dall-e",
+  "dalle",
+  "diffusion",
+  "stable-diffusion",
+  "sdxl",
+  "flux",
+];
+
+export function normalizePresetType(raw: string, provider?: string, modelName?: string): CanonicalPresetType {
+  const normalized = (raw || "").trim().toLowerCase().replaceAll("-", "_");
+  if (normalized === "embedding" || normalized === "image_generation") {
+    return normalized;
+  }
+  if (EMBEDDING_ALIASES.has(normalized)) {
+    return "embedding";
+  }
+  if (IMAGE_ALIASES.has(normalized)) {
+    return "image_generation";
+  }
+
+  const providerKey = (provider || "").trim().toLowerCase();
+  const modelKey = (modelName || "").trim().toLowerCase();
+
+  if (providerKey === "novelai") {
+    return "image_generation";
+  }
+  if (modelKey.includes("embedding") || modelKey.startsWith("text-embedding")) {
+    return "embedding";
+  }
+  if (IMAGE_MODEL_HINTS.some((hint) => modelKey.includes(hint))) {
+    return "image_generation";
+  }
+
+  return "text";
+}
+
+export function normalizeModelPreset(preset: ModelPreset): NormalizedModelPreset {
+  return {
+    ...preset,
+    preset_type: normalizePresetType(
+      preset.preset_type,
+      preset.provider,
+      preset.model_name,
+    ),
+  };
+}
+
+export function filterPresetsByType(
+  presets: ModelPreset[],
+  targetType: CanonicalPresetType,
+): NormalizedModelPreset[] {
+  return presets
+    .map(normalizeModelPreset)
+    .filter((preset) => preset.preset_type === targetType);
+}
+
 // --- Hook ---
 
 export function useModelPresets() {
-  const [presets, setPresets] = useState<ModelPreset[]>([]);
+  const [presets, setPresets] = useState<NormalizedModelPreset[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setError("");
     try {
       const data = await api<ModelPreset[]>("/v1/model-presets");
-      setPresets(data);
-    } catch {
+      setPresets(data.map(normalizeModelPreset));
+    } catch (err) {
       setPresets([]);
+      if (err instanceof ApiError) {
+        setError(err.message || "Request failed");
+      } else {
+        setError("Request failed");
+      }
     } finally {
       setLoading(false);
     }
@@ -58,7 +139,7 @@ export function useModelPresets() {
     refresh();
   }, [refresh]);
 
-  return { presets, loading, refresh };
+  return useMemo(() => ({ presets, loading, error, refresh }), [presets, loading, error, refresh]);
 }
 
 // --- API functions ---
@@ -90,6 +171,6 @@ export async function decryptPresetKey(id: string) {
 export async function validatePreset(id: string) {
   return api<{ id: string; is_valid: boolean; message: string }>(
     `/v1/model-presets/${id}/validate`,
-    { method: "POST" }
+    { method: "POST" },
   );
 }
