@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import decode_token
+from app.constants import UserStatus
 from app.db import get_db
 from app.models.user import User
 
@@ -44,14 +45,14 @@ async def get_current_user(
     )
     user = result.scalar_one_or_none()
 
-    if not user or user.status not in ("active", "restoring"):
+    if not user or user.status not in (UserStatus.ACTIVE, UserStatus.RESTORING):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or disabled",
         )
 
     # During restore, only allow read operations
-    if user.status == "restoring" and request.method not in ("GET", "HEAD", "OPTIONS"):
+    if user.status == UserStatus.RESTORING and request.method not in ("GET", "HEAD", "OPTIONS"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Data restore in progress. Please wait.",

@@ -1,0 +1,96 @@
+"""Centralized string constants using StrEnum for type safety.
+
+Usage:
+    from app.constants import UserStatus, MemoryTable, ...
+    if user.status == UserStatus.ACTIVE: ...
+"""
+
+from enum import StrEnum
+
+
+class UserStatus(StrEnum):
+    ACTIVE = "active"
+    RESTORING = "restoring"
+
+
+class ConversationStatus(StrEnum):
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
+class MessageRole(StrEnum):
+    USER = "user"
+    ASSISTANT = "assistant"
+    SYSTEM = "system"
+
+
+class PromptScope(StrEnum):
+    CHAT = "chat"
+    DIARY = "diary"
+    MOMENT = "moment"
+
+
+class TaskType(StrEnum):
+    MAIN_CHAT = "main_chat"
+    EMBEDDING = "embedding"
+    MEMORY_ANALYSIS = "memory_analysis"
+    IMAGE_GENERATION = "image_generation"
+    VISION = "vision"
+
+
+class PresetType(StrEnum):
+    TEXT = "text"
+    EMBEDDING = "embedding"
+    IMAGE_GENERATION = "image_generation"
+
+
+class LLMProvider(StrEnum):
+    OPENAI = "openai"
+    DEEPSEEK = "deepseek"
+    GEMINI = "gemini"
+    CLAUDE = "claude"
+    NOVELAI = "novelai"
+
+
+class InteractionType(StrEnum):
+    LIKE = "like"
+    COMMENT = "comment"
+
+
+class TriggerMode(StrEnum):
+    ALWAYS = "always"
+    SEMANTIC = "semantic"
+    MANUAL = "manual"
+
+
+class JobStatus(StrEnum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class MemoryTable(StrEnum):
+    WORLD_ANCHOR = "world_anchor"
+    MENTAL_STATE = "mental_state"
+    CHARACTERS = "characters"
+    TASKS = "tasks"
+    CHAT_SUMMARIES = "chat_summaries"
+    EVENTS = "events"
+
+
+class MemoryTaskStatus(StrEnum):
+    PENDING = "pending"
+    IN_PROGRESS = "in_progress"
+    COMPLETED = "completed"
+
+
+class ActorType(StrEnum):
+    USER = "user"
+    AI = "ai"
+
+
+class JobType(StrEnum):
+    RESTORE = "restore"
+    EXPORT = "export"
+    IMPORT = "import"
