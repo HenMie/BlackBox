@@ -305,7 +305,7 @@ function EmbeddingImageConfigSection({ presetsVersion }: { presetsVersion: numbe
         <p className="text-xs text-destructive">{presetsError}</p>
       )}
 
-      <div className="space-y-3">
+      <div className="space-y-2">
         {taskTypes.map((tt) => (
           <EmbeddingImageTaskRow
             key={tt.key}
@@ -366,8 +366,8 @@ function EmbeddingImageTaskRow({
   }
 
   return (
-    <Card>
-      <CardHeader className="pb-2 pt-3 px-4">
+    <Card className="gap-0 py-0">
+      <CardHeader className="pt-3 pb-1 px-4">
         <CardTitle className="text-sm">{label}</CardTitle>
         {current && (
           <CardDescription className="text-xs">
@@ -376,7 +376,7 @@ function EmbeddingImageTaskRow({
         )}
       </CardHeader>
       <CardContent className="px-4 pb-3">
-        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-2">
           <div className="flex-1 space-y-1">
             <Label className="text-xs">{t("selectPreset")}</Label>
             <Select value={selectedPresetId} onValueChange={setSelectedPresetId}>
