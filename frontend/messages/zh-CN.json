@@ -56,7 +56,9 @@
     "loginFailed": "登录失败，请稍后重试",
     "emailAlreadyRegistered": "该邮箱已注册，请直接登录",
     "invalidRegistration": "注册信息有误，请检查后重试",
-    "registerFailed": "注册失败，请稍后重试"
+    "registerFailed": "注册失败，请稍后重试",
+    "heroTagline": "拥有长久记忆的 AI 陪伴",
+    "heroSubtitle": "私密 · 个性 · 强大"
   },
   "chat": {
     "inputPlaceholder": "输入消息...",

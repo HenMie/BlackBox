@@ -56,7 +56,9 @@
     "loginFailed": "Login failed. Please try again later.",
     "emailAlreadyRegistered": "This email is already registered. Please sign in directly.",
     "invalidRegistration": "Registration info is invalid. Please check and try again.",
-    "registerFailed": "Registration failed. Please try again later."
+    "registerFailed": "Registration failed. Please try again later.",
+    "heroTagline": "Your AI companion with memories that last.",
+    "heroSubtitle": "Private · Personal · Powerful"
   },
   "chat": {
     "inputPlaceholder": "Type a message...",
