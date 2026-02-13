@@ -108,7 +108,7 @@ function InlineBlockCard({
                 {block.title}
               </span>
               {!expanded && (
-                <span className="text-xs text-muted-foreground truncate">
+                <span className="text-xs text-muted-foreground truncate hidden sm:inline">
                   {contentPreview}
                 </span>
               )}
@@ -130,7 +130,6 @@ function InlineBlockCard({
 
           {/* Enabled switch */}
           <Switch
-            size="sm"
             checked={block.enabled}
             disabled={readOnly}
             onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}

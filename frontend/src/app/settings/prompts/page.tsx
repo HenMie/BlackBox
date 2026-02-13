@@ -216,7 +216,6 @@ function PromptsContent() {
 
   async function handleTemplateUpdate(fields: Record<string, unknown>) {
     if (!selectedId) return;
-    if (template?.is_default) return;
     try {
       await updateTemplate(selectedId, fields as Parameters<typeof updateTemplate>[1]);
       refreshTemplate();

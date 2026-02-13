@@ -201,7 +201,7 @@ export function EditorHeader({
       </div>
 
       {/* Row 2: Model configuration */}
-      <div className="flex items-center gap-4 flex-wrap text-sm">
+      <div className="flex items-center gap-x-4 gap-y-2 flex-wrap text-sm">
         {/* Model Preset */}
         <div className="flex items-center gap-1.5">
           <Label className="text-xs text-muted-foreground whitespace-nowrap">
@@ -214,7 +214,6 @@ export function EditorHeader({
                 model_preset_id: v === "__none__" ? null : v,
               })
             }
-            disabled={readOnly}
           >
             <SelectTrigger className="h-7 w-40 text-xs">
               <SelectValue />
@@ -244,7 +243,6 @@ export function EditorHeader({
             onChange={(e) =>
               debouncedUpdate({ temperature: parseFloat(e.target.value) })
             }
-            disabled={readOnly}
             className="w-20 h-1.5 accent-primary"
           />
           <span className="text-xs tabular-nums w-7 text-center">
@@ -266,7 +264,6 @@ export function EditorHeader({
             onChange={(e) =>
               debouncedUpdate({ top_p: parseFloat(e.target.value) })
             }
-            disabled={readOnly}
             className="w-20 h-1.5 accent-primary"
           />
           <span className="text-xs tabular-nums w-7 text-center">
@@ -284,7 +281,6 @@ export function EditorHeader({
             min={1}
             className="h-7 w-24 text-xs"
             value={template.max_tokens}
-            disabled={readOnly}
             onChange={(e) =>
               debouncedUpdate({ max_tokens: parseInt(e.target.value, 10) || 0 })
             }
@@ -303,7 +299,6 @@ export function EditorHeader({
                 reasoning_effort: v === "__none__" ? null : v,
               })
             }
-            disabled={readOnly}
           >
             <SelectTrigger className="h-7 w-24 text-xs">
               <SelectValue />
@@ -325,9 +320,7 @@ export function EditorHeader({
             {t("editor.enableThinking")}
           </Label>
           <Switch
-            size="sm"
             checked={template.enable_thinking}
-            disabled={readOnly}
             onCheckedChange={(checked) =>
               debouncedUpdate({ enable_thinking: checked })
             }
