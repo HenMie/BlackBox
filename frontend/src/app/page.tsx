@@ -11,6 +11,7 @@ import { MemoryDrawer } from "@/components/memory-drawer";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { TokenDisplay } from "@/components/token-display";
+import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { MessageSquare } from "lucide-react";
@@ -171,6 +172,9 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
         />
       )}
 
+      {/* Scheme model preset warning */}
+      {character && <SchemeModelWarning character={character} />}
+
       {/* Messages */}
       <MessageList conversationId={conversationId} />
 
@@ -198,6 +202,9 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
           tokens={lastTokenUsage?.completion_tokens}
         />
       </div>
+
+      {/* Scheme model preset warning */}
+      {character && <SchemeModelWarning character={character} />}
 
       {/* Messages */}
       <MessageList conversationId={conversationId} />

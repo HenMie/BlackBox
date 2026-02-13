@@ -81,7 +81,13 @@
     "errorGeneric": "AI 生成回复时出错：{detail}",
     "goToSettings": "前往设置",
     "deleteFromHere": "从此处删除",
-    "deleteSelectedCount": "已选择 {count} 条消息"
+    "deleteSelectedCount": "已选择 {count} 条消息",
+    "schemeWarningTitle": "提示词方案未绑定模型",
+    "schemeWarningDesc": "以下功能的提示词方案尚未配置模型方案，无法正常使用：{scopes}",
+    "schemeWarningChat": "聊天",
+    "schemeWarningDiary": "日记",
+    "schemeWarningMoment": "动态",
+    "schemeWarningAction": "前往配置"
   },
   "character": {
     "title": "角色",

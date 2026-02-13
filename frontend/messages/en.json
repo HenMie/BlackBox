@@ -81,7 +81,13 @@
     "errorGeneric": "Error generating AI response: {detail}",
     "goToSettings": "Go to Settings",
     "deleteFromHere": "Delete from here",
-    "deleteSelectedCount": "{count} message(s) selected"
+    "deleteSelectedCount": "{count} message(s) selected",
+    "schemeWarningTitle": "Prompt scheme missing model preset",
+    "schemeWarningDesc": "The following features have no model preset configured and cannot be used: {scopes}",
+    "schemeWarningChat": "Chat",
+    "schemeWarningDiary": "Diary",
+    "schemeWarningMoment": "Moments",
+    "schemeWarningAction": "Go to Settings"
   },
   "character": {
     "title": "Character",
