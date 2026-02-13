@@ -392,7 +392,7 @@ if 'magic' not in sys.modules:
     sys.modules['magic'] = fake
 
 import uvicorn
-uvicorn.run('app.main:app', host='0.0.0.0', port=8000, reload=False)
+uvicorn.run('app.main:app', host='0.0.0.0', port=8000, reload=True)
 "@
 
   $bootstrapPath = Join-Path $script:RunDir "backend-dev-bootstrap.py"
