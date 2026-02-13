@@ -59,7 +59,7 @@ export default function AdminLogsPage() {
             <SelectItem value="all">{tLog("allActions")}</SelectItem>
             {ACTION_TYPES.map((action) => (
               <SelectItem key={action} value={action}>
-                {tLog(`actions.${action}` as Parameters<typeof tLog>[0])}
+                {tLog(`actions.${action.replace(".", "_")}` as Parameters<typeof tLog>[0])}
               </SelectItem>
             ))}
           </SelectContent>
@@ -102,7 +102,7 @@ export default function AdminLogsPage() {
                         </td>
                         <td className="px-4 py-3">
                           <Badge variant="outline" className={ACTION_COLORS[log.action] || ""}>
-                            {tLog(`actions.${log.action}` as Parameters<typeof tLog>[0])}
+                            {tLog(`actions.${log.action.replace(".", "_")}` as Parameters<typeof tLog>[0])}
                           </Badge>
                         </td>
                         <td className="px-4 py-3 text-xs text-muted-foreground">
@@ -128,7 +128,7 @@ export default function AdminLogsPage() {
                   <div key={log.id} className="p-4 space-y-2">
                     <div className="flex items-center justify-between">
                       <Badge variant="outline" className={ACTION_COLORS[log.action] || ""}>
-                        {tLog(`actions.${log.action}` as Parameters<typeof tLog>[0])}
+                        {tLog(`actions.${log.action.replace(".", "_")}` as Parameters<typeof tLog>[0])}
                       </Badge>
                       <span className="text-xs text-muted-foreground">
                         {new Date(log.created_at).toLocaleString()}

@@ -7,6 +7,7 @@ import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { AvatarUploader } from "@/components/avatar-uploader";
 import {
   Dialog,
   DialogContent,
@@ -127,6 +128,13 @@ export function CharacterDialog({
               {error}
             </div>
           )}
+          <div className="flex justify-center">
+            <AvatarUploader
+              currentAvatarUrl={avatarUrl}
+              name={name}
+              onAvatarChange={setAvatarUrl}
+            />
+          </div>
           <div className="space-y-2">
             <Label htmlFor="char-name">{t("name")}</Label>
             <Input
@@ -135,16 +143,6 @@ export function CharacterDialog({
               onChange={(e) => setName(e.target.value)}
               required
               maxLength={100}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="char-avatar">{t("avatarUrl")}</Label>
-            <Input
-              id="char-avatar"
-              type="url"
-              placeholder={t("avatarUrlPlaceholder")}
-              value={avatarUrl}
-              onChange={(e) => setAvatarUrl(e.target.value)}
             />
           </div>
           <DialogFooter>

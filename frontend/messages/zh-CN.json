@@ -85,10 +85,10 @@
       "noLogs": "暂无审计日志",
       "allActions": "全部操作",
       "actions": {
-        "user.create": "创建用户",
-        "user.role_change": "角色变更",
-        "user.status_change": "状态变更",
-        "user.delete": "删除用户"
+        "user_create": "创建用户",
+        "user_role_change": "角色变更",
+        "user_status_change": "状态变更",
+        "user_delete": "删除用户"
       }
     },
     "recentActivity": "最近操作",
@@ -163,8 +163,6 @@
     "editPage": "编辑角色",
     "newCharacter": "新建角色",
     "name": "名称",
-    "avatarUrl": "头像 URL",
-    "avatarUrlPlaceholder": "https://...",
     "basicInfo": "基本信息",
     "persona": "人设",
     "personaPlaceholder": "描述这个角色的性格...",
@@ -545,8 +543,6 @@
     "namePlaceholder": "例如：日常、工作、RP",
     "username": "用户名",
     "usernamePlaceholder": "对话中 AI 如何称呼你",
-    "avatarUrl": "头像链接",
-    "avatarUrlPlaceholder": "https://...",
     "persona": "用户设定",
     "personaPlaceholder": "描述你的背景、性格等信息...",
     "signature": "个性签名",

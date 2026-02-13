@@ -85,10 +85,10 @@
       "noLogs": "No audit logs yet",
       "allActions": "All Actions",
       "actions": {
-        "user.create": "User Created",
-        "user.role_change": "Role Changed",
-        "user.status_change": "Status Changed",
-        "user.delete": "User Deleted"
+        "user_create": "User Created",
+        "user_role_change": "Role Changed",
+        "user_status_change": "Status Changed",
+        "user_delete": "User Deleted"
       }
     },
     "recentActivity": "Recent Activity",
@@ -163,8 +163,6 @@
     "editPage": "Edit Character",
     "newCharacter": "New Character",
     "name": "Name",
-    "avatarUrl": "Avatar URL",
-    "avatarUrlPlaceholder": "https://...",
     "basicInfo": "Basic Info",
     "persona": "Persona",
     "personaPlaceholder": "Describe this character's personality...",
@@ -545,8 +543,6 @@
     "namePlaceholder": "e.g., Daily, Work, RP",
     "username": "Username",
     "usernamePlaceholder": "How should AI address you",
-    "avatarUrl": "Avatar URL",
-    "avatarUrlPlaceholder": "https://...",
     "persona": "User Persona",
     "personaPlaceholder": "Describe your background, personality, etc...",
     "signature": "Signature",

@@ -7,13 +7,13 @@ import { useMediaUpload, getMediaUrl } from "@/hooks/use-media";
 
 interface AvatarUploaderProps {
   currentAvatarUrl: string | null;
-  characterName: string;
+  name: string;
   onAvatarChange: (url: string) => void;
 }
 
 export function AvatarUploader({
   currentAvatarUrl,
-  characterName,
+  name,
   onAvatarChange,
 }: AvatarUploaderProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -52,7 +52,7 @@ export function AvatarUploader({
         <Avatar className="h-24 w-24">
           <AvatarImage src={currentAvatarUrl ?? undefined} />
           <AvatarFallback className="bg-primary/10 text-primary text-2xl font-semibold">
-            {characterName?.[0]?.toUpperCase() || "?"}
+            {name?.[0]?.toUpperCase() || "?"}
           </AvatarFallback>
         </Avatar>
 
