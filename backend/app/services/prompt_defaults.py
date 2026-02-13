@@ -95,7 +95,7 @@ async def ensure_default_prompt_templates(
             scope=cfg["scope"],
             temperature=cfg.get("temperature", 0.7),
             top_p=cfg.get("top_p", 1.0),
-            max_tokens=cfg.get("max_tokens", 4096),
+            max_tokens=cfg.get("max_tokens", 65535),
             is_default=True,
         )
         db.add(template)
@@ -255,7 +255,7 @@ async def ensure_default_prompt_schemes(
             template_id=default_templates.get(scope),
             temperature=cfg.get("temperature", 0.7),
             top_p=cfg.get("top_p", 1.0),
-            max_tokens=cfg.get("max_tokens", 4096),
+            max_tokens=cfg.get("max_tokens", 65535),
             is_default=True,
         )
         db.add(scheme)

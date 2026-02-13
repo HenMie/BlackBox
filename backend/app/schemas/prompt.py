@@ -17,7 +17,7 @@ class TemplateCreate(BaseModel):
     model_preset_id: uuid.UUID | None = None
     temperature: float = Field(0.7, ge=0, le=2)
     top_p: float = Field(1.0, ge=0, le=1)
-    max_tokens: int = Field(4096, ge=1, le=65536)
+    max_tokens: int = Field(65535, ge=1, le=65536)
     reasoning_effort: str | None = Field(None, pattern="^(low|medium|high)$")
     enable_thinking: bool = False
 

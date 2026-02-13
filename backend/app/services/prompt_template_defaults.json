@@ -5,7 +5,7 @@
       "name": "默认对话模板",
       "temperature": 0.85,
       "top_p": 0.95,
-      "max_tokens": 4096,
+      "max_tokens": 65535,
       "blocks": [
         {
           "role": "system",
@@ -46,7 +46,7 @@
       "name": "默认日记模板",
       "temperature": 0.9,
       "top_p": 0.95,
-      "max_tokens": 4096,
+      "max_tokens": 65535,
       "blocks": [
         {
           "role": "system",
@@ -87,7 +87,7 @@
       "name": "默认动态模板",
       "temperature": 0.9,
       "top_p": 0.95,
-      "max_tokens": 2048,
+      "max_tokens": 65535,
       "blocks": [
         {
           "role": "system",
