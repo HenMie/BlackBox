@@ -10,11 +10,15 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import uuid
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = logging.getLogger(__name__)
 
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
@@ -110,7 +114,11 @@ async def ensure_default_prompt_templates(
         created = True
 
     if created:
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Concurrent request already created the defaults; safe to ignore.
+            await db.rollback()
     return created
 
 
@@ -173,11 +181,9 @@ async def patch_default_template_blocks(
             priority=block_cfg["priority"],
         ))
 
-    # Also repair template-level parameters
+    # Only repair blocks; preserve user-customized model config
+    # (model_preset_id, temperature, top_p, max_tokens, etc.)
     template.name = cfg["name"]
-    template.temperature = cfg.get("temperature", 0.7)
-    template.top_p = cfg.get("top_p", 1.0)
-    template.max_tokens = cfg.get("max_tokens", 4096)
 
     await db.commit()
     await db.refresh(template)
@@ -256,7 +262,11 @@ async def ensure_default_prompt_schemes(
         created = True
 
     if created:
-        await db.commit()
+        try:
+            await db.commit()
+        except IntegrityError:
+            # Concurrent request already created the defaults; safe to ignore.
+            await db.rollback()
     return created
 
 

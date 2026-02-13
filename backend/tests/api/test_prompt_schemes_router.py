@@ -26,6 +26,7 @@ def _make_scheme(**overrides) -> PromptScheme:
         max_tokens=4096,
         reasoning_effort=None,
         enable_thinking=False,
+        is_default=False,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
@@ -82,11 +83,25 @@ async def test_create_prompt_scheme(client, mock_db):
 @pytest.mark.asyncio
 async def test_list_prompt_schemes(client, mock_db):
     scheme = _make_scheme()
+
+    # ensure_default_prompt_templates: select existing default scopes
+    ensure_tpl_result = MagicMock()
+    ensure_tpl_result.all = MagicMock(return_value=[("chat",), ("diary",), ("moment",)])
+    # ensure_default_prompt_schemes: select existing default scheme scopes
+    ensure_scheme_scope_result = MagicMock()
+    ensure_scheme_scope_result.all = MagicMock(return_value=[("chat",), ("diary",), ("moment",)])
+    # ensure_default_prompt_schemes: select default template ids per scope
+    ensure_scheme_tpl_result = MagicMock()
+    ensure_scheme_tpl_result.all = MagicMock(return_value=[])
+
     list_result = MagicMock()
     list_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[scheme])))
     count_result = MagicMock()
     count_result.scalar = MagicMock(return_value=0)
-    mock_db.execute = AsyncMock(side_effect=[list_result, count_result])
+    mock_db.execute = AsyncMock(side_effect=[
+        ensure_tpl_result, ensure_scheme_scope_result, ensure_scheme_tpl_result,
+        list_result, count_result,
+    ])
 
     resp = await client.get("/api/v1/prompt-schemes?scope=chat")
 

@@ -89,6 +89,7 @@ async def create_prompt_scheme(
         max_tokens=body.max_tokens,
         reasoning_effort=body.reasoning_effort,
         enable_thinking=body.enable_thinking,
+        is_default=False,
     )
     db.add(scheme)
     await db.commit()

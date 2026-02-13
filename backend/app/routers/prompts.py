@@ -200,6 +200,12 @@ async def get_template(
     return resp
 
 
+_DEFAULT_TEMPLATE_ALLOWED_FIELDS = {
+    "model_preset_id", "temperature", "top_p", "max_tokens",
+    "reasoning_effort", "enable_thinking",
+}
+
+
 @router.patch("/templates/{template_id}", response_model=TemplateResponse)
 async def update_template(
     template_id: uuid.UUID,
@@ -208,11 +214,15 @@ async def update_template(
     db: AsyncSession = Depends(get_db),
 ):
     tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
-    try:
-        check_template_not_default(tpl)
-    except ValueError:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default template")
     update_data = body.model_dump(exclude_unset=True)
+
+    if tpl.is_default:
+        blocked = set(update_data) - _DEFAULT_TEMPLATE_ALLOWED_FIELDS
+        if blocked:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Cannot modify default template fields: {', '.join(sorted(blocked))}",
+            )
 
     for key, value in update_data.items():
         setattr(tpl, key, value)

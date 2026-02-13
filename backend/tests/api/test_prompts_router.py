@@ -198,8 +198,8 @@ async def test_delete_default_template_returns_403(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_update_default_template_returns_403(client, mock_db):
-    """PATCH /api/v1/prompts/templates/{id} returns 403 for default templates."""
+async def test_update_default_template_name_returns_403(client, mock_db):
+    """PATCH /api/v1/prompts/templates/{id} returns 403 for name change on default templates."""
     tpl = _make_template(is_default=True)
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=tpl)
@@ -212,6 +212,53 @@ async def test_update_default_template_returns_403(client, mock_db):
 
     assert resp.status_code == 403
     assert "Cannot modify default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_default_template_model_config_succeeds(client, mock_db):
+    """PATCH /api/v1/prompts/templates/{id} allows model config fields on default templates."""
+    tpl = _make_template(is_default=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=tpl)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    def _refresh_side_effect(obj):
+        obj.id = TPL_ID
+        obj.user_id = USER_ID
+        obj.character_id = None
+        obj.name = "Test Template"
+        obj.scope = "chat"
+        obj.model_preset_id = None
+        obj.temperature = 0.9
+        obj.top_p = 0.8
+        obj.max_tokens = 2048
+        obj.reasoning_effort = "high"
+        obj.enable_thinking = True
+        obj.is_default = True
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    resp = await client.patch(
+        f"/api/v1/prompts/templates/{TPL_ID}",
+        json={
+            "temperature": 0.9,
+            "top_p": 0.8,
+            "max_tokens": 2048,
+            "reasoning_effort": "high",
+            "enable_thinking": True,
+        },
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["temperature"] == 0.9
+    assert data["top_p"] == 0.8
+    assert data["max_tokens"] == 2048
+    assert data["reasoning_effort"] == "high"
+    assert data["enable_thinking"] is True
+    assert data["is_default"] is True
 
 
 @pytest.mark.asyncio
