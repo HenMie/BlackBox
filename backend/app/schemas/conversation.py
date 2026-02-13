@@ -75,3 +75,9 @@ class BatchDeleteResult(BaseModel):
 
 class BranchSwitch(BaseModel):
     message_id: uuid.UUID
+
+
+class MessagePage(BaseModel):
+    messages: list[MessageResponse]
+    next_cursor: str | None = None
+    has_more: bool = False

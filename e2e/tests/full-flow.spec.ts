@@ -404,10 +404,11 @@ test.describe.serial("Full-Flow Simulation", () => {
     );
     expect(resp.ok()).toBeTruthy();
     const body = await resp.json();
-    expect(body.length).toBeGreaterThanOrEqual(2);
+    const messages = body.messages;
+    expect(messages.length).toBeGreaterThanOrEqual(2);
 
-    const userMsg = body.find((m: any) => m.role === "user");
-    const assistantMsg = body.find((m: any) => m.role === "assistant");
+    const userMsg = messages.find((m: any) => m.role === "user");
+    const assistantMsg = messages.find((m: any) => m.role === "assistant");
     expect(userMsg).toBeTruthy();
     expect(assistantMsg).toBeTruthy();
     expect(assistantMsg.content.length).toBeGreaterThan(0);
@@ -507,7 +508,8 @@ test.describe.serial("Full-Flow Simulation", () => {
       `/api/v1/conversations/${conversationId}/messages`,
       { headers: apiHeaders(accessToken) },
     );
-    const msgs = await listResp.json();
+    const msgsBody = await listResp.json();
+    const msgs = msgsBody.messages;
     const found = msgs.find((m: any) => m.id === lastAssistantMessageId);
     expect(found).toBeFalsy();
   });

@@ -322,4 +322,180 @@ describe("useChatStore", () => {
     expect(state.messages).toHaveLength(1);
     expect(state.messages[0].id).toBe("msg-2");
   });
+
+  it("loadMessages sets pagination state from response", async () => {
+    const pageResponse = {
+      messages: [
+        {
+          id: "msg-1",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "user" as const,
+          content: "Hello",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      next_cursor: "2026-01-01T00:00:00Z",
+      has_more: true,
+    };
+    mockedApi.mockResolvedValueOnce(pageResponse);
+
+    useChatStore.setState({ currentConversationId: "conv-1" });
+    await useChatStore.getState().loadMessages("conv-1");
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(1);
+    expect(state.hasOlderMessages).toBe(true);
+    expect(state.olderCursor).toBe("2026-01-01T00:00:00Z");
+  });
+
+  it("loadOlderMessages prepends messages and updates cursor", async () => {
+    // Set up initial state with a cursor
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        {
+          id: "msg-2",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "user" as const,
+          content: "Recent",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+      hasOlderMessages: true,
+      olderCursor: "2026-01-02T00:00:00Z",
+      loadingOlder: false,
+    });
+
+    const olderPage = {
+      messages: [
+        {
+          id: "msg-1",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "user" as const,
+          content: "Older",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    };
+    mockedApi.mockResolvedValueOnce(olderPage);
+
+    await useChatStore.getState().loadOlderMessages();
+
+    const state = useChatStore.getState();
+    expect(state.messages).toHaveLength(2);
+    expect(state.messages[0].id).toBe("msg-1");
+    expect(state.messages[1].id).toBe("msg-2");
+    expect(state.hasOlderMessages).toBe(false);
+    expect(state.olderCursor).toBeNull();
+    expect(state.loadingOlder).toBe(false);
+  });
+
+  it("loadOlderMessages skips when no cursor available", async () => {
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      hasOlderMessages: false,
+      olderCursor: null,
+    });
+
+    await useChatStore.getState().loadOlderMessages();
+
+    expect(mockedApi).not.toHaveBeenCalled();
+  });
+
+  it("reloadLatestMessages merges with older loaded messages", async () => {
+    useChatStore.setState({
+      currentConversationId: "conv-1",
+      messages: [
+        {
+          id: "msg-old",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "user" as const,
+          content: "Old message",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: "msg-recent",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "Recent reply",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T00:00:00Z",
+        },
+      ],
+    });
+
+    const latestPage = {
+      messages: [
+        {
+          id: "msg-recent",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "Recent reply",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T00:00:00Z",
+        },
+        {
+          id: "msg-new",
+          conversation_id: "conv-1",
+          parent_id: null,
+          regen_group_id: null,
+          role: "assistant" as const,
+          content: "New AI reply",
+          is_active: true,
+          is_deleted: false,
+          metadata: null,
+          media: [],
+          created_at: "2026-01-02T01:00:00Z",
+        },
+      ],
+      next_cursor: null,
+      has_more: false,
+    };
+    mockedApi.mockResolvedValueOnce(latestPage);
+
+    await useChatStore.getState().reloadLatestMessages("conv-1");
+
+    const state = useChatStore.getState();
+    // Should have old + recent + new (old preserved, recent+new from latest page)
+    expect(state.messages).toHaveLength(3);
+    expect(state.messages[0].id).toBe("msg-old");
+    expect(state.messages[1].id).toBe("msg-recent");
+    expect(state.messages[2].id).toBe("msg-new");
+  });
 });

@@ -87,7 +87,9 @@
     "schemeWarningChat": "Chat",
     "schemeWarningDiary": "Diary",
     "schemeWarningMoment": "Moments",
-    "schemeWarningAction": "Go to Settings"
+    "schemeWarningAction": "Go to Settings",
+    "scrollUpForMore": "Scroll up for more messages",
+    "loadingOlderMessages": "Loading..."
   },
   "character": {
     "title": "Character",

@@ -153,11 +153,12 @@ test.describe("Message Send/Receive (API)", () => {
     );
     expect(msgResp.ok()).toBeTruthy();
 
-    const messages = (await msgResp.json()) as Array<{
+    const body = (await msgResp.json()) as { messages: Array<{
       id: string;
       role: string;
       content: string;
-    }>;
+    }>; has_more: boolean; next_cursor: string | null };
+    const messages = body.messages;
     expect(messages.length).toBeGreaterThanOrEqual(2);
 
     // Verify the user message we sent is present
@@ -295,11 +296,12 @@ test.describe("Message Operations (API)", () => {
     );
     expect(beforeResp.ok()).toBeTruthy();
 
-    const messagesBefore = (await beforeResp.json()) as Array<{
+    const beforeBody = (await beforeResp.json()) as { messages: Array<{
       id: string;
       role: string;
       is_deleted: boolean;
-    }>;
+    }>; has_more: boolean; next_cursor: string | null };
+    const messagesBefore = beforeBody.messages;
     const activeMessages = messagesBefore.filter((m) => !m.is_deleted);
     expect(activeMessages.length).toBeGreaterThanOrEqual(1);
 
@@ -327,10 +329,11 @@ test.describe("Message Operations (API)", () => {
     );
     expect(afterResp.ok()).toBeTruthy();
 
-    const messagesAfter = (await afterResp.json()) as Array<{
+    const afterBody = (await afterResp.json()) as { messages: Array<{
       id: string;
       is_deleted: boolean;
-    }>;
+    }>; has_more: boolean; next_cursor: string | null };
+    const messagesAfter = afterBody.messages;
     const stillActive = messagesAfter.filter(
       (m) => m.id === targetMsg!.id && !m.is_deleted,
     );
@@ -381,11 +384,12 @@ test.describe("Message Operations (API)", () => {
     );
     expect(msgResp.ok()).toBeTruthy();
 
-    const messages = (await msgResp.json()) as Array<{
+    const msgBody = (await msgResp.json()) as { messages: Array<{
       id: string;
       role: string;
       is_deleted: boolean;
-    }>;
+    }>; has_more: boolean; next_cursor: string | null };
+    const messages = msgBody.messages;
     const assistantMsg = [...messages]
       .reverse()
       .find((m) => m.role === "assistant" && !m.is_deleted);

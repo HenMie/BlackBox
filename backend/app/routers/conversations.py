@@ -1,6 +1,8 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from datetime import datetime
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,6 +24,7 @@ from app.schemas.conversation import (
     MediaAttachment,
     MessageCreate,
     MessageEdit,
+    MessagePage,
     MessageResponse,
 )
 from app.services.chat import deactivate_siblings, stream_chat_response
@@ -180,23 +183,49 @@ async def update_conversation(
 
 # ==== 7.1 List messages ====
 
-@router.get("/{conversation_id}/messages", response_model=list[MessageResponse])
+@router.get("/{conversation_id}/messages", response_model=MessagePage)
 async def list_messages(
     conversation_id: uuid.UUID,
+    before: str | None = Query(None, description="Cursor: created_at ISO timestamp, fetch messages before this time"),
+    limit: int = Query(50, ge=1, le=100),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
-    result = await db.execute(
+
+    query = (
         select(Message)
         .where(
             Message.conversation_id == conversation_id,
             Message.is_deleted == False,  # noqa: E712
         )
-        .order_by(Message.created_at)
     )
+
+    if before:
+        try:
+            cursor_dt = datetime.fromisoformat(before)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid cursor format",
+            )
+        query = query.where(Message.created_at < cursor_dt)
+
+    query = query.order_by(Message.created_at.desc()).limit(limit + 1)
+
+    result = await db.execute(query)
     messages = list(result.scalars().all())
-    return await _enrich_messages(db, messages)
+
+    has_more = len(messages) > limit
+    if has_more:
+        messages = messages[:limit]
+
+    messages.reverse()
+
+    enriched = await _enrich_messages(db, messages)
+    next_cursor = messages[0].created_at.isoformat() if has_more and messages else None
+
+    return MessagePage(messages=enriched, next_cursor=next_cursor, has_more=has_more)
 
 
 # ==== 7.2 + 7.3 Send message + SSE streaming ====

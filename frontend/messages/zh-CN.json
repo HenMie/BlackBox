@@ -87,7 +87,9 @@
     "schemeWarningChat": "聊天",
     "schemeWarningDiary": "日记",
     "schemeWarningMoment": "动态",
-    "schemeWarningAction": "前往配置"
+    "schemeWarningAction": "前往配置",
+    "scrollUpForMore": "向上滚动加载更多消息",
+    "loadingOlderMessages": "加载中..."
   },
   "character": {
     "title": "角色",

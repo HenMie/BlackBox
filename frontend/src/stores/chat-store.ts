@@ -49,6 +49,12 @@ export interface SendMessagePayload {
   media_asset_ids?: string[];
 }
 
+interface MessagePageResponse {
+  messages: Message[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
 export interface ImageJobState {
   status: "pending" | "running" | "completed" | "failed";
   url?: string;
@@ -104,6 +110,11 @@ interface ChatState {
   lastEventId: string | null;
   abortController: AbortController | null;
 
+  // 分页状态
+  hasOlderMessages: boolean;
+  olderCursor: string | null;
+  loadingOlder: boolean;
+
   // 操作
   loadConversations: () => Promise<void>;
   createConversation: (characterId: string, title?: string) => Promise<Conversation>;
@@ -118,6 +129,8 @@ interface ChatState {
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   stopStreaming: () => void;
   clearPendingTableEdits: (messageId: string) => void;
+  loadOlderMessages: () => Promise<void>;
+  reloadLatestMessages: (conversationId: string) => Promise<void>;
 }
 
 export const useChatStore = create<ChatState>((set, get) => ({
@@ -135,6 +148,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   error: null,
   lastEventId: null,
   abortController: null,
+  hasOlderMessages: false,
+  olderCursor: null,
+  loadingOlder: false,
 
   loadConversations: async () => {
     set({ loading: true, error: null });
@@ -167,6 +183,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
       imageJobs: {},
       memoryStatus: { updatedAt: null },
       error: null,
+      hasOlderMessages: false,
+      olderCursor: null,
+      loadingOlder: false,
     });
     await get().loadMessages(id);
   },
@@ -174,12 +193,64 @@ export const useChatStore = create<ChatState>((set, get) => ({
   loadMessages: async (conversationId) => {
     set({ loading: true });
     try {
-      const data = await api<Message[]>(`/v1/conversations/${conversationId}/messages`);
-      set({ messages: data });
+      const data = await api<MessagePageResponse>(
+        `/v1/conversations/${conversationId}/messages?limit=50`,
+      );
+      set({
+        messages: data.messages,
+        hasOlderMessages: data.has_more,
+        olderCursor: data.next_cursor,
+      });
     } catch {
       set({ error: ERROR_LOAD_MESSAGES });
     } finally {
       set({ loading: false });
+    }
+  },
+
+  loadOlderMessages: async () => {
+    const { olderCursor, hasOlderMessages, loadingOlder, currentConversationId } = get();
+    if (!currentConversationId || !hasOlderMessages || !olderCursor || loadingOlder) return;
+
+    set({ loadingOlder: true });
+    try {
+      const params = new URLSearchParams({ before: olderCursor, limit: "50" });
+      const data = await api<MessagePageResponse>(
+        `/v1/conversations/${currentConversationId}/messages?${params}`,
+      );
+      set((s) => ({
+        messages: [...data.messages, ...s.messages],
+        hasOlderMessages: data.has_more,
+        olderCursor: data.next_cursor,
+      }));
+    } catch {
+      // Silent fail, user can retry by scrolling up again
+    } finally {
+      set({ loadingOlder: false });
+    }
+  },
+
+  reloadLatestMessages: async (conversationId: string) => {
+    try {
+      const data = await api<MessagePageResponse>(
+        `/v1/conversations/${conversationId}/messages?limit=50`,
+      );
+      set((s) => {
+        const newEarliest = data.messages[0]?.created_at;
+        const olderMessages = newEarliest
+          ? s.messages.filter((m) => m.created_at < newEarliest)
+          : [];
+        return {
+          messages: [...olderMessages, ...data.messages],
+          hasOlderMessages: olderMessages.length > 0 || data.has_more,
+          olderCursor:
+            olderMessages.length > 0
+              ? (olderMessages[0]?.created_at ?? data.next_cursor)
+              : data.next_cursor,
+        };
+      });
+    } catch {
+      // Silent fail
     }
   },
 
@@ -227,7 +298,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         onClose: () => {
           set({ sending: false, streamingMessageId: null });
           // 重新加载消息确保一致性
-          get().loadMessages(convId);
+          get().reloadLatestMessages(convId);
         },
       },
     );
@@ -251,7 +322,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         onClose: () => {
           set({ sending: false, streamingMessageId: null });
-          get().loadMessages(convId);
+          get().reloadLatestMessages(convId);
         },
       },
     );
@@ -275,7 +346,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         },
         onClose: () => {
           set({ sending: false, streamingMessageId: null });
-          get().loadMessages(convId);
+          get().reloadLatestMessages(convId);
         },
       },
     );

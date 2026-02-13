@@ -3,7 +3,7 @@
 import { useRef, useEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Settings } from "lucide-react";
+import { AlertCircle, Loader2, Settings } from "lucide-react";
 import Link from "next/link";
 import { useChatStore, type Message } from "@/stores/chat-store";
 import { MessageItem } from "./message-item";
@@ -22,6 +22,9 @@ export function MessageList({ conversationId }: MessageListProps) {
   const deleteMessagesFrom = useChatStore((s) => s.deleteMessagesFrom);
   const imageJobs = useChatStore((s) => s.imageJobs);
   const error = useChatStore((s) => s.error);
+  const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
+  const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
+  const loadingOlder = useChatStore((s) => s.loadingOlder);
   const t = useTranslations("chat");
   const tc = useTranslations("common");
 
@@ -121,6 +124,7 @@ export function MessageList({ conversationId }: MessageListProps) {
 
   const parentRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
+  const prevCountRef = useRef(0);
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -137,7 +141,12 @@ export function MessageList({ conversationId }: MessageListProps) {
     const threshold = 100;
     isNearBottomRef.current =
       el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
-  }, []);
+
+    // Trigger loading older messages when near top
+    if (el.scrollTop < 100 && hasOlderMessages && !loadingOlder) {
+      loadOlderMessages();
+    }
+  }, [hasOlderMessages, loadingOlder, loadOlderMessages]);
 
   // 仅在用户已处于底部时自动滚动
   useEffect(() => {
@@ -148,6 +157,19 @@ export function MessageList({ conversationId }: MessageListProps) {
       });
     }
   }, [displayMessages.length, streamingContent, virtualizer]);
+
+  // Preserve scroll position when older messages are prepended
+  useEffect(() => {
+    const prevCount = prevCountRef.current;
+    if (prevCount > 0 && displayMessages.length > prevCount && !isNearBottomRef.current) {
+      const added = displayMessages.length - prevCount;
+      virtualizer.scrollToIndex(added, {
+        align: "start",
+        behavior: "auto",
+      });
+    }
+    prevCountRef.current = displayMessages.length;
+  }, [displayMessages.length, virtualizer]);
 
   // ARIA live region: announce completed AI responses for screen readers
   const prevStreamingIdRef = useRef<string | null>(null);
@@ -184,6 +206,22 @@ export function MessageList({ conversationId }: MessageListProps) {
         className="flex-1 overflow-y-auto bg-background"
         onScroll={handleScroll}
       >
+        {/* Loading older messages indicator */}
+        {loadingOlder && (
+          <div className="flex items-center justify-center py-3">
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {hasOlderMessages && !loadingOlder && (
+          <div className="flex items-center justify-center py-2">
+            <button
+              onClick={loadOlderMessages}
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {t("scrollUpForMore")}
+            </button>
+          </div>
+        )}
         <div
           style={{
             height: `${virtualizer.getTotalSize()}px`,
