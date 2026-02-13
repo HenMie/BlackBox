@@ -1,6 +1,6 @@
 """add diary_enabled/moment_enabled to ai_characters and is_default to prompt_schemes
 
-Revision ID: 0003_diary_moment_enabled_and_scheme_default
+Revision ID: 0003_char_diary_moment_scheme
 Revises: 0002_prompt_template_is_default
 Create Date: 2026-02-13
 """
@@ -11,7 +11,7 @@ from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import text
 
-revision: str = "0003_diary_moment_enabled_and_scheme_default"
+revision: str = "0003_char_diary_moment_scheme"
 down_revision: Union[str, None] = "0002_prompt_template_is_default"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
