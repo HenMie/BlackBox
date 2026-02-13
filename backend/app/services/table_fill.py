@@ -32,6 +32,7 @@ from app.services.memory import (
 )
 
 logger = logging.getLogger(__name__)
+DEFAULT_SCHEME_TEMPERATURE = 0.8
 DEFAULT_TABLE_FILL_SCHEME_NAME = "默认方案"
 DEFAULT_TABLE_FILL_SCHEME_NAME_MAP = {
     "zh": "默认方案",
@@ -146,7 +147,7 @@ async def list_table_fill_schemes(
             user_id,
             _resolve_default_scheme_name(locale),
             "",
-            temperature=0.3,
+            temperature=DEFAULT_SCHEME_TEMPERATURE,
             blocks_data=DEFAULT_TABLE_FILL_BLOCKS,
             is_default=True,
         )
@@ -214,7 +215,7 @@ async def _patch_legacy_default_scheme_blocks(
             )
 
         scheme.prompt_text = ""
-        scheme.temperature = 0.3
+        scheme.temperature = DEFAULT_SCHEME_TEMPERATURE
         patched = True
 
     if patched:
@@ -241,7 +242,7 @@ async def create_table_fill_scheme(
     user_id: uuid.UUID,
     name: str,
     prompt_text: str,
-    temperature: float = 0.3,
+    temperature: float = DEFAULT_SCHEME_TEMPERATURE,
     blocks_data: list[dict] | None = None,
     is_default: bool = False,
 ) -> TableFillScheme:
@@ -702,19 +703,18 @@ async def generate_fill_instructions(
     # Resolve prompt: blocks from scheme, or legacy prompt_text
     resolved_blocks: list[TableFillSchemeBlock] = []
     resolved_prompt_text = prompt_text
-    temperature = 0.3
+    temperature = DEFAULT_SCHEME_TEMPERATURE
 
     if scheme_id and not resolved_prompt_text:
         scheme = await get_table_fill_scheme(db, user_id, scheme_id)
         if not scheme:
             raise ValueError("Scheme not found")
 
+        temperature = scheme.temperature
         if scheme.is_default:
-            temperature = 0.3
             resolved_prompt_text = DEFAULT_TABLE_FILL_PROMPT_TEMPLATE
             resolved_blocks = []
         else:
-            temperature = scheme.temperature
             if scheme.blocks:
                 resolved_blocks = list(scheme.blocks)
             else:

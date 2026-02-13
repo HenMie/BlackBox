@@ -9,6 +9,7 @@ from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
 from app.services.table_fill import (
     DEFAULT_TABLE_FILL_BLOCKS,
     DEFAULT_TABLE_FILL_PROMPT_TEMPLATE,
+    DEFAULT_SCHEME_TEMPERATURE,
     create_block,
     delete_block,
     list_table_fill_schemes,
@@ -31,7 +32,7 @@ def _make_default_scheme(*, blocks: list[TableFillSchemeBlock], prompt_text: str
     scheme.user_id = USER_ID
     scheme.name = "默认方案"
     scheme.prompt_text = prompt_text
-    scheme.temperature = 0.3
+    scheme.temperature = DEFAULT_SCHEME_TEMPERATURE
     scheme.is_default = True
     scheme.blocks = blocks
     return scheme
