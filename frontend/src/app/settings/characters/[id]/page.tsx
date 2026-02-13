@@ -65,8 +65,8 @@ export default function CharacterEditPage() {
       setChatSchemeId(data.chat_scheme_id ?? null);
       setDiarySchemeId(data.diary_scheme_id ?? null);
       setMomentSchemeId(data.moment_scheme_id ?? null);
-      setDiaryEnabled(data.diary_enabled ?? false);
-      setMomentEnabled(data.moment_enabled ?? false);
+      setDiaryEnabled(data.diary_enabled ?? true);
+      setMomentEnabled(data.moment_enabled ?? true);
     } catch {
       setCharacter(null);
     } finally {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,17 @@ export function PromptSchemeSelector({
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
+
+  // Auto-select default scheme when required and no value selected
+  useEffect(() => {
+    if (!required || value || loading || schemes.length === 0) return;
+    const defaultScheme = schemes.find((s) => s.is_default);
+    if (defaultScheme) {
+      onChange(defaultScheme.id);
+    } else {
+      onChange(schemes[0].id);
+    }
+  }, [required, value, loading, schemes, onChange]);
 
   const handleValueChange = (val: string) => {
     if (val === NONE_VALUE) {
