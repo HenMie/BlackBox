@@ -12,5 +12,7 @@ class User(IDMixin, TimestampMixin, Base):
     )
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     display_name: Mapped[str | None] = mapped_column(String(100))
+    username: Mapped[str] = mapped_column(String(100), nullable=False, server_default="用户")
     timezone: Mapped[str] = mapped_column(String(50), default="UTC")
     status: Mapped[str] = mapped_column(String(20), default="active")
+    role: Mapped[str] = mapped_column(String(20), default="user")

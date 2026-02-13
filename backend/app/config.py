@@ -24,6 +24,7 @@ class Settings(BaseSettings):
         "text/plain",
     ]
     ENCRYPTION_KEY: str  # base64-encoded 32-byte key for AES-256-GCM
+    ADMIN_EMAIL: str | None = None
     DEBUG: bool = False
 
     @field_validator("ENCRYPTION_KEY")

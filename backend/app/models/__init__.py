@@ -1,5 +1,7 @@
 from app.models.user import User
+from app.models.user_profile import UserProfile
 from app.models.ai_character import AICharacter
+from app.models.admin_audit_log import AdminAuditLog
 from app.models.memory import (
     MemoryWorldAnchor,
     MemoryMentalState,
@@ -22,7 +24,9 @@ from app.models.calendar import FestivalPreference
 
 __all__ = [
     "User",
+    "UserProfile",
     "AICharacter",
+    "AdminAuditLog",
     "MemoryWorldAnchor",
     "MemoryMentalState",
     "MemoryCharacter",

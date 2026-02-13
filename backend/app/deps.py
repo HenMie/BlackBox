@@ -6,8 +6,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import decode_token
-from app.constants import UserStatus
+from app.constants import UserRole, UserStatus
 from app.db import get_db
+from app.exceptions import ForbiddenError
 from app.models.user import User
 
 security = HTTPBearer()
@@ -58,4 +59,12 @@ async def get_current_user(
             detail="Data restore in progress. Please wait.",
         )
 
+    return user
+
+
+async def get_admin_user(
+    user: User = Depends(get_current_user),
+) -> User:
+    if user.role != UserRole.ADMIN:
+        raise ForbiddenError("Admin access required")
     return user

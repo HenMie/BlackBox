@@ -62,6 +62,7 @@ def _make_user_for_login(**overrides) -> User:
         id=USER_ID,
         email="test@example.com",
         password_hash=hash_password("correct-password"),
+        username="TestUser",
         display_name="Test User",
         timezone="UTC",
         status="active",
@@ -92,6 +93,7 @@ async def test_register_success(auth_client, mock_db_auth):
     resp = await auth_client.post("/api/v1/auth/register", json={
         "email": "new@example.com",
         "password": "strongpassword123",
+        "username": "NewUser",
         "display_name": "New User",
     })
 
@@ -105,11 +107,12 @@ async def test_register_success(auth_client, mock_db_auth):
 @pytest.mark.asyncio
 async def test_register_duplicate_email(auth_client, mock_db_auth):
     """POST /api/v1/auth/register with duplicate email returns 409."""
-    mock_db_auth.commit = AsyncMock(side_effect=IntegrityError("dup", {}, None))
+    mock_db_auth.flush = AsyncMock(side_effect=IntegrityError("dup", {}, None))
 
     resp = await auth_client.post("/api/v1/auth/register", json={
         "email": "existing@example.com",
         "password": "strongpassword123",
+        "username": "ExistingUser",
     })
 
     assert resp.status_code == 409
@@ -122,6 +125,7 @@ async def test_register_short_password(auth_client):
     resp = await auth_client.post("/api/v1/auth/register", json={
         "email": "new@example.com",
         "password": "short",
+        "username": "ShortPwdUser",
     })
 
     assert resp.status_code == 422

@@ -10,9 +10,11 @@ import {
   ChevronLeft,
   Download,
   X,
+  Shield,
 } from "lucide-react";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { usePwaInstall } from "@/hooks/use-pwa-install";
+import { getUserRole } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -225,6 +227,26 @@ function DesktopLeftPanelWithContent({
         </TooltipProvider>
 
         <div className="flex-1" />
+
+        {/* Admin link (visible only to admins) */}
+        {getUserRole() === "admin" && (
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => router.push("/admin")}
+                  className="flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  aria-label={t("admin" as Parameters<typeof t>[0])}
+                >
+                  <Shield className="size-[18px]" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                Admin
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
+        )}
       </div>
 
       {/* Panel content (e.g., ContactList) */}
@@ -276,6 +298,26 @@ function DesktopTabSidebar({
       </TooltipProvider>
 
       <div className="flex-1" />
+
+      {/* Admin link (visible only to admins) */}
+      {getUserRole() === "admin" && (
+        <TooltipProvider>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                onClick={() => router.push("/admin")}
+                className="flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                aria-label="Admin"
+              >
+                <Shield className="size-[18px]" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              Admin
+            </TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      )}
     </div>
   );
 }

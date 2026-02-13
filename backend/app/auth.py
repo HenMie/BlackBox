@@ -31,16 +31,16 @@ def _create_token(data: dict, expires_delta: timedelta) -> str:
     return jwt.encode(to_encode, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, role: str = "user") -> str:
     return _create_token(
-        {"sub": user_id, "type": "access"},
+        {"sub": user_id, "type": "access", "role": role},
         timedelta(minutes=settings.JWT_ACCESS_TTL_MINUTES),
     )
 
 
-def create_refresh_token(user_id: str) -> str:
+def create_refresh_token(user_id: str, role: str = "user") -> str:
     return _create_token(
-        {"sub": user_id, "type": "refresh"},
+        {"sub": user_id, "type": "refresh", "role": role},
         timedelta(days=settings.JWT_REFRESH_TTL_DAYS),
     )
 

@@ -1,10 +1,14 @@
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy import select
 
 from app.config import get_settings
+from app.constants import UserRole
+from app.db import async_session
 from app.exceptions import AppError
-from app.routers import auth, backup, calendar, characters, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage
+from app.models.user import User
+from app.routers import admin, auth, backup, calendar, characters, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
 
 settings = get_settings()
 
@@ -28,6 +32,7 @@ async def app_error_handler(request: Request, exc: AppError):
 
 
 app.include_router(auth.router)
+app.include_router(admin.router)
 app.include_router(backup.router)
 app.include_router(calendar.router)
 app.include_router(characters.router)
@@ -43,8 +48,25 @@ app.include_router(model_presets.router)
 app.include_router(prompt_schemes.router)
 app.include_router(prompts.router)
 app.include_router(token_usage.router)
+app.include_router(user_profiles.router)
 
 
 @app.get("/health")
 async def health():
     return {"status": "ok"}
+
+
+@app.on_event("startup")
+async def ensure_admin():
+    """Promote user with ADMIN_EMAIL to admin role on startup (idempotent)."""
+    admin_email = settings.ADMIN_EMAIL
+    if not admin_email:
+        return
+    async with async_session() as db:
+        result = await db.execute(
+            select(User).where(User.email == admin_email.lower())
+        )
+        user = result.scalar_one_or_none()
+        if user and user.role != UserRole.ADMIN:
+            user.role = UserRole.ADMIN
+            await db.commit()

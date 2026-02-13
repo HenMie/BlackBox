@@ -3,7 +3,7 @@
 import { useRef, useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { clearTokens } from "@/lib/auth";
+import { clearTokens, getUserRole } from "@/lib/auth";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { PageTransition } from "@/components/motion";
@@ -34,7 +34,7 @@ import {
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import { useBackups, type BackupInfo } from "@/hooks/use-backup";
 import { LocaleSwitcher } from "@/components/locale-switcher";
-import { LogOut } from "lucide-react";
+import { LogOut, Shield, ChevronRight } from "lucide-react";
 import { useTheme } from "next-themes";
 import { ModelPresetSection } from "@/components/settings/model-preset-section";
 import {
@@ -66,6 +66,7 @@ export default function SettingsPage() {
       <div className="border-b px-4 py-2 shrink-0 overflow-x-auto scrollbar-none">
         <div className="flex gap-2">
           {[
+            { id: "profiles", label: t("userProfiles") },
             { id: "language", label: t("language") },
             { id: "theme", label: t("theme") },
             { id: "models", label: t("modelAssignment") },
@@ -88,6 +89,8 @@ export default function SettingsPage() {
       </div>
       <div className="flex-1 overflow-y-auto">
     <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
+      <div id="settings-profiles"><UserProfileSection /></div>
+      <Separator />
       <div id="settings-language"><LanguageSection /></div>
       <Separator />
       <div id="settings-theme"><ThemeSection /></div>
@@ -106,12 +109,31 @@ export default function SettingsPage() {
       <Separator />
       <div id="settings-backup"><BackupManagementSection /></div>
       <Separator />
+      <AdminPanelSection />
       <LogoutSection />
     </div>
       </div>
     </div>
     </PageTransition>
     </AppLayout>
+  );
+}
+
+// ── User Profiles ────────────────────────────────────────────────
+
+function UserProfileSection() {
+  const t = useTranslations("settings");
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-medium">{t("userProfiles")}</h2>
+      <p className="text-sm text-muted-foreground">
+        {t("userProfilesDesc")}
+      </p>
+      <Link href="/settings/profiles">
+        <Button variant="outline">{t("manageProfiles")}</Button>
+      </Link>
+    </section>
   );
 }
 
@@ -570,6 +592,36 @@ function BackupRow({
         </Button>
       </CardContent>
     </Card>
+  );
+}
+
+// ── Admin Panel Link ─────────────────────────────────────────────
+
+function AdminPanelSection() {
+  const router = useRouter();
+  const t = useTranslations("admin");
+
+  if (getUserRole() !== "admin") return null;
+
+  return (
+    <>
+      <Separator />
+      <section className="pb-2">
+        <button
+          onClick={() => router.push("/admin")}
+          className="flex w-full items-center gap-3 rounded-xl border border-border/50 bg-card/50 backdrop-blur-sm px-4 py-3 text-left transition-colors hover:bg-accent"
+        >
+          <div className="flex items-center justify-center w-9 h-9 rounded-lg bg-primary/10 shrink-0">
+            <Shield className="size-4 text-primary" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium">{t("title")}</p>
+            <p className="text-xs text-muted-foreground">{t("dashboard")}</p>
+          </div>
+          <ChevronRight className="size-4 text-muted-foreground shrink-0" />
+        </button>
+      </section>
+    </>
   );
 }
 

@@ -10,7 +10,13 @@ from enum import StrEnum
 
 class UserStatus(StrEnum):
     ACTIVE = "active"
+    DISABLED = "disabled"
     RESTORING = "restoring"
+
+
+class UserRole(StrEnum):
+    USER = "user"
+    ADMIN = "admin"
 
 
 class ConversationStatus(StrEnum):

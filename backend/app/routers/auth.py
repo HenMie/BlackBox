@@ -12,14 +12,18 @@ from app.auth import (
     is_refresh_token_used,
     verify_password,
 )
-from app.constants import UserStatus
+from app.constants import UserRole, UserStatus
 from app.db import get_db
+from app.deps import get_current_user
 from app.models.user import User
+from app.models.user_profile import UserProfile
 from app.schemas.auth import (
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
     TokenResponse,
+    UserResponse,
+    UserUpdate,
 )
 
 DUMMY_HASH = hash_password("dummy-password-for-timing")
@@ -32,19 +36,30 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     user = User(
         email=body.email.lower(),
         password_hash=hash_password(body.password),
+        username=body.username,
         display_name=body.display_name,
     )
     db.add(user)
     try:
-        await db.commit()
+        await db.flush()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
+
+    # Create default user profile in the same transaction
+    default_profile = UserProfile(
+        user_id=user.id,
+        name="默认人设",
+        username=body.username,
+        is_default=True,
+    )
+    db.add(default_profile)
+    await db.commit()
     await db.refresh(user)
 
     return TokenResponse(
-        access_token=create_access_token(str(user.id)),
-        refresh_token=create_refresh_token(str(user.id)),
+        access_token=create_access_token(str(user.id), user.role),
+        refresh_token=create_refresh_token(str(user.id), user.role),
     )
 
 
@@ -67,13 +82,13 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
 
     return TokenResponse(
-        access_token=create_access_token(str(user.id)),
-        refresh_token=create_refresh_token(str(user.id)),
+        access_token=create_access_token(str(user.id), user.role),
+        refresh_token=create_refresh_token(str(user.id), user.role),
     )
 
 
 @router.post("/refresh", response_model=TokenResponse)
-async def refresh(body: RefreshRequest):
+async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
     payload = decode_token(body.refresh_token)
     if not payload or payload.get("type") != "refresh":
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
@@ -88,7 +103,33 @@ async def refresh(body: RefreshRequest):
     await blacklist_refresh_token(jti)
 
     user_id = payload["sub"]
+
+    # Fetch current role from DB (authoritative source)
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user or user.status not in (UserStatus.ACTIVE, UserStatus.RESTORING):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or disabled")
+
     return TokenResponse(
-        access_token=create_access_token(user_id),
-        refresh_token=create_refresh_token(user_id),
+        access_token=create_access_token(user_id, user.role),
+        refresh_token=create_refresh_token(user_id, user.role),
     )
+
+
+@router.get("/me", response_model=UserResponse)
+async def get_me(user: User = Depends(get_current_user)):
+    return user
+
+
+@router.patch("/me", response_model=UserResponse)
+async def update_me(
+    body: UserUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    data = body.model_dump(exclude_unset=True)
+    for key, value in data.items():
+        setattr(user, key, value)
+    await db.commit()
+    await db.refresh(user)
+    return user

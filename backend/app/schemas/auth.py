@@ -6,6 +6,7 @@ from app.schemas.base import OrmBase
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
+    username: str = Field(..., min_length=1, max_length=100)
     display_name: str | None = None
 
 
@@ -27,6 +28,14 @@ class TokenResponse(BaseModel):
 class UserResponse(OrmBase):
     id: str
     email: str
+    username: str
     display_name: str | None
     timezone: str
     status: str
+    role: str
+
+
+class UserUpdate(BaseModel):
+    username: str | None = Field(None, min_length=1, max_length=100)
+    display_name: str | None = None
+    timezone: str | None = None
