@@ -96,18 +96,20 @@ export function CharacterDialog({
           <DialogTitle>{isEdit ? t("editCharacter") : t("newCharacter")}</DialogTitle>
         </DialogHeader>
         {createdId ? (
-          <div className="space-y-4 py-2">
+          <div className="space-y-5 py-2">
             <p className="text-sm text-green-600 dark:text-green-400">
               {t("createSuccess")}
             </p>
-            <DialogFooter className="gap-2 sm:gap-0">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button
                 variant="outline"
+                className="cursor-pointer"
                 onClick={() => onOpenChange(false)}
               >
                 {tc("close")}
               </Button>
               <Button
+                className="cursor-pointer"
                 onClick={() => {
                   onOpenChange(false);
                   router.push(`/settings/characters/${createdId}`);
@@ -116,7 +118,7 @@ export function CharacterDialog({
                 <Settings className="size-4 mr-1.5" />
                 {t("goToSettings")}
               </Button>
-            </DialogFooter>
+            </div>
           </div>
         ) : (
         <form onSubmit={handleSubmit} className="space-y-4">

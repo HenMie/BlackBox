@@ -59,4 +59,4 @@ class ModelPreset(IDMixin, TimestampMixin, Base):
     key_hint: Mapped[str | None] = mapped_column(String(20))
     model_name: Mapped[str] = mapped_column(String(100), nullable=False)
     preset_type: Mapped[str] = mapped_column(String(30), nullable=False, server_default="text")
-    is_valid: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_valid: Mapped[bool] = mapped_column(Boolean, default=False)

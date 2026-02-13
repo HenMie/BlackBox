@@ -94,7 +94,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
         {/* ── Header ─── */}
         <div className="flex items-center justify-between px-4 sm:px-5 py-3 shrink-0">
           <DialogTitle className="text-base font-semibold">{t("editor")}</DialogTitle>
-          <DialogDescription className="sr-only">{t("editor")}</DialogDescription>
+          <DialogDescription className="sr-only">{t("manageMemoryDesc")}</DialogDescription>
           <div className="flex items-center gap-1">
             <Link href="/settings/memory" onClick={() => onOpenChange?.(false)}>
               <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground h-7 cursor-pointer">
@@ -113,7 +113,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
 
         {/* ── Mobile: pill navigation ─── */}
         <div className="sm:hidden shrink-0 border-b">
-          <div className="flex gap-1.5 px-3 py-2.5 overflow-x-auto scrollbar-none">
+          <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
             {MEMORY_TABLES.map((table) => {
               const Icon = TABLE_ICONS[table.key];
               const isActive = activeView === table.key;
@@ -123,7 +123,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                   type="button"
                   onClick={() => setActiveView(table.key)}
                   className={cn(
-                    "flex items-center gap-1.5 shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                    "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
                     isActive
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted/60 text-muted-foreground active:bg-muted"
@@ -138,7 +138,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               type="button"
               onClick={() => setActiveView("ai-fill")}
               className={cn(
-                "flex items-center gap-1.5 shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
                 activeView === "ai-fill"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
@@ -197,10 +197,12 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
           {/* Content area */}
           <div className="flex-1 min-w-0 overflow-y-auto">
             <div className="p-4 sm:p-5">
-              {activeView === "ai-fill" ? (
+              {/* Keep TableFillButton always mounted to preserve scheme selection state */}
+              <div className={activeView !== "ai-fill" ? "hidden" : undefined}>
                 <TableFillButton characterId={characterId} />
-              ) : (
-                <MemoryTableEditor tableName={activeView} characterId={characterId} />
+              </div>
+              {activeView !== "ai-fill" && (
+                <MemoryTableEditor key={activeView} tableName={activeView} characterId={characterId} />
               )}
             </div>
           </div>
