@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ExternalLink } from "lucide-react";
+import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { api } from "@/lib/api";
@@ -18,6 +18,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { type Character } from "@/hooks/use-characters";
 import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
 
@@ -32,6 +42,8 @@ export default function CharacterEditPage() {
   const [character, setCharacter] = useState<Character | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Form state
@@ -175,6 +187,20 @@ export default function CharacterEditPage() {
     }
   };
 
+  const handleDelete = async () => {
+    setDeleting(true);
+    setSaveMsg(null);
+    try {
+      await api(`/v1/characters/${characterId}`, { method: "DELETE" });
+      router.replace("/");
+    } catch {
+      setSaveMsg({ type: "error", text: t("deleteFailed") });
+    } finally {
+      setDeleting(false);
+      setDeleteConfirmOpen(false);
+    }
+  };
+
   if (!authed) return null;
 
   return (
@@ -238,53 +264,57 @@ export default function CharacterEditPage() {
                       <CardTitle className="text-sm">{t("memorySettings")}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-0.5">
                           <Label>{t("memoryRecall")}</Label>
                           <p className="text-xs text-muted-foreground">
                             {t("memoryRecallDesc")}
                           </p>
                         </div>
                         <Switch
+                          className="shrink-0"
                           checked={memoryRecall}
                           onCheckedChange={setMemoryRecall}
                         />
                       </div>
                       <Separator />
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-0.5">
                           <Label>{t("memoryWrite")}</Label>
                           <p className="text-xs text-muted-foreground">
                             {t("memoryWriteDesc")}
                           </p>
                         </div>
                         <Switch
+                          className="shrink-0"
                           checked={memoryWrite}
                           onCheckedChange={setMemoryWrite}
                         />
                       </div>
                       <Separator />
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-0.5">
                           <Label>{t("memoryRecallVisibleInChat")}</Label>
                           <p className="text-xs text-muted-foreground">
                             {t("memoryRecallVisibleInChatDesc")}
                           </p>
                         </div>
                         <Switch
+                          className="shrink-0"
                           checked={memoryRecallVisibleInChat}
                           onCheckedChange={setMemoryRecallVisibleInChat}
                         />
                       </div>
                       <Separator />
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-0.5">
                           <Label>{t("memoryWriteVisibleInChat")}</Label>
                           <p className="text-xs text-muted-foreground">
                             {t("memoryWriteVisibleInChatDesc")}
                           </p>
                         </div>
                         <Switch
+                          className="shrink-0"
                           checked={memoryWriteVisibleInChat}
                           onCheckedChange={setMemoryWriteVisibleInChat}
                         />
@@ -298,27 +328,29 @@ export default function CharacterEditPage() {
                       <CardTitle className="text-sm">{t("featureSettings")}</CardTitle>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-0.5">
                           <Label>{t("diaryEnabled")}</Label>
                           <p className="text-xs text-muted-foreground">
                             {t("diaryEnabledDesc")}
                           </p>
                         </div>
                         <Switch
+                          className="shrink-0"
                           checked={diaryEnabled}
                           onCheckedChange={handleDiaryEnabledChange}
                         />
                       </div>
                       <Separator />
-                      <div className="flex items-center justify-between">
-                        <div className="space-y-0.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 space-y-0.5">
                           <Label>{t("momentEnabled")}</Label>
                           <p className="text-xs text-muted-foreground">
                             {t("momentEnabledDesc")}
                           </p>
                         </div>
                         <Switch
+                          className="shrink-0"
                           checked={momentEnabled}
                           onCheckedChange={handleMomentEnabledChange}
                         />
@@ -399,7 +431,7 @@ export default function CharacterEditPage() {
                   </Card>
 
                   {/* Save */}
-                  <div className="flex flex-col items-center gap-2 pb-8">
+                  <div className="flex flex-col items-center gap-2 pb-4">
                     <Button
                       onClick={handleSave}
                       disabled={saving || !name.trim()}
@@ -419,6 +451,41 @@ export default function CharacterEditPage() {
                       </p>
                     )}
                   </div>
+
+                  {/* Delete */}
+                  <Separator />
+                  <div className="flex flex-col items-center gap-2 pb-8">
+                    <Button
+                      variant="outline"
+                      className="w-full max-w-xs text-destructive hover:text-destructive hover:bg-destructive/10 border-destructive/30"
+                      onClick={() => setDeleteConfirmOpen(true)}
+                      disabled={deleting}
+                    >
+                      <Trash2 className="size-4 mr-2" />
+                      {t("deleteCharacter")}
+                    </Button>
+                  </div>
+
+                  <AlertDialog open={deleteConfirmOpen} onOpenChange={setDeleteConfirmOpen}>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>{t("deleteCharacter")}</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          {t("deleteConfirm", { name })}
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={handleDelete}
+                          disabled={deleting}
+                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        >
+                          {deleting ? "..." : tc("confirm")}
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
                 </>
               )}
             </div>

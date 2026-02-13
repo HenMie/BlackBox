@@ -174,7 +174,8 @@
       min-height: 44px;
       min-width: 44px;
     }
-    [class*="icon-xs"], [class*="h-5"], [class*="h-6"], [class*="h-7"] {
+    [class*="icon-xs"], [class*="h-5"], [class*="h-6"], [class*="h-7"],
+    [data-slot="switch"] {
       min-height: unset;
       min-width: unset;
     }
