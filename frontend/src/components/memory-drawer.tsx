@@ -4,16 +4,40 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+  DialogClose,
+} from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Settings, Trash2, Plus, ChevronDown, ChevronRight } from "lucide-react";
+import { Separator } from "@/components/ui/separator";
+import {
+  Settings,
+  Trash2,
+  Plus,
+  ChevronDown,
+  ChevronRight,
+  Globe,
+  Brain,
+  Users,
+  ListTodo,
+  MessageSquareText,
+  CalendarDays,
+  Sparkles,
+  X,
+} from "lucide-react";
 import {
   useMemoryTable,
   MEMORY_TABLES,
@@ -23,6 +47,22 @@ import {
 } from "@/hooks/use-memory";
 import { getFormComponent } from "@/components/memory/forms";
 import { TableFillButton } from "@/components/memory/table-fill-button";
+import { cn } from "@/lib/utils";
+
+// ── Constants ─────────────────────────────────────────────
+
+const TABLE_ICONS: Record<MemoryTableKey, React.ComponentType<{ className?: string }>> = {
+  world_anchor: Globe,
+  mental_state: Brain,
+  characters: Users,
+  tasks: ListTodo,
+  chat_summaries: MessageSquareText,
+  events: CalendarDays,
+};
+
+type ActiveView = MemoryTableKey | "ai-fill";
+
+// ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
   characterId: string | null;
@@ -31,7 +71,7 @@ interface MemoryDrawerProps {
 }
 
 export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerProps) {
-  const [activeTab, setActiveTab] = useState<MemoryTableKey>("world_anchor");
+  const [activeView, setActiveView] = useState<ActiveView>("world_anchor");
   const t = useTranslations("memory");
 
   const tableLabels: Record<MemoryTableKey, string> = {
@@ -46,54 +86,131 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
   if (!characterId) return null;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="bottom"
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent
         showCloseButton={false}
-        className="h-[60vh] max-h-[60vh] mx-auto w-full md:max-w-[800px] rounded-t-2xl flex flex-col gap-0 md:border-x md:shadow-2xl"
+        className="flex flex-col gap-0 p-0 overflow-hidden h-[calc(100dvh-3rem)] sm:h-[80vh] sm:max-h-[80vh] sm:max-w-4xl rounded-xl"
       >
-        {/* Drag handle */}
-        <div className="flex justify-center pt-3 pb-2 shrink-0">
-          <div className="h-1 w-10 rounded-full bg-muted-foreground/25" />
-        </div>
-        <SheetHeader className="px-4 pb-3 pt-0 shrink-0">
-          <div className="flex items-center justify-between">
-            <SheetTitle className="text-base font-semibold">{t("editor")}</SheetTitle>
-            <div className="flex items-center gap-1">
-              <TableFillButton characterId={characterId} />
-              <Link href="/settings/memory" onClick={() => onOpenChange?.(false)}>
-              <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground h-7">
-                <Settings className="h-3 w-3" />
-                {t("openInSettings")}
+        {/* ── Header ─── */}
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3 shrink-0">
+          <DialogTitle className="text-base font-semibold">{t("editor")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("editor")}</DialogDescription>
+          <div className="flex items-center gap-1">
+            <Link href="/settings/memory" onClick={() => onOpenChange?.(false)}>
+              <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground h-7 cursor-pointer">
+                <Settings className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">{t("openInSettings")}</span>
               </Button>
             </Link>
+            <DialogClose asChild>
+              <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer">
+                <X className="h-4 w-4" />
+              </Button>
+            </DialogClose>
+          </div>
+        </div>
+        <Separator />
+
+        {/* ── Mobile: pill navigation ─── */}
+        <div className="sm:hidden shrink-0 border-b">
+          <div className="flex gap-1.5 px-3 py-2.5 overflow-x-auto scrollbar-none">
+            {MEMORY_TABLES.map((table) => {
+              const Icon = TABLE_ICONS[table.key];
+              const isActive = activeView === table.key;
+              return (
+                <button
+                  key={table.key}
+                  type="button"
+                  onClick={() => setActiveView(table.key)}
+                  className={cn(
+                    "flex items-center gap-1.5 shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                    isActive
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-muted/60 text-muted-foreground active:bg-muted"
+                  )}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  {tableLabels[table.key]}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setActiveView("ai-fill")}
+              className={cn(
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
+                activeView === "ai-fill"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/60 text-muted-foreground active:bg-muted"
+              )}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              {t("aiTableFill")}
+            </button>
+          </div>
+        </div>
+
+        {/* ── Body: sidebar + content ─── */}
+        <div className="flex flex-1 min-h-0">
+          {/* Desktop sidebar */}
+          <nav className="hidden sm:flex flex-col w-48 shrink-0 border-r py-2">
+            <div className="flex-1 px-2 space-y-0.5">
+              {MEMORY_TABLES.map((table) => {
+                const Icon = TABLE_ICONS[table.key];
+                const isActive = activeView === table.key;
+                return (
+                  <button
+                    key={table.key}
+                    type="button"
+                    onClick={() => setActiveView(table.key)}
+                    className={cn(
+                      "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                      isActive
+                        ? "bg-accent text-accent-foreground font-medium"
+                        : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {tableLabels[table.key]}
+                  </button>
+                );
+              })}
+            </div>
+            <Separator className="my-2" />
+            <div className="px-2">
+              <button
+                type="button"
+                onClick={() => setActiveView("ai-fill")}
+                className={cn(
+                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  activeView === "ai-fill"
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <Sparkles className="h-4 w-4 shrink-0" />
+                {t("aiTableFill")}
+              </button>
+            </div>
+          </nav>
+
+          {/* Content area */}
+          <div className="flex-1 min-w-0 overflow-y-auto">
+            <div className="p-4 sm:p-5">
+              {activeView === "ai-fill" ? (
+                <TableFillButton characterId={characterId} />
+              ) : (
+                <MemoryTableEditor tableName={activeView} characterId={characterId} />
+              )}
             </div>
           </div>
-        </SheetHeader>
-        <Tabs
-          value={activeTab}
-          onValueChange={(v) => setActiveTab(v as MemoryTableKey)}
-          className="flex-1 flex flex-col min-h-0 px-4"
-        >
-          <TabsList className="w-full flex-wrap h-auto gap-1 shrink-0">
-            {MEMORY_TABLES.map((table) => (
-              <TabsTrigger key={table.key} value={table.key} className="text-xs">
-                {tableLabels[table.key]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          <div className="flex-1 min-h-0 overflow-y-auto pb-4">
-            {MEMORY_TABLES.map((table) => (
-              <TabsContent key={table.key} value={table.key} className="mt-0 pt-2">
-                <MemoryTableEditor tableName={table.key} characterId={characterId} />
-              </TabsContent>
-            ))}
-          </div>
-        </Tabs>
-      </SheetContent>
-    </Sheet>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
+
+// ── Table Editor ──────────────────────────────────────────
 
 function MemoryTableEditor({
   tableName,
@@ -103,13 +220,16 @@ function MemoryTableEditor({
   characterId: string;
 }) {
   const { records, loading, create, update, remove } = useMemoryTable(tableName, characterId);
-  const t = useTranslations("memory");
   const tc = useTranslations("common");
 
   const isSingleRow = SINGLE_ROW_TABLES.includes(tableName);
 
   if (loading) {
-    return <p className="py-4 text-sm text-muted-foreground">{tc("loading")}</p>;
+    return (
+      <div className="flex items-center justify-center py-12">
+        <p className="text-sm text-muted-foreground">{tc("loading")}</p>
+      </div>
+    );
   }
 
   if (isSingleRow) {
@@ -134,6 +254,8 @@ function MemoryTableEditor({
   );
 }
 
+// ── Single-row Editor ─────────────────────────────────────
+
 function SingleRowEditor({
   record,
   tableName,
@@ -146,7 +268,6 @@ function SingleRowEditor({
   onUpdate: (recordId: string, data: Record<string, unknown>) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
-  const t = useTranslations("memory");
 
   const FormComponent = getFormComponent(tableName);
   if (!FormComponent) return null;
@@ -165,23 +286,23 @@ function SingleRowEditor({
   }
 
   return (
-    <div className="py-2 space-y-2">
+    <div className="space-y-3">
       {record && (
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span>v{record.version}</span>
+          <Badge variant="outline" className="text-[10px] px-1.5 py-0">
+            v{record.version}
+          </Badge>
           {record.updated_at && (
             <span>{new Date(record.updated_at).toLocaleString()}</span>
           )}
         </div>
       )}
-      <FormComponent
-        record={record}
-        onSave={handleSave}
-        saving={saving}
-      />
+      <FormComponent record={record} onSave={handleSave} saving={saving} />
     </div>
   );
 }
+
+// ── Multi-row Editor ──────────────────────────────────────
 
 function MultiRowEditor({
   records,
@@ -200,7 +321,9 @@ function MultiRowEditor({
   const [creating, setCreating] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [savingCreate, setSavingCreate] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const t = useTranslations("memory");
+  const tc = useTranslations("common");
 
   const FormComponent = getFormComponent(tableName);
   if (!FormComponent) return null;
@@ -225,54 +348,75 @@ function MultiRowEditor({
     }
   }
 
-  async function handleDelete(recordId: string) {
-    if (!confirm(t("deleteConfirm"))) return;
-    await onRemove(recordId);
-    if (editingId === recordId) setEditingId(null);
+  async function handleConfirmDelete() {
+    if (!pendingDeleteId) return;
+    await onRemove(pendingDeleteId);
+    if (editingId === pendingDeleteId) setEditingId(null);
+    setPendingDeleteId(null);
   }
 
   return (
-    <ScrollArea className="h-[calc(100vh-280px)]">
-      <div className="space-y-2 py-2">
-        {records.length === 0 && (
-          <p className="text-sm text-muted-foreground">{t("noRecords")}</p>
+    <>
+      <div className="space-y-2">
+        {records.length === 0 && !creating && (
+          <div className="flex flex-col items-center justify-center py-8 text-center">
+            <p className="text-sm text-muted-foreground mb-3">{t("noRecords")}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-1.5 cursor-pointer"
+              onClick={() => {
+                setEditingId(null);
+                setCreating(true);
+              }}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              {t("addRecord")}
+            </Button>
+          </div>
         )}
 
         {records.map((record) => {
           const isEditing = editingId === record.id;
 
           return (
-            <div key={record.id} className="rounded-md border">
+            <div
+              key={record.id}
+              className={cn(
+                "rounded-lg border transition-colors",
+                isEditing && "ring-1 ring-ring"
+              )}
+            >
               <div
-                className="flex items-center gap-2 p-2.5 cursor-pointer hover:bg-muted/50 transition-colors"
+                className="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors"
                 onClick={() => setEditingId(isEditing ? null : record.id)}
               >
                 {isEditing ? (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
                 ) : (
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                 )}
                 <div className="flex-1 min-w-0">
                   <RecordCardSummary record={record} tableName={tableName} />
                 </div>
-                <span className="text-[10px] text-muted-foreground shrink-0">
+                <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
                   v{record.version}
-                </span>
+                </Badge>
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
+                  className="h-7 w-7 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleDelete(record.id);
+                    setPendingDeleteId(record.id);
                   }}
                 >
-                  <Trash2 className="h-3 w-3" />
+                  <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               </div>
 
               {isEditing && (
-                <div className="border-t p-2.5">
+                <div className="border-t p-3">
                   <FormComponent
                     record={record}
                     onSave={(data) => handleUpdate(record.id, data)}
@@ -286,19 +430,19 @@ function MultiRowEditor({
         })}
 
         {creating ? (
-          <div className="rounded-md border border-dashed p-2.5">
-            <p className="text-xs text-muted-foreground mb-2">{t("newRecordTitle")}</p>
+          <div className="rounded-lg border border-dashed p-3">
+            <p className="text-xs font-medium text-muted-foreground mb-3">{t("newRecordTitle")}</p>
             <FormComponent
               onSave={handleCreate}
               onCancel={() => setCreating(false)}
               saving={savingCreate}
             />
           </div>
-        ) : (
+        ) : records.length > 0 ? (
           <Button
             variant="outline"
             size="sm"
-            className="w-full gap-1.5"
+            className="w-full gap-1.5 cursor-pointer"
             onClick={() => {
               setEditingId(null);
               setCreating(true);
@@ -307,11 +451,32 @@ function MultiRowEditor({
             <Plus className="h-3.5 w-3.5" />
             {t("addRecord")}
           </Button>
-        )}
+        ) : null}
       </div>
-    </ScrollArea>
+
+      {/* Delete confirmation */}
+      <AlertDialog open={!!pendingDeleteId} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("deleteConfirm")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
+            >
+              {tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
+
+// ── Record Summary ────────────────────────────────────────
 
 function RecordCardSummary({
   record,
@@ -325,7 +490,7 @@ function RecordCardSummary({
   switch (tableName) {
     case "characters":
       return (
-        <div className="flex items-center gap-1.5 text-sm">
+        <div className="flex items-center gap-2 text-sm">
           <span className="font-medium truncate">{record.name || t("noRecords")}</span>
           {record.relationship && (
             <span className="text-xs text-muted-foreground truncate">
@@ -337,7 +502,7 @@ function RecordCardSummary({
 
     case "tasks":
       return (
-        <div className="flex items-center gap-1.5 text-sm">
+        <div className="flex items-center gap-2 text-sm">
           <span className="font-medium truncate">{record.title || t("noRecords")}</span>
           {record.status && <StatusBadge status={record.status} />}
         </div>
@@ -347,8 +512,8 @@ function RecordCardSummary({
       return (
         <p className="text-sm truncate">
           {record.summary
-            ? record.summary.length > 50
-              ? record.summary.slice(0, 50) + "..."
+            ? record.summary.length > 60
+              ? record.summary.slice(0, 60) + "..."
               : record.summary
             : t("noRecords")}
         </p>
@@ -356,7 +521,7 @@ function RecordCardSummary({
 
     case "events":
       return (
-        <div className="flex items-center gap-1.5 text-sm">
+        <div className="flex items-center gap-2 text-sm">
           <span className="font-medium truncate">{record.title || t("noRecords")}</span>
           {record.event_date && (
             <span className="text-[10px] text-muted-foreground shrink-0">
@@ -370,6 +535,8 @@ function RecordCardSummary({
       return <span className="text-sm text-muted-foreground">#{record.id.slice(0, 8)}</span>;
   }
 }
+
+// ── Status Badge ──────────────────────────────────────────
 
 function StatusBadge({ status }: { status: string }) {
   const t = useTranslations("memory");

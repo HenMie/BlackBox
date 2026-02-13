@@ -239,8 +239,18 @@ async def load_template_config(
     """
     scheme = await _load_bound_scheme(db, user_id, character_id, scope)
     if scheme:
+        preset_id = scheme.model_preset_id
+        # Fall back to linked template's model_preset_id when scheme's is null
+        if not preset_id and scheme.template_id:
+            tmpl_result = await db.execute(
+                select(PromptTemplate.model_preset_id).where(
+                    PromptTemplate.id == scheme.template_id
+                )
+            )
+            preset_id = tmpl_result.scalar_one_or_none()
+
         return {
-            "model_preset_id": scheme.model_preset_id,
+            "model_preset_id": preset_id,
             "temperature": scheme.temperature,
             "top_p": scheme.top_p,
             "max_tokens": scheme.max_tokens,
