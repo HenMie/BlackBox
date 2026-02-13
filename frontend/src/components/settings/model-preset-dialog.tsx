@@ -42,6 +42,27 @@ const PRESET_TYPES = [
   { key: "image_generation", labelKey: "typeImageGeneration" },
 ] as const;
 
+const PROVIDER_MODELS: Record<string, string[]> = {
+  openai: ["gpt-5.3", "gpt-5.2"],
+  gemini: [
+    "gemini-3-pro-preview",
+    "gemini-3-flash-preview",
+    "gemini-2.5-pro",
+    "gemini-2.5-flash",
+  ],
+  claude: ["claude-opus-4-6", "claude-opus-4-5", "claude-sonnet-4-5-20250929"],
+  novelai: ["nai-diffusion-4-5-full", "nai-diffusion-4-5-curated"],
+};
+
+const PROVIDER_DEFAULT_URLS: Record<string, string> = {
+  openai: "https://api.openai.com/v1",
+  gemini: "https://generativelanguage.googleapis.com/v1beta/models",
+  claude: "https://api.anthropic.com",
+  novelai: "https://image.novelai.net",
+};
+
+const CUSTOM_MODEL_VALUE = "__custom__";
+
 interface ModelPresetDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -63,6 +84,7 @@ export function ModelPresetDialog({
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [modelName, setModelName] = useState("");
+  const [isCustomModel, setIsCustomModel] = useState(false);
   const [presetType, setPresetType] = useState("text");
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -71,17 +93,54 @@ export function ModelPresetDialog({
 
   useEffect(() => {
     if (open) {
+      const p = preset?.provider ?? "";
+      const currentModel = preset?.model_name ?? "";
+      const models = PROVIDER_MODELS[p] ?? [];
+      const isCustom =
+        !!currentModel && models.length > 0 && !models.includes(currentModel);
+
       setName(preset?.name ?? "");
-      setProvider(preset?.provider ?? "");
+      setProvider(p);
       setBaseUrl(preset?.base_url ?? "");
       setApiKey("");
-      setModelName(preset?.model_name ?? "");
+      setModelName(currentModel);
+      setIsCustomModel(isCustom);
       setPresetType(preset?.preset_type ?? "text");
       setShowKey(false);
       setError("");
       setDecrypted(false);
     }
   }, [open, preset]);
+
+  function handleProviderChange(newProvider: string) {
+    setProvider(newProvider);
+
+    // Auto-fill base URL if current value is empty or matches a known default
+    const knownDefaults = new Set(Object.values(PROVIDER_DEFAULT_URLS));
+    if (!baseUrl || knownDefaults.has(baseUrl)) {
+      setBaseUrl(PROVIDER_DEFAULT_URLS[newProvider] ?? "");
+    }
+
+    // Reset model to first predefined model for the new provider
+    const models = PROVIDER_MODELS[newProvider] ?? [];
+    if (models.length > 0) {
+      setModelName(models[0]);
+      setIsCustomModel(false);
+    } else {
+      setModelName("");
+      setIsCustomModel(true);
+    }
+  }
+
+  function handleModelSelect(value: string) {
+    if (value === CUSTOM_MODEL_VALUE) {
+      setIsCustomModel(true);
+      setModelName("");
+    } else {
+      setIsCustomModel(false);
+      setModelName(value);
+    }
+  }
 
   function handleOpenChange(next: boolean) {
     onOpenChange(next);
@@ -126,6 +185,8 @@ export function ModelPresetDialog({
 
   const isEdit = !!preset;
   const canSave = name && provider && modelName && (isEdit || apiKey);
+  const providerModels = PROVIDER_MODELS[provider] ?? [];
+  const defaultUrl = PROVIDER_DEFAULT_URLS[provider] ?? "";
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -142,7 +203,7 @@ export function ModelPresetDialog({
 
           <div className="space-y-1">
             <Label className="text-xs">{t("provider")}</Label>
-            <Select value={provider} onValueChange={setProvider}>
+            <Select value={provider} onValueChange={handleProviderChange}>
               <SelectTrigger>
                 <SelectValue placeholder={tc("select")} />
               </SelectTrigger>
@@ -161,7 +222,7 @@ export function ModelPresetDialog({
             <Input
               value={baseUrl}
               onChange={(e) => setBaseUrl(e.target.value)}
-              placeholder="https://..."
+              placeholder={defaultUrl || "https://..."}
             />
           </div>
 
@@ -187,9 +248,35 @@ export function ModelPresetDialog({
             </div>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-2">
             <Label className="text-xs">{t("modelName")}</Label>
-            <Input value={modelName} onChange={(e) => setModelName(e.target.value)} />
+            {providerModels.length > 0 && (
+              <Select
+                value={isCustomModel ? CUSTOM_MODEL_VALUE : modelName}
+                onValueChange={handleModelSelect}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder={tc("select")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {providerModels.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={CUSTOM_MODEL_VALUE}>
+                    {t("customModel")}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            {(isCustomModel || providerModels.length === 0) && (
+              <Input
+                value={modelName}
+                onChange={(e) => setModelName(e.target.value)}
+                placeholder={t("customModelPlaceholder")}
+              />
+            )}
           </div>
 
           <div className="space-y-1">

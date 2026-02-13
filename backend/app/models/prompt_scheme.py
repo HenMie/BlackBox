@@ -35,3 +35,4 @@ class PromptScheme(IDMixin, TimestampMixin, Base):
     max_tokens: Mapped[int] = mapped_column(Integer, default=4096)
     reasoning_effort: Mapped[str | None] = mapped_column(String(20))
     enable_thinking: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

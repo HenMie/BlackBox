@@ -53,9 +53,10 @@ const PromptCanvas = forwardRef<
   PromptCanvasRef,
   {
     template: TemplateWithBlocks;
+    readOnly?: boolean;
     onRefresh: () => void;
   }
->(function PromptCanvas({ template, onRefresh }, ref) {
+>(function PromptCanvas({ template, readOnly, onRefresh }, ref) {
   const t = useTranslations("prompts.editor");
   const [blocks, setBlocks] = useState<PromptBlock[]>(template.blocks);
   const [preview, setPreview] = useState<RenderPreviewResult | null>(null);
@@ -342,31 +343,48 @@ const PromptCanvas = forwardRef<
                 >
                   <ChevronsUp className="size-3.5" />
                 </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm">
-                      <MoreHorizontal className="size-3.5" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => handleBatchToggle(true)}>
-                      {t("enableAll")}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => handleBatchToggle(false)}>
-                      {t("disableAll")}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {!readOnly && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="sm">
+                        <MoreHorizontal className="size-3.5" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onClick={() => handleBatchToggle(true)}>
+                        {t("enableAll")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => handleBatchToggle(false)}>
+                        {t("disableAll")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </>
             )}
-            <Button variant="outline" size="sm" onClick={handleAddBlock}>
-              <Plus className="size-3 mr-1" /> {t("addBlock")}
-            </Button>
+            {!readOnly && (
+              <Button variant="outline" size="sm" onClick={handleAddBlock}>
+                <Plus className="size-3 mr-1" /> {t("addBlock")}
+              </Button>
+            )}
           </div>
         </div>
 
         {blocks.length === 0 ? (
-          <EmptyBlocksState onAdd={handleAddBlock} />
+          readOnly ? null : <EmptyBlocksState onAdd={handleAddBlock} />
+        ) : readOnly ? (
+          blocks.map((block) => (
+            <InlineBlockCard
+              key={block.id}
+              block={block}
+              readOnly
+              expanded={expandedIds.has(block.id)}
+              onToggleExpand={() => toggleExpand(block.id)}
+              onUpdate={handleUpdateBlock}
+              onDelete={handleDeleteBlock}
+              saveStatus={saveStatuses.get(block.id) ?? "idle"}
+            />
+          ))
         ) : (
           <DndContext
             sensors={sensors}

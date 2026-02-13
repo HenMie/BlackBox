@@ -32,7 +32,11 @@ from app.services.prompt import (
     assemble_prompt,
     estimate_tokens,
 )
-from app.services.prompt_defaults import ensure_default_prompt_templates
+from app.services.prompt_defaults import (
+    check_template_not_default,
+    ensure_default_prompt_templates,
+    patch_default_template_blocks,
+)
 
 router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 
@@ -43,16 +47,17 @@ router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 
 async def _get_block(
     db: AsyncSession, user_id: uuid.UUID, block_id: uuid.UUID,
-) -> PromptBlock:
+) -> tuple[PromptBlock, bool]:
+    """Return (block, is_default) where is_default comes from the parent template."""
     result = await db.execute(
-        select(PromptBlock)
+        select(PromptBlock, PromptTemplate.is_default)
         .join(PromptTemplate, PromptBlock.template_id == PromptTemplate.id)
         .where(PromptBlock.id == block_id, PromptTemplate.user_id == user_id)
     )
-    block = result.scalar_one_or_none()
-    if not block:
+    row = result.one_or_none()
+    if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
-    return block
+    return row[0], row[1]
 
 
 async def _load_blocks(db: AsyncSession, template_id: uuid.UUID) -> list[PromptBlock]:
@@ -152,12 +157,12 @@ async def list_templates(
     if character_id:
         stmt = stmt.where(PromptTemplate.character_id == character_id)
     stmt = stmt.order_by(PromptTemplate.created_at)
+
+    # Always ensure defaults exist (cheap: only checks existence, no blocks repair)
+    await ensure_default_prompt_templates(db, user.id)
+
     result = await db.execute(stmt)
     templates = result.scalars().all()
-    if not templates:
-        await ensure_default_prompt_templates(db, user.id)
-        result = await db.execute(stmt)
-        templates = result.scalars().all()
 
     # Compute bound_character_count for each template
     if templates:
@@ -180,16 +185,18 @@ async def get_template(
     db: AsyncSession = Depends(get_db),
 ):
     tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+
+    # Self-heal: repair drifted blocks on default templates
+    await patch_default_template_blocks(db, tpl)
+
     blocks = await _load_blocks(db, tpl.id)
 
     count_map = await _count_template_bindings(db, user.id)
     bound_count = count_map.get(tpl.id, 0)
 
-    resp = TemplateWithBlocksResponse(
-        **{k: getattr(tpl, k) for k in TemplateResponse.model_fields if k != "bound_character_count"},
-        bound_character_count=bound_count,
-        blocks=[BlockResponse.model_validate(b) for b in blocks],
-    )
+    resp = TemplateWithBlocksResponse.model_validate(tpl)
+    resp.bound_character_count = bound_count
+    resp.blocks = [BlockResponse.model_validate(b) for b in blocks]
     return resp
 
 
@@ -201,6 +208,10 @@ async def update_template(
     db: AsyncSession = Depends(get_db),
 ):
     tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    try:
+        check_template_not_default(tpl)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default template")
     update_data = body.model_dump(exclude_unset=True)
 
     for key, value in update_data.items():
@@ -218,6 +229,10 @@ async def delete_template(
     db: AsyncSession = Depends(get_db),
 ):
     tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    try:
+        check_template_not_default(tpl)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot delete default template")
     await db.delete(tpl)
     await db.commit()
 
@@ -270,11 +285,10 @@ async def duplicate_template(
     for nb in new_blocks:
         await db.refresh(nb)
 
-    return TemplateWithBlocksResponse(
-        **{k: getattr(new_tpl, k) for k in TemplateResponse.model_fields if k != "bound_character_count"},
-        bound_character_count=0,
-        blocks=[BlockResponse.model_validate(nb) for nb in new_blocks],
-    )
+    resp = TemplateWithBlocksResponse.model_validate(new_tpl)
+    resp.bound_character_count = 0
+    resp.blocks = [BlockResponse.model_validate(nb) for nb in new_blocks]
+    return resp
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +355,11 @@ async def create_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    try:
+        check_template_not_default(tpl)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default template")
     block = PromptBlock(
         template_id=template_id,
         role=body.role,
@@ -374,7 +392,9 @@ async def update_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    block = await _get_block(db, user.id, block_id)
+    block, is_default = await _get_block(db, user.id, block_id)
+    if is_default:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default template")
     for key, value in body.model_dump(exclude_unset=True).items():
         setattr(block, key, value)
     await db.commit()
@@ -388,7 +408,9 @@ async def delete_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    block = await _get_block(db, user.id, block_id)
+    block, is_default = await _get_block(db, user.id, block_id)
+    if is_default:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default template")
     await db.delete(block)
     await db.commit()
 
@@ -400,7 +422,11 @@ async def reorder_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    try:
+        check_template_not_default(tpl)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default template")
     blocks = await _load_blocks(db, template_id)
     block_map = {b.id: b for b in blocks}
 

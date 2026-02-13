@@ -16,10 +16,10 @@ vi.mock("@/components/chat/branch-navigator", () => ({
   BranchNavigator: () => <div data-testid="branch-navigator" />,
 }));
 
-// Mock ContentBlock
+// Mock ContentBlock to capture props
 vi.mock("@/components/chat/content-block", () => ({
-  ContentBlock: ({ content }: { content: string }) => (
-    <div data-testid="content-block">{content}</div>
+  ContentBlock: ({ content, isStreaming }: { content: string; isStreaming?: boolean }) => (
+    <div data-testid="content-block" data-streaming={isStreaming ?? false}>{content}</div>
   ),
 }));
 
@@ -71,6 +71,21 @@ describe("MessageItem", () => {
     expect(group?.className).not.toContain("flex-row-reverse");
   });
 
+  it("passes isStreaming to ContentBlock", () => {
+    const msg = makeMessage({ role: "assistant", content: "streaming..." });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        isStreaming={true}
+        streamingContent="streaming..."
+      />,
+    );
+
+    const contentBlock = screen.getByTestId("content-block");
+    expect(contentBlock).toHaveAttribute("data-streaming", "true");
+  });
+
   it("shows action buttons (copy, edit, regenerate, delete)", () => {
     const onEdit = vi.fn();
     const onRegenerate = vi.fn();
@@ -92,7 +107,7 @@ describe("MessageItem", () => {
     // Edit button for user messages
     expect(screen.getByTitle("edit")).toBeInTheDocument();
     // Delete button
-    expect(screen.getByTitle("delete")).toBeInTheDocument();
+    expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
 
     unmount();
 
@@ -109,7 +124,7 @@ describe("MessageItem", () => {
 
     expect(screen.getByTitle("copy")).toBeInTheDocument();
     expect(screen.getByTitle("regenerate")).toBeInTheDocument();
-    expect(screen.getByTitle("delete")).toBeInTheDocument();
+    expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
   });
 
   it("edit mode shows textarea", async () => {

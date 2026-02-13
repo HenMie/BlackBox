@@ -54,3 +54,5 @@ class AICharacter(IDMixin, TimestampMixin, Base):
         ForeignKey("prompt_schemes.id", ondelete="SET NULL"),
         nullable=True, index=True,
     )
+    diary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    moment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

@@ -227,6 +227,8 @@ async def moment_cron_task() -> dict:
             characters = list(char_result.scalars().all())
 
             for char in characters:
+                if not char.moment_enabled:
+                    continue
                 # Check if already posted today
                 today_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
                 existing = await db.execute(

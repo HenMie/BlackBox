@@ -11,6 +11,7 @@ export interface PromptTemplate {
   character_id: string | null;
   name: string;
   scope: string;
+  is_default: boolean;
   model_preset_id: string | null;
   temperature: number;
   top_p: number;

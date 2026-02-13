@@ -15,6 +15,7 @@ export interface PromptScheme {
   max_tokens: number;
   reasoning_effort: "low" | "medium" | "high" | null;
   enable_thinking: boolean;
+  is_default: boolean;
   bound_character_count: number;
   created_at: string;
   updated_at: string;

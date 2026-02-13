@@ -283,6 +283,8 @@ async def diary_cron_task() -> dict:
             characters = list(char_result.scalars().all())
 
             for char in characters:
+                if not char.diary_enabled:
+                    continue
                 try:
                     result = await generate_diary_for_user_character(db, user.id, char.id, yesterday)
                     results.append({

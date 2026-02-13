@@ -39,6 +39,8 @@ async def create_character(
         chat_scheme_id=body.chat_scheme_id,
         diary_scheme_id=body.diary_scheme_id,
         moment_scheme_id=body.moment_scheme_id,
+        diary_enabled=body.diary_enabled,
+        moment_enabled=body.moment_enabled,
     )
     db.add(character)
     await db.commit()

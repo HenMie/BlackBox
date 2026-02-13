@@ -39,6 +39,7 @@ class TemplateResponse(TimestampedResponse):
     character_id: uuid.UUID | None
     name: str
     scope: str
+    is_default: bool = False
     bound_character_count: int = 0
     model_preset_id: uuid.UUID | None
     temperature: float

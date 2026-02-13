@@ -43,4 +43,5 @@ class PromptSchemeResponse(TimestampedResponse):
     max_tokens: int
     reasoning_effort: str | None
     enable_thinking: bool
+    is_default: bool
     bound_character_count: int = 0

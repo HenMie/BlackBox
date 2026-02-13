@@ -113,6 +113,7 @@ interface ChatState {
   regenerateMessage: (messageId: string) => Promise<void>;
   editMessage: (messageId: string, content: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
+  deleteMessagesFrom: (messageId: string) => Promise<number>;
   switchBranch: (conversationId: string, messageId: string) => Promise<void>;
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   stopStreaming: () => void;
@@ -290,6 +291,26 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set((s) => ({
       messages: s.messages.filter((m) => m.id !== messageId),
     }));
+  },
+
+  deleteMessagesFrom: async (messageId) => {
+    const convId = get().currentConversationId;
+    if (!convId) return 0;
+    const result = await api<{ deleted_count: number }>(
+      `/v1/conversations/${convId}/messages/delete-from`,
+      { method: "POST", body: JSON.stringify({ message_id: messageId }) },
+    );
+    const target = get().messages.find((m) => m.id === messageId);
+    if (target) {
+      set((s) => ({
+        messages: s.messages.filter(
+          (m) =>
+            new Date(m.created_at).getTime() <
+            new Date(target.created_at).getTime(),
+        ),
+      }));
+    }
+    return result.deleted_count;
   },
 
   switchBranch: async (conversationId, messageId) => {

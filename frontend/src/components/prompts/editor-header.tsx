@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,9 +21,10 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { Copy } from "lucide-react";
+import { Copy, Lock } from "lucide-react";
 import { type TemplateWithBlocks } from "@/hooks/use-prompts";
 import { filterPresetsByType, useModelPresets } from "@/hooks/use-model-presets";
+import { Badge } from "@/components/ui/badge";
 
 interface EditorHeaderProps {
   template: TemplateWithBlocks;
@@ -31,6 +33,7 @@ interface EditorHeaderProps {
     name: string;
     avatar_url: string | null;
   }>;
+  readOnly?: boolean;
   onNameChange: (name: string) => void;
   onScopeChange: (scope: string) => void;
   onDuplicate: () => void;
@@ -43,6 +46,7 @@ const REASONING_EFFORTS = ["low", "medium", "high"] as const;
 export function EditorHeader({
   template,
   boundCharacters,
+  readOnly,
   onNameChange,
   onScopeChange,
   onDuplicate,
@@ -112,7 +116,7 @@ export function EditorHeader({
       {/* Row 1: Name + Scope + Right-side buttons (existing) */}
       <div className="flex items-center gap-3 flex-wrap">
         {/* Name - inline edit */}
-        {editing ? (
+        {editing && !readOnly ? (
           <Input
             ref={inputRef}
             className="h-8 w-64 text-sm"
@@ -123,8 +127,12 @@ export function EditorHeader({
           />
         ) : (
           <h1
-            className="text-lg font-semibold cursor-pointer hover:text-primary transition-colors"
+            className={cn(
+              "text-lg font-semibold transition-colors",
+              !readOnly && "cursor-pointer hover:text-primary"
+            )}
             onClick={() => {
+              if (readOnly) return;
               setNameValue(template.name);
               setEditing(true);
             }}
@@ -133,8 +141,15 @@ export function EditorHeader({
           </h1>
         )}
 
+        {readOnly && (
+          <Badge variant="secondary" className="text-xs shrink-0 gap-1">
+            <Lock className="size-3" />
+            {t("defaultTemplate")}
+          </Badge>
+        )}
+
         {/* Scope selector */}
-        <Select value={template.scope} onValueChange={onScopeChange}>
+        <Select value={template.scope} onValueChange={onScopeChange} disabled={readOnly}>
           <SelectTrigger className="h-7 w-auto text-xs">
             <SelectValue />
           </SelectTrigger>
@@ -199,6 +214,7 @@ export function EditorHeader({
                 model_preset_id: v === "__none__" ? null : v,
               })
             }
+            disabled={readOnly}
           >
             <SelectTrigger className="h-7 w-40 text-xs">
               <SelectValue />
@@ -228,6 +244,7 @@ export function EditorHeader({
             onChange={(e) =>
               debouncedUpdate({ temperature: parseFloat(e.target.value) })
             }
+            disabled={readOnly}
             className="w-20 h-1.5 accent-primary"
           />
           <span className="text-xs tabular-nums w-7 text-center">
@@ -249,6 +266,7 @@ export function EditorHeader({
             onChange={(e) =>
               debouncedUpdate({ top_p: parseFloat(e.target.value) })
             }
+            disabled={readOnly}
             className="w-20 h-1.5 accent-primary"
           />
           <span className="text-xs tabular-nums w-7 text-center">
@@ -266,6 +284,7 @@ export function EditorHeader({
             min={1}
             className="h-7 w-24 text-xs"
             value={template.max_tokens}
+            disabled={readOnly}
             onChange={(e) =>
               debouncedUpdate({ max_tokens: parseInt(e.target.value, 10) || 0 })
             }
@@ -284,6 +303,7 @@ export function EditorHeader({
                 reasoning_effort: v === "__none__" ? null : v,
               })
             }
+            disabled={readOnly}
           >
             <SelectTrigger className="h-7 w-24 text-xs">
               <SelectValue />
@@ -307,6 +327,7 @@ export function EditorHeader({
           <Switch
             size="sm"
             checked={template.enable_thinking}
+            disabled={readOnly}
             onCheckedChange={(checked) =>
               debouncedUpdate({ enable_thinking: checked })
             }

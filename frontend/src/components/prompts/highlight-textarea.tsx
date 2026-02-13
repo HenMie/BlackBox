@@ -9,10 +9,12 @@ function HighlightTextarea({
   value,
   onChange,
   className,
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
   className?: string;
+  disabled?: boolean;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -50,9 +52,10 @@ function HighlightTextarea({
       {/* Actual textarea */}
       <textarea
         ref={textareaRef}
-        className="relative z-10 w-full min-h-24 bg-transparent text-xs font-mono p-2 leading-[1.625] resize-y border rounded-md focus:outline-none focus:ring-1 focus:ring-ring caret-foreground"
+        className="relative z-10 w-full min-h-24 bg-transparent text-xs font-mono p-2 leading-[1.625] resize-y border rounded-md focus:outline-none focus:ring-1 focus:ring-ring caret-foreground disabled:opacity-50 disabled:cursor-not-allowed"
         style={{ color: "var(--foreground)" }}
         value={value}
+        disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         onScroll={handleScroll}
       />

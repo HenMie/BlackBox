@@ -20,6 +20,7 @@ import {
   Copy,
   Menu,
   Users,
+  Lock,
 } from "lucide-react";
 import { type PromptTemplate } from "@/hooks/use-prompts";
 
@@ -72,7 +73,10 @@ function SidebarContent({
         )}
 
         <div className="p-1">
-          {templates.map((tpl) => (
+          {[...templates].sort((a, b) => {
+            if (a.is_default !== b.is_default) return a.is_default ? -1 : 1;
+            return 0;
+          }).map((tpl) => (
             <div
               key={tpl.id}
               className={cn(
@@ -87,6 +91,9 @@ function SidebarContent({
               }}
             >
               <span className="flex-1 truncate">{tpl.name}</span>
+              {tpl.is_default && (
+                <Lock className="size-3 text-muted-foreground shrink-0" />
+              )}
               <Badge variant="outline" className="text-[10px] shrink-0">
                 {t(`scopes.${tpl.scope}`)}
               </Badge>
@@ -119,16 +126,18 @@ function SidebarContent({
                     <Copy className="size-3.5 mr-2" />
                     {t("duplicate")}
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(tpl.id);
-                    }}
-                  >
-                    <Trash2 className="size-3.5 mr-2" />
-                    {tc("delete")}
-                  </DropdownMenuItem>
+                  {!tpl.is_default && (
+                    <DropdownMenuItem
+                      variant="destructive"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(tpl.id);
+                      }}
+                    >
+                      <Trash2 className="size-3.5 mr-2" />
+                      {tc("delete")}
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

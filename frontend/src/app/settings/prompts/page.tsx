@@ -153,10 +153,12 @@ function PromptsContent() {
   }
 
   async function handleDelete(id: string) {
+    const tpl = templates.find((tpl) => tpl.id === id);
+    if (tpl?.is_default) return;
     if (
       !confirm(
         t("deleteConfirm", {
-          name: templates.find((tpl) => tpl.id === id)?.name ?? "",
+          name: tpl?.name ?? "",
         })
       )
     )
@@ -185,6 +187,7 @@ function PromptsContent() {
   // --- EditorHeader callbacks ---
   async function handleNameChange(name: string) {
     if (!selectedId) return;
+    if (template?.is_default) return;
     try {
       await updateTemplate(selectedId, { name });
       refreshTemplate();
@@ -196,6 +199,7 @@ function PromptsContent() {
 
   async function handleScopeChange(scope: string) {
     if (!selectedId) return;
+    if (template?.is_default) return;
     try {
       await updateTemplate(selectedId, { scope });
       refreshTemplate();
@@ -212,6 +216,7 @@ function PromptsContent() {
 
   async function handleTemplateUpdate(fields: Record<string, unknown>) {
     if (!selectedId) return;
+    if (template?.is_default) return;
     try {
       await updateTemplate(selectedId, fields as Parameters<typeof updateTemplate>[1]);
       refreshTemplate();
@@ -264,6 +269,7 @@ function PromptsContent() {
               <EditorHeader
                 template={template}
                 boundCharacters={boundCharacters}
+                readOnly={template.is_default}
                 onNameChange={handleNameChange}
                 onScopeChange={handleScopeChange}
                 onDuplicate={handleEditorDuplicate}
@@ -272,6 +278,7 @@ function PromptsContent() {
               <PromptCanvas
                 ref={canvasRef}
                 template={template}
+                readOnly={template.is_default}
                 onRefresh={() => {
                   refreshTemplate();
                   refreshTemplates();

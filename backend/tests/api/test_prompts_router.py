@@ -27,6 +27,7 @@ def _make_template(**overrides) -> PromptTemplate:
         max_tokens=4096,
         reasoning_effort=None,
         enable_thinking=False,
+        is_default=False,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
@@ -73,6 +74,7 @@ async def test_create_template(client, mock_db):
         obj.max_tokens = 4096
         obj.reasoning_effort = None
         obj.enable_thinking = False
+        obj.is_default = False
         obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -87,6 +89,7 @@ async def test_create_template(client, mock_db):
     data = resp.json()
     assert data["name"] == "My Template"
     assert data["scope"] == "chat"
+    assert data["is_default"] is False
 
 
 @pytest.mark.asyncio
@@ -97,12 +100,17 @@ async def test_list_templates(client, mock_db):
     result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=tpls)))
     mock_db.execute = AsyncMock(return_value=result)
 
-    resp = await client.get("/api/v1/prompts/templates")
+    with (
+        patch("app.routers.prompts.ensure_default_prompt_templates", AsyncMock()),
+        patch("app.routers.prompts._count_template_bindings", AsyncMock(return_value={})),
+    ):
+        resp = await client.get("/api/v1/prompts/templates")
 
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
     assert data[0]["name"] == "Test Template"
+    assert data[0]["is_default"] is False
 
 
 @pytest.mark.asyncio
@@ -111,11 +119,7 @@ async def test_list_templates_auto_init_when_empty(client, mock_db):
     empty_result = MagicMock()
     empty_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[])))
 
-    seeded = _make_template(name="默认对话模板")
-    seeded_result = MagicMock()
-    seeded_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[seeded])))
-
-    mock_db.execute = AsyncMock(side_effect=[empty_result, seeded_result])
+    mock_db.execute = AsyncMock(return_value=empty_result)
 
     with (
         patch("app.routers.prompts.ensure_default_prompt_templates", AsyncMock()) as ensure_mock,
@@ -125,9 +129,32 @@ async def test_list_templates_auto_init_when_empty(client, mock_db):
 
     assert resp.status_code == 200
     ensure_mock.assert_awaited_once_with(mock_db, USER_ID)
+
+
+@pytest.mark.asyncio
+async def test_list_templates_returns_is_default(client, mock_db):
+    """GET /api/v1/prompts/templates includes is_default in response."""
+    default_tpl = _make_template(name="默认对话模板", is_default=True)
+    user_tpl = _make_template(
+        id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+        name="My Custom",
+        is_default=False,
+    )
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[default_tpl, user_tpl])))
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.prompts.ensure_default_prompt_templates", AsyncMock()),
+        patch("app.routers.prompts._count_template_bindings", AsyncMock(return_value={})),
+    ):
+        resp = await client.get("/api/v1/prompts/templates")
+
+    assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 1
-    assert data[0]["name"] == "默认对话模板"
+    assert len(data) == 2
+    assert data[0]["is_default"] is True
+    assert data[1]["is_default"] is False
 
 
 @pytest.mark.asyncio
@@ -140,13 +167,13 @@ async def test_get_template_not_found(client, mock_db):
     resp = await client.get(f"/api/v1/prompts/templates/{uuid.uuid4()}")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Template not found"
+    assert "not found" in resp.json()["detail"].lower()
 
 
 @pytest.mark.asyncio
 async def test_delete_template(client, mock_db):
     """DELETE /api/v1/prompts/templates/{id} returns 204."""
-    tpl = _make_template()
+    tpl = _make_template(is_default=False)
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=tpl)
     mock_db.execute = AsyncMock(return_value=result)
@@ -157,11 +184,42 @@ async def test_delete_template(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_delete_default_template_returns_403(client, mock_db):
+    """DELETE /api/v1/prompts/templates/{id} returns 403 for default templates."""
+    tpl = _make_template(is_default=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=tpl)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.delete(f"/api/v1/prompts/templates/{TPL_ID}")
+
+    assert resp.status_code == 403
+    assert "Cannot delete default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_default_template_returns_403(client, mock_db):
+    """PATCH /api/v1/prompts/templates/{id} returns 403 for default templates."""
+    tpl = _make_template(is_default=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=tpl)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(
+        f"/api/v1/prompts/templates/{TPL_ID}",
+        json={"name": "Renamed"},
+    )
+
+    assert resp.status_code == 403
+    assert "Cannot modify default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_create_block(client, mock_db):
     """POST /api/v1/prompts/templates/{id}/blocks creates a block."""
-    tpl = _make_template()
+    tpl = _make_template(is_default=False)
 
-    # First call: _get_user_template, second call: refresh
+    # First call: get_or_404, second call: refresh
     result_tpl = MagicMock()
     result_tpl.scalar_one_or_none = MagicMock(return_value=tpl)
     mock_db.execute = AsyncMock(return_value=result_tpl)
@@ -193,13 +251,145 @@ async def test_create_block(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_create_block_on_default_template_returns_403(client, mock_db):
+    """POST /api/v1/prompts/templates/{id}/blocks returns 403 for default templates."""
+    tpl = _make_template(is_default=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=tpl)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.post(f"/api/v1/prompts/templates/{TPL_ID}/blocks", json={
+        "title": "New Block",
+        "content": "Content",
+        "role": "system",
+    })
+
+    assert resp.status_code == 403
+    assert "Cannot modify default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
 async def test_delete_block(client, mock_db):
     """DELETE /api/v1/prompts/blocks/{id} returns 204."""
     block = _make_block()
+
+    # _get_block now returns tuple (block, is_default)
     result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=block)
+    result.one_or_none = MagicMock(return_value=(block, False))
     mock_db.execute = AsyncMock(return_value=result)
 
     resp = await client.delete(f"/api/v1/prompts/blocks/{BLOCK_ID}")
 
     assert resp.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_delete_block_on_default_template_returns_403(client, mock_db):
+    """DELETE /api/v1/prompts/blocks/{id} returns 403 for blocks on default templates."""
+    block = _make_block()
+
+    result = MagicMock()
+    result.one_or_none = MagicMock(return_value=(block, True))
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.delete(f"/api/v1/prompts/blocks/{BLOCK_ID}")
+
+    assert resp.status_code == 403
+    assert "Cannot modify default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_update_block_on_default_template_returns_403(client, mock_db):
+    """PATCH /api/v1/prompts/blocks/{id} returns 403 for blocks on default templates."""
+    block = _make_block()
+
+    result = MagicMock()
+    result.one_or_none = MagicMock(return_value=(block, True))
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(
+        f"/api/v1/prompts/blocks/{BLOCK_ID}",
+        json={"title": "Renamed"},
+    )
+
+    assert resp.status_code == 403
+    assert "Cannot modify default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_reorder_blocks_on_default_template_returns_403(client, mock_db):
+    """POST /templates/{id}/blocks/reorder returns 403 for default templates."""
+    tpl = _make_template(is_default=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=tpl)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.post(
+        f"/api/v1/prompts/templates/{TPL_ID}/blocks/reorder",
+        json={"block_ids": [str(BLOCK_ID)]},
+    )
+
+    assert resp.status_code == 403
+    assert "Cannot modify default template" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_default_template_succeeds(client, mock_db):
+    """POST /templates/{id}/duplicate succeeds for default templates (copy to unlock)."""
+    src = _make_template(is_default=True, name="默认对话模板")
+    src_blocks = [_make_block()]
+
+    # get_or_404 returns the src template
+    result_tpl = MagicMock()
+    result_tpl.scalar_one_or_none = MagicMock(return_value=src)
+
+    # _load_blocks returns blocks
+    blocks_result = MagicMock()
+    blocks_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=src_blocks)))
+
+    mock_db.execute = AsyncMock(side_effect=[result_tpl, blocks_result])
+
+    new_tpl_id = uuid.UUID("00000000-0000-0000-0000-000000000030")
+    new_block_id = uuid.UUID("00000000-0000-0000-0000-000000000031")
+
+    call_count = 0
+
+    async def _refresh_side_effect(obj):
+        nonlocal call_count
+        if isinstance(obj, PromptTemplate):
+            obj.id = new_tpl_id
+            obj.user_id = USER_ID
+            obj.character_id = None
+            obj.name = "默认对话模板 (副本)"
+            obj.scope = "chat"
+            obj.model_preset_id = None
+            obj.temperature = 0.7
+            obj.top_p = 1.0
+            obj.max_tokens = 4096
+            obj.reasoning_effort = None
+            obj.enable_thinking = False
+            obj.is_default = False
+            obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        elif isinstance(obj, PromptBlock):
+            obj.id = new_block_id
+            obj.template_id = new_tpl_id
+            obj.role = "system"
+            obj.title = "Persona"
+            obj.content = "You are a helpful assistant."
+            obj.enabled = True
+            obj.order_no = 0
+            obj.priority = 50
+            obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        call_count += 1
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    resp = await client.post(f"/api/v1/prompts/templates/{TPL_ID}/duplicate")
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["name"] == "默认对话模板 (副本)"
+    assert data["is_default"] is False
+    assert len(data["blocks"]) == 1

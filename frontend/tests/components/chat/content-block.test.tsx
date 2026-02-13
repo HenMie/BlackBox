@@ -2,10 +2,24 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ContentBlock } from "@/components/chat/content-block";
 
-// Mock ImageGenPlaceholder
-vi.mock("@/components/chat/image-gen-placeholder", () => ({
-  ImageGenPlaceholder: ({ jobId, status }: { jobId: string; status: string }) => (
-    <div data-testid="image-gen-placeholder" data-job-id={jobId} data-status={status} />
+// Mock MarkdownRenderer (replaces old ImageGenPlaceholder mock)
+vi.mock("@/components/chat/markdown-renderer", () => ({
+  MarkdownRenderer: ({
+    content,
+    isStreaming,
+    imageJobs,
+  }: {
+    content: string;
+    isStreaming?: boolean;
+    imageJobs?: Record<string, unknown>;
+  }) => (
+    <div
+      data-testid="markdown-renderer"
+      data-streaming={isStreaming ?? false}
+      data-has-image-jobs={imageJobs ? "true" : "false"}
+    >
+      {content}
+    </div>
   ),
 }));
 
@@ -15,50 +29,52 @@ vi.mock("@/hooks/use-media", () => ({
 }));
 
 describe("ContentBlock", () => {
-  it("renders plain text content", () => {
+  it("renders content via MarkdownRenderer", () => {
     render(<ContentBlock content="Hello, this is plain text." />);
-    // The parseBlocks function may produce duplicate text blocks due to the
-    // fallback in pushTextOrImageBlocks; use getAllByText to be safe.
-    const elements = screen.getAllByText("Hello, this is plain text.");
-    expect(elements.length).toBeGreaterThanOrEqual(1);
-    expect(elements[0]).toBeInTheDocument();
+    const renderer = screen.getByTestId("markdown-renderer");
+    expect(renderer).toBeInTheDocument();
+    expect(renderer).toHaveTextContent("Hello, this is plain text.");
   });
 
-  it("renders code blocks from fenced markdown", () => {
-    const content = "Some text\n```javascript\nconsole.log('hello');\n```\nMore text";
-    render(<ContentBlock content={content} />);
-
-    // The code block should render in a <pre> element
-    const codeEls = screen.getAllByText(/console\.log/);
-    expect(codeEls.length).toBeGreaterThanOrEqual(1);
-    const codeEl = codeEls[0];
-    expect(codeEl.closest("pre")).toBeInTheDocument();
-
-    // Language label should be shown
-    expect(screen.getByText("javascript")).toBeInTheDocument();
-
-    // Surrounding text should also render (may appear duplicated)
-    expect(screen.getAllByText("Some text").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText("More text").length).toBeGreaterThanOrEqual(1);
+  it("passes isStreaming to MarkdownRenderer", () => {
+    render(<ContentBlock content="streaming content" isStreaming={true} />);
+    const renderer = screen.getByTestId("markdown-renderer");
+    expect(renderer).toHaveAttribute("data-streaming", "true");
   });
 
-  it("renders image placeholder for [generating_image:uuid]", () => {
-    const jobId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-    const content = `Here is an image: [generating_image:${jobId}]`;
-    const imageJobs = {
-      [jobId]: { status: "running" as const },
-    };
-
-    render(<ContentBlock content={content} imageJobs={imageJobs} />);
-
-    const placeholder = screen.getByTestId("image-gen-placeholder");
-    expect(placeholder).toBeInTheDocument();
-    expect(placeholder).toHaveAttribute("data-job-id", jobId);
-    expect(placeholder).toHaveAttribute("data-status", "running");
+  it("passes imageJobs to MarkdownRenderer", () => {
+    const imageJobs = { "job-1": { status: "running" as const } };
+    render(<ContentBlock content="content" imageJobs={imageJobs} />);
+    const renderer = screen.getByTestId("markdown-renderer");
+    expect(renderer).toHaveAttribute("data-has-image-jobs", "true");
   });
 
   it("renders empty content without crashing", () => {
     const { container } = render(<ContentBlock content="" />);
     expect(container).toBeInTheDocument();
+    // MarkdownRenderer should not be rendered for empty content
+    expect(screen.queryByTestId("markdown-renderer")).not.toBeInTheDocument();
+  });
+
+  it("renders user sticker without MarkdownRenderer", () => {
+    render(
+      <ContentBlock
+        content=""
+        metadata={{ sticker_id: "stk-1" }}
+        media={[
+          {
+            id: "m-1",
+            media_asset_id: "asset-1",
+            filename: "sticker.png",
+            mime_type: "image/png",
+          },
+        ]}
+      />,
+    );
+    // Sticker image should render
+    const img = screen.getByAltText("sticker");
+    expect(img).toBeInTheDocument();
+    // MarkdownRenderer should not be present
+    expect(screen.queryByTestId("markdown-renderer")).not.toBeInTheDocument();
   });
 });

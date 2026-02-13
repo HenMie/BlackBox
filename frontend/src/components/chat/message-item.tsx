@@ -6,6 +6,7 @@ import { Pencil, RefreshCw, Trash2, Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
 import { motion } from "framer-motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
@@ -21,6 +22,9 @@ interface MessageItemProps {
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, content: string) => void;
   onDelete?: (messageId: string) => void;
+  selectMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (messageId: string) => void;
 }
 
 function ConditionalSlideIn({
@@ -54,6 +58,9 @@ export function MessageItem({
   onRegenerate,
   onEdit,
   onDelete,
+  selectMode,
+  isSelected,
+  onToggleSelect,
 }: MessageItemProps) {
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
@@ -90,10 +97,19 @@ export function MessageItem({
 
   return (
     <ConditionalSlideIn enabled={isNew} fromRight={isUser}>
+    {selectMode && (
+      <div className="flex justify-center pt-1.5">
+        <Checkbox
+          checked={isSelected}
+          onCheckedChange={() => onToggleSelect?.(message.id)}
+        />
+      </div>
+    )}
     <div
       className={cn(
         "group flex gap-2.5 px-4 py-2",
         isUser ? "flex-row-reverse" : "flex-row",
+        selectMode && isSelected && "bg-destructive/10",
       )}
     >
       {/* Avatar */}
@@ -162,12 +178,12 @@ export function MessageItem({
               <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.3s]" />
             </div>
           ) : (
-            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} />
+            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} isStreaming={isStreaming} />
           )}
         </div>
 
         {/* Action buttons */}
-        {!editing && !isStreaming && (
+        {!editing && !isStreaming && !selectMode && (
           <div role="group" aria-label="Message actions" className="flex gap-0.5 md:opacity-0 transition-opacity md:group-hover:opacity-100">
             <Button
               size="icon-xs"
@@ -208,8 +224,8 @@ export function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
-                title={tc("delete")}
-                aria-label={tc("delete")}
+                title={t("deleteFromHere")}
+                aria-label={t("deleteFromHere")}
                 className="h-6 w-6 text-muted-foreground hover:text-foreground"
               >
                 <Trash2 className="h-3 w-3" />

@@ -43,6 +43,7 @@ type SaveStatus = "idle" | "saving" | "saved" | "error";
 interface InlineBlockCardProps {
   block: PromptBlock;
   expanded: boolean;
+  readOnly?: boolean;
   onToggleExpand: () => void;
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string) => void;
@@ -52,6 +53,7 @@ interface InlineBlockCardProps {
 function InlineBlockCard({
   block,
   expanded,
+  readOnly,
   onToggleExpand,
   onUpdate,
   onDelete,
@@ -84,13 +86,15 @@ function InlineBlockCard({
         {/* Collapsed header row */}
         <div className="flex items-center gap-2 py-2 px-3 h-12">
           {/* Drag handle */}
-          <button
-            className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
-            {...attributes}
-            {...listeners}
-          >
-            <GripVertical className="size-4" />
-          </button>
+          {!readOnly && (
+            <button
+              className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
+              {...attributes}
+              {...listeners}
+            >
+              <GripVertical className="size-4" />
+            </button>
+          )}
 
           {/* Role badge */}
           <Badge variant="outline" className="text-xs shrink-0">
@@ -128,26 +132,29 @@ function InlineBlockCard({
           <Switch
             size="sm"
             checked={block.enabled}
+            disabled={readOnly}
             onCheckedChange={(v) => onUpdate(block.id, { enabled: v })}
           />
 
           {/* Three-dot dropdown menu */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className="size-7 shrink-0">
-                <MoreHorizontal className="size-3.5" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => onDelete(block.id)}
-              >
-                <Trash2 className="size-3.5 mr-2" />
-                {t("deleteBlock")}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {!readOnly && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-7 shrink-0">
+                  <MoreHorizontal className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  className="text-destructive focus:text-destructive"
+                  onClick={() => onDelete(block.id)}
+                >
+                  <Trash2 className="size-3.5 mr-2" />
+                  {t("deleteBlock")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
         </div>
 
         {/* Expanded content */}
@@ -159,6 +166,7 @@ function InlineBlockCard({
                 <Select
                   value={block.role}
                   onValueChange={(v) => onUpdate(block.id, { role: v })}
+                  disabled={readOnly}
                 >
                   <SelectTrigger className="h-8 text-xs">
                     <SelectValue />
@@ -175,6 +183,7 @@ function InlineBlockCard({
                 <Input
                   className="h-8 text-xs"
                   value={block.title}
+                  disabled={readOnly}
                   onChange={(e) => onUpdate(block.id, { title: e.target.value })}
                 />
               </div>
@@ -186,6 +195,7 @@ function InlineBlockCard({
                   min={0}
                   max={100}
                   value={block.priority}
+                  disabled={readOnly}
                   onChange={(e) =>
                     onUpdate(block.id, { priority: parseInt(e.target.value) || 0 })
                   }
@@ -195,16 +205,19 @@ function InlineBlockCard({
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <Label className="text-xs">{t("fields.content")}</Label>
-                <VariableInjector
-                  onInsert={(variable) => {
-                    onUpdate(block.id, {
-                      content: block.content + `{{${variable}}}`,
-                    });
-                  }}
-                />
+                {!readOnly && (
+                  <VariableInjector
+                    onInsert={(variable) => {
+                      onUpdate(block.id, {
+                        content: block.content + `{{${variable}}}`,
+                      });
+                    }}
+                  />
+                )}
               </div>
               <HighlightTextarea
                 value={block.content}
+                disabled={readOnly}
                 onChange={(val) => onUpdate(block.id, { content: val })}
               />
             </div>

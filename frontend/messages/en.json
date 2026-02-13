@@ -77,7 +77,9 @@
     "errorNoModel": "No chat model configured. Please go to Settings to set up a model preset.",
     "errorNoApiKey": "API key is missing or invalid. Please go to Settings to add a valid API key.",
     "errorGeneric": "Error generating AI response: {detail}",
-    "goToSettings": "Go to Settings"
+    "goToSettings": "Go to Settings",
+    "deleteFromHere": "Delete from here",
+    "deleteSelectedCount": "{count} message(s) selected"
   },
   "character": {
     "title": "Character",
@@ -103,6 +105,11 @@
     "memoryRecallVisibleInChatDesc": "Show memory recall status in chat",
     "memoryWriteVisibleInChat": "Write status visible",
     "memoryWriteVisibleInChatDesc": "Show memory write status in chat",
+    "featureSettings": "Feature Settings",
+    "diaryEnabled": "Diary",
+    "diaryEnabledDesc": "When enabled, the AI character will write diary entries automatically",
+    "momentEnabled": "Moments",
+    "momentEnabledDesc": "When enabled, the AI character will post moments automatically",
     "promptScheme": "Prompt Scheme",
     "chatScheme": "Chat Prompt",
     "diaryScheme": "Diary Prompt",
@@ -338,7 +345,9 @@
     "type": "Type",
     "typeText": "Text",
     "typeEmbedding": "Embedding",
-    "typeImageGeneration": "Image Gen"
+    "typeImageGeneration": "Image Gen",
+    "customModel": "Custom Model",
+    "customModelPlaceholder": "Enter custom model name"
   },
   "settings": {
     "title": "Settings",
@@ -469,6 +478,11 @@
       "empty": "No templates",
       "searchPlaceholder": "Search templates..."
     },
+    "defaultTemplate": "Default Template",
+    "defaultTemplateReadonly": "Default templates are read-only. Duplicate to customize.",
+    "cannotDeleteDefault": "Cannot delete default template",
+    "cannotEditDefault": "Cannot edit default template",
+    "duplicateToEdit": "Duplicate to edit",
     "editor": {
       "selectTemplate": "Select or create a template",
       "selectTemplateDesc": "Select a template from the sidebar to start editing",

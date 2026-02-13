@@ -1,0 +1,163 @@
+"use client";
+
+import { useMemo } from "react";
+import { Streamdown } from "streamdown";
+import { code } from "@streamdown/code";
+import { cjk } from "@streamdown/cjk";
+import "streamdown/styles.css";
+import { ImageGenPlaceholder } from "./image-gen-placeholder";
+import type { ImageJobState } from "@/stores/chat-store";
+import type { Components } from "streamdown";
+
+interface MarkdownRendererProps {
+  content: string;
+  isStreaming?: boolean;
+  imageJobs?: Record<string, ImageJobState>;
+}
+
+const IMAGE_PLACEHOLDER_RE = /\[generating_image:([a-f0-9-]+)\]/g;
+
+/** Replace [generating_image:uuid] with Markdown image syntax for Streamdown interception. */
+export function preprocessContent(content: string): string {
+  return content.replace(
+    IMAGE_PLACEHOLDER_RE,
+    "![generating_image](IMG_PLACEHOLDER:$1)",
+  );
+}
+
+const plugins = { code, cjk };
+
+export function MarkdownRenderer({
+  content,
+  isStreaming,
+  imageJobs,
+}: MarkdownRendererProps) {
+  const processed = useMemo(() => preprocessContent(content), [content]);
+
+  const components = useMemo<Components>(
+    () => ({
+      img: ({ src, alt, ...props }) => {
+        const srcStr = typeof src === "string" ? src : "";
+        if (srcStr.startsWith("IMG_PLACEHOLDER:")) {
+          const jobId = srcStr.slice("IMG_PLACEHOLDER:".length);
+          return (
+            <ImageGenPlaceholder
+              jobId={jobId}
+              status={imageJobs?.[jobId]?.status ?? "pending"}
+              url={imageJobs?.[jobId]?.url}
+              width={imageJobs?.[jobId]?.width}
+              height={imageJobs?.[jobId]?.height}
+              error={imageJobs?.[jobId]?.error}
+            />
+          );
+        }
+        // eslint-disable-next-line @next/next/no-img-element
+        return <img src={srcStr} alt={alt} className="max-w-full rounded-md" {...props} />;
+      },
+      a: ({ href, children, ...props }) => (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary underline underline-offset-2 hover:text-primary/80"
+          {...props}
+        >
+          {children}
+        </a>
+      ),
+      p: ({ children, ...props }) => (
+        <p className="leading-relaxed [&:not(:last-child)]:mb-2" {...props}>
+          {children}
+        </p>
+      ),
+      pre: ({ children, ...props }) => (
+        <pre
+          className="overflow-x-auto rounded-md bg-muted p-3 text-sm"
+          {...props}
+        >
+          {children}
+        </pre>
+      ),
+      code: ({ children, className, ...props }) => {
+        const isBlock = className?.includes("language-");
+        if (isBlock) {
+          return (
+            <code className={className} {...props}>
+              {children}
+            </code>
+          );
+        }
+        return (
+          <code
+            className="rounded bg-muted px-1.5 py-0.5 text-sm font-mono"
+            {...props}
+          >
+            {children}
+          </code>
+        );
+      },
+      table: ({ children, ...props }) => (
+        <div className="overflow-x-auto my-2">
+          <table
+            className="min-w-full border-collapse text-sm"
+            {...props}
+          >
+            {children}
+          </table>
+        </div>
+      ),
+      th: ({ children, ...props }) => (
+        <th
+          className="border border-border bg-muted px-3 py-1.5 text-left font-medium"
+          {...props}
+        >
+          {children}
+        </th>
+      ),
+      td: ({ children, ...props }) => (
+        <td className="border border-border px-3 py-1.5" {...props}>
+          {children}
+        </td>
+      ),
+      blockquote: ({ children, ...props }) => (
+        <blockquote
+          className="border-l-3 border-primary/40 pl-3 italic text-muted-foreground"
+          {...props}
+        >
+          {children}
+        </blockquote>
+      ),
+      ul: ({ children, ...props }) => (
+        <ul className="list-disc list-inside space-y-0.5" {...props}>
+          {children}
+        </ul>
+      ),
+      ol: ({ children, ...props }) => (
+        <ol className="list-decimal list-inside space-y-0.5" {...props}>
+          {children}
+        </ol>
+      ),
+      h1: ({ children, ...props }) => (
+        <h1 className="text-lg font-bold mb-1" {...props}>{children}</h1>
+      ),
+      h2: ({ children, ...props }) => (
+        <h2 className="text-base font-bold mb-1" {...props}>{children}</h2>
+      ),
+      h3: ({ children, ...props }) => (
+        <h3 className="text-sm font-bold mb-0.5" {...props}>{children}</h3>
+      ),
+    }),
+    [imageJobs],
+  );
+
+  return (
+    <Streamdown
+      plugins={plugins}
+      components={components}
+      isAnimating={isStreaming}
+      shikiTheme={["github-light", "github-dark"]}
+    >
+      {processed}
+    </Streamdown>
+  );
+}

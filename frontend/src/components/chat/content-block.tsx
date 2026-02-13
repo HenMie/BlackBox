@@ -8,7 +8,7 @@ import type { MediaAttachment, ImageJobState } from "@/stores/chat-store";
 import { useChatStore } from "@/stores/chat-store";
 import { useTableFill, type FillInstruction } from "@/hooks/use-table-fill";
 import { TableFillPreview } from "@/components/memory/table-fill-preview";
-import { ImageGenPlaceholder } from "./image-gen-placeholder";
+import { MarkdownRenderer } from "./markdown-renderer";
 
 interface ContentBlockProps {
   content: string;
@@ -16,9 +16,10 @@ interface ContentBlockProps {
   imageJobs?: Record<string, ImageJobState>;
   metadata?: Record<string, unknown> | null;
   messageId?: string;
+  isStreaming?: boolean;
 }
 
-export function ContentBlock({ content, media, imageJobs, metadata, messageId }: ContentBlockProps) {
+export function ContentBlock({ content, media, imageJobs, metadata, messageId, isStreaming }: ContentBlockProps) {
   const t = useTranslations("memory");
   const pendingEdits = useChatStore((s) => messageId ? s.pendingTableEdits[messageId] : undefined);
   const clearPendingTableEdits = useChatStore((s) => s.clearPendingTableEdits);
@@ -46,39 +47,18 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId }:
     );
   }
 
-  const blocks = parseBlocks(content);
   const images = media?.filter((m) => m.mime_type.startsWith("image/")) ?? [];
   const files = media?.filter((m) => !m.mime_type.startsWith("image/")) ?? [];
 
   return (
     <div className="space-y-2">
-      {/* Text content + image placeholders */}
-      {blocks.map((block, i) =>
-        block.type === "code" ? (
-          <pre
-            key={i}
-            className="overflow-x-auto rounded-md bg-muted p-3 text-sm font-mono"
-          >
-            {block.lang && (
-              <div className="mb-1 text-xs text-muted-foreground">{block.lang}</div>
-            )}
-            <code>{block.text}</code>
-          </pre>
-        ) : block.type === "image_placeholder" ? (
-          <ImageGenPlaceholder
-            key={i}
-            jobId={block.jobId!}
-            status={imageJobs?.[block.jobId!]?.status ?? "pending"}
-            url={imageJobs?.[block.jobId!]?.url}
-            width={imageJobs?.[block.jobId!]?.width}
-            height={imageJobs?.[block.jobId!]?.height}
-            error={imageJobs?.[block.jobId!]?.error}
-          />
-        ) : (
-          <p key={i} className="whitespace-pre-wrap break-words leading-relaxed">
-            {block.text}
-          </p>
-        ),
+      {/* Markdown-rendered content */}
+      {content && (
+        <MarkdownRenderer
+          content={content}
+          isStreaming={isStreaming}
+          imageJobs={imageJobs}
+        />
       )}
 
       {/* Image grid */}
@@ -216,73 +196,4 @@ function TableEditSuggestionCard({
       />
     </>
   );
-}
-
-// ---- 解析 ----
-
-interface Block {
-  type: "text" | "code" | "image_placeholder";
-  text: string;
-  lang?: string;
-  jobId?: string;
-}
-
-const IMAGE_PLACEHOLDER_RE = /\[generating_image:([a-f0-9-]+)\]/g;
-
-function parseBlocks(content: string): Block[] {
-  if (!content) return [];
-  const blocks: Block[] = [];
-  const codeRegex = /```(\w*)\n([\s\S]*?)```/g;
-  let lastIndex = 0;
-  let match;
-
-  while ((match = codeRegex.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      const text = content.slice(lastIndex, match.index).trim();
-      if (text) pushTextOrImageBlocks(blocks, text);
-    }
-    blocks.push({
-      type: "code",
-      lang: match[1] || undefined,
-      text: match[2],
-    });
-    lastIndex = codeRegex.lastIndex;
-  }
-
-  if (lastIndex < content.length) {
-    const text = content.slice(lastIndex).trim();
-    if (text) pushTextOrImageBlocks(blocks, text);
-  }
-
-  if (blocks.length === 0 && content.trim()) {
-    pushTextOrImageBlocks(blocks, content);
-  }
-
-  return blocks;
-}
-
-/** Split text into text and image_placeholder blocks. */
-function pushTextOrImageBlocks(blocks: Block[], text: string) {
-  let lastIdx = 0;
-  let m;
-  IMAGE_PLACEHOLDER_RE.lastIndex = 0;
-
-  while ((m = IMAGE_PLACEHOLDER_RE.exec(text)) !== null) {
-    if (m.index > lastIdx) {
-      const before = text.slice(lastIdx, m.index).trim();
-      if (before) blocks.push({ type: "text", text: before });
-    }
-    blocks.push({ type: "image_placeholder", text: m[0], jobId: m[1] });
-    lastIdx = IMAGE_PLACEHOLDER_RE.lastIndex;
-  }
-
-  // Only push trailing text if regex matched something AND there's text remaining after last match
-  if (lastIdx > 0 && lastIdx < text.length) {
-    const after = text.slice(lastIdx).trim();
-    if (after) blocks.push({ type: "text", text: after });
-  }
-  // Regex never matched → push original text as-is
-  if (lastIdx === 0) {
-    blocks.push({ type: "text", text });
-  }
 }

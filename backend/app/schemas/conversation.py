@@ -65,5 +65,13 @@ class BranchInfo(BaseModel):
     active_id: uuid.UUID | None
 
 
+class BatchDeleteFromHere(BaseModel):
+    message_id: uuid.UUID
+
+
+class BatchDeleteResult(BaseModel):
+    deleted_count: int
+
+
 class BranchSwitch(BaseModel):
     message_id: uuid.UUID

@@ -18,6 +18,11 @@ from app.schemas.prompt_scheme import (
     PromptSchemeResponse,
     PromptSchemeUpdate,
 )
+from app.services.prompt_defaults import (
+    check_scheme_not_default,
+    ensure_default_prompt_schemes,
+    ensure_default_prompt_templates,
+)
 
 router = APIRouter(prefix="/api/v1/prompt-schemes", tags=["prompt-schemes"])
 
@@ -97,6 +102,10 @@ async def list_prompt_schemes(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # Auto-create default templates first (schemes depend on them)
+    await ensure_default_prompt_templates(db, user.id)
+    await ensure_default_prompt_schemes(db, user.id)
+
     stmt = select(PromptScheme).where(PromptScheme.user_id == user.id)
     if scope:
         stmt = stmt.where(PromptScheme.scope == scope)
@@ -131,6 +140,11 @@ async def update_prompt_scheme(
     db: AsyncSession = Depends(get_db),
 ):
     scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
+    try:
+        check_scheme_not_default(scheme)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot modify default scheme")
+
     update_data = body.model_dump(exclude_unset=True)
     next_scope = update_data.get("scope", scheme.scope)
     if "template_id" in update_data:
@@ -154,6 +168,10 @@ async def delete_prompt_scheme(
     db: AsyncSession = Depends(get_db),
 ):
     scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
+    try:
+        check_scheme_not_default(scheme)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot delete default scheme")
 
     usage_stmt = select(AICharacter.id).where(
         AICharacter.user_id == user.id,

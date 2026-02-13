@@ -31,6 +31,7 @@ interface PromptSchemeSelectorProps {
   value: string | null;
   onChange: (id: string | null) => void;
   label: string;
+  required?: boolean;
 }
 
 const NONE_VALUE = "__none__";
@@ -40,6 +41,7 @@ export function PromptSchemeSelector({
   value,
   onChange,
   label,
+  required = false,
 }: PromptSchemeSelectorProps) {
   const t = useTranslations("character");
   const { schemes, loading, refresh } = usePromptSchemes(scope);
@@ -49,7 +51,7 @@ export function PromptSchemeSelector({
 
   const handleValueChange = (val: string) => {
     if (val === NONE_VALUE) {
-      onChange(null);
+      if (!required) onChange(null);
     } else {
       onChange(val);
     }
@@ -92,9 +94,11 @@ export function PromptSchemeSelector({
             <SelectValue placeholder={t("selectScheme")} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={NONE_VALUE}>
-              {t("noScheme")}
-            </SelectItem>
+            {!required && (
+              <SelectItem value={NONE_VALUE}>
+                {t("noScheme")}
+              </SelectItem>
+            )}
             {schemes.map((scheme) => (
               <SelectItem key={scheme.id} value={scheme.id}>
                 {scheme.name}

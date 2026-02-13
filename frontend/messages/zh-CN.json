@@ -77,7 +77,9 @@
     "errorNoModel": "尚未配置聊天模型，请前往设置页面配置模型方案。",
     "errorNoApiKey": "API 密钥无效或未配置，请前往设置页面添加有效的 API 密钥。",
     "errorGeneric": "AI 生成回复时出错：{detail}",
-    "goToSettings": "前往设置"
+    "goToSettings": "前往设置",
+    "deleteFromHere": "从此处删除",
+    "deleteSelectedCount": "已选择 {count} 条消息"
   },
   "character": {
     "title": "角色",
@@ -103,6 +105,11 @@
     "memoryRecallVisibleInChatDesc": "在聊天页显示记忆召回状态",
     "memoryWriteVisibleInChat": "写入状态可见",
     "memoryWriteVisibleInChatDesc": "在聊天页显示记忆写入状态",
+    "featureSettings": "功能设置",
+    "diaryEnabled": "日记功能",
+    "diaryEnabledDesc": "启用后，AI 角色会自动撰写日记",
+    "momentEnabled": "动态功能",
+    "momentEnabledDesc": "启用后，AI 角色会自动发布动态",
     "promptScheme": "提示词方案",
     "chatScheme": "聊天提示词",
     "diaryScheme": "日记提示词",
@@ -338,7 +345,9 @@
     "type": "类型",
     "typeText": "文本",
     "typeEmbedding": "嵌入",
-    "typeImageGeneration": "生图"
+    "typeImageGeneration": "生图",
+    "customModel": "自定义模型",
+    "customModelPlaceholder": "输入自定义模型名称"
   },
   "settings": {
     "title": "设置",
@@ -469,6 +478,11 @@
       "empty": "暂无模板",
       "searchPlaceholder": "搜索模板..."
     },
+    "defaultTemplate": "默认模板",
+    "defaultTemplateReadonly": "默认模板不可编辑，可复制后修改",
+    "cannotDeleteDefault": "默认模板不可删除",
+    "cannotEditDefault": "默认模板不可修改",
+    "duplicateToEdit": "复制后编辑",
     "editor": {
       "selectTemplate": "选择或新建模板",
       "selectTemplateDesc": "从左侧列表选择一个模板开始编辑",

@@ -2,7 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import ConversationStatus, MessageRole
@@ -13,6 +13,8 @@ from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
 from app.shortcuts import get_or_404
 from app.schemas.conversation import (
+    BatchDeleteFromHere,
+    BatchDeleteResult,
     BranchSwitch,
     ConversationCreate,
     ConversationResponse,
@@ -425,3 +427,33 @@ async def delete_message(
     msg = await _get_user_message(db, user.id, message_id)
     msg.is_deleted = True
     await db.commit()
+
+
+@router.post(
+    "/{conversation_id}/messages/delete-from",
+    response_model=BatchDeleteResult,
+)
+async def delete_messages_from(
+    conversation_id: uuid.UUID,
+    body: BatchDeleteFromHere,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    anchor = await _get_user_message(db, user.id, body.message_id)
+    if anchor.conversation_id != conversation_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Message does not belong to this conversation",
+        )
+    result = await db.execute(
+        update(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+            Message.created_at >= anchor.created_at,
+        )
+        .values(is_deleted=True)
+    )
+    await db.commit()
+    return BatchDeleteResult(deleted_count=result.rowcount)

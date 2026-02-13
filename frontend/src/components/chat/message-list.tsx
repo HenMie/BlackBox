@@ -7,6 +7,7 @@ import { AlertCircle, Settings } from "lucide-react";
 import Link from "next/link";
 import { useChatStore, type Message } from "@/stores/chat-store";
 import { MessageItem } from "./message-item";
+import { Button } from "@/components/ui/button";
 
 interface MessageListProps {
   conversationId: string;
@@ -18,13 +19,67 @@ export function MessageList({ conversationId }: MessageListProps) {
   const streamingContent = useChatStore((s) => s.streamingContent);
   const regenerateMessage = useChatStore((s) => s.regenerateMessage);
   const editMessage = useChatStore((s) => s.editMessage);
-  const deleteMessage = useChatStore((s) => s.deleteMessage);
+  const deleteMessagesFrom = useChatStore((s) => s.deleteMessagesFrom);
   const imageJobs = useChatStore((s) => s.imageJobs);
   const error = useChatStore((s) => s.error);
   const t = useTranslations("chat");
+  const tc = useTranslations("common");
+
+  // 勾选删除模式：anchor 为起始消息，从 anchor 到末尾全部选中
+  const [selectAnchorId, setSelectAnchorId] = useState<string | null>(null);
+  const selectMode = selectAnchorId !== null;
 
   // 只显示活跃且未删除的消息
   const visibleMessages = messages.filter((m) => m.is_active && !m.is_deleted);
+
+  // 从锚点到末尾的所有消息被选中
+  const selectedIds = useMemo(() => {
+    if (!selectAnchorId) return new Set<string>();
+    const idx = visibleMessages.findIndex((m) => m.id === selectAnchorId);
+    if (idx === -1) return new Set<string>();
+    return new Set(visibleMessages.slice(idx).map((m) => m.id));
+  }, [selectAnchorId, visibleMessages]);
+
+  // 点击删除按钮 → 进入勾选模式
+  const handleDeleteClick = useCallback((messageId: string) => {
+    setSelectAnchorId(messageId);
+  }, []);
+
+  // 勾选切换：取消勾选时移除该消息及其上方的选中，勾选时设为新锚点
+  const handleToggleSelect = useCallback((messageId: string) => {
+    const idx = visibleMessages.findIndex((m) => m.id === messageId);
+    if (idx === -1) return;
+
+    const anchorIdx = selectAnchorId
+      ? visibleMessages.findIndex((m) => m.id === selectAnchorId)
+      : -1;
+    const isSelected = anchorIdx !== -1 && idx >= anchorIdx;
+
+    if (isSelected) {
+      // 取消勾选：锚点下移到下一条，若无下一条则退出勾选模式
+      const nextIdx = idx + 1;
+      if (nextIdx >= visibleMessages.length) {
+        setSelectAnchorId(null);
+      } else {
+        setSelectAnchorId(visibleMessages[nextIdx].id);
+      }
+    } else {
+      // 勾选：设为新锚点，从此处到末尾全选
+      setSelectAnchorId(messageId);
+    }
+  }, [visibleMessages, selectAnchorId]);
+
+  // 确认删除
+  const handleConfirmDelete = useCallback(async () => {
+    if (!selectAnchorId) return;
+    await deleteMessagesFrom(selectAnchorId);
+    setSelectAnchorId(null);
+  }, [selectAnchorId, deleteMessagesFrom]);
+
+  // 取消勾选模式
+  const handleCancelSelect = useCallback(() => {
+    setSelectAnchorId(null);
+  }, []);
 
   // 如果有流式消息且不在列表中，追加一个临时消息用于渲染
   const displayMessages: Message[] = [...visibleMessages];
@@ -162,7 +217,10 @@ export function MessageList({ conversationId }: MessageListProps) {
                   imageJobs={imageJobs}
                   onRegenerate={regenerateMessage}
                   onEdit={editMessage}
-                  onDelete={deleteMessage}
+                  onDelete={handleDeleteClick}
+                  selectMode={selectMode}
+                  isSelected={selectedIds.has(msg.id)}
+                  onToggleSelect={handleToggleSelect}
                 />
               </div>
             );
@@ -172,6 +230,27 @@ export function MessageList({ conversationId }: MessageListProps) {
           <ChatErrorBanner error={error} t={t} />
         )}
       </div>
+      {/* 勾选删除底部操作栏 */}
+      {selectMode && (
+        <div className="flex items-center justify-between border-t bg-background px-4 py-3">
+          <span className="text-sm text-muted-foreground">
+            {t("deleteSelectedCount", { count: selectedIds.size })}
+          </span>
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={handleCancelSelect}>
+              {tc("cancel")}
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleConfirmDelete}
+              disabled={selectedIds.size === 0}
+            >
+              {tc("delete")}
+            </Button>
+          </div>
+        </div>
+      )}
       {/* ARIA live region for screen readers */}
       <div
         role="status"

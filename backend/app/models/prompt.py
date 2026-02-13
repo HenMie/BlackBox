@@ -2,7 +2,7 @@ import uuid
 
 from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, IDMixin, TimestampMixin
 
@@ -30,6 +30,12 @@ class PromptTemplate(IDMixin, TimestampMixin, Base):
     max_tokens: Mapped[int] = mapped_column(Integer, default=4096)
     reasoning_effort: Mapped[str | None] = mapped_column(String(20))
     enable_thinking: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+    blocks: Mapped[list["PromptBlock"]] = relationship(
+        "PromptBlock", back_populates="template",
+        cascade="all, delete-orphan", lazy="selectin",
+    )
 
 
 class PromptBlock(IDMixin, TimestampMixin, Base):
@@ -45,3 +51,5 @@ class PromptBlock(IDMixin, TimestampMixin, Base):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     order_no: Mapped[int] = mapped_column(Integer, default=0)
     priority: Mapped[int] = mapped_column(Integer, default=50)
+
+    template: Mapped["PromptTemplate"] = relationship("PromptTemplate", back_populates="blocks")

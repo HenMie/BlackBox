@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { type Character } from "@/hooks/use-characters";
+import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
 
 export default function CharacterEditPage() {
   const router = useRouter();
@@ -43,7 +44,12 @@ export default function CharacterEditPage() {
   const [chatSchemeId, setChatSchemeId] = useState<string | null>(null);
   const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
+  const [diaryEnabled, setDiaryEnabled] = useState(true);
+  const [momentEnabled, setMomentEnabled] = useState(true);
   const authed = useAuthGuard();
+
+  const { schemes: diarySchemes } = usePromptSchemes("diary");
+  const { schemes: momentSchemes } = usePromptSchemes("moment");
 
   const fetchCharacter = useCallback(async () => {
     try {
@@ -59,6 +65,8 @@ export default function CharacterEditPage() {
       setChatSchemeId(data.chat_scheme_id ?? null);
       setDiarySchemeId(data.diary_scheme_id ?? null);
       setMomentSchemeId(data.moment_scheme_id ?? null);
+      setDiaryEnabled(data.diary_enabled ?? false);
+      setMomentEnabled(data.moment_enabled ?? false);
     } catch {
       setCharacter(null);
     } finally {
@@ -70,6 +78,30 @@ export default function CharacterEditPage() {
     if (!authed) return;
     fetchCharacter();
   }, [authed, fetchCharacter]);
+
+  const handleDiaryEnabledChange = (enabled: boolean) => {
+    setDiaryEnabled(enabled);
+    if (enabled && !diarySchemeId) {
+      const defaultScheme = diarySchemes.find((s) => s.is_default);
+      if (defaultScheme) {
+        setDiarySchemeId(defaultScheme.id);
+      } else if (diarySchemes.length > 0) {
+        setDiarySchemeId(diarySchemes[0].id);
+      }
+    }
+  };
+
+  const handleMomentEnabledChange = (enabled: boolean) => {
+    setMomentEnabled(enabled);
+    if (enabled && !momentSchemeId) {
+      const defaultScheme = momentSchemes.find((s) => s.is_default);
+      if (defaultScheme) {
+        setMomentSchemeId(defaultScheme.id);
+      } else if (momentSchemes.length > 0) {
+        setMomentSchemeId(momentSchemes[0].id);
+      }
+    }
+  };
 
   const handleSave = async () => {
     if (!character) return;
@@ -92,6 +124,8 @@ export default function CharacterEditPage() {
       if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
       if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
       if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
+      if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
+      if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
 
       if (Object.keys(body).length === 0) {
         setSaveMsg({ type: "success", text: t("saveSuccess") });
@@ -258,6 +292,40 @@ export default function CharacterEditPage() {
                     </CardContent>
                   </Card>
 
+                  {/* Feature Settings */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">{t("featureSettings")}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <Label>{t("diaryEnabled")}</Label>
+                          <p className="text-xs text-muted-foreground">
+                            {t("diaryEnabledDesc")}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={diaryEnabled}
+                          onCheckedChange={handleDiaryEnabledChange}
+                        />
+                      </div>
+                      <Separator />
+                      <div className="flex items-center justify-between">
+                        <div className="space-y-0.5">
+                          <Label>{t("momentEnabled")}</Label>
+                          <p className="text-xs text-muted-foreground">
+                            {t("momentEnabledDesc")}
+                          </p>
+                        </div>
+                        <Switch
+                          checked={momentEnabled}
+                          onCheckedChange={handleMomentEnabledChange}
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+
                   {/* Prompt Schemes */}
                   <Card>
                     <CardHeader className="pb-3">
@@ -292,6 +360,7 @@ export default function CharacterEditPage() {
                           value={diarySchemeId}
                           onChange={setDiarySchemeId}
                           label={t("diaryScheme")}
+                          required={diaryEnabled}
                         />
                         {diarySchemeId && (
                           <>
@@ -313,6 +382,7 @@ export default function CharacterEditPage() {
                           value={momentSchemeId}
                           onChange={setMomentSchemeId}
                           label={t("momentScheme")}
+                          required={momentEnabled}
                         />
                         {momentSchemeId && (
                           <>
