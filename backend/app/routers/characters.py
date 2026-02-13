@@ -11,7 +11,15 @@ from app.shortcuts import get_or_404
 from app.models.user import User
 from app.schemas.character import CharacterCreate, CharacterResponse, CharacterUpdate
 from app.schemas.memory import MemoryToggleUpdate
-from app.services.character import validate_template_bindings, validate_scheme_bindings
+from app.services.character import (
+    validate_template_bindings,
+    validate_scheme_bindings,
+    fill_default_scheme_ids,
+)
+from app.services.prompt_defaults import (
+    ensure_default_prompt_templates,
+    ensure_default_prompt_schemes,
+)
 
 router = APIRouter(prefix="/api/v1/characters", tags=["characters"])
 
@@ -22,25 +30,30 @@ async def create_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    # Ensure default schemes exist, then auto-fill missing scheme IDs
+    await ensure_default_prompt_templates(db, user.id)
+    await ensure_default_prompt_schemes(db, user.id)
+
     create_data = body.model_dump()
+    await fill_default_scheme_ids(db, user.id, create_data)
     await validate_template_bindings(db, user.id, create_data)
     await validate_scheme_bindings(db, user.id, create_data)
 
     character = AICharacter(
         user_id=user.id,
-        name=body.name,
-        avatar_url=body.avatar_url,
-        persona=body.persona,
-        embedding_model=body.embedding_model,
-        embedding_dim=body.embedding_dim,
-        prompt_template_id=body.prompt_template_id,
-        diary_template_id=body.diary_template_id,
-        moment_template_id=body.moment_template_id,
-        chat_scheme_id=body.chat_scheme_id,
-        diary_scheme_id=body.diary_scheme_id,
-        moment_scheme_id=body.moment_scheme_id,
-        diary_enabled=body.diary_enabled,
-        moment_enabled=body.moment_enabled,
+        name=create_data["name"],
+        avatar_url=create_data.get("avatar_url"),
+        persona=create_data.get("persona"),
+        embedding_model=create_data.get("embedding_model"),
+        embedding_dim=create_data.get("embedding_dim", 4096),
+        prompt_template_id=create_data.get("prompt_template_id"),
+        diary_template_id=create_data.get("diary_template_id"),
+        moment_template_id=create_data.get("moment_template_id"),
+        chat_scheme_id=create_data.get("chat_scheme_id"),
+        diary_scheme_id=create_data.get("diary_scheme_id"),
+        moment_scheme_id=create_data.get("moment_scheme_id"),
+        diary_enabled=create_data.get("diary_enabled", True),
+        moment_enabled=create_data.get("moment_enabled", True),
     )
     db.add(character)
     await db.commit()

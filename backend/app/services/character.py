@@ -23,6 +23,36 @@ _SCHEME_SCOPE_MAP: dict[str, PromptScope] = {
     "moment_scheme_id": PromptScope.MOMENT,
 }
 
+_SCOPE_TO_SCHEME_FIELD: dict[str, str] = {
+    "chat": "chat_scheme_id",
+    "diary": "diary_scheme_id",
+    "moment": "moment_scheme_id",
+}
+
+
+async def fill_default_scheme_ids(
+    db: AsyncSession, user_id: uuid.UUID, data: dict,
+) -> None:
+    """Fill missing scheme IDs with user's default schemes."""
+    missing = [
+        scope for scope, field in _SCOPE_TO_SCHEME_FIELD.items()
+        if not data.get(field)
+    ]
+    if not missing:
+        return
+
+    result = await db.execute(
+        select(PromptScheme.id, PromptScheme.scope).where(
+            PromptScheme.user_id == user_id,
+            PromptScheme.is_default == True,  # noqa: E712
+        )
+    )
+    defaults = {row[1]: row[0] for row in result.all()}
+
+    for scope in missing:
+        if scope in defaults:
+            data[_SCOPE_TO_SCHEME_FIELD[scope]] = defaults[scope]
+
 
 async def validate_template_bindings(
     db: AsyncSession, user_id: uuid.UUID, data: dict,

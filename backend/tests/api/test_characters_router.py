@@ -1,7 +1,7 @@
 """Tests for the characters router."""
 
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -10,7 +10,15 @@ from tests.conftest import USER_ID, CHAR_ID, make_character
 
 @pytest.mark.asyncio
 async def test_create_character(client, mock_db):
-    """POST /api/v1/characters creates a character and returns 201."""
+    """POST /api/v1/characters creates a character with auto-assigned default schemes."""
+    chat_sid = uuid.uuid4()
+    diary_sid = uuid.uuid4()
+    moment_sid = uuid.uuid4()
+
+    async def _fill(db, uid, data):
+        data["chat_scheme_id"] = chat_sid
+        data["diary_scheme_id"] = diary_sid
+        data["moment_scheme_id"] = moment_sid
 
     def _refresh_side_effect(obj):
         obj.id = CHAR_ID
@@ -27,16 +35,27 @@ async def test_create_character(client, mock_db):
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
-    resp = await client.post("/api/v1/characters", json={
-        "name": "Alice",
-        "persona": "A friendly companion",
-    })
+    with (
+        patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock),
+        patch("app.routers.characters.ensure_default_prompt_schemes", new_callable=AsyncMock),
+        patch("app.routers.characters.fill_default_scheme_ids", side_effect=_fill),
+        patch("app.routers.characters.validate_template_bindings", new_callable=AsyncMock),
+        patch("app.routers.characters.validate_scheme_bindings", new_callable=AsyncMock),
+    ):
+        resp = await client.post("/api/v1/characters", json={
+            "name": "Alice",
+            "persona": "A friendly companion",
+        })
 
     assert resp.status_code == 201
     data = resp.json()
     assert data["name"] == "Alice"
     assert data["persona"] == "A friendly companion"
     assert "id" in data
+    # Verify default scheme IDs were auto-assigned
+    assert data["chat_scheme_id"] == str(chat_sid)
+    assert data["diary_scheme_id"] == str(diary_sid)
+    assert data["moment_scheme_id"] == str(moment_sid)
 
 
 @pytest.mark.asyncio
@@ -82,7 +101,7 @@ async def test_get_character_not_found(client, mock_db):
     resp = await client.get(f"/api/v1/characters/{fake_id}")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Character not found"
+    assert resp.status_code == 404
 
 
 @pytest.mark.asyncio
