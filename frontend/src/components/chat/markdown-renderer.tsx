@@ -19,13 +19,32 @@ const IMAGE_PLACEHOLDER_RE = /\[generating_image:([a-f0-9-]+)\]/g;
 
 /** Replace [generating_image:uuid] with Markdown image syntax for Streamdown interception. */
 export function preprocessContent(content: string): string {
-  return content.replace(
+  let result = content.replace(
     IMAGE_PLACEHOLDER_RE,
     "![generating_image](IMG_PLACEHOLDER:$1)",
   );
+
+  // SillyTavern-style quote highlighting:
+  // Wrap "double quoted" text in <qdq> tags for dialogue styling
+  // Wrap 「CJK single corner bracket」 text in <qcjk> tags
+  // Wrap 『CJK double corner bracket』 text in <qcjk2> tags
+  // These tags are whitelisted via Streamdown's allowedTags prop.
+  result = result.replace(/\u300e([^\u300f]*?)\u300f/g, "<qcjk2>\u300e$1\u300f</qcjk2>");
+  result = result.replace(/\u300c([^\u300d]*?)\u300d/g, "<qcjk>\u300c$1\u300d</qcjk>");
+  // Match both curly quotes \u201c...\u201d and straight quotes "..."
+  result = result.replace(/\u201c([^\u201d]*?)\u201d/g, "<qdq>\u201c$1\u201d</qdq>");
+  result = result.replace(/"([^"]*?)"/g, '<qdq>"$1"</qdq>');
+
+  return result;
 }
 
 const plugins = { code, cjk };
+
+const allowedTags = {
+  qdq: [],
+  qcjk: [],
+  qcjk2: [],
+};
 
 export function MarkdownRenderer({
   content,
@@ -146,6 +165,16 @@ export function MarkdownRenderer({
       h3: ({ children, ...props }) => (
         <h3 className="text-sm font-bold mb-0.5" {...props}>{children}</h3>
       ),
+      // SillyTavern-style quote highlighting
+      qdq: ({ children }: { children?: React.ReactNode }) => (
+        <span className="text-[oklch(0.65_0.15_55)] dark:text-[oklch(0.78_0.12_55)]">{children}</span>
+      ),
+      qcjk: ({ children }: { children?: React.ReactNode }) => (
+        <span className="text-[oklch(0.55_0.18_250)] dark:text-[oklch(0.72_0.14_250)]">{children}</span>
+      ),
+      qcjk2: ({ children }: { children?: React.ReactNode }) => (
+        <span className="text-[oklch(0.58_0.14_330)] dark:text-[oklch(0.74_0.12_330)]">{children}</span>
+      ),
     }),
     [imageJobs],
   );
@@ -154,6 +183,7 @@ export function MarkdownRenderer({
     <Streamdown
       plugins={plugins}
       components={components}
+      allowedTags={allowedTags}
       isAnimating={isStreaming}
       shikiTheme={["github-light", "github-dark"]}
     >
