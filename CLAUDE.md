@@ -28,22 +28,22 @@ graph TD
     B --> B1["app/routers (16)"]
     B --> B2["app/models (14)"]
     B --> B3["app/schemas (17)"]
-    B --> B4["app/services (20)"]
-    B --> B5["app/services/llm (5)"]
+    B --> B4["app/services (29)"]
+    B --> B5["app/services/llm (6)"]
     B --> B6["app/services/rag (7)"]
     B --> B7["alembic (1 consolidated migration)"]
-    B --> B8["tests (28 test files)"]
+    B --> B8["tests (37 test files)"]
 
     C --> C1["src/app (10 pages)"]
-    C --> C2["src/components (48 files)"]
-    C --> C3["src/hooks (16 files)"]
+    C --> C2["src/components (59+22 files)"]
+    C --> C3["src/hooks (17 files)"]
     C --> C4["src/stores"]
     C --> C5["src/lib (5 files)"]
     C --> C6["src/i18n"]
-    C --> C7["tests (32 test files)"]
+    C --> C7["tests (31 test files)"]
 
     D --> D1["tests (15 spec files)"]
-    D --> D2["pages (5 page objects)"]
+    D --> D2["pages (6 page objects)"]
     D --> D3["fixtures"]
 
     click B "./backend/CLAUDE.md" "Backend module docs"
@@ -57,7 +57,7 @@ graph TD
 |--------|------|----------|-------------|
 | backend | `backend/` | Python | FastAPI REST API server with 16 router modules, LLM gateway with ModelPreset, RAG pipeline, memory system, image gen, social, calendar, backup |
 | frontend | `frontend/` | TypeScript | Next.js 16 App Router SPA with auth, chat, social (diary+moments), settings, calendar, i18n (zh-CN/en) |
-| e2e | `e2e/` | TypeScript | Playwright E2E test suite with 15 spec files, Page Object pattern, 133+ test cases across 14 modules |
+| e2e | `e2e/` | TypeScript | Playwright E2E test suite with 15 spec files, 6 Page Objects, auth fixture, 133+ test cases across 15 modules |
 | openspec | `openspec/` | Markdown | Design specifications and task tracking (18 capability specs + framework optimization docs) |
 | scripts | `scripts/` | PowerShell | Windows one-click dev environment orchestrator (Start/Stop/Status) |
 
@@ -144,20 +144,20 @@ docker compose up --build -d
 
 - Framework: pytest with `asyncio_mode = "auto"`, coverage via `--cov=app`
 - Test structure: `backend/tests/` with subdirectories `api/`, `unit/services/`, `unit/rag/`, `llm/`
-- 28 test files covering: 16 API router tests, 10 service unit tests, 4 RAG unit tests, 2 LLM tests, 1 settings test, 1 auth utils test
+- 37 test files covering: 17 API router tests, 12 service unit tests, 4 RAG unit tests, 2 LLM tests, 1 settings test, 1 auth utils test
 - Run: `cd backend && python -m pytest` or `make test-backend`
 
 ### Frontend (Vitest)
 
 - Framework: Vitest 4 + Testing Library + jsdom + MSW for API mocking
 - Test structure: `frontend/tests/` with subdirectories `unit/lib/`, `unit/hooks/`, `unit/stores/`, `components/`
-- 32 test files covering: 4 lib tests, 12 hooks tests, 1 store test, 15 component tests
+- 31 test files covering: 4 lib tests, 12 hooks tests, 1 store test, 14 component tests
 - Run: `cd frontend && npm test` or `make test-frontend`
 
 ### E2E (Playwright)
 
 - Framework: Playwright 1.50, Chromium project, Page Object pattern
-- Test structure: `e2e/tests/` with 15 spec files + `e2e/pages/` with 5 page objects
+- Test structure: `e2e/tests/` with 15 spec files + `e2e/pages/` with 6 page objects + `e2e/fixtures/` with auth bootstrap
 - 133+ test cases across: auth, chat, characters, memory, prompts, stickers, media, social, calendar, settings, model-presets, backup, tokens, navigation, full-flow
 - Run: `cd e2e && npx playwright test` or `make test-e2e`
 
@@ -170,7 +170,7 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 | Auth | `/auth` | register, login, refresh |
 | Calendar | `/calendar` | month view, anniversaries CRUD, festival preferences |
 | Characters | `/characters` | CRUD, memory toggles, template/scheme bindings |
-| Conversations | `/conversations` | CRUD, messages (SSE streaming), branches, regenerate, edit |
+| Conversations | `/conversations` | CRUD, messages (SSE streaming, cursor pagination), branches, regenerate, edit, batch delete |
 | Memory | `/memory` | CRUD by table type, AI CAS update, visibility config, table-fill |
 | Media | `/media` | upload, list, serve, delete |
 | Stickers | `/stickers` | packs CRUD, stickers CRUD, search, keyword match |
@@ -201,13 +201,15 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 - Services layer separates business logic from routers
 - Router files map 1:1 to API domains (16 routers currently)
 - TaskIQ for async background tasks (memory writeback, image gen, backup)
+- Default prompt templates managed via JSON config with auto-create/self-heal pattern (`services/prompt_defaults.py`)
+- Table fill temperature unified via `DEFAULT_SCHEME_TEMPERATURE` constant in `services/table_fill.py`
 
 ### Frontend
 
 - Next.js App Router (`src/app/` directories)
 - Client components (`"use client"`) for interactive pages
 - Zustand for global state (chat store)
-- Custom hooks (`use-*.ts`) for API data fetching (16 hooks)
+- Custom hooks (`use-*.ts`) for API data fetching (17 hooks)
 - shadcn/ui + Radix UI primitives for components
 - `api()` wrapper with automatic token refresh (`src/lib/api.ts`)
 - Login/register error resolution via typed error keys (`src/lib/login-error.ts`)
@@ -215,6 +217,7 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 - i18n via next-intl with cookie-based locale (`zh-CN` default, `en`)
 - Framer Motion for page transitions
 - Tiptap rich text editor for chat input
+- Streamdown for Markdown rendering with CJK optimization and SillyTavern-style quote highlighting
 
 ## AI Usage Guidelines
 
@@ -229,15 +232,18 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 - The `ModelPolicy` class in `services/llm/gateway.py` resolves (user, task_type) to an adapter instance, with ModelPreset support.
 - The `validate_api_key()` function in `services/provider_validation.py` probes provider endpoints with custom base_url fallback.
 - The `validate_template_bindings()` and `validate_scheme_bindings()` in `services/character.py` enforce scope-matching for prompt templates/schemes.
+- Default prompt templates are auto-created/self-healed via `services/prompt_defaults.py` using JSON config as Single Source of Truth.
 - Prompt template variables use `{{namespace.key}}` syntax.
 - The sticker system uses `[sticker:keyword]` markers in LLM output for automatic matching.
 - Image generation uses `image###(...)###` tag markers in LLM output for inline image generation.
 - The social page (`/social`) is the unified entry point for diary and moments -- `/diary` and `/moments` redirect there.
+- The `SchemeModelWarning` component (`chat/scheme-model-warning.tsx`) proactively warns when prompt schemes lack model presets.
 
 ## Changelog
 
 | Date | Action | Details |
 |------|--------|---------|
-| 2026-02-12 | Updated | Full rescan: added e2e module (Playwright 15 specs, 133+ cases); updated to 16 routers (added calendar); updated to 14 models (added calendar, table_fill_scheme); documented new backend framework files (constants.py, exceptions.py, shortcuts.py, schemas/base.py, services/character.py, services/provider_validation.py); updated test strategy with actual counts (28 backend + 32 frontend + 15 e2e); noted alembic migration consolidation to single 0001_initial.py; added Makefile commands; added frontend login-error.ts; updated hook count to 16 |
+| 2026-02-14 | Updated | Incremental update: created e2e/CLAUDE.md (15 specs, 6 page objects, auth fixture); backend +1 service (prompt_defaults.py), conversation schema gains MessagePage/BatchDelete/BranchSwitch, tests corrected to 37 (API 17, services 12, RAG 4, LLM 2, other 2); frontend +2 chat components (markdown-renderer, scheme-model-warning), +1 UI (alert-dialog), hooks corrected to 17, components to 59+22, tests corrected to 31; e2e page objects corrected to 6 (+social.page.ts); documented streamdown dependency and DEFAULT_SCHEME_TEMPERATURE constant |
+| 2026-02-12 | Updated | Full rescan: added e2e module (Playwright 15 specs, 133+ cases); updated to 16 routers (added calendar); updated to 14 models (added calendar, table_fill_scheme); documented new backend framework files (constants.py, exceptions.py, shortcuts.py, schemas/base.py, services/character.py, services/provider_validation.py); updated test strategy with actual counts; noted alembic migration consolidation to single 0001_initial.py; added Makefile commands; added frontend login-error.ts; updated hook count |
 | 2026-02-10 | Updated | Added 4 new routers (diary, moments, backup, token_usage) to API overview; documented TaskIQ async jobs, image generation pipeline, i18n support, dev orchestrator script, social page routing, new frontend components and hooks |
 | 2026-02-09 | Created | Initial architecture scan and documentation generation |

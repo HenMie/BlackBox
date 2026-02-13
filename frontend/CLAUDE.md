@@ -62,7 +62,7 @@ npm run start
   - 语言：`zh-CN`（默认）、`en`
 - PWA：`public/manifest.json`、`public/sw.js`、`src/components/sw-registrar.tsx`
 
-## Hooks（16 个）
+## Hooks（17 个）
 
 | Hook 文件 | 职责 |
 |-----------|------|
@@ -84,10 +84,13 @@ npm run start
 | `use-table-fill.ts` | 表格填充 |
 | `use-token-usage.ts` | Token 用量统计 |
 
-## 组件结构（48 个非 UI 组件）
+## 组件结构（59 个非 UI 业务组件 + 22 个 UI 组件）
 
 ### 聊天组件 (`components/chat/`)
-`chat-input`, `content-block`, `message-item`, `message-list`, `branch-navigator`, `image-gen-placeholder`, `index`
+`chat-input`, `content-block`, `message-item`, `message-list`, `branch-navigator`, `image-gen-placeholder`, `markdown-renderer`, `scheme-model-warning`, `index`
+
+- `markdown-renderer`：基于 Streamdown 的 Markdown 渲染器，支持代码高亮、CJK 优化、SillyTavern 风格引号高亮、图像生成占位符
+- `scheme-model-warning`：当角色绑定的 prompt scheme 缺少 model preset 时，主动向用户展示警告
 
 ### 记忆组件 (`components/memory/`)
 `memory-form-base`, `memory-table-view`, `memory-manager`, `memory-audit-log`, `memory-visibility-config`, `json-field-editor`, `table-fill-button`, `table-fill-preview`, `forms/` (6 种表单)
@@ -101,6 +104,9 @@ npm run start
 ### 通用组件
 `app-layout`, `character-dialog`, `character-sidebar`, `contact-list`, `diary`, `file-uploader`, `image-lightbox`, `locale-switcher`, `memory-drawer`, `memory-hud`, `memory-status-strip`, `moment-card`, `moments-feed`, `motion`, `prompt-scheme-selector`, `scheme-impact-warning`, `sticker-grid`, `sticker-picker`, `sw-registrar`, `theme-provider`, `theme-toggle`, `token-display`, `token-stats-cards`, `token-ledger-table`, `token-usage-chart`, `avatar-uploader`, `anniversary-calendar`, `empty-state`
 
+### UI 组件 (`components/ui/`, 22 个)
+`alert-dialog`, `avatar`, `badge`, `button`, `card`, `checkbox`, `collapsible`, `dialog`, `dropdown-menu`, `input`, `label`, `popover`, `scroll-area`, `select`, `separator`, `sheet`, `skeleton`, `switch`, `table`, `tabs`, `textarea`, `tooltip`
+
 ## 依赖与脚本
 
 核心依赖（节选）：
@@ -108,6 +114,7 @@ npm run start
 - `next` 16.1.6、`react` 19.2.3、`typescript` 5
 - `zustand` 5、`next-intl` 4、`next-themes`
 - `framer-motion` 12、`@tiptap/*` 3、`@dnd-kit/*`
+- `streamdown`（Markdown 渲染）、`@streamdown/code`、`@streamdown/cjk`
 - `@tanstack/react-virtual`、`radix-ui`、`sonner`、`lucide-react`
 
 脚本：
@@ -122,11 +129,11 @@ npm run start
 
 - 框架：Vitest 4 + Testing Library + jsdom + MSW 2 (API mocking)
 - 测试目录：`frontend/tests/`
-- 32 个测试文件，覆盖：
+- 31 个测试文件，覆盖：
   - **Lib 测试** (4)：api, auth, sse, login-error
-  - **Hooks 测试** (12)：backup, calendar, characters, diary, media, memory, model-presets (尚无), moments, prompts, providers, stickers, token-usage
+  - **Hooks 测试** (12)：backup, calendar, characters, diary, media, memory, model-presets, moments, prompts, providers, stickers, token-usage
   - **Store 测试** (1)：chat-store
-  - **组件测试** (15)：chat (5: message-item, chat-input, branch-navigator, message-list, content-block), contact-list, diary, locale-switcher, memory-hud, moment-card, moments-feed, sticker-picker, token-usage-chart
+  - **组件测试** (14)：chat (6: message-item, chat-input, branch-navigator, message-list, content-block, markdown-renderer), contact-list, diary, locale-switcher, memory-hud, moment-card, moments-feed, sticker-picker, token-usage-chart
 - Mock 服务器：`tests/mocks/server.ts` + `tests/mocks/handlers.ts`
 - 测试 setup：`tests/setup.ts`
 
@@ -145,14 +152,14 @@ make test-frontend
 frontend/
 ├── src/
 │   ├── app/          # 10 页面路由
-│   ├── components/   # 48 业务组件 + 18 UI 组件
-│   ├── hooks/        # 16 数据 hooks
+│   ├── components/   # 59 业务组件 + 22 UI 组件
+│   ├── hooks/        # 17 数据 hooks
 │   ├── stores/       # Zustand store
 │   ├── lib/          # 5 工具模块 (api, auth, sse, login-error, utils)
 │   └── i18n/         # 国际化配置
 ├── messages/         # zh-CN.json, en.json
 ├── public/           # 静态资源 + PWA
-├── tests/            # 32 测试文件
+├── tests/            # 31 测试文件
 ├── package.json
 ├── next.config.ts
 ├── vitest.config.ts
@@ -165,7 +172,8 @@ frontend/
 
 | Date | Action | Details |
 |------|--------|---------|
-| 2026-02-12 | Updated | 全量重扫：hooks 更新至 16 个（新增 use-calendar, use-table-fill, use-model-presets, use-prompt-schemes, use-auth-guard, use-relative-time, use-pwa-install）；组件更新至 48 个（新增 settings/、anniversary-calendar、empty-state 等）；lib 新增 login-error.ts；测试更新至 32 个文件（新增 login-error, calendar, characters, chat-store 等）；完善组件分类 |
+| 2026-02-14 | Updated | 增量更新：新增聊天组件 `markdown-renderer`（Streamdown Markdown 渲染 + 引号高亮）和 `scheme-model-warning`（prompt scheme 缺模型预设警告）；新增 UI 组件 `alert-dialog`；hooks 计数修正为 17；组件精确统计为 59 业务 + 22 UI；测试修正为 31 个文件（组件测试 14：+1 markdown-renderer）；新增 streamdown 依赖 |
+| 2026-02-12 | Updated | 全量重扫：hooks 更新至 16 个（新增 use-calendar, use-table-fill, use-model-presets, use-prompt-schemes, use-auth-guard, use-relative-time, use-pwa-install）；组件更新（新增 settings/、anniversary-calendar、empty-state 等）；lib 新增 login-error.ts；测试更新（新增 login-error, calendar, characters, chat-store 等）；完善组件分类 |
 | 2026-02-11 | Updated | 同步到最新代码状态：修正路由清单（含 settings 子路由）、移除独立 diary/moments 页面描述、修正 API rewrite 地址、补充 Vitest 测试现状与命令 |
 | 2026-02-10 | Updated | 补充社交页面、i18n、PWA、新组件与 hooks 文档 |
 | 2026-02-09 | Created | 初始扫描与文档建立 |

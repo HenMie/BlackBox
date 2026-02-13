@@ -27,7 +27,7 @@ BlackBox 后端模块基于 FastAPI，提供认证、会话、记忆、RAG、媒
 uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
-## 框架层新增模块
+## 框架层模块
 
 | 文件 | 职责 |
 |------|------|
@@ -102,7 +102,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 | `services/memory.py` | 记忆 CRUD 与 CAS 更新 |
 | `services/character.py` | 角色模板/方案绑定验证（`validate_template_bindings` / `validate_scheme_bindings`） |
 | `services/prompt.py` | 提示词模板渲染与管理 |
-| `services/table_fill.py` | 表格填充（AI 驱动的记忆批量更新） |
+| `services/prompt_defaults.py` | 默认提示词模板自动创建/自修复/不可变保护（JSON 配置驱动，同 TableFillScheme 默认方案模式） |
+| `services/table_fill.py` | 表格填充（AI 驱动的记忆批量更新），含 `DEFAULT_SCHEME_TEMPERATURE = 0.8` |
 | `services/provider_validation.py` | API key 验证（支持自定义 base_url 探测） |
 | `services/crypto.py` | AES-256-GCM API key 加解密 |
 | `services/media.py` | 媒体文件上传与管理 |
@@ -125,13 +126,15 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 `auth`, `backup`, `base`, `calendar`, `character`, `conversation`, `diary`, `media`, `memory`, `model_preset`, `moments`, `prompt`, `prompt_scheme`, `provider`, `sticker`, `table_fill`, `token_usage`
 
+会话 schema (`conversation.py`) 包含分页与批量操作类型：`MessagePage`（游标分页）、`BatchDeleteFromHere`、`BatchDeleteResult`、`BranchSwitch`。
+
 ## 测试与质量
 
 - 框架：pytest（`asyncio_mode = "auto"`），覆盖率 `--cov=app`
 - 测试目录：`backend/tests/`
-- 28 个测试文件，覆盖：
-  - **API 路由测试** (16)：auth, backup, calendar, characters, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage
-  - **单元测试 - 服务** (10)：backup, chat, crypto, diary, media, memory, moments, prompt, sticker, token_usage
+- 37 个测试文件，覆盖：
+  - **API 路由测试** (17)：auth, backup, calendar, characters, conversations (2 个：路由测试 + 消息分页测试), diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage
+  - **单元测试 - 服务** (12)：backup, chat, crypto, diary, media, memory, moments, prompt, prompt_defaults, sticker, table_fill_default_scheme, token_usage
   - **单元测试 - RAG** (4)：chunker, compressor, scorer, trigger
   - **LLM 测试** (2)：gateway, openai_adapter
   - **其他** (2)：auth_utils, settings
@@ -164,9 +167,9 @@ backend/
 │   ├── models/ (14)         # SQLAlchemy ORM 模型
 │   ├── routers/ (16)        # API 路由
 │   ├── schemas/ (17)        # Pydantic 请求/响应模型
-│   └── services/ (20+)      # 业务逻辑 + LLM + RAG
+│   └── services/ (29)       # 业务逻辑 (16 root + 6 LLM + 7 RAG)
 ├── alembic/versions/        # 数据库迁移（1 个合并迁移）
-├── tests/ (28)              # pytest 测试
+├── tests/ (37)              # pytest 测试
 ├── requirements.txt
 ├── requirements-test.txt
 ├── pyproject.toml
@@ -177,7 +180,8 @@ backend/
 
 | Date | Action | Details |
 |------|--------|---------|
-| 2026-02-12 | Updated | 全量重扫：更新至 16 路由（新增 calendar）、14 模型文件（新增 calendar, table_fill_scheme）、17 schema 文件（新增 base, calendar, model_preset, prompt_scheme, table_fill）；记录新增框架层模块（constants.py, exceptions.py, shortcuts.py, schemas/base.py, services/character.py, services/provider_validation.py）；迁移已合并为单一 0001_initial.py；补充完整测试覆盖统计（28 个测试文件） |
+| 2026-02-14 | Updated | 增量更新：新增服务 `prompt_defaults.py`（默认提示词模板自动创建/自修复）；conversation schema 新增 `MessagePage`/`BatchDeleteFromHere`/`BatchDeleteResult`/`BranchSwitch`；`table_fill.py` 提取 `DEFAULT_SCHEME_TEMPERATURE` 常量；测试更新至 37 个文件（API +1 conversations 分页测试, Services +2 prompt_defaults + table_fill_default_scheme）；服务总数更新为 29 |
+| 2026-02-12 | Updated | 全量重扫：更新至 16 路由（新增 calendar）、14 模型文件（新增 calendar, table_fill_scheme）、17 schema 文件（新增 base, calendar, model_preset, prompt_scheme, table_fill）；记录新增框架层模块（constants.py, exceptions.py, shortcuts.py, schemas/base.py, services/character.py, services/provider_validation.py）；迁移已合并为单一 0001_initial.py；补充完整测试覆盖统计 |
 | 2026-02-11 | Updated | 同步到最新代码状态：15 路由、13 模型文件、17 迁移；补充 model-presets 与 prompt-schemes；修正测试现状为已配置 pytest |
 | 2026-02-10 | Updated | 补充社交、备份、Token 统计、RAG 与任务队列文档 |
 | 2026-02-09 | Created | 初始扫描与文档建立 |
