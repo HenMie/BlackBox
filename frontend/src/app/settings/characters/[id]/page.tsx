@@ -339,6 +339,7 @@ export default function CharacterEditPage() {
                           value={chatSchemeId}
                           onChange={setChatSchemeId}
                           label={t("chatScheme")}
+                          required
                         />
                         {chatSchemeId && (
                           <>
