@@ -92,10 +92,19 @@ async def list_media(
 @router.get("/{media_id}")
 async def serve_media(
     media_id: uuid.UUID,
-    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    asset = await get_or_404(db, MediaAsset, id=media_id, user_id=user.id)
+    """Serve media file by ID.
+
+    No authentication required — media IDs are UUIDs (unguessable) and
+    this endpoint must be reachable from ``<img src>`` / ``<audio src>``
+    tags which cannot attach Bearer tokens.
+    """
+    result = await db.execute(select(MediaAsset).where(MediaAsset.id == media_id))
+    asset = result.scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media asset not found")
+
     file_path = Path(settings.STORAGE_PATH) / asset.storage_path
 
     if not file_path.exists():
