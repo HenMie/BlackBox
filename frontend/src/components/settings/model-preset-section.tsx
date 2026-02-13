@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -21,11 +21,16 @@ const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   image_generation: "typeImageGeneration",
 };
 
-export function ModelPresetSection() {
+export function ModelPresetSection({ onPresetsChanged }: { onPresetsChanged?: () => void } = {}) {
   const { presets, loading, error, refresh } = useModelPresets();
   const t = useTranslations("modelPresets");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPreset, setEditingPreset] = useState<ModelPreset | null>(null);
+
+  const handleRefresh = useCallback(() => {
+    refresh();
+    onPresetsChanged?.();
+  }, [refresh, onPresetsChanged]);
 
   function handleAdd() {
     setEditingPreset(null);
@@ -62,8 +67,8 @@ export function ModelPresetSection() {
               key={preset.id}
               preset={preset}
               onEdit={() => handleEdit(preset)}
-              onDeleted={refresh}
-              onValidated={refresh}
+              onDeleted={handleRefresh}
+              onValidated={handleRefresh}
             />
           ))}
         </div>
@@ -75,7 +80,7 @@ export function ModelPresetSection() {
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         preset={editingPreset}
-        onSaved={refresh}
+        onSaved={handleRefresh}
       />
     </section>
   );

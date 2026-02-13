@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useCallback } from "react";
+import { useRef, useState, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { clearTokens } from "@/lib/auth";
@@ -51,6 +51,7 @@ import {
 export default function SettingsPage() {
   const t = useTranslations("settings");
   const authed = useAuthGuard();
+  const [presetsVersion, setPresetsVersion] = useState(0);
 
   if (!authed) return null;
 
@@ -91,9 +92,9 @@ export default function SettingsPage() {
       <Separator />
       <div id="settings-theme"><ThemeSection /></div>
       <Separator />
-      <div id="settings-models"><ModelPresetSection /></div>
+      <div id="settings-models"><ModelPresetSection onPresetsChanged={() => setPresetsVersion(v => v + 1)} /></div>
       <Separator />
-      <EmbeddingImageConfigSection />
+      <EmbeddingImageConfigSection presetsVersion={presetsVersion} />
       <Separator />
       <div id="settings-prompts"><PromptTemplatesSection /></div>
       <Separator />
@@ -247,10 +248,14 @@ function TokenUsageSection() {
 
 // ── Embedding & Image Generation Config ──────────────────────────
 
-function EmbeddingImageConfigSection() {
+function EmbeddingImageConfigSection({ presetsVersion }: { presetsVersion: number }) {
   const { profiles, loading: profilesLoading, refresh } = useModelProfiles();
-  const { presets, loading: presetsLoading, error: presetsError } = useModelPresets();
+  const { presets, loading: presetsLoading, error: presetsError, refresh: refreshPresets } = useModelPresets();
   const t = useTranslations("settings");
+
+  useEffect(() => {
+    if (presetsVersion > 0) refreshPresets();
+  }, [presetsVersion, refreshPresets]);
 
   const loading = profilesLoading || presetsLoading;
 
