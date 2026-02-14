@@ -111,4 +111,4 @@ async def test_delete_media_not_found(client, mock_db):
     resp = await client.delete(f"/api/v1/media/{uuid.uuid4()}")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Media asset not found"
+    assert resp.json()["detail"] == "Media Asset not found"

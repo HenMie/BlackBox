@@ -100,4 +100,4 @@ async def test_delete_credential_not_found(client, mock_db):
     resp = await client.delete(f"/api/v1/providers/credentials/{uuid.uuid4()}")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Credential not found"
+    assert resp.json()["detail"] == "User Provider Credential not found"

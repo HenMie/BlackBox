@@ -139,4 +139,4 @@ async def test_get_job_status_not_found(client, mock_db):
     resp = await client.get(f"/api/v1/data/jobs/{uuid.uuid4()}")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Job not found"
+    assert resp.json()["detail"] == "Async Job not found"

@@ -162,4 +162,4 @@ async def test_moment_not_found(client, mock_db):
     resp = await client.post(f"/api/v1/moments/{uuid.uuid4()}/like")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Moment not found"
+    assert resp.json()["detail"] == "Ai Moment not found"

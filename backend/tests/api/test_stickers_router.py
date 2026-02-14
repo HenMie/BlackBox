@@ -129,7 +129,7 @@ async def test_get_pack_not_found(client, mock_db):
     resp = await client.get(f"/api/v1/stickers/packs/{uuid.uuid4()}")
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Sticker pack not found"
+    assert resp.json()["detail"] == "Sticker Pack not found"
 
 
 @pytest.mark.asyncio
