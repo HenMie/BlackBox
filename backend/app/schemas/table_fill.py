@@ -13,6 +13,7 @@ class TableFillRequest(BaseModel):
     conversation_id: uuid.UUID | None = None
     table_names: list[str] | None = None  # None = all 6 tables
     scheme_id: uuid.UUID | None = None
+    table_scheme_id: uuid.UUID | None = None
     prompt_text: str | None = None
     context_depth: int | None = Field(None, ge=1, le=200)
 
@@ -119,6 +120,7 @@ class AutoFillConfigResponse(TimestampedResponse):
     character_id: uuid.UUID
     enabled: bool
     scheme_id: uuid.UUID | None
+    table_scheme_id: uuid.UUID | None
     context_depth: int
     update_frequency: int
     table_configs: dict[str, TableAutoFillConfig]
@@ -127,6 +129,7 @@ class AutoFillConfigResponse(TimestampedResponse):
 class AutoFillConfigUpsert(BaseModel):
     enabled: bool = False
     scheme_id: uuid.UUID | None = None
+    table_scheme_id: uuid.UUID | None = None
     context_depth: int = Field(3, ge=1, le=200)
     update_frequency: int = Field(1, ge=1, le=100)
     table_configs: dict[str, TableAutoFillConfig] = Field(default_factory=dict)

@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { useMemoryVisibility, MEMORY_TABLES } from "@/hooks/use-memory";
+import { useMemoryVisibility } from "@/hooks/use-memory";
+import { useTableSchemes } from "@/hooks/use-table-scheme";
+import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -14,15 +16,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-
-const TABLE_KEY_TO_I18N: Record<string, string> = {
-  world_anchor: "worldAnchor",
-  mental_state: "mentalState",
-  characters: "characters",
-  tasks: "tasks",
-  chat_summaries: "chatSummaries",
-  events: "events",
-};
 
 interface MemoryVisibilityConfigProps {
   characterId: string;
@@ -38,8 +31,27 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const { configs, loading, updateVisibility } = useMemoryVisibility(characterId);
+  const { schemes, refresh: refreshSchemes } = useTableSchemes();
+  const { config: autoFillConfig } = useAutoFillConfig(characterId);
   const [localState, setLocalState] = useState<Record<string, RowState>>({});
   const [savingTable, setSavingTable] = useState<string | null>(null);
+
+  useEffect(() => { refreshSchemes(); }, [refreshSchemes]);
+
+  const activeScheme = useMemo(() => {
+    if (autoFillConfig?.table_scheme_id) {
+      return schemes.find((s) => s.id === autoFillConfig.table_scheme_id) ?? schemes[0] ?? null;
+    }
+    return schemes[0] ?? null;
+  }, [autoFillConfig?.table_scheme_id, schemes]);
+
+  const schemeTables = useMemo(() => {
+    if (!activeScheme) return [];
+    return Object.entries(activeScheme.tables).map(([key, def]) => ({
+      key,
+      displayName: def.display_name,
+    }));
+  }, [activeScheme]);
 
   useEffect(() => {
     const state: Record<string, RowState> = {};
@@ -81,7 +93,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
 
   return (
     <div className="space-y-3">
-      {MEMORY_TABLES.map((table) => {
+      {schemeTables.map((table) => {
         const row = localState[table.key];
         if (!row) return null;
         const isSaving = savingTable === table.key;
@@ -91,7 +103,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
             className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-md border p-3"
           >
             <Label className="min-w-[100px] text-sm font-medium">
-              {t(TABLE_KEY_TO_I18N[table.key] ?? table.key)}
+              {table.displayName}
             </Label>
 
             <div className="flex items-center gap-2">

@@ -34,6 +34,7 @@ from app.services.memory import (
 )
 
 from app.constants import DEFAULT_SCHEME_TEMPERATURE
+from app.services.table_scheme import get_table_scheme as get_table_scheme_record
 
 logger = logging.getLogger(__name__)
 DEFAULT_TABLE_FILL_SCHEME_NAME = "默认方案"
@@ -524,7 +525,19 @@ TABLE_SCHEMAS = {
 
 
 
-def _build_table_desc(table_names: list[str]) -> str:
+def _build_table_desc(
+    table_names: list[str],
+    table_scheme_tables: dict | None = None,
+) -> str:
+    """Build table description for LLM prompt.
+
+    If *table_scheme_tables* is provided (from a TableScheme), use its rich
+    column definitions and fill rules.  Otherwise fall back to the legacy
+    TABLE_SCHEMAS dict.
+    """
+    if table_scheme_tables:
+        return _build_table_desc_from_scheme(table_names, table_scheme_tables)
+
     schema_lines = []
     for tn in table_names:
         schema = TABLE_SCHEMAS.get(tn)
@@ -537,6 +550,62 @@ def _build_table_desc(table_names: list[str]) -> str:
                 schema_lines.append(f"  - {fname}: {fdesc}")
         schema_lines.append(f"content: {schema['content']}")
     return "\n".join(schema_lines)
+
+
+def _build_table_desc_from_scheme(
+    table_names: list[str],
+    scheme_tables: dict,
+) -> str:
+    """Build rich table description from a TableScheme's tables definition."""
+    lines: list[str] = []
+    for tn in table_names:
+        tdef = scheme_tables.get(tn)
+        if not tdef:
+            # Fall back to legacy schema for tables not in scheme
+            schema = TABLE_SCHEMAS.get(tn)
+            if schema:
+                lines.append(f"\n### {tn} ({schema['type']})")
+                if schema["typed_fields"]:
+                    lines.append("typed 字段:")
+                    for fname, fdesc in schema["typed_fields"].items():
+                        lines.append(f"  - {fname}: {fdesc}")
+                lines.append(f"content: {schema['content']}")
+            continue
+
+        row_type = "single-row" if tdef.get("single_row") else "multi-row"
+        display = tdef.get("display_name", tn)
+        lines.append(f"\n### {tn} - {display} ({row_type})")
+        if tdef.get("description"):
+            lines.append(f"说明: {tdef['description']}")
+
+        # Column definitions
+        columns = tdef.get("columns", [])
+        if columns:
+            lines.append("列定义:")
+            for i, col in enumerate(columns):
+                name = col.get("name", col.get("key", f"列{i}"))
+                key = col.get("key", f"col_{i}")
+                desc = col.get("description", "")
+                lines.append(f"  - [列{i}] {key} ({name}): {desc}")
+                examples = col.get("examples", [])
+                if examples:
+                    lines.append(f"    示例: {', '.join(str(e) for e in examples)}")
+
+        # Fill rules
+        rules = tdef.get("rules", {})
+        if rules:
+            lines.append("填表规则:")
+            for rule_key in ("init", "insert", "update", "delete"):
+                rule_text = rules.get(rule_key, "")
+                if rule_text:
+                    lines.append(f"  - {rule_key}: {rule_text}")
+
+        # Checks
+        checks = tdef.get("checks", "")
+        if checks:
+            lines.append(f"检查: {checks}")
+
+    return "\n".join(lines)
 
 
 def _substitute_vars(text: str, character_info: dict, table_desc: str) -> str:
@@ -580,9 +649,10 @@ def _build_fill_prompt(
     table_names: list[str],
     prompt_text: str | None = None,
     blocks: list[TableFillSchemeBlock] | None = None,
+    table_scheme_tables: dict | None = None,
 ) -> list[LLMMessage]:
     """Assemble LLM messages from blocks or legacy prompt_text."""
-    table_desc = _build_table_desc(table_names)
+    table_desc = _build_table_desc(table_names, table_scheme_tables)
     user_context = _build_user_context(messages, memory_data, table_names)
 
     # Block-based path: use enabled blocks sorted by order_no
@@ -656,6 +726,7 @@ async def generate_fill_instructions(
     prompt_text: str | None = None,
     scheme_id: uuid.UUID | None = None,
     context_depth: int | None = None,
+    table_scheme_id: uuid.UUID | None = None,
 ) -> TableFillResponse:
     """Load context, call LLM, parse response to generate fill instructions."""
     target_tables = list(table_names) if table_names else list(VALID_TABLE_NAMES)
@@ -725,10 +796,20 @@ async def generate_fill_instructions(
             else:
                 resolved_prompt_text = scheme.prompt_text
 
+    # Load table scheme if specified
+    table_scheme_tables: dict | None = None
+    if table_scheme_id:
+        try:
+            ts_record = await get_table_scheme_record(db, user_id, table_scheme_id)
+            table_scheme_tables = ts_record.tables
+        except Exception:
+            logger.warning("Failed to load table scheme %s, using legacy schema", table_scheme_id)
+
     llm_messages = _build_fill_prompt(
         character_info, messages, memory_data, target_tables,
         prompt_text=resolved_prompt_text or DEFAULT_TABLE_FILL_PROMPT_TEMPLATE,
         blocks=resolved_blocks if resolved_blocks else None,
+        table_scheme_tables=table_scheme_tables,
     )
 
     adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
@@ -861,6 +942,7 @@ async def upsert_auto_fill_config(
     *,
     enabled: bool = False,
     scheme_id: uuid.UUID | None = None,
+    table_scheme_id: uuid.UUID | None = None,
     context_depth: int = 3,
     update_frequency: int = 1,
     table_configs: dict | None = None,
@@ -868,6 +950,7 @@ async def upsert_auto_fill_config(
     values = {
         "enabled": enabled,
         "scheme_id": scheme_id,
+        "table_scheme_id": table_scheme_id,
         "context_depth": context_depth,
         "update_frequency": update_frequency,
     }

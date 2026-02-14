@@ -30,6 +30,7 @@ export interface TableFillGenerateOptions {
   conversationId?: string;
   tableNames?: string[];
   schemeId?: string | null;
+  tableSchemeId?: string | null;
   promptText?: string | null;
   contextDepth?: number;
 }
@@ -76,6 +77,7 @@ export function useTableFill(characterId: string | null) {
       if (options.conversationId) payload.conversation_id = options.conversationId;
       if (options.tableNames) payload.table_names = options.tableNames;
       if (options.schemeId) payload.scheme_id = options.schemeId;
+      if (options.tableSchemeId) payload.table_scheme_id = options.tableSchemeId;
       const trimmedPrompt = options.promptText?.trim();
       if (trimmedPrompt) payload.prompt_text = trimmedPrompt;
       if (options.contextDepth !== undefined) payload.context_depth = options.contextDepth;

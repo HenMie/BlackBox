@@ -4,8 +4,6 @@ import { useState, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import {
   useMemoryTable,
-  SINGLE_ROW_TABLES,
-  type MemoryTableKey,
   type MemoryRecord,
 } from "@/hooks/use-memory";
 import { getFormComponent } from "@/components/memory/forms";
@@ -22,11 +20,12 @@ import {
 import { Plus, Search, Trash2 } from "lucide-react";
 
 interface MemoryTableViewProps {
-  tableName: MemoryTableKey;
+  tableName: string;
   characterId: string;
+  singleRow?: boolean;
 }
 
-function getRecordLabel(record: MemoryRecord, tableName: MemoryTableKey): string {
+function getRecordLabel(record: MemoryRecord, tableName: string): string {
   switch (tableName) {
     case "characters":
       return record.name || "";
@@ -41,7 +40,7 @@ function getRecordLabel(record: MemoryRecord, tableName: MemoryTableKey): string
   }
 }
 
-function getRecordSubtitle(record: MemoryRecord, tableName: MemoryTableKey): string | null {
+function getRecordSubtitle(record: MemoryRecord, tableName: string): string | null {
   switch (tableName) {
     case "characters":
       return record.relationship || null;
@@ -69,7 +68,7 @@ const STATUS_VARIANTS: Record<string, "secondary" | "default" | "destructive"> =
   done: "destructive",
 };
 
-export function MemoryTableView({ tableName, characterId }: MemoryTableViewProps) {
+export function MemoryTableView({ tableName, characterId, singleRow = false }: MemoryTableViewProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
   const { records, loading, create, update, remove } = useMemoryTable(tableName, characterId);
@@ -79,7 +78,7 @@ export function MemoryTableView({ tableName, characterId }: MemoryTableViewProps
   const [editingRecord, setEditingRecord] = useState<MemoryRecord | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const isSingleRow = SINGLE_ROW_TABLES.includes(tableName);
+  const isSingleRow = singleRow;
   const FormComponent = getFormComponent(tableName);
 
   const filteredRecords = useMemo(() => {

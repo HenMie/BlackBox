@@ -34,6 +34,11 @@ from app.schemas.table_fill import (
     TableFillRequest,
     TableFillResponse,
 )
+from app.schemas.table_scheme import (
+    TableSchemeCreate,
+    TableSchemeResponse,
+    TableSchemeUpdate,
+)
 from app.services.table_fill import (
     apply_fill_instructions,
     create_block,
@@ -48,6 +53,13 @@ from app.services.table_fill import (
     update_block,
     update_table_fill_scheme,
     upsert_auto_fill_config,
+)
+from app.services.table_scheme import (
+    create_table_scheme as create_table_scheme_svc,
+    delete_table_scheme as delete_table_scheme_svc,
+    duplicate_table_scheme as duplicate_table_scheme_svc,
+    list_table_schemes as list_table_schemes_svc,
+    update_table_scheme as update_table_scheme_svc,
 )
 from app.services.memory import (
     VALID_TABLE_NAMES,
@@ -90,6 +102,7 @@ async def generate_table_fill(
             prompt_text=body.prompt_text,
             scheme_id=body.scheme_id,
             context_depth=body.context_depth,
+            table_scheme_id=body.table_scheme_id,
         )
         return result
     except ValueError as e:
@@ -196,6 +209,75 @@ async def duplicate_scheme(
     return duplicated
 
 
+# --- Table Schemes ---
+
+
+@router.get("/table-schemes", response_model=list[TableSchemeResponse])
+async def get_table_schemes(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await list_table_schemes_svc(db, user.id)
+
+
+@router.post(
+    "/table-schemes",
+    response_model=TableSchemeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_table_scheme(
+    body: TableSchemeCreate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    tables_data = {k: v.model_dump() for k, v in body.tables.items()} if body.tables else {}
+    return await create_table_scheme_svc(
+        db, user.id, body.name,
+        description=body.description,
+        tables=tables_data,
+    )
+
+
+@router.patch("/table-schemes/{scheme_id}", response_model=TableSchemeResponse)
+async def edit_table_scheme(
+    scheme_id: uuid.UUID,
+    body: TableSchemeUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    tables_data = None
+    if body.tables is not None:
+        tables_data = {k: v.model_dump() for k, v in body.tables.items()}
+    return await update_table_scheme_svc(
+        db, user.id, scheme_id,
+        name=body.name,
+        description=body.description,
+        tables=tables_data,
+    )
+
+
+@router.delete("/table-schemes/{scheme_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_table_scheme(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await delete_table_scheme_svc(db, user.id, scheme_id)
+
+
+@router.post(
+    "/table-schemes/{scheme_id}/duplicate",
+    response_model=TableSchemeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_table_scheme_endpoint(
+    scheme_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await duplicate_table_scheme_svc(db, user.id, scheme_id)
+
+
 # --- Auto Fill Config ---
 
 
@@ -225,6 +307,7 @@ async def upsert_auto_fill_config_endpoint(
         db, user.id, character_id,
         enabled=body.enabled,
         scheme_id=body.scheme_id,
+        table_scheme_id=body.table_scheme_id,
         context_depth=body.context_depth,
         update_frequency=body.update_frequency,
         table_configs=table_configs_raw,

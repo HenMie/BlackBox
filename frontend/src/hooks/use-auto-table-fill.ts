@@ -52,6 +52,7 @@ export function useAutoTableFill(characterId: string | null) {
       if (conversationId) payload.conversation_id = conversationId;
       if (tableNames) payload.table_names = tableNames;
       if (config.scheme_id) payload.scheme_id = config.scheme_id;
+      if (config.table_scheme_id) payload.table_scheme_id = config.table_scheme_id;
 
       const response = await api<{
         instructions: Array<{

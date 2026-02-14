@@ -17,6 +17,8 @@ import {
   XCircle,
   ChevronDown,
   Lock,
+  Table2,
+  FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -32,10 +34,6 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import {
-  MEMORY_TABLES,
-  type MemoryTableKey,
-} from "@/hooks/use-memory";
-import {
   useAutoFillConfig,
   type AutoFillConfigUpsert,
   type TableAutoFillConfig,
@@ -45,25 +43,17 @@ import {
   useTableFillSchemes,
   type FillInstruction,
 } from "@/hooks/use-table-fill";
+import { useTableSchemes } from "@/hooks/use-table-scheme";
 
 /* ── Constants ─────────────────────────────────────────────── */
 
-const TABLE_ICONS: Record<MemoryTableKey, React.ComponentType<{ className?: string }>> = {
+const KNOWN_TABLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   world_anchor: Globe,
   mental_state: Brain,
   characters: Users,
   tasks: ListTodo,
   chat_summaries: MessageSquareText,
   events: CalendarDays,
-};
-
-const TABLE_I18N: Record<string, string> = {
-  world_anchor: "worldAnchor",
-  mental_state: "mentalState",
-  characters: "characters",
-  tasks: "tasks",
-  chat_summaries: "chatSummaries",
-  events: "events",
 };
 
 const OP_STYLES: Record<
@@ -131,23 +121,41 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const locale = useLocale();
   const { config, loading, saving, save } = useAutoFillConfig(characterId);
   const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
+  const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
 
   const [enabled, setEnabled] = useState(false);
   const [schemeId, setSchemeId] = useState<string | null>(null);
+  const [tableSchemeId, setTableSchemeId] = useState<string | null>(null);
   const [contextDepth, setContextDepth] = useState(3);
   const [updateFrequency, setUpdateFrequency] = useState(1);
   const [tableConfigs, setTableConfigs] = useState<Record<string, TableAutoFillConfig>>({});
   const [dirty, setDirty] = useState(false);
 
+  // Derive table list from active table scheme
+  const activeTableScheme = useMemo(() => {
+    if (!tableSchemeId) return tableSchemes[0] ?? null;
+    return tableSchemes.find((s) => s.id === tableSchemeId) ?? null;
+  }, [tableSchemeId, tableSchemes]);
+
+  const configTables = useMemo(() => {
+    if (!activeTableScheme) return [];
+    return Object.entries(activeTableScheme.tables).map(([key, def]) => ({
+      key,
+      displayName: def.display_name,
+    }));
+  }, [activeTableScheme]);
+
   useEffect(() => {
     refreshSchemes();
-  }, [refreshSchemes]);
+    refreshTableSchemes();
+  }, [refreshSchemes, refreshTableSchemes]);
 
   // Sync local state from server config
   useEffect(() => {
     if (config) {
       setEnabled(config.enabled);
       setSchemeId(config.scheme_id);
+      setTableSchemeId(config.table_scheme_id);
       setContextDepth(config.context_depth);
       setUpdateFrequency(config.update_frequency);
       setTableConfigs(config.table_configs);
@@ -163,6 +171,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     const body: AutoFillConfigUpsert = {
       enabled,
       scheme_id: schemeId,
+      table_scheme_id: tableSchemeId,
       context_depth: contextDepth,
       update_frequency: updateFrequency,
       table_configs: tableConfigs,
@@ -256,6 +265,42 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         )}
       </div>
 
+      {/* Table scheme selection */}
+      <div className="space-y-2">
+        <Label className="text-xs text-muted-foreground flex items-center gap-1">
+          <Table2 className="h-3 w-3" />
+          {t("tsEditor")}
+        </Label>
+        {tableSchemesLoading ? (
+          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+        ) : (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {tableSchemes.map((ts) => {
+              const selected = tableSchemeId === ts.id;
+              return (
+                <button
+                  key={ts.id}
+                  type="button"
+                  onClick={() => {
+                    setTableSchemeId(ts.id);
+                    markDirty();
+                  }}
+                  className={cn(
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    selected
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {ts.is_system && <Lock className="h-3 w-3" />}
+                  {ts.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
       {/* Context depth */}
       <div className="space-y-2">
         <Label className="text-xs text-muted-foreground">{t("fillContextDepth")}</Label>
@@ -301,8 +346,8 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       <div className="space-y-2">
         <Label className="text-xs text-muted-foreground">{t("tableSettings")}</Label>
         <div className="space-y-1">
-          {MEMORY_TABLES.map((table) => {
-            const Icon = TABLE_ICONS[table.key];
+          {configTables.map((table) => {
+            const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
             const tEnabled = isTableEnabled(table.key);
             const tConfig = tableConfigs[table.key];
             return (
@@ -310,7 +355,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <Icon className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm">{t(TABLE_I18N[table.key])}</span>
+                    <span className="text-sm">{table.displayName}</span>
                   </div>
                   <Switch checked={tEnabled} onCheckedChange={() => toggleTableEnabled(table.key)} className="scale-75 cursor-pointer" />
                 </div>
@@ -383,18 +428,50 @@ function ManualFillTab({
   const { generating, applying, response, applyResult, error, generate, apply, reset } =
     useTableFill(characterId);
   const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
+  const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
 
-  const [selectedTables, setSelectedTables] = useState<string[]>(
-    MEMORY_TABLES.map((tbl) => tbl.key),
-  );
+  const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [schemeId, setSchemeId] = useState<string | null>(null);
+  const [tableSchemeId, setTableSchemeId] = useState<string | null>(null);
   const [contextDepth, setContextDepth] = useState(3);
   const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
   const [applyMapping, setApplyMapping] = useState<number[]>([]);
 
+  // Derive table list from selected table scheme
+  const fillTableScheme = useMemo(() => {
+    if (!tableSchemeId) return tableSchemes[0] ?? null;
+    return tableSchemes.find((s) => s.id === tableSchemeId) ?? null;
+  }, [tableSchemeId, tableSchemes]);
+
+  const fillTables = useMemo(() => {
+    if (!fillTableScheme) return [];
+    return Object.entries(fillTableScheme.tables).map(([key, def]) => ({
+      key,
+      displayName: def.display_name,
+    }));
+  }, [fillTableScheme]);
+
+  const tableDisplayNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (fillTableScheme) {
+      for (const [key, def] of Object.entries(fillTableScheme.tables)) {
+        map[key] = def.display_name;
+      }
+    }
+    return map;
+  }, [fillTableScheme]);
+
   useEffect(() => {
     refreshSchemes();
-  }, [refreshSchemes]);
+    refreshTableSchemes();
+  }, [refreshSchemes, refreshTableSchemes]);
+
+  // Sync selectedTables when fillTables changes
+  useEffect(() => {
+    if (fillTables.length > 0) {
+      setSelectedTables(fillTables.map((t) => t.key));
+    }
+  }, [fillTables]);
 
   // Auto-select first scheme
   useEffect(() => {
@@ -440,6 +517,7 @@ function ManualFillTab({
       conversationId,
       tableNames: selectedTables,
       schemeId,
+      tableSchemeId,
       contextDepth,
     });
   }
@@ -491,20 +569,20 @@ function ManualFillTab({
             size="sm"
             className="text-xs h-6 cursor-pointer"
             onClick={() => {
-              const allSelected = selectedTables.length === MEMORY_TABLES.length;
+              const allSelected = selectedTables.length === fillTables.length;
               setSelectedTables(
-                allSelected ? [] : MEMORY_TABLES.map((tbl) => tbl.key),
+                allSelected ? [] : fillTables.map((tbl) => tbl.key),
               );
             }}
           >
-            {selectedTables.length === MEMORY_TABLES.length
+            {selectedTables.length === fillTables.length
               ? t("fillDeselectAll")
               : t("fillSelectAll")}
           </Button>
         </div>
         <div className="grid grid-cols-2 gap-1.5">
-          {MEMORY_TABLES.map((table) => {
-            const Icon = TABLE_ICONS[table.key];
+          {fillTables.map((table) => {
+            const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
             const checked = selectedTables.includes(table.key);
             return (
               <div
@@ -527,7 +605,7 @@ function ManualFillTab({
                   className="cursor-pointer h-3.5 w-3.5"
                 />
                 <Icon className="h-3.5 w-3.5" />
-                {t(TABLE_I18N[table.key])}
+                {table.displayName}
               </div>
             );
           })}
@@ -557,6 +635,39 @@ function ManualFillTab({
                 {scheme.name}
               </button>
             ))}
+          </div>
+        )}
+      </div>
+
+      {/* Table scheme selection */}
+      <div className="space-y-2">
+        <Label className="text-xs text-muted-foreground flex items-center gap-1">
+          <Table2 className="h-3 w-3" />
+          {t("tsEditor")}
+        </Label>
+        {tableSchemesLoading ? (
+          <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
+        ) : (
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            {tableSchemes.map((ts) => {
+              const selected = tableSchemeId === ts.id;
+              return (
+                <button
+                  key={ts.id}
+                  type="button"
+                  onClick={() => setTableSchemeId(ts.id)}
+                  className={cn(
+                    "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
+                    selected
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {ts.is_system && <Lock className="h-3 w-3" />}
+                  {ts.name}
+                </button>
+              );
+            })}
           </div>
         )}
       </div>
@@ -661,7 +772,7 @@ function ManualFillTab({
             {Object.entries(grouped).map(([tableName, items]) => (
               <div key={tableName} className="space-y-1.5">
                 <h4 className="text-sm font-medium">
-                  {t(TABLE_I18N[tableName] ?? tableName)}
+                  {tableDisplayNames[tableName] ?? tableName}
                 </h4>
                 {items.map(({ instruction, index }) => {
                   const style = OP_STYLES[instruction.op] ?? OP_STYLES.update;

@@ -41,6 +41,11 @@ class AutoFillConfig(IDMixin, TimestampMixin, Base):
         ForeignKey("table_fill_schemes.id", ondelete="SET NULL"),
         nullable=True,
     )
+    table_scheme_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("table_schemes.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     context_depth: Mapped[int] = mapped_column(Integer, default=3)
     update_frequency: Mapped[int] = mapped_column(Integer, default=1)
     table_configs: Mapped[dict] = mapped_column(JSONB, default=dict, server_default="{}")

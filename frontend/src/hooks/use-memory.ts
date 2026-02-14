@@ -41,20 +41,9 @@ export interface VisibilityConfig {
   trigger_mode: string;
 }
 
-export const MEMORY_TABLES = [
-  { key: "world_anchor", label: "World Anchor" },
-  { key: "mental_state", label: "Mental State" },
-  { key: "characters", label: "Characters" },
-  { key: "tasks", label: "Tasks" },
-  { key: "chat_summaries", label: "Chat Summaries" },
-  { key: "events", label: "Events" },
-] as const;
+export type MemoryTableKey = string;
 
-export type MemoryTableKey = (typeof MEMORY_TABLES)[number]["key"];
-
-export const SINGLE_ROW_TABLES: MemoryTableKey[] = ["world_anchor", "mental_state"];
-
-export function useMemoryTable(tableName: MemoryTableKey, characterId: string | null) {
+export function useMemoryTable(tableName: string, characterId: string | null) {
   const [records, setRecords] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -102,7 +91,7 @@ export function useMemoryTable(tableName: MemoryTableKey, characterId: string | 
   return { records, loading, refresh, create, update, remove };
 }
 
-export function useMemorySearch(tableName: MemoryTableKey, characterId: string | null, keyword: string) {
+export function useMemorySearch(tableName: string, characterId: string | null, keyword: string) {
   const [results, setResults] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -131,7 +120,7 @@ export function useMemorySearch(tableName: MemoryTableKey, characterId: string |
   return { results, loading, search };
 }
 
-export function useMemoryAuditLog(characterId: string | null, tableName?: MemoryTableKey) {
+export function useMemoryAuditLog(characterId: string | null, tableName?: string) {
   const [logs, setLogs] = useState<AuditLogRecord[]>([]);
   const [loading, setLoading] = useState(false);
 

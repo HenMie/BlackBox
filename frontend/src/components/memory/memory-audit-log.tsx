@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import {
   useMemoryAuditLog,
-  MEMORY_TABLES,
-  type MemoryTableKey,
 } from "@/hooks/use-memory";
+import { useTableSchemes } from "@/hooks/use-table-scheme";
+import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -17,15 +17,6 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { ChevronDown, ChevronRight } from "lucide-react";
-
-const TABLE_KEY_TO_I18N: Record<string, string> = {
-  world_anchor: "worldAnchor",
-  mental_state: "mentalState",
-  characters: "characters",
-  tasks: "tasks",
-  chat_summaries: "chatSummaries",
-  events: "events",
-};
 
 function sourceBadgeVariant(source: string) {
   switch (source) {
@@ -63,7 +54,33 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   const [tableFilter, setTableFilter] = useState<string>("all");
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
 
-  const filterKey = tableFilter === "all" ? undefined : (tableFilter as MemoryTableKey);
+  const { schemes, refresh: refreshSchemes } = useTableSchemes();
+  const { config } = useAutoFillConfig(characterId);
+
+  useEffect(() => { refreshSchemes(); }, [refreshSchemes]);
+
+  const activeScheme = useMemo(() => {
+    if (config?.table_scheme_id) {
+      return schemes.find((s) => s.id === config.table_scheme_id) ?? schemes[0] ?? null;
+    }
+    return schemes[0] ?? null;
+  }, [config?.table_scheme_id, schemes]);
+
+  const schemeTables = useMemo(() => {
+    if (!activeScheme) return [];
+    return Object.entries(activeScheme.tables).map(([key, def]) => ({
+      key,
+      displayName: def.display_name,
+    }));
+  }, [activeScheme]);
+
+  const tableDisplayNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const t of schemeTables) map[t.key] = t.displayName;
+    return map;
+  }, [schemeTables]);
+
+  const filterKey = tableFilter === "all" ? undefined : tableFilter;
   const { logs, loading } = useMemoryAuditLog(characterId, filterKey);
 
   function toggleExpanded(id: string) {
@@ -91,9 +108,9 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("auditLog")}</SelectItem>
-            {MEMORY_TABLES.map((table) => (
+            {schemeTables.map((table) => (
               <SelectItem key={table.key} value={table.key}>
-                {t(TABLE_KEY_TO_I18N[table.key] ?? table.key)}
+                {table.displayName}
               </SelectItem>
             ))}
           </SelectContent>
@@ -113,7 +130,7 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
                     {sourceLabel(log.source, t)}
                   </Badge>
                   <span className="text-xs text-muted-foreground">
-                    {t(TABLE_KEY_TO_I18N[log.table_name] ?? log.table_name)}
+                    {tableDisplayNames[log.table_name] ?? log.table_name}
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {new Date(log.created_at).toLocaleString()}

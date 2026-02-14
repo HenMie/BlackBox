@@ -1,0 +1,719 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import {
+  ArrowLeft,
+  Plus,
+  Copy,
+  Trash2,
+  Lock,
+  Loader2,
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { cn } from "@/lib/utils";
+import {
+  useTableSchemes,
+  createTableScheme,
+  updateTableScheme,
+  deleteTableScheme,
+  duplicateTableScheme,
+  type TableScheme,
+  type TableSchemeTableDef,
+  type TableSchemeColumnDef,
+  type TableSchemeRuleDef,
+} from "@/hooks/use-table-scheme";
+
+/* ── Main Component ─────────────────────────────────────── */
+
+export function TableSchemeEditor() {
+  const { schemes, loading, error, refresh } = useTableSchemes();
+  const [editingSchemeId, setEditingSchemeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const editingScheme = editingSchemeId
+    ? schemes.find((s) => s.id === editingSchemeId) ?? null
+    : null;
+
+  if (editingScheme) {
+    return (
+      <TableSchemeDetail
+        scheme={editingScheme}
+        onBack={() => setEditingSchemeId(null)}
+        onRefresh={refresh}
+      />
+    );
+  }
+
+  return (
+    <TableSchemeList
+      schemes={schemes}
+      loading={loading}
+      error={error}
+      onEdit={(id) => setEditingSchemeId(id)}
+      onRefresh={refresh}
+    />
+  );
+}
+
+/* ── List View ──────────────────────────────────────────── */
+
+function TableSchemeList({
+  schemes,
+  loading,
+  error,
+  onEdit,
+  onRefresh,
+}: {
+  schemes: TableScheme[];
+  loading: boolean;
+  error: string | null;
+  onEdit: (id: string) => void;
+  onRefresh: () => void;
+}) {
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
+  const [creating, setCreating] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
+  async function handleCreate() {
+    setCreating(true);
+    try {
+      const scheme = await createTableScheme({
+        name: t("tsNewSchemeName"),
+      });
+      onRefresh();
+      onEdit(scheme.id);
+    } catch {
+      toast.error(tc("createFailed"));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function handleDuplicate(id: string) {
+    try {
+      await duplicateTableScheme(id);
+      onRefresh();
+    } catch {
+      toast.error(tc("createFailed"));
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!pendingDeleteId) return;
+    try {
+      await deleteTableScheme(pendingDeleteId);
+      onRefresh();
+    } catch {
+      toast.error(tc("saveFailed"));
+    } finally {
+      setPendingDeleteId(null);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-col items-center py-8 gap-2">
+        <p className="text-sm text-destructive">{error}</p>
+        <Button variant="outline" size="sm" onClick={onRefresh} className="cursor-pointer">
+          {tc("loading")}
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      {schemes.length === 0 ? (
+        <div className="flex flex-col items-center justify-center py-8 text-center">
+          <p className="text-sm text-muted-foreground mb-3">{t("tsNoSchemes")}</p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {schemes.map((scheme) => {
+            const tableCount = Object.keys(scheme.tables).length;
+            return (
+              <div
+                key={scheme.id}
+                className="rounded-lg border transition-colors hover:bg-muted/50 cursor-pointer"
+                onClick={() => onEdit(scheme.id)}
+              >
+                <div className="flex items-center gap-3 p-3">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium truncate">{scheme.name}</span>
+                      {scheme.is_system && (
+                        <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1">
+                          <Lock className="h-2.5 w-2.5" />
+                          {t("defaultScheme")}
+                        </Badge>
+                      )}
+                    </div>
+                    {scheme.description && (
+                      <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                        {scheme.description}
+                      </p>
+                    )}
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      {t("tsTableCount", { count: tableCount })}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDuplicate(scheme.id);
+                      }}
+                      title={t("duplicateScheme")}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                    </Button>
+                    {!scheme.is_system && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingDeleteId(scheme.id);
+                        }}
+                        title={t("deleteScheme")}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <Button
+        variant="outline"
+        size="sm"
+        className="w-full gap-1.5 cursor-pointer"
+        onClick={handleCreate}
+        disabled={creating}
+      >
+        {creating ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+        ) : (
+          <Plus className="h-3.5 w-3.5" />
+        )}
+        {t("tsCreateScheme")}
+      </Button>
+
+      <AlertDialog
+        open={!!pendingDeleteId}
+        onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("tsDeleteConfirm")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="cursor-pointer">{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90 cursor-pointer"
+            >
+              {tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+/* ── Detail View ────────────────────────────────────────── */
+
+function TableSchemeDetail({
+  scheme,
+  onBack,
+  onRefresh,
+}: {
+  scheme: TableScheme;
+  onBack: () => void;
+  onRefresh: () => void;
+}) {
+  const t = useTranslations("memory");
+  const tc = useTranslations("common");
+  const isSystem = scheme.is_system;
+
+  const [name, setName] = useState(scheme.name);
+  const [description, setDescription] = useState(scheme.description ?? "");
+  const [tables, setTables] = useState<Record<string, TableSchemeTableDef>>(scheme.tables);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [expandedTableKey, setExpandedTableKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setName(scheme.name);
+    setDescription(scheme.description ?? "");
+    setTables(scheme.tables);
+    setDirty(false);
+  }, [scheme.id, scheme.name, scheme.description, scheme.tables]);
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      await updateTableScheme(scheme.id, { name, description, tables });
+      setDirty(false);
+      onRefresh();
+      toast.success(tc("saved"));
+    } catch {
+      toast.error(tc("saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function handleTableUpdate(key: string, tableDef: TableSchemeTableDef) {
+    setTables((prev) => ({ ...prev, [key]: tableDef }));
+    setDirty(true);
+  }
+
+  function handleAddTable() {
+    const newKey = `table_${Date.now()}`;
+    setTables((prev) => ({
+      ...prev,
+      [newKey]: {
+        display_name: t("tsNewTableName"),
+        description: "",
+        single_row: false,
+        columns: [],
+        rules: { init: "", insert: "", update: "", delete: "" },
+        checks: "",
+      },
+    }));
+    setExpandedTableKey(newKey);
+    setDirty(true);
+  }
+
+  function handleRemoveTable(key: string) {
+    setTables((prev) => {
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (expandedTableKey === key) setExpandedTableKey(null);
+    setDirty(true);
+  }
+
+  const tableEntries = Object.entries(tables);
+
+  return (
+    <div className="space-y-4">
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 shrink-0 cursor-pointer"
+          onClick={onBack}
+        >
+          <ArrowLeft className="h-4 w-4" />
+        </Button>
+        <h3 className="text-sm font-medium truncate">{t("tsEditScheme")}</h3>
+        {isSystem && (
+          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1 shrink-0">
+            <Lock className="h-2.5 w-2.5" />
+            {t("defaultScheme")}
+          </Badge>
+        )}
+      </div>
+
+      {isSystem && (
+        <p className="text-xs text-muted-foreground italic">{t("tsSystemReadonly")}</p>
+      )}
+
+      {/* Name */}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">{t("schemeName")}</Label>
+        <Input
+          value={name}
+          onChange={(e) => { setName(e.target.value); setDirty(true); }}
+          className="h-8 text-sm"
+          disabled={isSystem}
+        />
+      </div>
+
+      {/* Description */}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">{t("description")}</Label>
+        <Input
+          value={description}
+          onChange={(e) => { setDescription(e.target.value); setDirty(true); }}
+          className="h-8 text-sm"
+          disabled={isSystem}
+        />
+      </div>
+
+      <Separator />
+
+      {/* Tables list */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs text-muted-foreground">{t("tsTableDefinitions")}</Label>
+          <span className="text-xs text-muted-foreground">
+            {t("tsTableCount", { count: tableEntries.length })}
+          </span>
+        </div>
+
+        {tableEntries.length === 0 ? (
+          <p className="text-xs text-muted-foreground text-center py-4">{t("tsNoTables")}</p>
+        ) : (
+          <div className="space-y-1.5">
+            {tableEntries.map(([key, tableDef]) => {
+              const isExpanded = expandedTableKey === key;
+              return (
+                <div key={key} className="rounded-lg border transition-all">
+                  <div
+                    className="flex items-center gap-2 p-2.5 cursor-pointer hover:bg-muted/50 transition-colors"
+                    onClick={() => setExpandedTableKey(isExpanded ? null : key)}
+                  >
+                    {isExpanded ? (
+                      <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    ) : (
+                      <ChevronRight className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                    )}
+                    <span className="text-sm font-medium truncate flex-1">
+                      {tableDef.display_name}
+                    </span>
+                    <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
+                      {tableDef.columns.length} {t("tsColumns")}
+                    </Badge>
+                    {tableDef.single_row && (
+                      <Badge variant="secondary" className="text-[10px] px-1.5 py-0 shrink-0">
+                        {t("tsSingleRow")}
+                      </Badge>
+                    )}
+                    {!isSystem && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemoveTable(key);
+                        }}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    )}
+                  </div>
+
+                  {isExpanded && (
+                    <div className="border-t p-3">
+                      <TableDefEditor
+                        tableKey={key}
+                        tableDef={tableDef}
+                        onUpdate={(updated) => handleTableUpdate(key, updated)}
+                        readOnly={isSystem}
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {!isSystem && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full gap-1.5 cursor-pointer"
+            onClick={handleAddTable}
+          >
+            <Plus className="h-3.5 w-3.5" />
+            {t("tsAddTable")}
+          </Button>
+        )}
+      </div>
+
+      {/* Save button */}
+      {dirty && !isSystem && (
+        <Button
+          onClick={handleSave}
+          disabled={saving || !name.trim()}
+          className="w-full gap-1.5 cursor-pointer"
+          size="sm"
+        >
+          {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+          {tc("save")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/* ── Table Definition Editor ───────────────────────────── */
+
+function TableDefEditor({
+  tableKey,
+  tableDef,
+  onUpdate,
+  readOnly = false,
+}: {
+  tableKey: string;
+  tableDef: TableSchemeTableDef;
+  onUpdate: (updated: TableSchemeTableDef) => void;
+  readOnly?: boolean;
+}) {
+  const t = useTranslations("memory");
+  const [expandedColIdx, setExpandedColIdx] = useState<number | null>(null);
+
+  function update(partial: Partial<TableSchemeTableDef>) {
+    onUpdate({ ...tableDef, ...partial });
+  }
+
+  function updateColumn(idx: number, col: TableSchemeColumnDef) {
+    const cols = [...tableDef.columns];
+    cols[idx] = col;
+    update({ columns: cols });
+  }
+
+  function addColumn() {
+    const cols = [...tableDef.columns, {
+      key: `col_${tableDef.columns.length}`,
+      name: "",
+      description: "",
+      examples: [],
+    }];
+    update({ columns: cols });
+    setExpandedColIdx(cols.length - 1);
+  }
+
+  function removeColumn(idx: number) {
+    const cols = tableDef.columns.filter((_, i) => i !== idx);
+    update({ columns: cols });
+    if (expandedColIdx === idx) setExpandedColIdx(null);
+  }
+
+  function updateRules(partial: Partial<TableSchemeRuleDef>) {
+    update({ rules: { ...tableDef.rules, ...partial } });
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Table meta */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="space-y-1">
+          <Label className="text-xs text-muted-foreground">{t("tsDisplayName")}</Label>
+          <Input
+            value={tableDef.display_name}
+            onChange={(e) => update({ display_name: e.target.value })}
+            className="h-8 text-sm"
+            disabled={readOnly}
+          />
+        </div>
+        <div className="flex items-end gap-3">
+          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={tableDef.single_row}
+              onChange={(e) => update({ single_row: e.target.checked })}
+              disabled={readOnly}
+              className="accent-primary"
+            />
+            {t("tsSingleRow")}
+          </label>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <Label className="text-xs text-muted-foreground">{t("description")}</Label>
+        <Textarea
+          value={tableDef.description}
+          onChange={(e) => update({ description: e.target.value })}
+          rows={2}
+          className="text-sm resize-y min-h-[40px]"
+          disabled={readOnly}
+        />
+      </div>
+
+      <Separator />
+
+      {/* Columns */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <Label className="text-xs text-muted-foreground">{t("tsColumns")}</Label>
+          <span className="text-xs text-muted-foreground">{tableDef.columns.length}</span>
+        </div>
+
+        {tableDef.columns.map((col, idx) => {
+          const isExpanded = expandedColIdx === idx;
+          return (
+            <div key={idx} className="rounded-md border">
+              <div
+                className="flex items-center gap-2 p-2 cursor-pointer hover:bg-muted/30 transition-colors"
+                onClick={() => setExpandedColIdx(isExpanded ? null : idx)}
+              >
+                {isExpanded ? (
+                  <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                ) : (
+                  <ChevronRight className="h-3 w-3 text-muted-foreground shrink-0" />
+                )}
+                <Badge variant="outline" className="text-[10px] px-1 py-0 shrink-0 font-mono">
+                  {idx}
+                </Badge>
+                <span className="text-xs font-medium truncate flex-1">
+                  {col.name || col.key || `(${t("tsUnnamed")})`}
+                </span>
+                {!readOnly && (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="h-5 w-5 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      removeColumn(idx);
+                    }}
+                  >
+                    <Trash2 className="h-2.5 w-2.5" />
+                  </Button>
+                )}
+              </div>
+
+              {isExpanded && (
+                <div className="border-t p-2.5 space-y-2">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">Key</Label>
+                      <Input
+                        value={col.key}
+                        onChange={(e) => updateColumn(idx, { ...col, key: e.target.value })}
+                        className="h-7 text-xs"
+                        disabled={readOnly}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">{t("name")}</Label>
+                      <Input
+                        value={col.name}
+                        onChange={(e) => updateColumn(idx, { ...col, name: e.target.value })}
+                        className="h-7 text-xs"
+                        disabled={readOnly}
+                      />
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">{t("description")}</Label>
+                    <Textarea
+                      value={col.description}
+                      onChange={(e) => updateColumn(idx, { ...col, description: e.target.value })}
+                      rows={2}
+                      className="text-xs resize-y min-h-[36px]"
+                      disabled={readOnly}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-[10px] text-muted-foreground">{t("tsExamples")}</Label>
+                    <Input
+                      value={col.examples.join("、")}
+                      onChange={(e) =>
+                        updateColumn(idx, {
+                          ...col,
+                          examples: e.target.value ? e.target.value.split("、").map((s) => s.trim()) : [],
+                        })
+                      }
+                      placeholder={t("tsExamplesPlaceholder")}
+                      className="h-7 text-xs"
+                      disabled={readOnly}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+
+        {!readOnly && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full gap-1 text-xs cursor-pointer"
+            onClick={addColumn}
+          >
+            <Plus className="h-3 w-3" />
+            {t("tsAddColumn")}
+          </Button>
+        )}
+      </div>
+
+      <Separator />
+
+      {/* Rules */}
+      <div className="space-y-2">
+        <Label className="text-xs text-muted-foreground">{t("tsRules")}</Label>
+        {(["init", "insert", "update", "delete"] as const).map((ruleKey) => (
+          <div key={ruleKey} className="space-y-1">
+            <Label className="text-[10px] text-muted-foreground capitalize">
+              {t(`tsRule_${ruleKey}`)}
+            </Label>
+            <Textarea
+              value={tableDef.rules[ruleKey]}
+              onChange={(e) => updateRules({ [ruleKey]: e.target.value })}
+              rows={2}
+              className="text-xs resize-y min-h-[36px]"
+              disabled={readOnly}
+            />
+          </div>
+        ))}
+      </div>
+
+      {/* Checks */}
+      {(tableDef.checks || !readOnly) && (
+        <div className="space-y-1">
+          <Label className="text-xs text-muted-foreground">{t("tsChecks")}</Label>
+          <Textarea
+            value={tableDef.checks}
+            onChange={(e) => update({ checks: e.target.value })}
+            rows={2}
+            className="text-xs resize-y min-h-[36px]"
+            disabled={readOnly}
+          />
+        </div>
+      )}
+    </div>
+  );
+}

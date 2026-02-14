@@ -15,6 +15,7 @@ export interface AutoFillConfig {
   character_id: string;
   enabled: boolean;
   scheme_id: string | null;
+  table_scheme_id: string | null;
   context_depth: number;
   update_frequency: number;
   table_configs: Record<string, TableAutoFillConfig>;
@@ -25,6 +26,7 @@ export interface AutoFillConfig {
 export interface AutoFillConfigUpsert {
   enabled: boolean;
   scheme_id?: string | null;
+  table_scheme_id?: string | null;
   context_depth: number;
   update_frequency: number;
   table_configs: Record<string, TableAutoFillConfig>;

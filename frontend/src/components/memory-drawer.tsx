@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -22,6 +22,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
 import {
   Trash2,
   Plus,
@@ -35,23 +38,35 @@ import {
   CalendarDays,
   Sparkles,
   Wrench,
+  Table2,
+  FileText,
   X,
 } from "lucide-react";
 import {
   useMemoryTable,
-  MEMORY_TABLES,
-  SINGLE_ROW_TABLES,
-  type MemoryTableKey,
   type MemoryRecord,
 } from "@/hooks/use-memory";
 import { getFormComponent } from "@/components/memory/forms";
+import type { MemoryFormProps } from "@/components/memory/forms";
 import { TableFillPanel } from "@/components/memory/table-fill-panel";
 import { SchemeEditor } from "@/components/memory/scheme-editor";
+import { TableSchemeEditor } from "@/components/memory/table-scheme-editor";
+import { useTableSchemes, type TableSchemeColumnDef } from "@/hooks/use-table-scheme";
+import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { cn } from "@/lib/utils";
+
+// ── Types ─────────────────────────────────────────────────
+
+interface DynamicTable {
+  key: string;
+  displayName: string;
+  singleRow: boolean;
+  columns?: TableSchemeColumnDef[];
+}
 
 // ── Constants ─────────────────────────────────────────────
 
-const TABLE_ICONS: Record<MemoryTableKey, React.ComponentType<{ className?: string }>> = {
+const KNOWN_TABLE_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
   world_anchor: Globe,
   mental_state: Brain,
   characters: Users,
@@ -69,19 +84,48 @@ interface MemoryDrawerProps {
 }
 
 export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerProps) {
-  const [activeView, setActiveView] = useState<MemoryTableKey | "ai_fill" | "schemes">("world_anchor");
+  const [activeView, setActiveView] = useState<string>("");
   const t = useTranslations("memory");
 
-  const tableLabels: Record<MemoryTableKey, string> = {
-    world_anchor: t("worldAnchor"),
-    mental_state: t("mentalState"),
-    characters: t("characters"),
-    tasks: t("tasks"),
-    chat_summaries: t("chatSummaries"),
-    events: t("events"),
-  };
+  const { schemes, refresh: refreshSchemes } = useTableSchemes();
+  const { config } = useAutoFillConfig(characterId);
+
+  useEffect(() => {
+    if (open) refreshSchemes();
+  }, [open, refreshSchemes]);
+
+  // Resolve active scheme from AutoFillConfig
+  const activeScheme = useMemo(() => {
+    if (!config?.table_scheme_id) return null;
+    return schemes.find((s) => s.id === config.table_scheme_id) ?? null;
+  }, [config?.table_scheme_id, schemes]);
+
+  // Build dynamic table list from scheme (fallback to first available scheme)
+  const dynamicTables = useMemo((): DynamicTable[] => {
+    const scheme = activeScheme ?? schemes[0] ?? null;
+    if (!scheme) return [];
+    return Object.entries(scheme.tables).map(([key, def]) => ({
+      key,
+      displayName: def.display_name,
+      singleRow: def.single_row,
+      columns: def.columns,
+    }));
+  }, [activeScheme, schemes]);
+
+  // Reset activeView when dynamicTables changes and current view is no longer valid
+  useEffect(() => {
+    if (dynamicTables.length > 0) {
+      const isSpecialView = activeView === "ai_fill" || activeView === "schemes" || activeView === "table_schemes";
+      if (!isSpecialView && !dynamicTables.find((dt) => dt.key === activeView)) {
+        setActiveView(dynamicTables[0].key);
+      }
+    }
+  }, [dynamicTables, activeView]);
 
   if (!characterId) return null;
+
+  // Find current dynamic table for passing singleRow / columns to editor
+  const currentTable = dynamicTables.find((dt) => dt.key === activeView);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -106,8 +150,8 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
         {/* ── Mobile: pill navigation ─── */}
         <div className="sm:hidden shrink-0 border-b">
           <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
-            {MEMORY_TABLES.map((table) => {
-              const Icon = TABLE_ICONS[table.key];
+            {dynamicTables.map((table) => {
+              const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
               const isActive = activeView === table.key;
               return (
                 <button
@@ -122,7 +166,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
-                  {tableLabels[table.key]}
+                  {table.displayName}
                 </button>
               );
             })}
@@ -152,6 +196,19 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               <Wrench className="h-3.5 w-3.5" />
               {t("schemeEditor")}
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("table_schemes")}
+              className={cn(
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
+                activeView === "table_schemes"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/60 text-muted-foreground active:bg-muted"
+              )}
+            >
+              <Table2 className="h-3.5 w-3.5" />
+              {t("tsEditor")}
+            </button>
           </div>
         </div>
 
@@ -160,8 +217,8 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
           {/* Desktop sidebar */}
           <nav className="hidden sm:flex flex-col w-48 shrink-0 border-r py-2">
             <div className="flex-1 px-2 space-y-0.5">
-              {MEMORY_TABLES.map((table) => {
-                const Icon = TABLE_ICONS[table.key];
+              {dynamicTables.map((table) => {
+                const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
                 const isActive = activeView === table.key;
                 return (
                   <button
@@ -176,7 +233,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                     )}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
-                    {tableLabels[table.key]}
+                    {table.displayName}
                   </button>
                 );
               })}
@@ -209,6 +266,19 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 <Wrench className="h-4 w-4 shrink-0" />
                 {t("schemeEditor")}
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("table_schemes")}
+                className={cn(
+                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  activeView === "table_schemes"
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <Table2 className="h-4 w-4 shrink-0" />
+                {t("tsEditor")}
+              </button>
             </div>
           </nav>
 
@@ -219,8 +289,16 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 <TableFillPanel characterId={characterId} />
               ) : activeView === "schemes" ? (
                 <SchemeEditor />
+              ) : activeView === "table_schemes" ? (
+                <TableSchemeEditor />
               ) : (
-                <MemoryTableEditor key={activeView} tableName={activeView} characterId={characterId} />
+                <MemoryTableEditor
+                  key={activeView}
+                  tableName={activeView}
+                  characterId={characterId}
+                  singleRow={currentTable?.singleRow ?? false}
+                  columns={currentTable?.columns}
+                />
               )}
             </div>
           </div>
@@ -230,19 +308,100 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
   );
 }
 
+// ── Generic Form (for tables without a dedicated form) ───
+
+function GenericForm({
+  columns,
+  record,
+  onSave,
+  onCancel,
+  saving,
+}: {
+  columns: TableSchemeColumnDef[];
+  record?: MemoryFormProps["record"];
+  onSave: (data: Record<string, unknown>) => void;
+  onCancel?: () => void;
+  saving?: boolean;
+}) {
+  const tc = useTranslations("common");
+
+  // Build initial values from record or empty
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {};
+    for (const col of columns) {
+      const val = record?.[col.key as keyof NonNullable<typeof record>];
+      init[col.key] = typeof val === "string" ? val : "";
+    }
+    return init;
+  });
+
+  // Reset when record changes
+  useEffect(() => {
+    const init: Record<string, string> = {};
+    for (const col of columns) {
+      const val = record?.[col.key as keyof NonNullable<typeof record>];
+      init[col.key] = typeof val === "string" ? val : "";
+    }
+    setValues(init);
+  }, [record, columns]);
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    onSave(values);
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      {columns.map((col) => (
+        <div key={col.key} className="space-y-1.5">
+          <Label className="text-sm font-medium">{col.name}</Label>
+          {col.description.length > 50 ? (
+            <Textarea
+              value={values[col.key] ?? ""}
+              onChange={(e) => setValues((prev) => ({ ...prev, [col.key]: e.target.value }))}
+              placeholder={col.description}
+              rows={3}
+              disabled={saving}
+            />
+          ) : (
+            <Input
+              value={values[col.key] ?? ""}
+              onChange={(e) => setValues((prev) => ({ ...prev, [col.key]: e.target.value }))}
+              placeholder={col.description}
+              disabled={saving}
+            />
+          )}
+        </div>
+      ))}
+      <div className="flex items-center gap-2 pt-1">
+        <Button type="submit" size="sm" disabled={saving} className="cursor-pointer">
+          {saving ? tc("saving") : tc("save")}
+        </Button>
+        {onCancel && (
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={saving} className="cursor-pointer">
+            {tc("cancel")}
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
 // ── Table Editor ──────────────────────────────────────────
 
 function MemoryTableEditor({
   tableName,
   characterId,
+  singleRow,
+  columns,
 }: {
-  tableName: MemoryTableKey;
+  tableName: string;
   characterId: string;
+  singleRow: boolean;
+  columns?: TableSchemeColumnDef[];
 }) {
   const { records, loading, create, update, remove } = useMemoryTable(tableName, characterId);
   const tc = useTranslations("common");
-
-  const isSingleRow = SINGLE_ROW_TABLES.includes(tableName);
 
   if (loading) {
     return (
@@ -252,11 +411,12 @@ function MemoryTableEditor({
     );
   }
 
-  if (isSingleRow) {
+  if (singleRow) {
     return (
       <SingleRowEditor
         record={records[0] ?? null}
         tableName={tableName}
+        columns={columns}
         onCreate={create}
         onUpdate={update}
       />
@@ -267,6 +427,7 @@ function MemoryTableEditor({
     <MultiRowEditor
       records={records}
       tableName={tableName}
+      columns={columns}
       onCreate={create}
       onUpdate={update}
       onRemove={remove}
@@ -279,18 +440,19 @@ function MemoryTableEditor({
 function SingleRowEditor({
   record,
   tableName,
+  columns,
   onCreate,
   onUpdate,
 }: {
   record: MemoryRecord | null;
-  tableName: MemoryTableKey;
+  tableName: string;
+  columns?: TableSchemeColumnDef[];
   onCreate: (data: Record<string, unknown>) => Promise<void>;
   onUpdate: (recordId: string, data: Record<string, unknown>) => Promise<void>;
 }) {
   const [saving, setSaving] = useState(false);
 
   const FormComponent = getFormComponent(tableName);
-  if (!FormComponent) return null;
 
   async function handleSave(data: Record<string, unknown>) {
     setSaving(true);
@@ -305,6 +467,9 @@ function SingleRowEditor({
     }
   }
 
+  // No dedicated form and no columns => nothing to render
+  if (!FormComponent && !columns?.length) return null;
+
   return (
     <div className="space-y-3">
       {record && (
@@ -317,7 +482,11 @@ function SingleRowEditor({
           )}
         </div>
       )}
-      <FormComponent record={record} onSave={handleSave} saving={saving} />
+      {columns?.length ? (
+        <GenericForm columns={columns} record={record} onSave={handleSave} saving={saving} />
+      ) : (
+        FormComponent && <FormComponent record={record} onSave={handleSave} saving={saving} />
+      )}
     </div>
   );
 }
@@ -327,12 +496,14 @@ function SingleRowEditor({
 function MultiRowEditor({
   records,
   tableName,
+  columns,
   onCreate,
   onUpdate,
   onRemove,
 }: {
   records: MemoryRecord[];
-  tableName: MemoryTableKey;
+  tableName: string;
+  columns?: TableSchemeColumnDef[];
   onCreate: (data: Record<string, unknown>) => Promise<void>;
   onUpdate: (recordId: string, data: Record<string, unknown>) => Promise<void>;
   onRemove: (recordId: string) => Promise<void>;
@@ -346,7 +517,9 @@ function MultiRowEditor({
   const tc = useTranslations("common");
 
   const FormComponent = getFormComponent(tableName);
-  if (!FormComponent) return null;
+
+  // Need either a dedicated form or columns for the generic form
+  if (!FormComponent && !columns?.length) return null;
 
   async function handleUpdate(recordId: string, data: Record<string, unknown>) {
     setSavingId(recordId);
@@ -374,6 +547,22 @@ function MultiRowEditor({
     if (editingId === pendingDeleteId) setEditingId(null);
     setPendingDeleteId(null);
   }
+
+  const renderForm = (props: MemoryFormProps) => {
+    if (columns?.length) {
+      return (
+        <GenericForm
+          columns={columns}
+          record={props.record}
+          onSave={props.onSave}
+          onCancel={props.onCancel}
+          saving={props.saving}
+        />
+      );
+    }
+    if (FormComponent) return <FormComponent {...props} />;
+    return null;
+  };
 
   return (
     <>
@@ -437,12 +626,12 @@ function MultiRowEditor({
 
               {isEditing && (
                 <div className="border-t p-3">
-                  <FormComponent
-                    record={record}
-                    onSave={(data) => handleUpdate(record.id, data)}
-                    onCancel={() => setEditingId(null)}
-                    saving={savingId === record.id}
-                  />
+                  {renderForm({
+                    record,
+                    onSave: (data) => handleUpdate(record.id, data),
+                    onCancel: () => setEditingId(null),
+                    saving: savingId === record.id,
+                  })}
                 </div>
               )}
             </div>
@@ -452,11 +641,11 @@ function MultiRowEditor({
         {creating ? (
           <div className="rounded-lg border border-dashed p-3">
             <p className="text-xs font-medium text-muted-foreground mb-3">{t("newRecordTitle")}</p>
-            <FormComponent
-              onSave={handleCreate}
-              onCancel={() => setCreating(false)}
-              saving={savingCreate}
-            />
+            {renderForm({
+              onSave: handleCreate,
+              onCancel: () => setCreating(false),
+              saving: savingCreate,
+            })}
           </div>
         ) : records.length > 0 ? (
           <Button
@@ -503,7 +692,7 @@ function RecordCardSummary({
   tableName,
 }: {
   record: MemoryRecord;
-  tableName: MemoryTableKey;
+  tableName: string;
 }) {
   const t = useTranslations("memory");
 
@@ -552,7 +741,12 @@ function RecordCardSummary({
       );
 
     default:
-      return <span className="text-sm text-muted-foreground">#{record.id.slice(0, 8)}</span>;
+      // Generic: try common fields, then fallback to record id
+      return (
+        <span className="text-sm truncate">
+          {record.name || record.title || record.summary || `#${record.id.slice(0, 8)}`}
+        </span>
+      );
   }
 }
 
