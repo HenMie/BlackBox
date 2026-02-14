@@ -31,6 +31,7 @@ export interface TableFillGenerateOptions {
   tableNames?: string[];
   schemeId?: string | null;
   promptText?: string | null;
+  contextDepth?: number;
 }
 
 export interface TableFillSchemeBlock {
@@ -77,6 +78,7 @@ export function useTableFill(characterId: string | null) {
       if (options.schemeId) payload.scheme_id = options.schemeId;
       const trimmedPrompt = options.promptText?.trim();
       if (trimmedPrompt) payload.prompt_text = trimmedPrompt;
+      if (options.contextDepth !== undefined) payload.context_depth = options.contextDepth;
       const data = await api<FillResponse>("/v1/memory/table-fill/generate", {
         method: "POST",
         body: JSON.stringify(payload),

@@ -19,6 +19,7 @@ from app.models.token_usage import TokenUsageLedger, TokenUsageDaily, AsyncJob
 from app.models.provider import UserProviderCredential, UserModelProfile, ExternalDataSource
 from app.models.vector import ChatMemoryVector
 from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
+from app.models.auto_fill_config import AutoFillConfig
 from app.models.prompt_scheme import PromptScheme
 from app.models.calendar import FestivalPreference
 
@@ -56,6 +57,7 @@ __all__ = [
     "ChatMemoryVector",
     "TableFillScheme",
     "TableFillSchemeBlock",
+    "AutoFillConfig",
     "PromptScheme",
     "FestivalPreference",
 ]

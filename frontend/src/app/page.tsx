@@ -14,6 +14,7 @@ import { TokenDisplay } from "@/components/token-display";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
+import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
 import { MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { motion, useMotionValue, useTransform } from "framer-motion";
@@ -26,6 +27,10 @@ export default function Home() {
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
   const { characters } = useCharacters();
+
+  // Derive characterId for auto-fill hook (hooks must be called before early returns)
+  const _currentConv = conversations.find((c) => c.id === currentConversationId);
+  useAutoTableFill(_currentConv?.character_id ?? null);
 
   // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);

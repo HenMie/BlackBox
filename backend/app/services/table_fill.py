@@ -861,9 +861,8 @@ async def upsert_auto_fill_config(
     *,
     enabled: bool = False,
     scheme_id: uuid.UUID | None = None,
-    context_depth: int = 50,
-    update_frequency: int = 10,
-    cooldown_seconds: int = 60,
+    context_depth: int = 3,
+    update_frequency: int = 1,
     table_configs: dict | None = None,
 ) -> AutoFillConfig:
     values = {
@@ -871,7 +870,6 @@ async def upsert_auto_fill_config(
         "scheme_id": scheme_id,
         "context_depth": context_depth,
         "update_frequency": update_frequency,
-        "cooldown_seconds": cooldown_seconds,
     }
     if table_configs is not None:
         values["table_configs"] = table_configs

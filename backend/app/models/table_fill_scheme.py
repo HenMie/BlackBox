@@ -4,6 +4,7 @@ from sqlalchemy import Boolean, Float, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.constants import DEFAULT_SCHEME_TEMPERATURE
 from app.db import Base, IDMixin, TimestampMixin
 
 
@@ -18,7 +19,7 @@ class TableFillScheme(IDMixin, TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     prompt_text: Mapped[str] = mapped_column(Text, nullable=False)
-    temperature: Mapped[float] = mapped_column(Float, default=0.3)
+    temperature: Mapped[float] = mapped_column(Float, default=DEFAULT_SCHEME_TEMPERATURE)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     blocks: Mapped[list["TableFillSchemeBlock"]] = relationship(

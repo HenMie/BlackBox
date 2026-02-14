@@ -42,6 +42,7 @@ class TaskType(StrEnum):
     MEMORY_ANALYSIS = "memory_analysis"
     IMAGE_GENERATION = "image_generation"
     VISION = "vision"
+    TABLE_FILL = "table_fill"
 
 
 class PresetType(StrEnum):
@@ -100,3 +101,8 @@ class JobType(StrEnum):
     RESTORE = "restore"
     EXPORT = "export"
     IMPORT = "import"
+
+
+# ---- Numeric defaults ----
+
+DEFAULT_SCHEME_TEMPERATURE: float = 0.8

@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -6,8 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_current_user
+from app.models.ai_character import AICharacter
 from app.models.memory_config import MemoryVisibilityConfig
 from app.models.user import User
+from app.shortcuts import get_or_404
 from app.schemas.memory import (
     AuditLogResponse,
     MemoryAICASUpdate,
@@ -17,6 +20,8 @@ from app.schemas.memory import (
     VisibilityConfigUpdate,
 )
 from app.schemas.table_fill import (
+    AutoFillConfigResponse,
+    AutoFillConfigUpsert,
     BlockReorderRequest,
     TableFillApplyRequest,
     TableFillApplyResult,
@@ -37,10 +42,12 @@ from app.services.table_fill import (
     delete_table_fill_scheme,
     duplicate_table_fill_scheme,
     generate_fill_instructions,
+    get_auto_fill_config,
     list_table_fill_schemes,
     reorder_blocks,
     update_block,
     update_table_fill_scheme,
+    upsert_auto_fill_config,
 )
 from app.services.memory import (
     VALID_TABLE_NAMES,
@@ -54,6 +61,8 @@ from app.services.memory import (
     search_records,
     user_update_record,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/memory", tags=["memory"])
 
@@ -80,12 +89,14 @@ async def generate_table_fill(
             table_names=body.table_names,
             prompt_text=body.prompt_text,
             scheme_id=body.scheme_id,
+            context_depth=body.context_depth,
         )
         return result
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Table fill generation failed: {str(e)}")
+    except Exception:
+        logger.exception("Table fill generation failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Table fill generation failed")
 
 
 @router.post("/table-fill/apply", response_model=TableFillApplyResult)
@@ -99,8 +110,9 @@ async def apply_table_fill(
             db, user.id, body.character_id, body.instructions,
         )
         return result
-    except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=f"Table fill apply failed: {str(e)}")
+    except Exception:
+        logger.exception("Table fill apply failed")
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Table fill apply failed")
 
 
 @router.get("/table-fill/schemes", response_model=list[TableFillSchemeResponse])
@@ -182,6 +194,42 @@ async def duplicate_scheme(
     if not duplicated:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return duplicated
+
+
+# --- Auto Fill Config ---
+
+
+@router.get("/table-fill/auto-config/{character_id}", response_model=AutoFillConfigResponse | None)
+async def get_auto_fill_config_endpoint(
+    character_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    config = await get_auto_fill_config(db, user.id, character_id)
+    return config
+
+
+@router.put("/table-fill/auto-config/{character_id}", response_model=AutoFillConfigResponse)
+async def upsert_auto_fill_config_endpoint(
+    character_id: uuid.UUID,
+    body: AutoFillConfigUpsert,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    table_configs_raw = {
+        k: v.model_dump() for k, v in body.table_configs.items()
+    } if body.table_configs else {}
+    config = await upsert_auto_fill_config(
+        db, user.id, character_id,
+        enabled=body.enabled,
+        scheme_id=body.scheme_id,
+        context_depth=body.context_depth,
+        update_frequency=body.update_frequency,
+        table_configs=table_configs_raw,
+    )
+    return config
 
 
 # --- Table Fill Scheme Blocks ---
