@@ -2,7 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
-import { Settings2 } from "lucide-react";
+import { Settings2, CircleDot, Circle } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -61,12 +61,10 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
   const { schemes, refresh } = useTableSchemes();
   const [pinned, setPinned] = useState<string[]>(DEFAULT_PINNED);
 
-  // Fetch schemes once on mount
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  // Load pinned preference from localStorage when character changes
   useEffect(() => {
     if (!characterId) return;
     const saved = getHudPinned(characterId);
@@ -74,13 +72,11 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
     else setPinned(DEFAULT_PINNED);
   }, [characterId]);
 
-  // Resolve active scheme (prefer system default, fallback first available)
   const scheme = useMemo(
     () => schemes.find((s) => s.is_system) ?? schemes[0] ?? null,
     [schemes],
   );
 
-  // All table entries from scheme
   const allTables = useMemo(() => {
     if (!scheme) return [];
     return Object.entries(scheme.tables).map(([key, def]) => ({
@@ -90,7 +86,6 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
     }));
   }, [scheme]);
 
-  // Tables that are currently pinned (preserve pin order)
   const pinnedTables = useMemo(
     () => allTables.filter((t) => pinned.includes(t.key)),
     [allTables, pinned],
@@ -110,32 +105,25 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
     [characterId],
   );
 
-  if (!characterId) return null;
-
-  // Still loading scheme — show nothing (avoids flash)
-  if (schemes.length === 0) return null;
-
-  // No tables pinned — show only the gear icon
-  const showItems = pinnedTables.length > 0;
+  if (!characterId || schemes.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-1.5 border-b border-border px-3 py-1 overflow-x-auto">
-      {showItems &&
-        pinnedTables.map((table) => (
-          <HUDItem
-            key={table.key}
-            tableName={table.key}
-            displayName={table.displayName}
-            columns={table.columns}
-            characterId={characterId}
-          />
-        ))}
+    <div className="flex items-center gap-1 border-b border-border px-3 py-1">
+      {pinnedTables.map((table) => (
+        <HUDItem
+          key={table.key}
+          tableName={table.key}
+          displayName={table.displayName}
+          columns={table.columns}
+          characterId={characterId}
+        />
+      ))}
       <Popover>
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
             size="icon"
-            className="size-6 shrink-0 text-muted-foreground"
+            className="size-5 shrink-0 text-muted-foreground"
           >
             <Settings2 className="size-3" />
           </Button>
@@ -164,7 +152,7 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
 }
 
 // ---------------------------------------------------------------------------
-// HUDItem – displays a single memory table's content as a compact badge
+// HUDItem – compact badge with popover for full content
 // ---------------------------------------------------------------------------
 
 function HUDItem({
@@ -185,53 +173,67 @@ function HUDItem({
     memoryVersion,
   );
 
+  // Build key-value pairs from content
+  const pairs = useMemo(() => {
+    const record = records[0];
+    const content = record?.content as Record<string, unknown> | null;
+    if (!content) return [];
+    const result: { label: string; value: string }[] = [];
+    for (const col of columns) {
+      const val = content[col.key];
+      if (val && typeof val === "string" && val.trim()) {
+        result.push({ label: col.name, value: val.trim() });
+      }
+    }
+    return result;
+  }, [records, columns]);
+
+  const hasData = pairs.length > 0;
+
   if (loading) {
     return (
-      <Badge variant="outline" className="text-xs gap-1 shrink-0">
-        {displayName}: <Skeleton className="h-3 w-16 inline-block" />
+      <Badge variant="outline" className="text-[11px] gap-1 shrink-0 py-0.5 px-1.5">
+        <Skeleton className="size-2 rounded-full" />
+        {displayName}
       </Badge>
     );
   }
 
-  const record = records[0];
-  const content = record?.content as Record<string, unknown> | null;
-  if (!content || Object.keys(content).length === 0) {
-    return (
-      <Badge variant="outline" className="text-xs shrink-0 text-muted-foreground">
-        {displayName}: --
-      </Badge>
-    );
-  }
-
-  // Build compact "colName: value" pairs using scheme column definitions
-  const pairs: string[] = [];
-  for (const col of columns) {
-    const val = content[col.key];
-    if (val && typeof val === "string" && val.trim()) {
-      const short = val.length > 10 ? val.slice(0, 10) + "…" : val;
-      pairs.push(`${col.name}: ${short}`);
-    }
-  }
-
-  if (pairs.length === 0) {
-    return (
-      <Badge variant="outline" className="text-xs shrink-0 text-muted-foreground">
-        {displayName}: --
-      </Badge>
-    );
-  }
-
-  const preview = pairs.slice(0, 3).join(" · ");
-  const more = pairs.length > 3 ? " …" : "";
-
+  // Compact badge — click to see full content
   return (
-    <Badge
-      variant="secondary"
-      className="text-xs max-w-72 truncate shrink-0"
-      title={pairs.join(" · ")}
-    >
-      {displayName}: {preview}
-      {more}
-    </Badge>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Badge
+          variant={hasData ? "secondary" : "outline"}
+          className="text-[11px] gap-1 shrink-0 py-0.5 px-1.5 cursor-pointer hover:bg-accent transition-colors"
+        >
+          {hasData ? (
+            <CircleDot className="size-2.5 text-emerald-500" />
+          ) : (
+            <Circle className="size-2.5 text-muted-foreground/50" />
+          )}
+          {displayName}
+        </Badge>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-0" align="start">
+        <div className="px-3 py-2 border-b border-border">
+          <p className="text-xs font-medium">{displayName}</p>
+        </div>
+        {hasData ? (
+          <div className="px-3 py-2 space-y-1.5 max-h-48 overflow-y-auto">
+            {pairs.map((pair) => (
+              <div key={pair.label} className="text-xs">
+                <span className="text-muted-foreground">{pair.label}</span>
+                <p className="text-foreground mt-0.5 leading-relaxed break-all">
+                  {pair.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="px-3 py-3 text-xs text-muted-foreground">--</p>
+        )}
+      </PopoverContent>
+    </Popover>
   );
 }
