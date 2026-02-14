@@ -176,7 +176,7 @@ function SchemeList({
             <div
               key={scheme.id}
               className="rounded-lg border transition-colors hover:bg-muted/50 cursor-pointer"
-              onClick={() => !scheme.is_default && onEdit(scheme.id)}
+              onClick={() => onEdit(scheme.id)}
             >
               <div className="flex items-center gap-3 p-3">
                 <div className="flex-1 min-w-0">
@@ -280,6 +280,7 @@ function SchemeDetail({
 }) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
+  const isDefault = scheme.is_default;
 
   const [name, setName] = useState(scheme.name);
   const [promptText, setPromptText] = useState(scheme.prompt_text);
@@ -298,11 +299,12 @@ function SchemeDetail({
   async function handleSave() {
     setSaving(true);
     try {
-      await updateTableFillScheme(scheme.id, {
-        name,
-        prompt_text: promptText,
-        temperature,
-      });
+      const body: Record<string, unknown> = { temperature };
+      if (!isDefault) {
+        body.name = name;
+        body.prompt_text = promptText;
+      }
+      await updateTableFillScheme(scheme.id, body);
       setDirty(false);
       onRefresh();
     } catch {
@@ -325,6 +327,12 @@ function SchemeDetail({
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <h3 className="text-sm font-medium truncate">{t("editScheme")}</h3>
+        {isDefault && (
+          <Badge variant="secondary" className="text-[10px] px-1.5 py-0 gap-1 shrink-0">
+            <Lock className="h-2.5 w-2.5" />
+            {t("defaultScheme")}
+          </Badge>
+        )}
       </div>
 
       {/* Name */}
@@ -335,19 +343,24 @@ function SchemeDetail({
           onChange={(e) => { setName(e.target.value); setDirty(true); }}
           placeholder={t("schemeNamePlaceholder")}
           className="h-8 text-sm"
+          disabled={isDefault}
         />
       </div>
 
       {/* Prompt text */}
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">{t("fillPrompt")}</Label>
-        <Textarea
-          value={promptText}
-          onChange={(e) => { setPromptText(e.target.value); setDirty(true); }}
-          placeholder={t("fillPromptPlaceholder")}
-          rows={3}
-          className="text-sm resize-y min-h-[60px]"
-        />
+        {isDefault ? (
+          <p className="text-xs text-muted-foreground italic">{t("defaultSchemeReadonly")}</p>
+        ) : (
+          <Textarea
+            value={promptText}
+            onChange={(e) => { setPromptText(e.target.value); setDirty(true); }}
+            placeholder={t("fillPromptPlaceholder")}
+            rows={3}
+            className="text-sm resize-y min-h-[60px]"
+          />
+        )}
       </div>
 
       {/* Temperature */}
@@ -371,7 +384,7 @@ function SchemeDetail({
       {dirty && (
         <Button
           onClick={handleSave}
-          disabled={saving || !name.trim()}
+          disabled={saving || (!isDefault && !name.trim())}
           className="w-full gap-1.5 cursor-pointer"
           size="sm"
         >
@@ -383,7 +396,7 @@ function SchemeDetail({
       <Separator />
 
       {/* Blocks section */}
-      <BlocksEditor scheme={scheme} onRefresh={onRefresh} />
+      <BlocksEditor scheme={scheme} onRefresh={onRefresh} readOnly={isDefault} />
     </div>
   );
 }
@@ -395,9 +408,11 @@ const ROLES = ["system", "user", "assistant"] as const;
 function BlocksEditor({
   scheme,
   onRefresh,
+  readOnly = false,
 }: {
   scheme: TableFillScheme;
   onRefresh: () => void;
+  readOnly?: boolean;
 }) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
@@ -492,10 +507,10 @@ function BlocksEditor({
             return (
               <div
                 key={block.id}
-                draggable
-                onDragStart={() => handleDragStart(idx)}
-                onDragOver={(e) => handleDragOver(e, idx)}
-                onDrop={() => handleDrop(idx)}
+                draggable={!readOnly}
+                onDragStart={() => !readOnly && handleDragStart(idx)}
+                onDragOver={(e) => !readOnly && handleDragOver(e, idx)}
+                onDrop={() => !readOnly && handleDrop(idx)}
                 onDragEnd={() => { setDraggedIdx(null); setDragOverIdx(null); }}
                 className={cn(
                   "rounded-lg border transition-all",
@@ -508,7 +523,7 @@ function BlocksEditor({
                   className="flex items-center gap-2 p-2.5 cursor-pointer hover:bg-muted/50 transition-colors"
                   onClick={() => setExpandedId(isExpanded ? null : block.id)}
                 >
-                  <GripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0 cursor-grab" />
+                  {!readOnly && <GripVertical className="h-3.5 w-3.5 text-muted-foreground shrink-0 cursor-grab" />}
                   {isExpanded ? (
                     <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   ) : (
@@ -521,22 +536,24 @@ function BlocksEditor({
                   {!block.enabled && (
                     <Badge variant="secondary" className="text-[10px] px-1.5 py-0">OFF</Badge>
                   )}
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setPendingDeleteBlockId(block.id);
-                    }}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
+                  {!readOnly && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPendingDeleteBlockId(block.id);
+                      }}
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </Button>
+                  )}
                 </div>
 
                 {isExpanded && (
                   <div className="border-t p-3">
-                    <BlockForm block={block} onRefresh={onRefresh} />
+                    <BlockForm block={block} onRefresh={onRefresh} readOnly={readOnly} />
                   </div>
                 )}
               </div>
@@ -545,20 +562,22 @@ function BlocksEditor({
         </div>
       )}
 
-      <Button
-        variant="outline"
-        size="sm"
-        className="w-full gap-1.5 cursor-pointer"
-        onClick={handleAddBlock}
-        disabled={addingBlock}
-      >
-        {addingBlock ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <Plus className="h-3.5 w-3.5" />
-        )}
-        {t("addBlock")}
-      </Button>
+      {!readOnly && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="w-full gap-1.5 cursor-pointer"
+          onClick={handleAddBlock}
+          disabled={addingBlock}
+        >
+          {addingBlock ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Plus className="h-3.5 w-3.5" />
+          )}
+          {t("addBlock")}
+        </Button>
+      )}
 
       {/* Delete block confirmation */}
       <AlertDialog
@@ -590,9 +609,11 @@ function BlocksEditor({
 function BlockForm({
   block,
   onRefresh,
+  readOnly = false,
 }: {
   block: TableFillSchemeBlock;
   onRefresh: () => void;
+  readOnly?: boolean;
 }) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
@@ -631,7 +652,7 @@ function BlockForm({
       <div className="flex items-center gap-3">
         <div className="flex-1 space-y-1">
           <Label className="text-xs text-muted-foreground">{t("blockRole")}</Label>
-          <Select value={role} onValueChange={(v) => { setRole(v); setDirty(true); }}>
+          <Select value={role} onValueChange={(v) => { setRole(v); setDirty(true); }} disabled={readOnly}>
             <SelectTrigger className="h-8 text-xs">
               <SelectValue />
             </SelectTrigger>
@@ -650,6 +671,7 @@ function BlockForm({
             checked={enabled}
             onCheckedChange={(v) => { setEnabled(v); setDirty(true); }}
             className="scale-75 cursor-pointer"
+            disabled={readOnly}
           />
         </div>
       </div>
@@ -662,6 +684,7 @@ function BlockForm({
           onChange={(e) => { setTitle(e.target.value); setDirty(true); }}
           placeholder={t("blockTitlePlaceholder")}
           className="h-8 text-sm"
+          disabled={readOnly}
         />
       </div>
 
@@ -674,6 +697,7 @@ function BlockForm({
           placeholder={t("blockContentPlaceholder")}
           rows={4}
           className="text-sm resize-y min-h-[80px]"
+          disabled={readOnly}
         />
       </div>
 

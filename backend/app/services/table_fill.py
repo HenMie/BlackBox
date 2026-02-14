@@ -7,11 +7,13 @@ import re
 import uuid
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
-from app.models.conversation import Message
+from app.models.conversation import Conversation, Message
 from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
+from app.models.auto_fill_config import AutoFillConfig
 from app.schemas.table_fill import (
     InstructionResult,
     TableFillApplyResult,
@@ -31,8 +33,9 @@ from app.services.memory import (
     user_update_record,
 )
 
+from app.constants import DEFAULT_SCHEME_TEMPERATURE
+
 logger = logging.getLogger(__name__)
-DEFAULT_SCHEME_TEMPERATURE = 0.8
 DEFAULT_TABLE_FILL_SCHEME_NAME = "默认方案"
 DEFAULT_TABLE_FILL_SCHEME_NAME_MAP = {
     "zh": "默认方案",
@@ -215,7 +218,6 @@ async def _patch_legacy_default_scheme_blocks(
             )
 
         scheme.prompt_text = ""
-        scheme.temperature = DEFAULT_SCHEME_TEMPERATURE
         patched = True
 
     if patched:
@@ -298,8 +300,8 @@ async def update_table_fill_scheme(
     scheme = await get_table_fill_scheme(db, user_id, scheme_id)
     if not scheme:
         return None
-    if scheme.is_default:
-        raise ValueError("Cannot modify default scheme")
+    if scheme.is_default and (name is not None or prompt_text is not None):
+        raise ValueError("Cannot modify default scheme name or prompt")
     if name is not None:
         scheme.name = name
     if prompt_text is not None:
@@ -653,6 +655,7 @@ async def generate_fill_instructions(
     table_names: list[str] | None = None,
     prompt_text: str | None = None,
     scheme_id: uuid.UUID | None = None,
+    context_depth: int | None = None,
 ) -> TableFillResponse:
     """Load context, call LLM, parse response to generate fill instructions."""
     target_tables = list(table_names) if table_names else list(VALID_TABLE_NAMES)
@@ -670,12 +673,14 @@ async def generate_fill_instructions(
     if conversation_id:
         result = await db.execute(
             select(Message)
+            .join(Conversation, Message.conversation_id == Conversation.id)
             .where(
                 Message.conversation_id == conversation_id,
+                Conversation.user_id == user_id,
                 Message.is_deleted == False,  # noqa: E712
             )
             .order_by(Message.created_at.desc())
-            .limit(50)
+            .limit(context_depth or 50)
         )
         db_messages = list(result.scalars().all())
         db_messages.reverse()
@@ -830,3 +835,58 @@ async def apply_fill_instructions(
             ))
 
     return TableFillApplyResult(results=results)
+
+
+# --- AutoFill Config ---
+
+
+async def get_auto_fill_config(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> AutoFillConfig | None:
+    result = await db.execute(
+        select(AutoFillConfig).where(
+            AutoFillConfig.user_id == user_id,
+            AutoFillConfig.character_id == character_id,
+        )
+    )
+    return result.scalar_one_or_none()
+
+
+async def upsert_auto_fill_config(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    *,
+    enabled: bool = False,
+    scheme_id: uuid.UUID | None = None,
+    context_depth: int = 50,
+    update_frequency: int = 10,
+    cooldown_seconds: int = 60,
+    table_configs: dict | None = None,
+) -> AutoFillConfig:
+    values = {
+        "enabled": enabled,
+        "scheme_id": scheme_id,
+        "context_depth": context_depth,
+        "update_frequency": update_frequency,
+        "cooldown_seconds": cooldown_seconds,
+    }
+    if table_configs is not None:
+        values["table_configs"] = table_configs
+
+    stmt = pg_insert(AutoFillConfig).values(
+        user_id=user_id,
+        character_id=character_id,
+        **values,
+    )
+    stmt = stmt.on_conflict_do_update(
+        constraint="uq_autofill_user_character",
+        set_=values,
+    )
+    await db.execute(stmt)
+    await db.commit()
+
+    config = await get_auto_fill_config(db, user_id, character_id)
+    return config  # type: ignore[return-value]
