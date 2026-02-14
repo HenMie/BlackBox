@@ -66,32 +66,32 @@ class TestComputeBlocksHash:
 
     def test_same_blocks_same_hash(self):
         blocks = [
-            {"role": "system", "title": "A", "content": "Hello", "enabled": True, "order_no": 0, "priority": 100},
-            {"role": "system", "title": "B", "content": "World", "enabled": True, "order_no": 1, "priority": 90},
+            {"role": "system", "title": "A", "content": "Hello", "enabled": True, "order_no": 0},
+            {"role": "system", "title": "B", "content": "World", "enabled": True, "order_no": 1},
         ]
         assert _compute_blocks_hash(blocks) == _compute_blocks_hash(blocks)
 
     def test_different_content_different_hash(self):
         blocks_a = [
-            {"role": "system", "title": "A", "content": "Hello", "enabled": True, "order_no": 0, "priority": 100},
+            {"role": "system", "title": "A", "content": "Hello", "enabled": True, "order_no": 0},
         ]
         blocks_b = [
-            {"role": "system", "title": "A", "content": "Changed", "enabled": True, "order_no": 0, "priority": 100},
+            {"role": "system", "title": "A", "content": "Changed", "enabled": True, "order_no": 0},
         ]
         assert _compute_blocks_hash(blocks_a) != _compute_blocks_hash(blocks_b)
 
     def test_order_independence(self):
         """Blocks are sorted by order_no before hashing, so input order doesn't matter."""
         blocks_ordered = [
-            {"role": "system", "title": "A", "content": "First", "enabled": True, "order_no": 0, "priority": 100},
-            {"role": "system", "title": "B", "content": "Second", "enabled": True, "order_no": 1, "priority": 90},
+            {"role": "system", "title": "A", "content": "First", "enabled": True, "order_no": 0},
+            {"role": "system", "title": "B", "content": "Second", "enabled": True, "order_no": 1},
         ]
         blocks_reversed = list(reversed(blocks_ordered))
         assert _compute_blocks_hash(blocks_ordered) == _compute_blocks_hash(blocks_reversed)
 
     def test_hash_is_sha256(self):
         blocks = [
-            {"role": "system", "title": "A", "content": "Test", "enabled": True, "order_no": 0, "priority": 50},
+            {"role": "system", "title": "A", "content": "Test", "enabled": True, "order_no": 0},
         ]
         h = _compute_blocks_hash(blocks)
         assert len(h) == 64  # SHA-256 hex digest
@@ -113,7 +113,7 @@ class TestDefaultConfigLoading:
         for cfg in DEFAULT_PROMPT_TEMPLATE_CONFIG:
             assert len(cfg["blocks"]) > 0, f"Scope {cfg['scope']} has no blocks"
             for block in cfg["blocks"]:
-                for key in ("role", "title", "content", "enabled", "order_no", "priority"):
+                for key in ("role", "title", "content", "enabled", "order_no"):
                     assert key in block, f"Block missing key '{key}' in scope {cfg['scope']}"
 
     def test_blocks_hash_precomputed_for_all_scopes(self):

@@ -33,7 +33,6 @@ class TestGenerateDiaryContent:
         mock_block = MagicMock()
         mock_block.enabled = True
         mock_block.order_no = 0
-        mock_block.priority = 50
         mock_block.id = uuid.uuid4()
         mock_block.role = "system"
         mock_block.title = "Diary Prompt"

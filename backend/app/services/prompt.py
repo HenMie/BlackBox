@@ -1,9 +1,9 @@
-"""Prompt template engine: variable resolver, assembler, and token budget trimmer."""
+"""Prompt template engine: variable resolver and assembler."""
 from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,36 +80,23 @@ class RenderedBlock:
     role: str
     title: str
     content: str
-    priority: int
     order_no: int
-    trimmed: bool = False
 
 
 # ---------------------------------------------------------------------------
-# Token estimation (simple char-based, ~4 chars per token)
-# ---------------------------------------------------------------------------
-
-def estimate_tokens(text: str) -> int:
-    """Rough token estimate: ~4 characters per token for mixed CJK/Latin."""
-    return max(1, len(text) // 4)
-
-
-# ---------------------------------------------------------------------------
-# Prompt assembler (9.4) + Token budget trimmer (9.5)
+# Prompt assembler (9.4)
 # ---------------------------------------------------------------------------
 
 def assemble_prompt(
     blocks: list[PromptBlock],
     context: dict[str, dict[str, str]] | None = None,
-    max_tokens: int | None = None,
 ) -> list[RenderedBlock]:
-    """Assemble enabled blocks into rendered prompt, applying variable resolution and token trimming.
+    """Assemble enabled blocks into rendered prompt, applying variable resolution.
 
     Steps:
     1. Filter to enabled blocks only.
     2. Sort by order_no.
     3. Resolve variables in content.
-    4. If max_tokens set, trim from lowest priority blocks first.
     """
     context = context or {}
 
@@ -126,41 +113,12 @@ def assemble_prompt(
             role=b.role,
             title=b.title,
             content=resolve_variables(b.content, context),
-            priority=b.priority,
             order_no=b.order_no,
         )
         for b in enabled
     ]
 
-    # Step 4: token budget trimming
-    if max_tokens is not None and max_tokens > 0:
-        rendered = trim_to_budget(rendered, max_tokens)
-
     return rendered
-
-
-def trim_to_budget(
-    blocks: list[RenderedBlock],
-    max_tokens: int,
-) -> list[RenderedBlock]:
-    """Drop blocks from lowest priority first until total fits within budget."""
-    total = sum(estimate_tokens(b.content) for b in blocks)
-    if total <= max_tokens:
-        return blocks
-
-    # Sort by priority ascending (lowest = least important = trimmed first)
-    by_priority = sorted(enumerate(blocks), key=lambda x: x[1].priority)
-
-    removed_indices: set[int] = set()
-    for idx, block in by_priority:
-        if total <= max_tokens:
-            break
-        total -= estimate_tokens(block.content)
-        removed_indices.add(idx)
-        block.trimmed = True
-
-    # Return blocks in original order, excluding trimmed ones
-    return [b for i, b in enumerate(blocks) if i not in removed_indices]
 
 
 # ---------------------------------------------------------------------------

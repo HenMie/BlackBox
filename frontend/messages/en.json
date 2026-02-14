@@ -668,7 +668,6 @@
       "fields": {
         "role": "Role",
         "title": "Title",
-        "priority": "Priority (0-100)",
         "content": "Content"
       },
       "roleOptions": {
@@ -681,7 +680,6 @@
       "render": "Render",
       "refresh": "Refresh",
       "previewHint": "Click Render to preview assembled prompt.",
-      "trimmed": "Trimmed",
       "deleteBlockConfirm": "Delete this block?",
       "newBlockTitle": "New Block",
       "blocksTitle": "Blocks ({count})",
@@ -710,9 +708,7 @@
       "noPreset": "No preset selected",
       "none": "None",
       "stats": {
-        "totalChars": "Total characters",
-        "estimatedTokens": "Estimated tokens",
-        "trimmedWarning": "Some blocks trimmed due to token budget"
+        "totalChars": "Total characters"
       }
     }
   },

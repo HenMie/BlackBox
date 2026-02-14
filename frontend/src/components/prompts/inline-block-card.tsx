@@ -161,7 +161,7 @@ function InlineBlockCard({
         {/* Expanded content */}
         <CollapsibleContent>
           <div className="px-3 pb-3 pt-0 space-y-3">
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <div className="space-y-1">
                 <Label className="text-xs">{t("fields.role")}</Label>
                 <Select
@@ -186,20 +186,6 @@ function InlineBlockCard({
                   value={block.title}
                   disabled={readOnly}
                   onChange={(e) => onUpdate(block.id, { title: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs">{t("fields.priority")}</Label>
-                <Input
-                  className="h-8 text-xs"
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={block.priority}
-                  disabled={readOnly}
-                  onChange={(e) =>
-                    onUpdate(block.id, { priority: parseInt(e.target.value) || 0 })
-                  }
                 />
               </div>
             </div>

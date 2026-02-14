@@ -31,7 +31,6 @@ export interface PromptBlock {
   content: string;
   enabled: boolean;
   order_no: number;
-  priority: number;
   created_at: string;
   updated_at: string;
 }
@@ -45,15 +44,11 @@ export interface RenderedBlock {
   role: string;
   title: string;
   content: string;
-  priority: number;
-  trimmed: boolean;
 }
 
 export interface RenderPreviewResult {
   rendered_blocks: RenderedBlock[];
   total_chars: number;
-  estimated_tokens: number;
-  trimmed: boolean;
 }
 
 // --- Hooks ---
@@ -162,7 +157,6 @@ export async function createBlock(
     content: string;
     enabled?: boolean;
     order_no?: number;
-    priority?: number;
   }
 ) {
   return api<PromptBlock>(`/v1/prompts/templates/${templateId}/blocks`, {
@@ -179,7 +173,6 @@ export async function updateBlock(
     content: string;
     enabled: boolean;
     order_no: number;
-    priority: number;
   }>
 ) {
   return api<PromptBlock>(`/v1/prompts/blocks/${blockId}`, {
@@ -205,7 +198,6 @@ export async function reorderBlocks(templateId: string, blockIds: string[]) {
 export async function renderPreview(body: {
   template_id: string;
   variables?: Record<string, string>;
-  max_tokens?: number | null;
 }) {
   return api<RenderPreviewResult>("/v1/prompts/render-preview", {
     method: "POST",

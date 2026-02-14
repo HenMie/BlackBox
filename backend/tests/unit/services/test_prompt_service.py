@@ -1,4 +1,4 @@
-"""Unit tests for app.services.prompt -- variable resolver, assembler, token trimmer."""
+"""Unit tests for app.services.prompt -- variable resolver and assembler."""
 
 import uuid
 from unittest.mock import MagicMock
@@ -9,9 +9,7 @@ from app.services.prompt import (
     resolve_variables,
     extract_variables,
     extract_variables_with_params,
-    estimate_tokens,
     assemble_prompt,
-    trim_to_budget,
     RenderedBlock,
     rendered_blocks_to_text,
     _parse_params,
@@ -153,32 +151,11 @@ class TestParseParams:
 
 
 # ---------------------------------------------------------------------------
-# estimate_tokens
-# ---------------------------------------------------------------------------
-
-class TestEstimateTokens:
-    def test_basic_estimate(self):
-        # ~4 chars per token
-        text = "a" * 100
-        result = estimate_tokens(text)
-        assert result == 25
-
-    def test_minimum_is_one(self):
-        assert estimate_tokens("") == 1
-        assert estimate_tokens("ab") == 1
-
-    def test_longer_text(self):
-        text = "x" * 400
-        assert estimate_tokens(text) == 100
-
-
-# ---------------------------------------------------------------------------
 # Helper: create mock PromptBlock
 # ---------------------------------------------------------------------------
 
 def _make_block(
     order_no: int = 0,
-    priority: int = 50,
     enabled: bool = True,
     content: str = "Hello",
     role: str = "system",
@@ -187,7 +164,6 @@ def _make_block(
     block = MagicMock()
     block.id = uuid.uuid4()
     block.order_no = order_no
-    block.priority = priority
     block.enabled = enabled
     block.content = content
     block.role = role
@@ -235,86 +211,6 @@ class TestAssemblePrompt:
         rendered = assemble_prompt([])
         assert rendered == []
 
-    def test_with_max_tokens_triggers_trimming(self):
-        blocks = [
-            _make_block(order_no=0, priority=100, content="x" * 100),  # ~25 tokens
-            _make_block(order_no=1, priority=10, content="y" * 100),   # ~25 tokens
-        ]
-        # Budget only allows ~25 tokens, so the low-priority block should be trimmed
-        rendered = assemble_prompt(blocks, max_tokens=26)
-        assert len(rendered) == 1
-        assert rendered[0].content == "x" * 100
-
-    def test_without_max_tokens_no_trimming(self):
-        blocks = [
-            _make_block(order_no=0, priority=10, content="a" * 100),
-            _make_block(order_no=1, priority=10, content="b" * 100),
-        ]
-        rendered = assemble_prompt(blocks, max_tokens=None)
-        assert len(rendered) == 2
-
-
-# ---------------------------------------------------------------------------
-# trim_to_budget
-# ---------------------------------------------------------------------------
-
-class TestTrimToBudget:
-    def _rb(self, content: str, priority: int, order_no: int = 0) -> RenderedBlock:
-        return RenderedBlock(
-            block_id=uuid.uuid4(),
-            role="system",
-            title="t",
-            content=content,
-            priority=priority,
-            order_no=order_no,
-        )
-
-    def test_no_trimming_needed(self):
-        blocks = [self._rb("short", 50)]
-        result = trim_to_budget(blocks, max_tokens=100)
-        assert len(result) == 1
-        assert result[0].trimmed is False
-
-    def test_trims_lowest_priority_first(self):
-        blocks = [
-            self._rb("a" * 40, priority=100, order_no=0),  # 10 tokens
-            self._rb("b" * 40, priority=10, order_no=1),   # 10 tokens
-            self._rb("c" * 40, priority=50, order_no=2),   # 10 tokens
-        ]
-        # Total = 30 tokens, budget = 20 -> trim 10 tokens
-        result = trim_to_budget(blocks, max_tokens=20)
-        # Should trim priority=10 first
-        assert len(result) == 2
-        contents = [r.content for r in result]
-        assert "b" * 40 not in contents
-        assert "a" * 40 in contents
-        assert "c" * 40 in contents
-
-    def test_preserves_original_order(self):
-        blocks = [
-            self._rb("first", priority=100, order_no=0),
-            self._rb("second" * 100, priority=10, order_no=1),
-            self._rb("third", priority=80, order_no=2),
-        ]
-        result = trim_to_budget(blocks, max_tokens=10)
-        # Result should maintain original order of kept blocks
-        orders = [r.order_no for r in result]
-        assert orders == sorted(orders)
-
-    def test_trim_all_if_budget_zero(self):
-        blocks = [self._rb("text", priority=50)]
-        result = trim_to_budget(blocks, max_tokens=0)
-        assert len(result) == 0
-
-    def test_sets_trimmed_flag(self):
-        blocks = [
-            self._rb("a" * 40, priority=100),
-            self._rb("b" * 40, priority=10),
-        ]
-        trim_to_budget(blocks, max_tokens=11)
-        # The trimmed block should have trimmed=True
-        assert blocks[1].trimmed is True
-
 
 # ---------------------------------------------------------------------------
 # rendered_blocks_to_text
@@ -323,9 +219,9 @@ class TestTrimToBudget:
 class TestRenderedBlocksToText:
     def test_concatenates_system_blocks(self):
         blocks = [
-            RenderedBlock(uuid.uuid4(), "system", "A", "Hello", 50, 0),
-            RenderedBlock(uuid.uuid4(), "user", "B", "World", 50, 1),
-            RenderedBlock(uuid.uuid4(), "system", "C", "Bye", 50, 2),
+            RenderedBlock(uuid.uuid4(), "system", "A", "Hello", 0),
+            RenderedBlock(uuid.uuid4(), "user", "B", "World", 1),
+            RenderedBlock(uuid.uuid4(), "system", "C", "Bye", 2),
         ]
         text = rendered_blocks_to_text(blocks)
         assert text == "Hello\n\nBye"
@@ -334,5 +230,5 @@ class TestRenderedBlocksToText:
         assert rendered_blocks_to_text([]) == ""
 
     def test_no_system_blocks(self):
-        blocks = [RenderedBlock(uuid.uuid4(), "user", "A", "text", 50, 0)]
+        blocks = [RenderedBlock(uuid.uuid4(), "user", "A", "text", 0)]
         assert rendered_blocks_to_text(blocks) == ""

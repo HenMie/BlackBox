@@ -61,7 +61,6 @@ class BlockCreate(BaseModel):
     content: str = Field(..., min_length=1)
     enabled: bool = True
     order_no: int = Field(0, ge=0)
-    priority: int = Field(50, ge=0, le=100)
 
 
 class BlockUpdate(BaseModel):
@@ -70,7 +69,6 @@ class BlockUpdate(BaseModel):
     content: str | None = None
     enabled: bool | None = None
     order_no: int | None = Field(None, ge=0)
-    priority: int | None = Field(None, ge=0, le=100)
 
 
 class BlockResponse(TimestampedResponse):
@@ -80,7 +78,6 @@ class BlockResponse(TimestampedResponse):
     content: str
     enabled: bool
     order_no: int
-    priority: int
 
 
 class BlockReorder(BaseModel):
@@ -93,14 +90,11 @@ class RenderPreviewRequest(BaseModel):
     template_id: uuid.UUID
     character_id: uuid.UUID | None = None
     variables: dict[str, str] = Field(default_factory=dict)
-    max_tokens: int | None = Field(None, gt=0)
 
 
 class RenderPreviewResponse(BaseModel):
     rendered_blocks: list[RenderedBlock]
     total_chars: int
-    estimated_tokens: int
-    trimmed: bool
 
 
 class RenderedBlock(BaseModel):
@@ -108,8 +102,6 @@ class RenderedBlock(BaseModel):
     role: str
     title: str
     content: str
-    priority: int
-    trimmed: bool = False
 
 
 # Fix forward reference

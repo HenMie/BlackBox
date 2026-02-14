@@ -38,31 +38,20 @@ function PromptPreview({
         {loading && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
 
-      {/* Token Stats */}
+      {/* Stats */}
       <div className="flex flex-wrap gap-2">
         <Badge variant="outline" className="text-xs">
           {t("stats.totalChars")}: {previewResult.total_chars}
         </Badge>
-        <Badge variant="outline" className="text-xs">
-          {t("stats.estimatedTokens")}: {previewResult.estimated_tokens}
-        </Badge>
-        {previewResult.trimmed && (
-          <Badge variant="destructive" className="text-xs">
-            {t("stats.trimmedWarning")}
-          </Badge>
-        )}
       </div>
 
       <div className="space-y-2 max-h-96 overflow-y-auto">
         {previewResult.rendered_blocks.map((block: RenderedBlock) => (
-          <Card key={block.block_id} className={block.trimmed ? "opacity-50" : ""}>
+          <Card key={block.block_id}>
             <CardContent className="p-3">
               <div className="flex items-center gap-2 mb-1">
                 <Badge variant="outline" className="text-xs">{block.role}</Badge>
                 <span className="text-xs font-medium">{block.title}</span>
-                {block.trimmed && (
-                  <Badge variant="destructive" className="text-xs">{t("trimmed")}</Badge>
-                )}
               </div>
               <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
                 {block.content}

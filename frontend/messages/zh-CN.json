@@ -708,8 +708,7 @@
       "noPreset": "未选择方案",
       "none": "无",
       "stats": {
-        "totalChars": "总字符",
-        "estimatedTokens": "估算 Token"
+        "totalChars": "总字符"
       }
     }
   },

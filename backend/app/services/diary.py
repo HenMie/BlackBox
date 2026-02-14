@@ -121,7 +121,7 @@ async def generate_diary_content(
             "memory": {"summary": memory_text},
             "user": await load_user_profile_context(db, user_id, character_id),
         }
-        rendered = assemble_prompt(blocks, context, max_tokens=2000)
+        rendered = assemble_prompt(blocks, context)
         system_prompt = rendered_blocks_to_text(rendered)
     else:
         system_prompt = _DEFAULT_DIARY_PROMPT

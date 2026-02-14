@@ -34,7 +34,6 @@ from app.schemas.prompt import (
 )
 from app.services.prompt import (
     assemble_prompt,
-    estimate_tokens,
 )
 from app.services.prompt_defaults import (
     check_template_not_default,
@@ -290,7 +289,6 @@ async def duplicate_template(
             content=b.content,
             enabled=b.enabled,
             order_no=b.order_no,
-            priority=b.priority,
         )
         db.add(nb)
         new_blocks.append(nb)
@@ -382,7 +380,6 @@ async def create_block(
         content=body.content,
         enabled=body.enabled,
         order_no=body.order_no,
-        priority=body.priority,
     )
     db.add(block)
     await db.commit()
@@ -478,10 +475,8 @@ async def render_preview(
             ns, k = parts
             context.setdefault(ns, {})[k] = value
 
-    rendered = assemble_prompt(blocks, context=context, max_tokens=body.max_tokens)
+    rendered = assemble_prompt(blocks, context=context)
     total_chars = sum(len(b.content) for b in rendered)
-    est_tokens = sum(estimate_tokens(b.content) for b in rendered)
-    any_trimmed = any(b.trimmed for b in rendered)
 
     return RenderPreviewResponse(
         rendered_blocks=[
@@ -490,14 +485,10 @@ async def render_preview(
                 role=b.role,
                 title=b.title,
                 content=b.content,
-                priority=b.priority,
-                trimmed=b.trimmed,
             )
             for b in rendered
         ],
         total_chars=total_chars,
-        estimated_tokens=est_tokens,
-        trimmed=any_trimmed,
     )
 
 

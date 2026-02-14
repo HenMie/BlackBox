@@ -47,7 +47,6 @@ def _make_block(**overrides) -> PromptBlock:
         content="You are a helpful assistant.",
         enabled=True,
         order_no=0,
-        priority=50,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
@@ -279,7 +278,6 @@ async def test_create_block(client, mock_db):
         obj.content = "You are helpful."
         obj.enabled = True
         obj.order_no = 0
-        obj.priority = 50
         obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
@@ -426,7 +424,6 @@ async def test_duplicate_default_template_succeeds(client, mock_db):
             obj.content = "You are a helpful assistant."
             obj.enabled = True
             obj.order_no = 0
-            obj.priority = 50
             obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
             obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         call_count += 1
