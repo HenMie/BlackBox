@@ -71,7 +71,6 @@ export default function SettingsPage() {
             { id: "theme", label: t("theme") },
             { id: "models", label: t("modelAssignment") },
             { id: "prompts", label: t("promptTemplates") },
-            { id: "memory", label: t("memoryManagement") },
             { id: "tokens", label: t("tokenUsage") },
             { id: "backup", label: t("dataBackups") },
           ].map((section) => (
@@ -100,8 +99,6 @@ export default function SettingsPage() {
       <EmbeddingImageConfigSection presetsVersion={presetsVersion} />
       <Separator />
       <div id="settings-prompts"><PromptTemplatesSection /></div>
-      <Separator />
-      <div id="settings-memory"><MemoryManagementSection /></div>
       <Separator />
       <StickerManagementSection />
       <Separator />
@@ -204,24 +201,6 @@ function PromptTemplatesSection() {
       </p>
       <Link href="/settings/prompts">
         <Button variant="outline">{t("manageTemplates")}</Button>
-      </Link>
-    </section>
-  );
-}
-
-// ── Memory Management ─────────────────────────────────────────────
-
-function MemoryManagementSection() {
-  const t = useTranslations("settings");
-
-  return (
-    <section className="space-y-2">
-      <h2 className="text-lg font-medium">{t("memoryManagement")}</h2>
-      <p className="text-sm text-muted-foreground">
-        {t("memoryManagementDesc")}
-      </p>
-      <Link href="/settings/memory">
-        <Button variant="outline">{t("manageMemory")}</Button>
       </Link>
     </section>
   );

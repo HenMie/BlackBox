@@ -2,7 +2,6 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import Link from "next/link";
 import {
   Dialog,
   DialogContent,
@@ -24,7 +23,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import {
-  Settings,
   Trash2,
   Plus,
   ChevronDown,
@@ -36,6 +34,7 @@ import {
   MessageSquareText,
   CalendarDays,
   Sparkles,
+  Wrench,
   X,
 } from "lucide-react";
 import {
@@ -46,7 +45,8 @@ import {
   type MemoryRecord,
 } from "@/hooks/use-memory";
 import { getFormComponent } from "@/components/memory/forms";
-import { TableFillButton } from "@/components/memory/table-fill-button";
+import { TableFillPanel } from "@/components/memory/table-fill-panel";
+import { SchemeEditor } from "@/components/memory/scheme-editor";
 import { cn } from "@/lib/utils";
 
 // ── Constants ─────────────────────────────────────────────
@@ -60,8 +60,6 @@ const TABLE_ICONS: Record<MemoryTableKey, React.ComponentType<{ className?: stri
   events: CalendarDays,
 };
 
-type ActiveView = MemoryTableKey | "ai-fill";
-
 // ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
@@ -71,7 +69,7 @@ interface MemoryDrawerProps {
 }
 
 export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerProps) {
-  const [activeView, setActiveView] = useState<ActiveView>("world_anchor");
+  const [activeView, setActiveView] = useState<MemoryTableKey | "ai_fill" | "schemes">("world_anchor");
   const t = useTranslations("memory");
 
   const tableLabels: Record<MemoryTableKey, string> = {
@@ -96,12 +94,6 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
           <DialogTitle className="text-base font-semibold">{t("editor")}</DialogTitle>
           <DialogDescription className="sr-only">{t("manageMemoryDesc")}</DialogDescription>
           <div className="flex items-center gap-1">
-            <Link href="/settings/memory" onClick={() => onOpenChange?.(false)}>
-              <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground h-7 cursor-pointer">
-                <Settings className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">{t("openInSettings")}</span>
-              </Button>
-            </Link>
             <DialogClose asChild>
               <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground cursor-pointer">
                 <X className="h-4 w-4" />
@@ -136,16 +128,29 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
             })}
             <button
               type="button"
-              onClick={() => setActiveView("ai-fill")}
+              onClick={() => setActiveView("ai_fill")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "ai-fill"
+                activeView === "ai_fill"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
             >
               <Sparkles className="h-3.5 w-3.5" />
               {t("aiTableFill")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("schemes")}
+              className={cn(
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
+                activeView === "schemes"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/60 text-muted-foreground active:bg-muted"
+              )}
+            >
+              <Wrench className="h-3.5 w-3.5" />
+              {t("schemeEditor")}
             </button>
           </div>
         </div>
@@ -180,10 +185,10 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
             <div className="px-2">
               <button
                 type="button"
-                onClick={() => setActiveView("ai-fill")}
+                onClick={() => setActiveView("ai_fill")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "ai-fill"
+                  activeView === "ai_fill"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -191,17 +196,30 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 <Sparkles className="h-4 w-4 shrink-0" />
                 {t("aiTableFill")}
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("schemes")}
+                className={cn(
+                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  activeView === "schemes"
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <Wrench className="h-4 w-4 shrink-0" />
+                {t("schemeEditor")}
+              </button>
             </div>
           </nav>
 
           {/* Content area */}
           <div className="flex-1 min-w-0 overflow-y-auto">
             <div className="p-4 sm:p-5">
-              {/* Keep TableFillButton always mounted to preserve scheme selection state */}
-              <div className={activeView !== "ai-fill" ? "hidden" : undefined}>
-                <TableFillButton characterId={characterId} />
-              </div>
-              {activeView !== "ai-fill" && (
+              {activeView === "ai_fill" ? (
+                <TableFillPanel characterId={characterId} />
+              ) : activeView === "schemes" ? (
+                <SchemeEditor />
+              ) : (
                 <MemoryTableEditor key={activeView} tableName={activeView} characterId={characterId} />
               )}
             </div>
