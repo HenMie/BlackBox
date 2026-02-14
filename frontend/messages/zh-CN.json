@@ -26,6 +26,7 @@
     "diary": "日记",
     "moments": "动态",
     "settings": "设置",
+    "admin": "管理面板",
     "logout": "退出登录",
     "newChat": "新对话",
     "untitled": "未命名",
@@ -650,6 +651,50 @@
         "estimatedTokens": "估算 Token",
         "trimmedWarning": "部分块因超出 Token 预算被裁剪"
       }
+    }
+  },
+  "variables": {
+    "insert": "插入变量",
+    "search": "搜索变量...",
+    "noResults": "未找到匹配的变量",
+    "ns": {
+      "system": "系统信息",
+      "user": "用户信息",
+      "api": "API / 模型",
+      "memory": "记忆上下文",
+      "rag": "RAG 检索",
+      "chat": "聊天上下文"
+    },
+    "system": {
+      "date": "当前日期（YYYY-MM-DD）",
+      "time": "当前时间（HH:MM）",
+      "timezone": "时区标识",
+      "characterName": "角色名称",
+      "characterPersona": "角色人设描述"
+    },
+    "user": {
+      "username": "用户昵称",
+      "persona": "用户人设描述",
+      "signature": "用户签名",
+      "birthday": "用户生日"
+    },
+    "api": {
+      "model": "当前模型名称",
+      "provider": "当前提供商"
+    },
+    "memory": {
+      "summary": "结构化记忆摘要"
+    },
+    "rag": {
+      "context": "RAG 检索上下文"
+    },
+    "chat": {
+      "recentMessages": "最近聊天消息",
+      "recentSummary": "近期对话摘要"
+    },
+    "params": {
+      "maxTokens": "最大 Token 数",
+      "count": "消息条数"
     }
   },
   "stickers": {

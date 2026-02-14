@@ -26,6 +26,7 @@
     "diary": "Diary",
     "moments": "Moments",
     "settings": "Settings",
+    "admin": "Admin Panel",
     "logout": "Logout",
     "newChat": "New Chat",
     "untitled": "Untitled",
@@ -650,6 +651,50 @@
         "estimatedTokens": "Estimated tokens",
         "trimmedWarning": "Some blocks trimmed due to token budget"
       }
+    }
+  },
+  "variables": {
+    "insert": "Insert Variable",
+    "search": "Search variables...",
+    "noResults": "No matching variables found",
+    "ns": {
+      "system": "System Info",
+      "user": "User Info",
+      "api": "API / Model",
+      "memory": "Memory Context",
+      "rag": "RAG Retrieval",
+      "chat": "Chat Context"
+    },
+    "system": {
+      "date": "Current date (YYYY-MM-DD)",
+      "time": "Current time (HH:MM)",
+      "timezone": "Timezone identifier",
+      "characterName": "Character name",
+      "characterPersona": "Character persona description"
+    },
+    "user": {
+      "username": "User nickname",
+      "persona": "User persona description",
+      "signature": "User signature",
+      "birthday": "User birthday"
+    },
+    "api": {
+      "model": "Current model name",
+      "provider": "Current provider"
+    },
+    "memory": {
+      "summary": "Structured memory summary"
+    },
+    "rag": {
+      "context": "RAG retrieval context"
+    },
+    "chat": {
+      "recentMessages": "Recent chat messages",
+      "recentSummary": "Recent conversation summary"
+    },
+    "params": {
+      "maxTokens": "Max tokens",
+      "count": "Message count"
     }
   },
   "stickers": {

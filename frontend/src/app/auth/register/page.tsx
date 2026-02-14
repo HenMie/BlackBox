@@ -24,6 +24,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const t = useTranslations("auth");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState("");
@@ -44,6 +45,7 @@ export default function RegisterPage() {
         body: JSON.stringify({
           email,
           password,
+          username,
           display_name: displayName || undefined,
         }),
         skipAuth: true,
@@ -91,6 +93,19 @@ export default function RegisterPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
+              className="h-11 rounded-xl"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="username" className="text-sm font-medium">{t("username")}</Label>
+            <Input
+              id="username"
+              type="text"
+              placeholder={t("usernamePlaceholder")}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              required
+              maxLength={100}
               className="h-11 rounded-xl"
             />
           </div>

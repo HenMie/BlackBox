@@ -378,6 +378,7 @@ const PromptCanvas = forwardRef<
               key={block.id}
               block={block}
               readOnly
+              scope={template.scope}
               expanded={expandedIds.has(block.id)}
               onToggleExpand={() => toggleExpand(block.id)}
               onUpdate={handleUpdateBlock}
@@ -399,6 +400,7 @@ const PromptCanvas = forwardRef<
                 <InlineBlockCard
                   key={block.id}
                   block={block}
+                  scope={template.scope}
                   expanded={expandedIds.has(block.id)}
                   onToggleExpand={() => toggleExpand(block.id)}
                   onUpdate={handleUpdateBlock}

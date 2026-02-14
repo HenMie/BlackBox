@@ -28,6 +28,7 @@ from app.services.prompt import (
     rendered_blocks_to_text,
 )
 from app.services.rag.embedding import embed_texts
+from app.services.user_profile import load_user_profile_context
 from app.services.rag.scorer import score_importance
 from app.services.rag.trigger import load_memory_context
 from app.taskiq_broker import broker
@@ -101,13 +102,24 @@ async def generate_diary_content(
     )
     memory_text = memory_ctx.to_prompt_text()
 
+    # Load character for variable resolution
+    char_result = await db.execute(
+        select(AICharacter).where(AICharacter.id == character_id)
+    )
+    character = char_result.scalar_one_or_none()
+
     # Load diary-scope template blocks
     blocks = await load_bound_template_blocks(db, user_id, character_id, scope="diary")
 
     if blocks:
         context = {
-            "system": {"date": str(target_date)},
-            "memory": {"context": memory_text},
+            "system": {
+                "date": str(target_date),
+                "character_name": character.name if character else "",
+                "character_persona": character.persona if character else "",
+            },
+            "memory": {"summary": memory_text},
+            "user": await load_user_profile_context(db, user_id, character_id),
         }
         rendered = assemble_prompt(blocks, context, max_tokens=2000)
         system_prompt = rendered_blocks_to_text(rendered)

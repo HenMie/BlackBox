@@ -1,0 +1,323 @@
+"use client";
+
+import { useState, useMemo } from "react";
+import { useTranslations } from "next-intl";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+import { Label } from "@/components/ui/label";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Code, Search, ChevronRight, ArrowLeft, Check } from "lucide-react";
+import { usePromptVariables, type VariableNamespace, type Variable, type VariableParameter } from "@/hooks/use-prompt-variables";
+
+interface VariablePickerProps {
+  scope: string;
+  onInsert: (variable: string) => void;
+}
+
+function VariablePicker({ scope, onInsert }: VariablePickerProps) {
+  const t = useTranslations();
+  const { namespaces, loading } = usePromptVariables(scope);
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const [expandedNs, setExpandedNs] = useState<Set<string>>(new Set());
+  const [configuring, setConfiguring] = useState<Variable | null>(null);
+  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+
+  const filteredNamespaces = useMemo(() => {
+    if (!search.trim()) return namespaces;
+    const q = search.toLowerCase();
+    return namespaces
+      .map((ns) => ({
+        ...ns,
+        variables: ns.variables.filter(
+          (v) =>
+            v.full_key.toLowerCase().includes(q) ||
+            t(v.description_key).toLowerCase().includes(q)
+        ),
+      }))
+      .filter((ns) => ns.variables.length > 0);
+  }, [namespaces, search, t]);
+
+  const toggleNs = (ns: string) => {
+    setExpandedNs((prev) => {
+      const next = new Set(prev);
+      if (next.has(ns)) next.delete(ns);
+      else next.add(ns);
+      return next;
+    });
+  };
+
+  const handleVariableClick = (v: Variable) => {
+    if (v.parameters && v.parameters.length > 0) {
+      // Show parameter configuration
+      const defaults: Record<string, string> = {};
+      for (const p of v.parameters) {
+        defaults[p.name] = p.default;
+      }
+      setParamValues(defaults);
+      setConfiguring(v);
+    } else {
+      // Direct insert
+      onInsert(v.full_key);
+      setOpen(false);
+      setSearch("");
+    }
+  };
+
+  const handleParamInsert = () => {
+    if (!configuring) return;
+    const params = configuring.parameters!;
+    // Build param string, only include non-default values
+    const parts: string[] = [];
+    for (const p of params) {
+      const val = paramValues[p.name] ?? p.default;
+      if (val !== p.default) {
+        parts.push(`${p.name}=${val}`);
+      }
+    }
+    const suffix = parts.length > 0 ? `(${parts.join(",")})` : "";
+    onInsert(`${configuring.full_key}${suffix}`);
+    setConfiguring(null);
+    setParamValues({});
+    setOpen(false);
+    setSearch("");
+  };
+
+  const handleBack = () => {
+    setConfiguring(null);
+    setParamValues({});
+  };
+
+  return (
+    <Popover open={open} onOpenChange={(v) => { setOpen(v); if (!v) { setConfiguring(null); setParamValues({}); setSearch(""); } }}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" className="h-6 gap-1 text-xs px-2">
+          <Code className="size-3" />
+          {t("variables.insert")}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        className="w-80 p-0"
+        align="end"
+        side="bottom"
+        sideOffset={4}
+      >
+        {configuring ? (
+          <ParamConfigPanel
+            variable={configuring}
+            paramValues={paramValues}
+            onParamChange={(name, value) => setParamValues((prev) => ({ ...prev, [name]: value }))}
+            onInsert={handleParamInsert}
+            onBack={handleBack}
+            t={t}
+          />
+        ) : (
+          <>
+            {/* Search */}
+            <div className="p-2 border-b">
+              <div className="relative">
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
+                <Input
+                  placeholder={t("variables.search")}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  className="h-7 pl-7 text-xs"
+                />
+              </div>
+            </div>
+
+            {/* Variable list */}
+            <ScrollArea className="max-h-72">
+              {loading ? (
+                <div className="p-4 text-center text-xs text-muted-foreground">
+                  Loading...
+                </div>
+              ) : filteredNamespaces.length === 0 ? (
+                <div className="p-4 text-center text-xs text-muted-foreground">
+                  {t("variables.noResults")}
+                </div>
+              ) : (
+                <div className="p-1">
+                  {filteredNamespaces.map((ns) => (
+                    <NamespaceGroup
+                      key={ns.namespace}
+                      ns={ns}
+                      expanded={
+                        search.trim().length > 0 || expandedNs.has(ns.namespace)
+                      }
+                      onToggle={() => toggleNs(ns.namespace)}
+                      onInsert={handleVariableClick}
+                      t={t}
+                    />
+                  ))}
+                </div>
+              )}
+            </ScrollArea>
+          </>
+        )}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function ParamConfigPanel({
+  variable,
+  paramValues,
+  onParamChange,
+  onInsert,
+  onBack,
+  t,
+}: {
+  variable: Variable;
+  paramValues: Record<string, string>;
+  onParamChange: (name: string, value: string) => void;
+  onInsert: () => void;
+  onBack: () => void;
+  t: ReturnType<typeof useTranslations>;
+}) {
+  const params = variable.parameters!;
+
+  // Build preview string
+  const parts: string[] = [];
+  for (const p of params) {
+    const val = paramValues[p.name] ?? p.default;
+    if (val !== p.default) {
+      parts.push(`${p.name}=${val}`);
+    }
+  }
+  const suffix = parts.length > 0 ? `(${parts.join(",")})` : "";
+  const preview = `{{${variable.full_key}${suffix}}}`;
+
+  return (
+    <div className="p-3 space-y-3">
+      {/* Header */}
+      <div className="flex items-center gap-2">
+        <button onClick={onBack} className="text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-3.5" />
+        </button>
+        <code className="text-[11px] font-mono text-primary bg-primary/10 px-1.5 py-0.5 rounded">
+          {`{{${variable.full_key}}}`}
+        </code>
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {t(variable.description_key)}
+      </p>
+
+      {/* Parameter fields */}
+      <div className="space-y-2">
+        {params.map((p) => (
+          <ParamField
+            key={p.name}
+            param={p}
+            value={paramValues[p.name] ?? p.default}
+            onChange={(val) => onParamChange(p.name, val)}
+            t={t}
+          />
+        ))}
+      </div>
+
+      {/* Preview + Insert */}
+      <div className="space-y-2 pt-1 border-t">
+        <code className="block text-[10px] font-mono text-muted-foreground break-all">
+          {preview}
+        </code>
+        <Button size="sm" className="w-full h-7 text-xs" onClick={onInsert}>
+          <Check className="size-3 mr-1" />
+          {t("variables.insert")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function ParamField({
+  param,
+  value,
+  onChange,
+  t,
+}: {
+  param: VariableParameter;
+  value: string;
+  onChange: (val: string) => void;
+  t: ReturnType<typeof useTranslations>;
+}) {
+  return (
+    <div className="space-y-1">
+      <Label className="text-[11px] text-muted-foreground">
+        {t(param.description_key)}
+      </Label>
+      <Input
+        className="h-7 text-xs"
+        type={param.type === "int" ? "number" : "text"}
+        min={param.min_value ?? undefined}
+        max={param.max_value ?? undefined}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={param.default}
+      />
+    </div>
+  );
+}
+
+function NamespaceGroup({
+  ns,
+  expanded,
+  onToggle,
+  onInsert,
+  t,
+}: {
+  ns: VariableNamespace;
+  expanded: boolean;
+  onToggle: () => void;
+  onInsert: (v: Variable) => void;
+  t: ReturnType<typeof useTranslations>;
+}) {
+  return (
+    <div className="mb-0.5">
+      <button
+        onClick={onToggle}
+        className="flex items-center gap-1.5 w-full px-2 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/50 rounded-sm transition-colors"
+      >
+        <ChevronRight
+          className={`size-3 transition-transform ${expanded ? "rotate-90" : ""}`}
+        />
+        <span>{t(ns.description_key)}</span>
+        <Badge variant="secondary" className="ml-auto h-4 px-1 text-[10px]">
+          {ns.variables.length}
+        </Badge>
+      </button>
+
+      {expanded && (
+        <div className="ml-3 border-l pl-1">
+          {ns.variables.map((v) => (
+            <button
+              key={v.full_key}
+              onClick={() => onInsert(v)}
+              className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group"
+            >
+              <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0">
+                {`{{${v.full_key}}}`}
+              </code>
+              <span className="text-[11px] text-muted-foreground group-hover:text-foreground leading-tight pt-0.5">
+                {t(v.description_key)}
+              </span>
+              {v.parameters && v.parameters.length > 0 && (
+                <Badge variant="outline" className="ml-auto h-4 px-1 text-[9px] shrink-0">
+                  {v.parameters.length} param{v.parameters.length > 1 ? "s" : ""}
+                </Badge>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export { VariablePicker };

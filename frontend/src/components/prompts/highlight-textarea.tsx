@@ -2,8 +2,8 @@
 
 import { useRef, useCallback } from "react";
 
-const VARIABLE_REGEX = /(\{\{[\w.]+\}\})/;
-const VARIABLE_REGEX_G = /(\{\{[\w.]+\}\})/g;
+const VARIABLE_REGEX = /(\{\{[\w.]+(?:\([^)]*\))?\}\})/;
+const VARIABLE_REGEX_G = /(\{\{[\w.]+(?:\([^)]*\))?\}\})/g;
 
 function HighlightTextarea({
   value,

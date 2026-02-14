@@ -16,6 +16,7 @@ from app.services.llm.base import LLMAdapter, LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
+    extract_variables,
     load_bound_template_blocks,
     load_template_config,
     rendered_blocks_to_text,
@@ -23,6 +24,7 @@ from app.services.prompt import (
 from app.services.rag.embedding import embed_text
 from app.services.rag.retriever import format_retrieved_context, retrieve
 from app.services.rag.trigger import load_memory_context
+from app.services.user_profile import load_user_profile_context
 from app.services.image_gen import execute_image_job, parse_image_tags, process_image_tags
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
 from app.services.token_usage import record_usage
@@ -166,29 +168,16 @@ async def stream_chat_response(
         blocks = await load_bound_template_blocks(
             db, user_id, conversation.character_id, scope="chat",
         )
-        system_prompt: str | None = None
-        if blocks:
-            now = datetime.now(timezone.utc)
-            context = {
-                "system": {
-                    "date": now.strftime("%Y-%m-%d"),
-                    "time": now.strftime("%H:%M"),
-                    "timezone": "UTC",
-                },
-                "api": {
-                    "model": adapter.model,
-                    "provider": adapter.provider,
-                },
-            }
-            rendered = assemble_prompt(blocks, context=context)
-            system_prompt = rendered_blocks_to_text(rendered)
 
-        # RAG memory retrieval (8.3 + 8.4) — only if recall is enabled
+        # RAG memory retrieval (8.3 + 8.4) — load BEFORE template rendering
+        # so {{memory.summary}} and {{rag.context}} variables can be resolved
         memory_sections: list[str] = []
+        structured_memory_text = ""
+        rag_context_text = ""
+        loaded_tables: list[str] = []
+        vector_hit_count = 0
         if recall_enabled and character:
             user_text = parent_message.content or ""
-            loaded_tables: list[str] = []
-            vector_hit_count = 0
 
             # Load structured memory context via semantic trigger (8.4)
             try:
@@ -197,6 +186,7 @@ async def stream_chat_response(
                 )
                 structured_text = mem_ctx.to_prompt_text()
                 if structured_text:
+                    structured_memory_text = structured_text
                     memory_sections.append(structured_text)
                 if mem_ctx.world_anchor is not None:
                     loaded_tables.append("world_anchor")
@@ -224,7 +214,8 @@ async def stream_chat_response(
                 vector_hit_count = len(retrieved)
                 rag_text = format_retrieved_context(retrieved)
                 if rag_text:
-                    memory_sections.append(f"[Related Memories]\n{rag_text}")
+                    rag_context_text = f"[Related Memories]\n{rag_text}"
+                    memory_sections.append(rag_context_text)
             except Exception as e:
                 logger.warning("RAG retrieval failed (non-fatal): %s", e)
 
@@ -237,13 +228,51 @@ async def stream_chat_response(
                     "vector_hit_count": vector_hit_count,
                 }, event_id=str(event_seq))
 
-        # Inject memory context into system prompt
-        if memory_sections:
+        # Build context and assemble prompt with all variable data
+        system_prompt: str | None = None
+        if blocks:
+            now = datetime.now(timezone.utc)
+            context: dict[str, dict[str, str]] = {
+                "system": {
+                    "date": now.strftime("%Y-%m-%d"),
+                    "time": now.strftime("%H:%M"),
+                    "timezone": "UTC",
+                    "character_name": character.name if character else "",
+                    "character_persona": character.persona if character else "",
+                },
+                "api": {
+                    "model": adapter.model,
+                    "provider": adapter.provider,
+                },
+                "user": await load_user_profile_context(db, user_id, conversation.character_id),
+            }
+            # Inject memory/RAG into context for variable resolution
+            if structured_memory_text:
+                context["memory"] = {"summary": structured_memory_text}
+            if rag_context_text:
+                context["rag"] = {"context": rag_context_text}
+
+            rendered = assemble_prompt(blocks, context=context)
+            system_prompt = rendered_blocks_to_text(rendered)
+
+            # Fallback: append raw memory for templates without memory/rag variables
+            template_vars = extract_variables(
+                "\n".join(b.content for b in blocks if b.enabled)
+            )
+            uses_memory_or_rag = any(
+                ns in ("memory", "rag") for ns, _ in template_vars
+            )
+            if memory_sections and not uses_memory_or_rag:
+                memory_block = "\n\n".join(memory_sections)
+                if system_prompt:
+                    system_prompt = f"{system_prompt}\n\n--- Memory Context ---\n{memory_block}"
+                else:
+                    system_prompt = f"--- Memory Context ---\n{memory_block}"
+
+        # No template but has memory — inject as raw text
+        elif memory_sections:
             memory_block = "\n\n".join(memory_sections)
-            if system_prompt:
-                system_prompt = f"{system_prompt}\n\n--- Memory Context ---\n{memory_block}"
-            else:
-                system_prompt = f"--- Memory Context ---\n{memory_block}"
+            system_prompt = f"--- Memory Context ---\n{memory_block}"
 
         llm_messages = build_llm_messages(history, system_prompt=system_prompt)
 

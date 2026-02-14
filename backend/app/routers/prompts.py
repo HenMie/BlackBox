@@ -27,6 +27,10 @@ from app.schemas.prompt import (
     TemplateResponse,
     TemplateUpdate,
     TemplateWithBlocksResponse,
+    VariableCatalogResponse,
+    VariableNamespaceResponse,
+    VariableParameterResponse,
+    VariableResponse,
 )
 from app.services.prompt import (
     assemble_prompt,
@@ -37,6 +41,7 @@ from app.services.prompt_defaults import (
     ensure_default_prompt_templates,
     patch_default_template_blocks,
 )
+from app.services.prompt_variables import get_variable_definitions
 
 router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 
@@ -494,3 +499,60 @@ async def render_preview(
         estimated_tokens=est_tokens,
         trimmed=any_trimmed,
     )
+
+
+# ---------------------------------------------------------------------------
+# Variable catalog API
+# ---------------------------------------------------------------------------
+
+# Namespace description i18n keys
+_NS_DESCRIPTION_KEYS: dict[str, str] = {
+    "system": "variables.ns.system",
+    "user": "variables.ns.user",
+    "api": "variables.ns.api",
+    "memory": "variables.ns.memory",
+    "rag": "variables.ns.rag",
+    "chat": "variables.ns.chat",
+}
+
+
+@router.get("/variables", response_model=VariableCatalogResponse)
+async def list_variables(
+    scope: str | None = None,
+    _user: User = Depends(get_current_user),
+):
+    """Return the variable catalog for the frontend variable picker."""
+    definitions = get_variable_definitions(scope)
+
+    # Group by namespace
+    ns_map: dict[str, list[VariableResponse]] = {}
+    for vd in definitions:
+        var_resp = VariableResponse(
+            key=vd.key,
+            full_key=vd.full_key,
+            description_key=vd.description_key,
+            scopes=list(vd.scopes),
+            parameters=[
+                VariableParameterResponse(
+                    name=p.name,
+                    type=p.type,
+                    default=p.default,
+                    description_key=p.description_key,
+                    min_value=p.min_value,
+                    max_value=p.max_value,
+                )
+                for p in vd.parameters
+            ] if vd.parameters else None,
+        )
+        ns_map.setdefault(vd.namespace, []).append(var_resp)
+
+    namespaces = [
+        VariableNamespaceResponse(
+            namespace=ns,
+            description_key=_NS_DESCRIPTION_KEYS.get(ns, f"variables.ns.{ns}"),
+            variables=variables,
+        )
+        for ns, variables in ns_map.items()
+    ]
+
+    return VariableCatalogResponse(namespaces=namespaces)

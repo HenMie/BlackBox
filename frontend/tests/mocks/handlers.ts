@@ -17,6 +17,7 @@ export const mockCharacter = {
   memory_write_enabled: true,
   memory_recall_visible_in_chat: true,
   memory_write_visible_in_chat: true,
+  user_profile_id: null,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
@@ -75,6 +76,20 @@ export const mockMoment = {
   like_count: 3,
   comment_count: 1,
   user_liked: false,
+};
+
+export const mockUserProfile = {
+  id: "00000000-0000-0000-0000-000000000020",
+  user_id: "00000000-0000-0000-0000-000000000001",
+  name: "默认人设",
+  username: "TestUser",
+  avatar_url: null,
+  persona: null,
+  signature: null,
+  birthday: null,
+  is_default: true,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
 };
 
 export const mockMediaAsset = {
@@ -158,6 +173,20 @@ export const handlers = [
 
   // Prompts
   http.get(`${API}/v1/prompts/templates`, () => HttpResponse.json([])),
+  http.get(`${API}/v1/prompts/variables`, () =>
+    HttpResponse.json({
+      namespaces: [
+        {
+          namespace: "system",
+          description_key: "variables.ns.system",
+          variables: [
+            { key: "date", full_key: "system.date", description_key: "variables.system.date", scopes: ["chat", "diary", "moment"], parameters: null },
+            { key: "character_name", full_key: "system.character_name", description_key: "variables.system.characterName", scopes: ["chat", "diary", "moment"], parameters: null },
+          ],
+        },
+      ],
+    })
+  ),
 
   // Diary
   http.get(`${API}/v1/diary`, ({ request }) => {
@@ -194,4 +223,26 @@ export const handlers = [
 
   // Backup
   http.get(`${API}/v1/data/backups`, () => HttpResponse.json({ backups: [] })),
+
+  // User Profiles
+  http.get(`${API}/v1/user-profiles`, () => {
+    return HttpResponse.json([mockUserProfile]);
+  }),
+  http.post(`${API}/v1/user-profiles`, async ({ request }) => {
+    const body = await request.json() as Record<string, unknown>;
+    return HttpResponse.json(
+      { ...mockUserProfile, id: "00000000-0000-0000-0000-000000000021", name: body.name, username: body.username, is_default: false },
+      { status: 201 },
+    );
+  }),
+  http.patch(`${API}/v1/user-profiles/:id`, async ({ request }) => {
+    const body = await request.json() as Record<string, unknown>;
+    return HttpResponse.json({ ...mockUserProfile, ...body });
+  }),
+  http.delete(`${API}/v1/user-profiles/:id`, () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post(`${API}/v1/user-profiles/:id/set-default`, () => {
+    return HttpResponse.json({ ...mockUserProfile, is_default: true });
+  }),
 ];

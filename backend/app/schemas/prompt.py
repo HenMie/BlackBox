@@ -114,3 +114,32 @@ class RenderedBlock(BaseModel):
 
 # Fix forward reference
 TemplateWithBlocksResponse.model_rebuild()
+
+
+# --- Variable Catalog ---
+
+class VariableParameterResponse(BaseModel):
+    name: str
+    type: str
+    default: str
+    description_key: str
+    min_value: int | None = None
+    max_value: int | None = None
+
+
+class VariableResponse(BaseModel):
+    key: str
+    full_key: str
+    description_key: str
+    scopes: list[str]
+    parameters: list[VariableParameterResponse] | None = None
+
+
+class VariableNamespaceResponse(BaseModel):
+    namespace: str
+    description_key: str
+    variables: list[VariableResponse]
+
+
+class VariableCatalogResponse(BaseModel):
+    namespaces: list[VariableNamespaceResponse]

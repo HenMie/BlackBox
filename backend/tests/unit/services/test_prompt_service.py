@@ -8,11 +8,13 @@ import pytest
 from app.services.prompt import (
     resolve_variables,
     extract_variables,
+    extract_variables_with_params,
     estimate_tokens,
     assemble_prompt,
     trim_to_budget,
     RenderedBlock,
     rendered_blocks_to_text,
+    _parse_params,
 )
 
 
@@ -69,6 +71,20 @@ class TestResolveVariables:
         # The regex matches the inner {{system.date}}, so result is "{OK}"
         assert "OK" in result
 
+    def test_parameterized_variable_resolved(self):
+        text = "Memory: {{memory.summary(max_tokens=500)}}"
+        ctx = {"memory": {"summary": "short summary"}}
+        assert resolve_variables(text, ctx) == "Memory: short summary"
+
+    def test_parameterized_variable_unknown_left_asis(self):
+        text = "{{unknown.key(count=5)}}"
+        assert resolve_variables(text, {}) == "{{unknown.key(count=5)}}"
+
+    def test_mixed_plain_and_parameterized(self):
+        text = "{{system.date}} and {{chat.recent_messages(count=10)}}"
+        ctx = {"system": {"date": "2026-02-14"}, "chat": {"recent_messages": "[msgs]"}}
+        assert resolve_variables(text, ctx) == "2026-02-14 and [msgs]"
+
 
 # ---------------------------------------------------------------------------
 # extract_variables
@@ -84,6 +100,56 @@ class TestExtractVariables:
 
     def test_no_variables(self):
         assert extract_variables("plain text") == []
+
+    def test_parameterized_returns_only_ns_key(self):
+        text = "{{chat.recent_messages(count=10)}}"
+        pairs = extract_variables(text)
+        assert pairs == [("chat", "recent_messages")]
+
+
+class TestExtractVariablesWithParams:
+    def test_plain_variable(self):
+        text = "{{system.date}}"
+        result = extract_variables_with_params(text)
+        assert result == [("system", "date", {})]
+
+    def test_parameterized_variable(self):
+        text = "{{memory.summary(max_tokens=500)}}"
+        result = extract_variables_with_params(text)
+        assert result == [("memory", "summary", {"max_tokens": "500"})]
+
+    def test_multiple_params(self):
+        text = "{{chat.recent_messages(count=10, format=short)}}"
+        result = extract_variables_with_params(text)
+        assert len(result) == 1
+        ns, key, params = result[0]
+        assert ns == "chat"
+        assert key == "recent_messages"
+        assert params == {"count": "10", "format": "short"}
+
+    def test_mixed(self):
+        text = "{{system.date}} and {{chat.recent_messages(count=5)}}"
+        result = extract_variables_with_params(text)
+        assert len(result) == 2
+        assert result[0] == ("system", "date", {})
+        assert result[1] == ("chat", "recent_messages", {"count": "5"})
+
+
+class TestParseParams:
+    def test_none(self):
+        assert _parse_params(None) == {}
+
+    def test_empty(self):
+        assert _parse_params("") == {}
+
+    def test_single_param(self):
+        assert _parse_params("count=10") == {"count": "10"}
+
+    def test_multiple_params(self):
+        assert _parse_params("count=10,format=short") == {"count": "10", "format": "short"}
+
+    def test_whitespace_tolerance(self):
+        assert _parse_params(" count = 10 , format = short ") == {"count": "10", "format": "short"}
 
 
 # ---------------------------------------------------------------------------

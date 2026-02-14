@@ -440,3 +440,86 @@ async def test_duplicate_default_template_succeeds(client, mock_db):
     assert data["name"] == "默认对话模板 (副本)"
     assert data["is_default"] is False
     assert len(data["blocks"]) == 1
+
+
+# ---------------------------------------------------------------------------
+# Variable catalog API
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_list_variables_no_scope(client):
+    """GET /api/v1/prompts/variables returns full catalog."""
+    resp = await client.get("/api/v1/prompts/variables")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "namespaces" in data
+    assert len(data["namespaces"]) > 0
+
+    # Check namespace structure
+    ns = data["namespaces"][0]
+    assert "namespace" in ns
+    assert "description_key" in ns
+    assert "variables" in ns
+    assert len(ns["variables"]) > 0
+
+    # Check variable structure
+    v = ns["variables"][0]
+    assert "key" in v
+    assert "full_key" in v
+    assert "description_key" in v
+    assert "scopes" in v
+
+
+@pytest.mark.asyncio
+async def test_list_variables_with_scope(client):
+    """GET /api/v1/prompts/variables?scope=chat filters by scope."""
+    resp = await client.get("/api/v1/prompts/variables?scope=chat")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "namespaces" in data
+
+    # All returned variables should include "chat" in scopes
+    for ns in data["namespaces"]:
+        for v in ns["variables"]:
+            assert "chat" in v["scopes"], f"{v['full_key']} missing chat scope"
+
+
+@pytest.mark.asyncio
+async def test_list_variables_with_scope_diary(client):
+    """GET /api/v1/prompts/variables?scope=diary excludes chat-only vars."""
+    resp = await client.get("/api/v1/prompts/variables?scope=diary")
+
+    assert resp.status_code == 200
+    data = resp.json()
+
+    all_keys = {v["full_key"] for ns in data["namespaces"] for v in ns["variables"]}
+    # api.model and api.provider are chat-only
+    assert "api.model" not in all_keys
+    assert "api.provider" not in all_keys
+
+
+@pytest.mark.asyncio
+async def test_list_variables_parameterized(client):
+    """Variables with parameters include parameter metadata."""
+    resp = await client.get("/api/v1/prompts/variables?scope=chat")
+
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Find memory.summary which has parameters
+    memory_summary = None
+    for ns in data["namespaces"]:
+        for v in ns["variables"]:
+            if v["full_key"] == "memory.summary":
+                memory_summary = v
+                break
+
+    assert memory_summary is not None
+    assert memory_summary["parameters"] is not None
+    assert len(memory_summary["parameters"]) == 1
+    p = memory_summary["parameters"][0]
+    assert p["name"] == "max_tokens"
+    assert p["type"] == "int"
+    assert p["default"] == "2000"

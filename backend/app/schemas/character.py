@@ -18,6 +18,7 @@ class CharacterCreate(BaseModel):
     chat_scheme_id: uuid.UUID | None = None
     diary_scheme_id: uuid.UUID | None = None
     moment_scheme_id: uuid.UUID | None = None
+    user_profile_id: uuid.UUID | None = None
     diary_enabled: bool = True
     moment_enabled: bool = True
 
@@ -32,6 +33,7 @@ class CharacterUpdate(BaseModel):
     chat_scheme_id: uuid.UUID | None = None
     diary_scheme_id: uuid.UUID | None = None
     moment_scheme_id: uuid.UUID | None = None
+    user_profile_id: uuid.UUID | None = None
     diary_enabled: bool | None = None
     moment_enabled: bool | None = None
 
@@ -53,5 +55,6 @@ class CharacterResponse(TimestampedResponse):
     chat_scheme_id: uuid.UUID | None
     diary_scheme_id: uuid.UUID | None
     moment_scheme_id: uuid.UUID | None
+    user_profile_id: uuid.UUID | None
     diary_enabled: bool
     moment_enabled: bool

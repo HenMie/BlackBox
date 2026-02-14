@@ -18,14 +18,28 @@ from app.models.prompt_scheme import PromptScheme
 # ---------------------------------------------------------------------------
 
 # Supported namespaces: system, api, memory, rag, chat, user, custom
-_VAR_PATTERN = re.compile(r"\{\{(\w+)\.(\w+)\}\}")
+_VAR_PATTERN = re.compile(r"\{\{(\w+)\.(\w+)(?:\(([^)]*)\))?\}\}")
+
+
+def _parse_params(params_str: str | None) -> dict[str, str]:
+    """Parse 'key=value,key2=value2' into a dict."""
+    if not params_str:
+        return {}
+    result: dict[str, str] = {}
+    for pair in params_str.split(","):
+        pair = pair.strip()
+        if "=" in pair:
+            k, v = pair.split("=", 1)
+            result[k.strip()] = v.strip()
+    return result
 
 
 def resolve_variables(text: str, context: dict[str, dict[str, str]]) -> str:
-    """Replace {{namespace.key}} placeholders with values from context.
+    """Replace {{namespace.key}} or {{namespace.key(params)}} placeholders with values from context.
 
     Context structure: {"system": {"date": "2025-01-01"}, "user": {"name": "Alice"}, ...}
-    Unknown variables are left as-is.
+    Parameters in the placeholder are ignored during resolution (they are used
+    upstream when building the context). Unknown variables are left as-is.
     """
 
     def _replace(match: re.Match) -> str:
@@ -41,7 +55,19 @@ def resolve_variables(text: str, context: dict[str, dict[str, str]]) -> str:
 
 def extract_variables(text: str) -> list[tuple[str, str]]:
     """Return all (namespace, key) pairs found in text."""
-    return _VAR_PATTERN.findall(text)
+    return [(m.group(1), m.group(2)) for m in _VAR_PATTERN.finditer(text)]
+
+
+def extract_variables_with_params(text: str) -> list[tuple[str, str, dict[str, str]]]:
+    """Return all (namespace, key, params) tuples found in text.
+
+    Params are parsed from the optional ``(k=v,k2=v2)`` suffix.
+    """
+    results: list[tuple[str, str, dict[str, str]]] = []
+    for m in _VAR_PATTERN.finditer(text):
+        params = _parse_params(m.group(3))
+        results.append((m.group(1), m.group(2), params))
+    return results
 
 
 # ---------------------------------------------------------------------------

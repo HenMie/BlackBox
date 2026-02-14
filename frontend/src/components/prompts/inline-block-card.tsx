@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import { type PromptBlock } from "@/hooks/use-prompts";
 import { HighlightTextarea } from "./highlight-textarea";
-import { VariableInjector } from "./variable-injector";
+import { VariablePicker } from "./variable-picker";
 
 type SaveStatus = "idle" | "saving" | "saved" | "error";
 
@@ -44,6 +44,7 @@ interface InlineBlockCardProps {
   block: PromptBlock;
   expanded: boolean;
   readOnly?: boolean;
+  scope?: string;
   onToggleExpand: () => void;
   onUpdate: (id: string, data: Partial<PromptBlock>) => void;
   onDelete: (id: string) => void;
@@ -54,6 +55,7 @@ function InlineBlockCard({
   block,
   expanded,
   readOnly,
+  scope,
   onToggleExpand,
   onUpdate,
   onDelete,
@@ -205,7 +207,8 @@ function InlineBlockCard({
               <div className="flex items-center justify-between">
                 <Label className="text-xs">{t("fields.content")}</Label>
                 {!readOnly && (
-                  <VariableInjector
+                  <VariablePicker
+                    scope={scope ?? "chat"}
                     onInsert={(variable) => {
                       onUpdate(block.id, {
                         content: block.content + `{{${variable}}}`,
