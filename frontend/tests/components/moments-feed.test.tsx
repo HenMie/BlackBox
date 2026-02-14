@@ -115,6 +115,6 @@ describe("MomentsFeed", () => {
 
     render(<MomentsFeed />);
 
-    expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    expect(screen.getByText("loadFailed")).toBeInTheDocument();
   });
 });

@@ -79,7 +79,7 @@ const mockConversations: Conversation[] = [
 
 const mockSelectConversation = vi.fn();
 const mockCreateConversation = vi.fn();
-const mockLoadConversations = vi.fn();
+const mockLoadConversations = vi.fn().mockResolvedValue(undefined);
 
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>

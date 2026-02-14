@@ -41,14 +41,14 @@ describe("DiaryCalendar", () => {
   it("highlights dates with diary entries", () => {
     render(<DiaryCalendar {...defaultProps} />);
 
-    // Day 5 should have the diary dot indicator (bg-primary/10 class since it has a diary entry)
-    const day5Button = screen.getByRole("button", { name: "5" });
+    // Day buttons now use aria-label={dateStr} (full date string)
+    const day5Button = screen.getByRole("button", { name: "2026-02-05" });
     expect(day5Button).toBeInTheDocument();
     // The button for a date with an entry should have special styling
     expect(day5Button.className).toContain("bg-primary");
 
     // Day 15 should not have diary styling
-    const day15Button = screen.getByRole("button", { name: "15" });
+    const day15Button = screen.getByRole("button", { name: "2026-02-15" });
     expect(day15Button).toBeInTheDocument();
     expect(day15Button.className).not.toContain("bg-primary/10");
   });
@@ -58,7 +58,7 @@ describe("DiaryCalendar", () => {
     const onSelectDate = vi.fn();
     render(<DiaryCalendar {...defaultProps} onSelectDate={onSelectDate} />);
 
-    const day10Button = screen.getByRole("button", { name: "10" });
+    const day10Button = screen.getByRole("button", { name: "2026-02-10" });
     await user.click(day10Button);
 
     expect(onSelectDate).toHaveBeenCalledWith("2026-02-10");
@@ -66,13 +66,14 @@ describe("DiaryCalendar", () => {
 });
 
 describe("DiaryEntryView", () => {
-  it("shows loading spinner when loading", () => {
+  it("shows loading skeleton when loading", () => {
     render(
       <DiaryEntryView entry={null} loading={true} selectedDate="2026-02-10" />,
     );
 
-    // tc("loading") => "loading"
-    expect(screen.getByText("loading")).toBeInTheDocument();
+    // Loading state renders Skeleton placeholders instead of text
+    const skeletons = document.querySelectorAll("[data-slot='skeleton']");
+    expect(skeletons.length).toBeGreaterThanOrEqual(1);
   });
 
   it("shows entry content when loaded", () => {

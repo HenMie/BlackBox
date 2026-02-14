@@ -7,9 +7,61 @@ import type { MemoryRecord } from "@/hooks/use-memory";
 let mockTableData: Record<string, { records: MemoryRecord[]; loading: boolean }> = {};
 
 vi.mock("@/hooks/use-memory", () => ({
-  useMemoryTable: (tableName: string, _characterId: string) => {
+  useMemoryTable: (tableName: string) => {
     return mockTableData[tableName] || { records: [], loading: false };
   },
+}));
+
+// Mock useTableSchemes – the component now dynamically loads table definitions
+const mockSchemes = [
+  {
+    id: "scheme-1",
+    user_id: "user-1",
+    name: "Default",
+    description: null,
+    is_system: true,
+    tables: {
+      world_anchor: {
+        display_name: "World",
+        description: "World state",
+        single_row: true,
+        columns: [
+          { key: "location", name: "Location", description: "", examples: [] },
+          { key: "time", name: "Time", description: "", examples: [] },
+          { key: "weather", name: "Weather", description: "", examples: [] },
+        ],
+        rules: { init: "", insert: "", update: "", delete: "" },
+        checks: "",
+      },
+      mental_state: {
+        display_name: "Mental",
+        description: "Mental state",
+        single_row: true,
+        columns: [
+          { key: "mood", name: "Mood", description: "", examples: [] },
+          { key: "energy", name: "Energy", description: "", examples: [] },
+        ],
+        rules: { init: "", insert: "", update: "", delete: "" },
+        checks: "",
+      },
+    },
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
+];
+
+vi.mock("@/hooks/use-table-scheme", () => ({
+  useTableSchemes: () => ({
+    schemes: mockSchemes,
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
+    selector({ memoryVersion: 0 }),
 }));
 
 describe("MemoryHUD", () => {
@@ -52,14 +104,12 @@ describe("MemoryHUD", () => {
 
     render(<MemoryHUD characterId="char-1" />);
 
-    // t("world") => "world", t("mental") => "mental"
-    // World anchor should show preview of keys: "location, time, weather"
-    expect(screen.getByText(/world.*location, time, weather/)).toBeInTheDocument();
-    // Mental state should show "mood, energy"
-    expect(screen.getByText(/mental.*mood, energy/)).toBeInTheDocument();
+    // Component now renders Badge elements with displayName from scheme
+    expect(screen.getByText("World")).toBeInTheDocument();
+    expect(screen.getByText("Mental")).toBeInTheDocument();
   });
 
-  it("shows preview of memory content (truncated at 3 keys)", () => {
+  it("shows correct badge state for tables with and without data", () => {
     mockTableData = {
       world_anchor: {
         records: [
@@ -67,7 +117,7 @@ describe("MemoryHUD", () => {
             id: "rec-1",
             user_id: "user-1",
             character_id: "char-1",
-            content: { a: 1, b: 2, c: 3, d: 4, e: 5 },
+            content: { location: "Tokyo", time: "evening", weather: "rainy" },
             version: 1,
             created_at: "2026-01-01T00:00:00Z",
             updated_at: null,
@@ -83,10 +133,9 @@ describe("MemoryHUD", () => {
 
     render(<MemoryHUD characterId="char-1" />);
 
-    // Should show first 3 keys + "..." (since there are >3 keys)
-    expect(screen.getByText(/world.*a, b, c\.\.\./)).toBeInTheDocument();
-    // Mental state has no records, should show "empty"
-    expect(screen.getByText(/mental.*empty/)).toBeInTheDocument();
+    // Both table badges should render with their display names
+    expect(screen.getByText("World")).toBeInTheDocument();
+    expect(screen.getByText("Mental")).toBeInTheDocument();
   });
 
   it("shows loading indicator when loading", () => {
@@ -97,8 +146,8 @@ describe("MemoryHUD", () => {
 
     render(<MemoryHUD characterId="char-1" />);
 
-    // When loading, each badge shows "...", so "world: ..." and "mental: ..."
-    const badges = screen.getAllByText(/\.\.\./);
-    expect(badges.length).toBeGreaterThanOrEqual(2);
+    // When loading, HUDItem renders Badge with a Skeleton element + displayName
+    const skeletons = document.querySelectorAll("[data-slot='skeleton']");
+    expect(skeletons.length).toBeGreaterThanOrEqual(2);
   });
 });

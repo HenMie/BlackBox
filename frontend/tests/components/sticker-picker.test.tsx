@@ -17,6 +17,13 @@ vi.mock("@/hooks/use-stickers", () => ({
     searching: false,
     search: vi.fn(),
   }),
+  useStickerPackDetail: () => ({
+    pack: null,
+    loading: false,
+    refresh: vi.fn(),
+    addSticker: vi.fn(),
+    removeSticker: vi.fn(),
+  }),
 }));
 
 vi.mock("@/hooks/use-media", () => ({
@@ -26,6 +33,11 @@ vi.mock("@/hooks/use-media", () => ({
 // Mock the dynamic import of api used inside StickerPicker's useEffect
 vi.mock("@/lib/api", () => ({
   api: vi.fn().mockResolvedValue({ stickers: [] }),
+}));
+
+// Mock AddStickerDialog from sticker-grid (complex component with own dependencies)
+vi.mock("@/components/sticker-grid", () => ({
+  AddStickerDialog: () => null,
 }));
 
 describe("StickerPicker", () => {
