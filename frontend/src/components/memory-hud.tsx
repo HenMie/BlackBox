@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMemoryTable, type MemoryTableKey } from "@/hooks/use-memory";
+import { useChatStore } from "@/stores/chat-store";
 
 interface MemoryHUDProps {
   characterId: string | null;
@@ -35,7 +36,8 @@ function HUDItem({
   labelKey: "world" | "mental";
   characterId: string;
 }) {
-  const { records, loading } = useMemoryTable(tableName, characterId);
+  const memoryVersion = useChatStore((s) => s.memoryVersion);
+  const { records, loading } = useMemoryTable(tableName, characterId, memoryVersion);
   const t = useTranslations("memory");
   const label = t(labelKey);
 

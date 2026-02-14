@@ -435,6 +435,7 @@
     "vectorHits": "向量命中",
     "memoryWriteStatus": "写入",
     "writeEnqueued": "已入队",
+    "writeAutoFilled": "已自动填表",
     "weekdays": [
       "日",
       "一",

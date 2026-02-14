@@ -35,9 +35,11 @@ export function MemoryStatusStrip({
     const status =
       rawStatus === "enqueued"
         ? t("writeEnqueued")
-        : rawStatus === "unknown"
-          ? t("writeUnknown")
-          : rawStatus;
+        : rawStatus === "auto_filled"
+          ? t("writeAutoFilled")
+          : rawStatus === "unknown"
+            ? t("writeUnknown")
+            : rawStatus;
 
     return `${t("memoryWriteStatus")}: ${status}`;
   }, [memoryStatus.write, t]);

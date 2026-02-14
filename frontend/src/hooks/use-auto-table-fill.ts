@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback } from "react";
 import { useChatStore } from "@/stores/chat-store";
+import { incrementMemoryVersion } from "@/stores/chat-store";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { api } from "@/lib/api";
 
@@ -85,6 +86,9 @@ export function useAutoTableFill(characterId: string | null) {
             instructions: response.instructions,
           }),
         });
+
+        // Notify memory-displaying components (e.g. MemoryHUD) to refresh
+        incrementMemoryVersion("auto_filled");
       }
 
       // Only update counters if still on the same character

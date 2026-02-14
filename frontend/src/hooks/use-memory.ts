@@ -43,7 +43,7 @@ export interface VisibilityConfig {
 
 export type MemoryTableKey = string;
 
-export function useMemoryTable(tableName: string, characterId: string | null) {
+export function useMemoryTable(tableName: string, characterId: string | null, refreshKey?: number) {
   const [records, setRecords] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -62,7 +62,7 @@ export function useMemoryTable(tableName: string, characterId: string | null) {
 
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, refreshKey]);
 
   const create = useCallback(async (data: Record<string, unknown>) => {
     if (!characterId) return;

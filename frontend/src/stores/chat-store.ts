@@ -81,6 +81,10 @@ export interface MemoryStatus {
   updatedAt: string | null;
 }
 
+// Monotonic counter incremented after auto-fill writes.
+// Components that display memory data can use this as a refresh trigger.
+let _memoryVersion = 0;
+
 interface ChatState {
   // 会话列表
   conversations: Conversation[];
@@ -102,6 +106,7 @@ interface ChatState {
 
   // Memory recall/write status
   memoryStatus: MemoryStatus;
+  memoryVersion: number;
 
   // UI 状态
   loading: boolean;
@@ -143,6 +148,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   pendingTableEdits: {},
   lastTokenUsage: null,
   memoryStatus: { updatedAt: null },
+  memoryVersion: 0,
   loading: false,
   sending: false,
   error: null,
@@ -255,6 +261,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage: async (payload) => {
+    if (get().sending) return;
     const convId = get().currentConversationId;
     if (!convId) return;
 
@@ -559,4 +566,22 @@ function handleSSEEvent(
 function toStringArray(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((item): item is string => typeof item === "string");
+}
+
+/**
+ * Increment the memory version counter so components displaying memory data
+ * (e.g. MemoryHUD) know to re-fetch.  Can also update the write status.
+ */
+export function incrementMemoryVersion(writeStatus?: string) {
+  _memoryVersion += 1;
+  useChatStore.setState((s) => ({
+    memoryVersion: _memoryVersion,
+    memoryStatus: writeStatus
+      ? {
+          ...s.memoryStatus,
+          write: { status: writeStatus },
+          updatedAt: new Date().toISOString(),
+        }
+      : s.memoryStatus,
+  }));
 }

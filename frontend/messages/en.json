@@ -435,6 +435,7 @@
     "vectorHits": "Vector hits",
     "memoryWriteStatus": "Write",
     "writeEnqueued": "enqueued",
+    "writeAutoFilled": "auto-filled",
     "writeUnknown": "unknown",
     "weekdays": [
       "Sun",
