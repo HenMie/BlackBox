@@ -1,0 +1,61 @@
+# ───── Stage 1: Frontend dependencies ─────
+FROM node:20-alpine AS frontend-deps
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci
+
+# ───── Stage 2: Frontend build ─────
+FROM node:20-alpine AS frontend-builder
+WORKDIR /app
+COPY --from=frontend-deps /app/node_modules ./node_modules
+COPY frontend/ .
+ENV NEXT_PUBLIC_API_URL=
+RUN npm run build
+
+# ───── Stage 3: Backend dependencies ─────
+FROM python:3.12-slim AS backend-builder
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential libpq-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY backend/requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
+
+# ───── Stage 4: Runtime ─────
+FROM python:3.12-slim
+
+ARG NODE_MAJOR=20
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libpq5 ca-certificates curl gnupg \
+    && mkdir -p /etc/apt/keyrings \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
+       | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
+       > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends nodejs \
+    && apt-get purge -y curl gnupg \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
+# Backend
+COPY --from=backend-builder /install /usr/local
+WORKDIR /app/backend
+COPY backend/ .
+
+# Frontend (Next.js standalone output)
+WORKDIR /app/frontend
+COPY --from=frontend-builder /app/public ./public
+COPY --from=frontend-builder /app/.next/standalone ./
+COPY --from=frontend-builder /app/.next/static ./.next/static
+
+# Entrypoint
+WORKDIR /app
+COPY docker-entrypoint.sh .
+RUN chmod +x docker-entrypoint.sh
+
+# Only expose the frontend port; backend is internal
+EXPOSE 3000
+
+CMD ["./docker-entrypoint.sh"]

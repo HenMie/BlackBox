@@ -1,0 +1,45 @@
+# Version control
+.git
+.gitignore
+
+# IDE & editor
+.vscode
+.idea
+*.swp
+*.swo
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Documentation & specs
+openspec/
+*.md
+LICENSE
+
+# CI & scripts
+.github/
+scripts/
+Makefile
+e2e/
+
+# Development
+.omc/
+.claude/
+
+# Backend dev artifacts
+backend/.venv
+backend/__pycache__
+backend/.pytest_cache
+backend/.coverage
+backend/tests/
+backend/.env
+
+# Frontend dev artifacts
+frontend/node_modules
+frontend/.next
+frontend/tests/
+frontend/.env.local
+frontend/vitest.config.ts
+frontend/eslint.config.mjs
