@@ -586,7 +586,8 @@
       "embedding": "Embedding",
       "memory_analysis": "Memory Analysis",
       "image_generation": "Image Generation",
-      "vision": "Vision"
+      "vision": "Vision",
+      "table_fill": "AI Table Fill"
     },
     "baseUrl": "Base URL",
     "baseUrlPlaceholder": "Leave empty for default",

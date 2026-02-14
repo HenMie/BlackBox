@@ -586,7 +586,8 @@
       "embedding": "嵌入",
       "memory_analysis": "记忆分析",
       "image_generation": "图像生成",
-      "vision": "视觉"
+      "vision": "视觉",
+      "table_fill": "AI 填表"
     },
     "baseUrl": "Base URL",
     "baseUrlPlaceholder": "留空使用默认地址",

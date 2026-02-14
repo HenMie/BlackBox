@@ -30,6 +30,7 @@ from app.services.memory import (
     create_record,
     delete_record,
     get_model_class,
+    get_record,
     get_valid_table_names,
     is_builtin_table,
     list_records,
@@ -1298,6 +1299,70 @@ async def generate_fill_instructions(
 # Apply fill instructions
 # ---------------------------------------------------------------------------
 
+# Mapping from table-scheme column keys to DB typed field names.
+# When the LLM outputs data inside ``content`` using scheme column keys,
+# this mapping lets us extract the correct typed field values.
+_CONTENT_KEY_TO_TYPED_FIELD: dict[str, dict[str, str]] = {
+    "tasks": {
+        "task_code": "title",
+        "title": "title",
+        "status": "status",
+    },
+    "events": {
+        "event_name": "title",
+        "title": "title",
+        "event_time": "event_date",
+        "event_date": "event_date",
+        "event_details": "description",
+        "description": "description",
+    },
+    "characters": {
+        "name": "name",
+        "relationship": "relationship",
+        "user_relationship": "relationship",
+        "character_relationship": "relationship",
+        "description": "description",
+        "recent_dynamics": "recent_dynamics",
+    },
+    "chat_summaries": {
+        "summary": "summary",
+        "deep_record": "summary",
+        "source_date": "source_date",
+    },
+    "world_anchor": {
+        "recent_life_track": "recent_life_track",
+    },
+}
+
+
+def _extract_typed_fields(table_name: str, data: dict) -> dict:
+    """Extract typed fields from instruction data.
+
+    Checks the top level of *data* first (original behaviour), then falls
+    back to *data["content"]* using the alias mapping above.
+    """
+    allowed = set(TABLE_TYPED_FIELDS.get(table_name, []))
+    if not allowed:
+        return {}
+
+    typed: dict = {}
+
+    # 1) Top-level keys (original path — when LLM follows legacy format)
+    for k, v in data.items():
+        if k != "content" and k in allowed:
+            typed[k] = v
+
+    # 2) Fall back to content using alias mapping
+    content = data.get("content")
+    if isinstance(content, dict):
+        mapping = _CONTENT_KEY_TO_TYPED_FIELD.get(table_name, {})
+        for content_key, content_val in content.items():
+            db_field = mapping.get(content_key)
+            if db_field and db_field in allowed and db_field not in typed:
+                typed[db_field] = content_val
+
+    return typed
+
 
 async def apply_fill_instructions(
     db: AsyncSession,
@@ -1305,7 +1370,12 @@ async def apply_fill_instructions(
     character_id: uuid.UUID,
     instructions: list[TableFillInstruction],
 ) -> TableFillApplyResult:
-    """Execute fill instructions one by one, collecting results."""
+    """Execute fill instructions one by one, collecting results.
+
+    Each instruction commits independently via ``create_record`` /
+    ``user_update_record``.  If one fails the session is rolled back so
+    subsequent instructions can still proceed.
+    """
     results: list[InstructionResult] = []
 
     for i, inst in enumerate(instructions):
@@ -1316,12 +1386,8 @@ async def apply_fill_instructions(
             if inst.op == "insert":
                 data = inst.data or {}
                 content = data.get("content", {})
-                # For builtin tables, use TABLE_TYPED_FIELDS; for custom, no typed fields
                 if is_builtin_table(table_name):
-                    typed_fields = {
-                        k: v for k, v in data.items()
-                        if k != "content" and k in TABLE_TYPED_FIELDS.get(table_name, [])
-                    }
+                    typed_fields = _extract_typed_fields(table_name, data)
                 else:
                     typed_fields = {}
                 record = await create_record(
@@ -1346,12 +1412,13 @@ async def apply_fill_instructions(
                 data = inst.data or {}
                 content = data.get("content", {})
                 if is_builtin_table(table_name):
-                    typed_fields = {
-                        k: v for k, v in data.items()
-                        if k != "content" and k in TABLE_TYPED_FIELDS.get(table_name, [])
-                    }
+                    typed_fields = _extract_typed_fields(table_name, data)
                 else:
                     typed_fields = {}
+                # Merge new content into existing to preserve unchanged fields
+                existing = await get_record(db, model_cls, inst.record_id, user_id)
+                if existing and existing.content:
+                    content = {**existing.content, **content}
                 record = await user_update_record(
                     db, model_cls, inst.record_id, user_id,
                     content, table_name, typed_fields=typed_fields,
@@ -1393,6 +1460,9 @@ async def apply_fill_instructions(
 
         except Exception as e:
             logger.exception("Failed to apply instruction %d: %s", i, e)
+            # Rollback the session so subsequent instructions are not blocked
+            # by a previous flush/commit failure.
+            await db.rollback()
             results.append(InstructionResult(
                 index=i, success=False, error=str(e),
             ))

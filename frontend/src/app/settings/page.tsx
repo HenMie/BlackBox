@@ -287,6 +287,7 @@ function EmbeddingImageConfigSection({ presetsVersion }: { presetsVersion: numbe
   const taskTypes = [
     { key: "embedding", label: t("taskTypes.embedding"), presetType: "embedding" },
     { key: "image_generation", label: t("taskTypes.image_generation"), presetType: "image_generation" },
+    { key: "table_fill", label: t("taskTypes.table_fill"), presetType: "text" },
   ];
 
   return (
@@ -313,7 +314,7 @@ function EmbeddingImageConfigSection({ presetsVersion }: { presetsVersion: numbe
             taskType={tt.key}
             label={tt.label}
             current={profileMap.get(tt.key) ?? null}
-            presets={filterPresetsByType(presets, tt.presetType as "embedding" | "image_generation")}
+            presets={filterPresetsByType(presets, tt.presetType as "text" | "embedding" | "image_generation")}
             onSaved={refresh}
           />
         ))}

@@ -310,6 +310,22 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
 
 // ── Generic Form (for tables without a dedicated form) ───
 
+// Typed DB column names matching MemoryRecordUpdate schema
+const TYPED_FIELD_KEYS = new Set([
+  "name", "relationship", "description", "recent_dynamics",
+  "title", "status", "summary", "source_date", "event_date", "recent_life_track",
+]);
+
+function getRecordValue(record: MemoryFormProps["record"], key: string): string {
+  // 1) Check top-level typed field
+  const topLevel = record?.[key as keyof NonNullable<typeof record>];
+  if (typeof topLevel === "string" && topLevel) return topLevel;
+  // 2) Fall back to record.content
+  const contentVal = (record?.content as Record<string, unknown> | null | undefined)?.[key];
+  if (typeof contentVal === "string") return contentVal;
+  return "";
+}
+
 function GenericForm({
   columns,
   record,
@@ -325,12 +341,11 @@ function GenericForm({
 }) {
   const tc = useTranslations("common");
 
-  // Build initial values from record or empty
+  // Build initial values from record (top-level typed fields + content)
   const [values, setValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const col of columns) {
-      const val = record?.[col.key as keyof NonNullable<typeof record>];
-      init[col.key] = typeof val === "string" ? val : "";
+      init[col.key] = getRecordValue(record, col.key);
     }
     return init;
   });
@@ -339,15 +354,21 @@ function GenericForm({
   useEffect(() => {
     const init: Record<string, string> = {};
     for (const col of columns) {
-      const val = record?.[col.key as keyof NonNullable<typeof record>];
-      init[col.key] = typeof val === "string" ? val : "";
+      init[col.key] = getRecordValue(record, col.key);
     }
     setValues(init);
   }, [record, columns]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    onSave(values);
+    // Wrap all values in content; also promote known typed fields to top-level
+    const data: Record<string, unknown> = { content: { ...values } };
+    for (const key of Object.keys(values)) {
+      if (TYPED_FIELD_KEYS.has(key) && values[key]) {
+        data[key] = values[key];
+      }
+    }
+    onSave(data);
   }
 
   return (

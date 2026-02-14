@@ -19,11 +19,18 @@ export function useAutoTableFill(characterId: string | null) {
 
   const messageCountRef = useRef(0);
   const runningRef = useRef(false);
+  const pendingRef = useRef(false);
   const prevSendingRef = useRef(false);
   const abortedCharRef = useRef<string | null>(null);
 
   const triggerAutoFill = useCallback(async () => {
-    if (!characterId || !config?.enabled || runningRef.current) return;
+    if (!characterId || !config?.enabled) return;
+
+    // If already running, mark as pending so we retry after the current run
+    if (runningRef.current) {
+      pendingRef.current = true;
+      return;
+    }
 
     // Check frequency threshold (use minimum across global and per-table overrides)
     const enabledTables = Object.entries(config.table_configs ?? {})
@@ -41,6 +48,7 @@ export function useAutoTableFill(characterId: string | null) {
 
     const currentChar = characterId;
     runningRef.current = true;
+    pendingRef.current = false;
     try {
       const payload: Record<string, unknown> = {
         character_id: characterId,
@@ -89,6 +97,11 @@ export function useAutoTableFill(characterId: string | null) {
       }
     } finally {
       runningRef.current = false;
+      // If a trigger was queued while we were running, retry now
+      if (pendingRef.current) {
+        pendingRef.current = false;
+        triggerAutoFill();
+      }
     }
   }, [characterId, conversationId, config]);
 
@@ -108,6 +121,7 @@ export function useAutoTableFill(characterId: string | null) {
     abortedCharRef.current = characterId;
     messageCountRef.current = 0;
     runningRef.current = false;
+    pendingRef.current = false;
     // Clear abort marker after a tick so new requests for this character proceed
     const id = setTimeout(() => {
       abortedCharRef.current = null;

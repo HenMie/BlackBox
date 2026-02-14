@@ -1,5 +1,6 @@
 import logging
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +43,28 @@ TABLE_TYPED_FIELDS = {
     "chat_summaries": ["summary", "source_date"],
     "events": ["title", "event_date", "description"],
 }
+
+# Typed fields that require datetime coercion from strings
+_DATETIME_TYPED_FIELDS: set[tuple[str, str]] = {
+    ("events", "event_date"),
+    ("chat_summaries", "source_date"),
+}
+
+
+def _coerce_typed_value(key: str, value, table_name: str):
+    """Coerce string values to proper Python types for typed DB columns."""
+    if value is None:
+        return value
+    if (table_name, key) in _DATETIME_TYPED_FIELDS and isinstance(value, str):
+        try:
+            dt = datetime.fromisoformat(value)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt
+        except (ValueError, TypeError):
+            return None
+    return value
+
 
 SEARCH_FIELDS = {
     "characters": ["name", "description"],
@@ -128,7 +151,7 @@ async def create_record(
                 allowed = TABLE_TYPED_FIELDS.get(table_name, [])
                 for key, value in typed_fields.items():
                     if key in allowed:
-                        setattr(existing, key, value)
+                        setattr(existing, key, _coerce_typed_value(key, value, table_name))
             existing.version += 1
             await db.commit()
             await db.refresh(existing)
@@ -151,7 +174,7 @@ async def create_record(
             allowed = TABLE_TYPED_FIELDS.get(table_name, [])
             for key, value in typed_fields.items():
                 if key in allowed:
-                    setattr(record, key, value)
+                    setattr(record, key, _coerce_typed_value(key, value, table_name))
 
     db.add(record)
     await db.commit()
@@ -179,7 +202,7 @@ async def user_update_record(
         allowed = TABLE_TYPED_FIELDS.get(table_name, [])
         for key, value in typed_fields.items():
             if key in allowed:
-                setattr(record, key, value)
+                setattr(record, key, _coerce_typed_value(key, value, table_name))
     record.version += 1
     await db.commit()
     await db.refresh(record)
