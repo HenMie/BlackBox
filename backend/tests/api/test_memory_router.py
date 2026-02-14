@@ -21,12 +21,15 @@ async def test_list_memory_records(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_list_memory_records_invalid_table(client, mock_db):
-    """GET /api/v1/memory/{invalid_table}/{character_id} returns 400."""
-    resp = await client.get(f"/api/v1/memory/nonexistent_table/{CHAR_ID}")
+async def test_list_memory_records_custom_table(client, mock_db):
+    """GET /api/v1/memory/{custom_table}/{character_id} returns 200 (uses MemoryGeneric)."""
+    with patch("app.routers.memory.list_records", new_callable=AsyncMock) as mock_list:
+        mock_list.return_value = []
 
-    assert resp.status_code == 400
-    assert "Invalid table" in resp.json()["detail"]
+        resp = await client.get(f"/api/v1/memory/custom_table/{CHAR_ID}")
+
+        assert resp.status_code == 200
+        assert resp.json() == []
 
 
 @pytest.mark.asyncio
@@ -173,7 +176,7 @@ async def test_list_table_fill_schemes_with_blocks(client, mock_db):
         item = MagicMock()
         item.id = scheme_id
         item.user_id = USER_ID
-        item.name = "默认方案"
+        item.name = "默认填表方案"
         item.prompt_text = ""
         item.is_default = True
         item.temperature = 0.3

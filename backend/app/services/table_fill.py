@@ -23,12 +23,15 @@ from app.schemas.table_fill import (
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.memory import (
+    BUILTIN_TABLE_NAMES,
     VALID_TABLE_NAMES,
     TABLE_TYPED_FIELDS,
     _write_audit_log,
     create_record,
     delete_record,
     get_model_class,
+    get_valid_table_names,
+    is_builtin_table,
     list_records,
     user_update_record,
 )
@@ -37,10 +40,10 @@ from app.constants import DEFAULT_SCHEME_TEMPERATURE
 from app.services.table_scheme import get_table_scheme as get_table_scheme_record
 
 logger = logging.getLogger(__name__)
-DEFAULT_TABLE_FILL_SCHEME_NAME = "默认方案"
+DEFAULT_TABLE_FILL_SCHEME_NAME = "默认填表方案"
 DEFAULT_TABLE_FILL_SCHEME_NAME_MAP = {
-    "zh": "默认方案",
-    "zh-CN": "默认方案",
+    "zh": "默认填表方案",
+    "zh-CN": "默认填表方案",
     "en": "Default Scheme",
 }
 
@@ -104,23 +107,38 @@ def _load_default_table_fill_defaults() -> tuple[str, list[dict]]:
 DEFAULT_TABLE_FILL_PROMPT_TEMPLATE, DEFAULT_TABLE_FILL_BLOCKS = _load_default_table_fill_defaults()
 
 
-def _serialize_record(record) -> dict:
-    """Serialize a memory record to a dict for prompt context."""
+# ---------------------------------------------------------------------------
+# Record serialization
+# ---------------------------------------------------------------------------
+
+def _serialize_record(record, column_defs: list[dict] | None = None) -> dict:
+    """Serialize a memory record to a dict for prompt context.
+
+    When *column_defs* (from a TableScheme) are available, use typed_field
+    mappings to pull ORM attributes.  Otherwise fall back to a static list
+    of known attributes for builtin tables.
+    """
     data: dict = {
         "id": str(record.id),
         "version": record.version,
         "content": record.content or {},
     }
-    for attr in ("name", "relationship", "description", "recent_dynamics",
-                 "title", "status", "summary", "source_date",
-                 "event_date", "recent_life_track"):
-        val = getattr(record, attr, None)
-        if val is not None:
-            data[attr] = str(val) if hasattr(val, "isoformat") else val
+    if column_defs:
+        for col in column_defs:
+            tf = col.get("typed_field")
+            if tf:
+                val = getattr(record, tf, None)
+                if val is not None:
+                    data[tf] = str(val) if hasattr(val, "isoformat") else val
+    else:
+        # Fallback: iterate known builtin typed fields
+        for attr in ("name", "relationship", "description", "recent_dynamics",
+                     "title", "status", "summary", "source_date",
+                     "event_date", "recent_life_track"):
+            val = getattr(record, attr, None)
+            if val is not None:
+                data[attr] = str(val) if hasattr(val, "isoformat") else val
     return data
-
-
-
 
 
 def _resolve_default_scheme_name(locale: str | None) -> str:
@@ -187,6 +205,12 @@ async def _patch_legacy_default_scheme_blocks(
     for scheme in schemes:
         if not scheme.is_default:
             continue
+
+        # Migrate legacy name "默认方案" -> "默认填表方案"
+        expected_name = _resolve_default_scheme_name(None)
+        if scheme.name != expected_name:
+            scheme.name = expected_name
+            patched = True
 
         actual_blocks = [
             {
@@ -473,7 +497,9 @@ async def reorder_blocks(
     return True
 
 
-# --- Prompt building ---
+# ---------------------------------------------------------------------------
+# Prompt building — legacy TABLE_SCHEMAS fallback
+# ---------------------------------------------------------------------------
 
 TABLE_SCHEMAS = {
     "world_anchor": {
@@ -522,7 +548,6 @@ TABLE_SCHEMAS = {
         "content": "JSONB 自由字段 - 额外信息",
     },
 }
-
 
 
 def _build_table_desc(
@@ -608,13 +633,142 @@ def _build_table_desc_from_scheme(
     return "\n".join(lines)
 
 
-def _substitute_vars(text: str, character_info: dict, table_desc: str) -> str:
-    return (
+# ---------------------------------------------------------------------------
+# CoAT data formatting
+# ---------------------------------------------------------------------------
+
+
+def _record_to_coat_row(record_data: dict, columns: list[dict]) -> dict:
+    """Convert a serialized record to CoAT column-index format: {"0": val, "1": val, ...}"""
+    row: dict[str, str] = {}
+    content = record_data.get("content", {})
+    for i, col in enumerate(columns):
+        key = col.get("key", "")
+        tf = col.get("typed_field")
+        idx = str(i)
+        # Try typed_field first (from record top-level), then content JSONB
+        if tf and tf in record_data:
+            val = record_data[tf]
+            row[idx] = str(val) if val is not None else ""
+        elif key in content:
+            val = content[key]
+            row[idx] = str(val) if val is not None else ""
+        else:
+            row[idx] = ""
+    return row
+
+
+def _build_coat_table_data(
+    table_names: list[str],
+    memory_data: dict[str, list[dict]],
+    scheme_tables: dict,
+) -> str:
+    """Build CoAT-format <当前表格数据> content for $0 placeholder."""
+    parts: list[str] = []
+    for idx, tn in enumerate(table_names):
+        tdef = scheme_tables.get(tn, {})
+        display = tdef.get("display_name", tn)
+        columns = tdef.get("columns", [])
+        rules = tdef.get("rules", {})
+        checks = tdef.get("checks", "")
+
+        parts.append(f"[{idx}:{display}]")
+
+        # Column definitions
+        if columns:
+            for ci, col in enumerate(columns):
+                col_key = col.get("key", "")
+                col_name = col.get("name", "")
+                col_desc = col.get("description", "")
+                parts.append(f"  [列{ci}] {col_key} ({col_name}): {col_desc}")
+
+        # Rules
+        rule_lines: list[str] = []
+        for rk in ("init", "insert", "update", "delete"):
+            rv = rules.get(rk, "")
+            if rv:
+                rule_lines.append(f"  {rk}: {rv}")
+        if rule_lines:
+            parts.append("填表规则:")
+            parts.extend(rule_lines)
+        if checks:
+            parts.append(f"检查: {checks}")
+
+        # Data rows
+        records = memory_data.get(tn, [])
+        if not records:
+            parts.append("(该表格为空，请进行初始化。)")
+        else:
+            for ri, rec in enumerate(records):
+                row_data = _record_to_coat_row(rec, columns)
+                parts.append(f"Row {ri}: {json.dumps(row_data, ensure_ascii=False)}")
+        parts.append("")  # blank line separator
+    return "\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Variable substitution (supports both legacy {vars} and CoAT $vars)
+# ---------------------------------------------------------------------------
+
+
+def _substitute_vars(
+    text: str,
+    character_info: dict,
+    table_desc: str,
+    coat_vars: dict[str, str] | None = None,
+) -> str:
+    result = (
         text
         .replace("{character_name}", character_info.get("name", "未知"))
         .replace("{character_persona}", character_info.get("persona", ""))
         .replace("{table_desc}", table_desc)
     )
+    if coat_vars:
+        # Single-pass replacement to prevent expansion injection:
+        # e.g. if $0 expands to content containing "$1", that "$1" must NOT
+        # be expanded again by the $1 replacement.
+        _COAT_VAR_RE = re.compile(r'\$[01UC48]')
+        result = _COAT_VAR_RE.sub(
+            lambda m: coat_vars.get(m.group(0), m.group(0)),
+            result,
+        )
+    return result
+
+
+def _build_coat_vars(
+    messages: list[dict],
+    memory_data: dict[str, list[dict]],
+    table_names: list[str],
+    character_info: dict,
+    table_scheme_tables: dict | None,
+) -> dict[str, str]:
+    """Build the CoAT placeholder mapping."""
+    # $0 — current table data in CoAT format
+    coat_table_data = ""
+    if table_scheme_tables:
+        coat_table_data = _build_coat_table_data(table_names, memory_data, table_scheme_tables)
+
+    # $1 — recent conversation text
+    conversation_parts: list[str] = []
+    for msg in messages:
+        role = msg.get("role", "unknown")
+        content = msg.get("content", "")
+        conversation_parts.append(f"[{role}] {content}")
+    conversation_text = "\n".join(conversation_parts)
+
+    return {
+        "$0": coat_table_data,
+        "$1": conversation_text,
+        "$U": "",  # user profile (reserved for future)
+        "$C": character_info.get("persona", ""),
+        "$4": "",  # supplementary character info (reserved)
+        "$8": "",  # reserved extension point
+    }
+
+
+# ---------------------------------------------------------------------------
+# User context (legacy JSON path)
+# ---------------------------------------------------------------------------
 
 
 def _build_user_context(
@@ -641,6 +795,10 @@ def _build_user_context(
     return "\n".join(user_parts)
 
 
+# ---------------------------------------------------------------------------
+# Prompt assembly
+# ---------------------------------------------------------------------------
+
 
 def _build_fill_prompt(
     character_info: dict,
@@ -653,21 +811,43 @@ def _build_fill_prompt(
 ) -> list[LLMMessage]:
     """Assemble LLM messages from blocks or legacy prompt_text."""
     table_desc = _build_table_desc(table_names, table_scheme_tables)
-    user_context = _build_user_context(messages, memory_data, table_names)
 
     # Block-based path: use enabled blocks sorted by order_no
     enabled_blocks = [b for b in (blocks or []) if b.enabled]
     if enabled_blocks:
         enabled_blocks.sort(key=lambda b: b.order_no)
-        llm_messages: list[LLMMessage] = []
-        for block in enabled_blocks:
-            content = _substitute_vars(block.content, character_info, table_desc)
-            llm_messages.append(LLMMessage(role=block.role, content=content))
-        # Always append user context as the final user message
-        llm_messages.append(LLMMessage(role="user", content=user_context))
-        return llm_messages
+
+        # Check if blocks contain CoAT placeholders.
+        # Use word-boundary-aware patterns to avoid false positives (e.g. "$100").
+        _COAT_DETECT_RE = re.compile(r'\$[0148UCuc](?![a-zA-Z0-9_])')
+        has_coat_placeholders = any(
+            _COAT_DETECT_RE.search(b.content)
+            for b in enabled_blocks
+        )
+
+        if has_coat_placeholders:
+            # CoAT path: inject data via placeholders, don't append user_context
+            coat_vars = _build_coat_vars(
+                messages, memory_data, table_names,
+                character_info, table_scheme_tables,
+            )
+            llm_messages: list[LLMMessage] = []
+            for block in enabled_blocks:
+                content = _substitute_vars(block.content, character_info, table_desc, coat_vars=coat_vars)
+                llm_messages.append(LLMMessage(role=block.role, content=content))
+            return llm_messages
+        else:
+            # Normal blocks path: append user_context as final user message
+            user_context = _build_user_context(messages, memory_data, table_names)
+            llm_messages = []
+            for block in enabled_blocks:
+                content = _substitute_vars(block.content, character_info, table_desc)
+                llm_messages.append(LLMMessage(role=block.role, content=content))
+            llm_messages.append(LLMMessage(role="user", content=user_context))
+            return llm_messages
 
     # Legacy single prompt_text path
+    user_context = _build_user_context(messages, memory_data, table_names)
     system_content = _substitute_vars(
         prompt_text or DEFAULT_TABLE_FILL_PROMPT_TEMPLATE,
         character_info,
@@ -679,8 +859,243 @@ def _build_fill_prompt(
     ]
 
 
-def _parse_llm_response(content: str) -> TableFillResponse:
-    """Parse the LLM response into a TableFillResponse."""
+# ---------------------------------------------------------------------------
+# Response parsing — CoAT format
+# ---------------------------------------------------------------------------
+
+_DELETE_RE = re.compile(r'deleteRow\(\s*(\d+)\s*,\s*(\d+)\s*\)')
+
+
+def _extract_coat_call(text: str, start: int) -> dict | None:
+    """Extract JSON object from a CoAT function call using json.JSONDecoder.
+
+    Handles nested braces and values containing ')' correctly.
+    ``start`` should point at the opening '{'.
+    """
+    decoder = json.JSONDecoder()
+    try:
+        obj, end_idx = decoder.raw_decode(text, start)
+        return obj
+    except json.JSONDecodeError:
+        return None
+
+
+def _parse_coat_instructions(edit_content: str) -> list[tuple[str, list]]:
+    """Parse all insertRow/updateRow/deleteRow calls from edit_content.
+
+    Returns list of (op_type, args) tuples:
+      - ("insert", [table_idx, data_dict])
+      - ("update", [table_idx, row_idx, data_dict])
+      - ("delete", [table_idx, row_idx])
+    """
+    results: list[tuple[str, list]] = []
+    i = 0
+    while i < len(edit_content):
+        # Find next function call
+        insert_pos = edit_content.find("insertRow(", i)
+        update_pos = edit_content.find("updateRow(", i)
+        delete_pos = edit_content.find("deleteRow(", i)
+
+        positions = []
+        if insert_pos >= 0:
+            positions.append(("insert", insert_pos, len("insertRow(")))
+        if update_pos >= 0:
+            positions.append(("update", update_pos, len("updateRow(")))
+        if delete_pos >= 0:
+            positions.append(("delete", delete_pos, len("deleteRow(")))
+
+        if not positions:
+            break
+
+        op_type, pos, prefix_len = min(positions, key=lambda x: x[1])
+        args_start = pos + prefix_len
+
+        if op_type == "delete":
+            # deleteRow(tableIdx, rowIdx)
+            close = edit_content.find(")", args_start)
+            if close < 0:
+                i = args_start
+                continue
+            args_str = edit_content[args_start:close]
+            parts = [p.strip() for p in args_str.split(",")]
+            if len(parts) == 2:
+                try:
+                    results.append(("delete", [int(parts[0]), int(parts[1])]))
+                except ValueError:
+                    pass
+            i = close + 1
+
+        elif op_type == "insert":
+            # insertRow(tableIdx, {json})
+            comma = edit_content.find(",", args_start)
+            if comma < 0:
+                i = args_start
+                continue
+            try:
+                table_idx = int(edit_content[args_start:comma].strip())
+            except ValueError:
+                i = comma + 1
+                continue
+            # Find the opening brace for JSON
+            brace_pos = edit_content.find("{", comma + 1)
+            if brace_pos < 0:
+                i = comma + 1
+                continue
+            data = _extract_coat_call(edit_content, brace_pos)
+            if data is not None:
+                results.append(("insert", [table_idx, data]))
+            i = brace_pos + 1
+
+        elif op_type == "update":
+            # updateRow(tableIdx, rowIdx, {json})
+            first_comma = edit_content.find(",", args_start)
+            if first_comma < 0:
+                i = args_start
+                continue
+            second_comma = edit_content.find(",", first_comma + 1)
+            if second_comma < 0:
+                i = first_comma + 1
+                continue
+            try:
+                table_idx = int(edit_content[args_start:first_comma].strip())
+                row_idx = int(edit_content[first_comma + 1:second_comma].strip())
+            except ValueError:
+                i = second_comma + 1
+                continue
+            brace_pos = edit_content.find("{", second_comma + 1)
+            if brace_pos < 0:
+                i = second_comma + 1
+                continue
+            data = _extract_coat_call(edit_content, brace_pos)
+            if data is not None:
+                results.append(("update", [table_idx, row_idx, data]))
+            i = brace_pos + 1
+
+    return results
+
+
+def _map_coat_data(
+    raw_data: dict,
+    columns: list[dict],
+    builtin: bool = True,
+) -> dict:
+    """Map CoAT column-index data {"0": val, "1": val} to typed_field/content split.
+
+    For builtin tables, typed_field values go top-level (ORM columns).
+    For custom tables, typed_field values are merged into content (no ORM columns).
+    """
+    result_typed: dict = {}
+    result_content: dict = {}
+    for idx_str, value in raw_data.items():
+        try:
+            idx = int(idx_str)
+        except (ValueError, TypeError):
+            result_content[idx_str] = value
+            continue
+        if idx < len(columns):
+            col = columns[idx]
+            tf = col.get("typed_field")
+            if tf and builtin:
+                result_typed[tf] = value
+            else:
+                result_content[col.get("key", f"col_{idx}")] = value
+        else:
+            result_content[f"col_{idx_str}"] = value
+
+    # Merge: typed fields go top-level, rest goes into content
+    result = dict(result_typed)
+    result["content"] = result_content
+    return result
+
+
+def _parse_coat_response(
+    content: str,
+    table_index_map: dict[int, str],
+    row_id_map: dict[str, list[uuid.UUID]],
+    column_maps: dict[str, list[dict]],
+) -> TableFillResponse:
+    """Parse CoAT-format LLM response with <tableEdit> instructions."""
+    # Extract thought
+    thought = None
+    thought_match = re.search(r'<thought>(.*?)</thought>', content, re.DOTALL)
+    if not thought_match:
+        thought_match = re.search(r'<think>(.*?)</think>', content, re.DOTALL)
+    if thought_match:
+        thought = thought_match.group(1).strip()
+
+    # Extract tableEdit block content (inside HTML comments or not)
+    edit_content = ""
+    edit_match = re.search(r'<tableEdit>(.*?)</tableEdit>', content, re.DOTALL)
+    if edit_match:
+        edit_content = edit_match.group(1)
+        # Strip HTML comment markers if present
+        edit_content = edit_content.replace("<!--", "").replace("-->", "")
+
+    instructions: list[TableFillInstruction] = []
+
+    # Parse all CoAT instructions using robust JSON decoder
+    parsed_calls = _parse_coat_instructions(edit_content)
+    for op_type, args in parsed_calls:
+        if op_type == "insert":
+            table_idx, raw_data = args
+            table_name = table_index_map.get(table_idx)
+            if not table_name:
+                logger.warning("CoAT: unknown table index %d in insertRow", table_idx)
+                continue
+            columns = column_maps.get(table_name, [])
+            mapped = _map_coat_data(raw_data, columns, builtin=is_builtin_table(table_name))
+            instructions.append(TableFillInstruction(
+                op="insert", table=table_name,
+                record_id=None, data=mapped,
+            ))
+
+        elif op_type == "update":
+            table_idx, row_idx, raw_data = args
+            table_name = table_index_map.get(table_idx)
+            if not table_name:
+                logger.warning("CoAT: unknown table index %d in updateRow", table_idx)
+                continue
+            rows = row_id_map.get(table_name, [])
+            if row_idx >= len(rows):
+                logger.warning("CoAT: row index %d out of range for table %s (has %d rows)",
+                               row_idx, table_name, len(rows))
+                continue
+            record_id = rows[row_idx]
+            columns = column_maps.get(table_name, [])
+            mapped = _map_coat_data(raw_data, columns, builtin=is_builtin_table(table_name))
+            instructions.append(TableFillInstruction(
+                op="update", table=table_name,
+                record_id=record_id, data=mapped,
+            ))
+
+        elif op_type == "delete":
+            table_idx, row_idx = args
+            table_name = table_index_map.get(table_idx)
+            if not table_name:
+                logger.warning("CoAT: unknown table index %d in deleteRow", table_idx)
+                continue
+            rows = row_id_map.get(table_name, [])
+            if row_idx >= len(rows):
+                logger.warning("CoAT: row index %d out of range for table %s", row_idx, table_name)
+                continue
+            instructions.append(TableFillInstruction(
+                op="delete", table=table_name,
+                record_id=rows[row_idx], data=None,
+            ))
+
+    return TableFillResponse(thought=thought, instructions=instructions)
+
+
+# ---------------------------------------------------------------------------
+# Response parsing — JSON format (legacy)
+# ---------------------------------------------------------------------------
+
+
+def _parse_json_response(content: str, valid_tables: set[str] | None = None) -> TableFillResponse:
+    """Parse legacy JSON-format LLM response."""
+    if valid_tables is None:
+        valid_tables = VALID_TABLE_NAMES
+
     json_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?```", content, re.DOTALL)
     if json_match:
         json_str = json_match.group(1).strip()
@@ -699,7 +1114,7 @@ def _parse_llm_response(content: str) -> TableFillResponse:
     instructions: list[TableFillInstruction] = []
     for item in raw_instructions:
         table = item.get("table", "")
-        if table not in VALID_TABLE_NAMES:
+        if table not in valid_tables:
             logger.warning("Skipping instruction with invalid table: %s", table)
             continue
         op = item.get("op")
@@ -716,6 +1131,33 @@ def _parse_llm_response(content: str) -> TableFillResponse:
     return TableFillResponse(thought=thought, instructions=instructions)
 
 
+# ---------------------------------------------------------------------------
+# Smart format detection
+# ---------------------------------------------------------------------------
+
+
+def _parse_llm_response(
+    content: str,
+    table_index_map: dict[int, str] | None = None,
+    row_id_map: dict[str, list[uuid.UUID]] | None = None,
+    column_maps: dict[str, list[dict]] | None = None,
+    valid_tables: set[str] | None = None,
+) -> TableFillResponse:
+    """Auto-detect CoAT vs JSON format and parse accordingly."""
+    if "<tableEdit>" in content and table_index_map:
+        return _parse_coat_response(
+            content,
+            table_index_map,
+            row_id_map or {},
+            column_maps or {},
+        )
+    return _parse_json_response(content, valid_tables=valid_tables)
+
+
+# ---------------------------------------------------------------------------
+# Main generation entry point
+# ---------------------------------------------------------------------------
+
 
 async def generate_fill_instructions(
     db: AsyncSession,
@@ -729,17 +1171,46 @@ async def generate_fill_instructions(
     table_scheme_id: uuid.UUID | None = None,
 ) -> TableFillResponse:
     """Load context, call LLM, parse response to generate fill instructions."""
-    target_tables = list(table_names) if table_names else list(VALID_TABLE_NAMES)
+
+    # Load table scheme if specified
+    table_scheme_tables: dict | None = None
+    if table_scheme_id:
+        try:
+            ts_record = await get_table_scheme_record(db, user_id, table_scheme_id)
+            table_scheme_tables = ts_record.tables
+        except Exception:
+            logger.warning("Failed to load table scheme %s, using legacy schema", table_scheme_id)
+
+    # Determine valid table names and target tables
+    valid_names = get_valid_table_names(table_scheme_tables)
+
+    if table_scheme_tables:
+        all_scheme_tables = list(table_scheme_tables.keys())
+    else:
+        all_scheme_tables = list(BUILTIN_TABLE_NAMES)
+
+    target_tables = list(table_names) if table_names else all_scheme_tables
     for tn in target_tables:
-        if tn not in VALID_TABLE_NAMES:
+        if tn not in valid_names:
             raise ValueError(f"Invalid table name: {tn}")
 
+    # Load memory data
     memory_data: dict[str, list[dict]] = {}
+    column_defs_for_table: dict[str, list[dict]] = {}
     for tn in target_tables:
         model_cls = get_model_class(tn)
-        records = await list_records(db, model_cls, user_id, character_id)
-        memory_data[tn] = [_serialize_record(r) for r in records]
+        records = await list_records(db, model_cls, user_id, character_id, table_name=tn)
 
+        # Get column definitions from table scheme if available
+        col_defs = None
+        if table_scheme_tables:
+            tdef = table_scheme_tables.get(tn, {})
+            col_defs = tdef.get("columns", [])
+            column_defs_for_table[tn] = col_defs
+
+        memory_data[tn] = [_serialize_record(r, column_defs=col_defs) for r in records]
+
+    # Load conversation messages
     messages: list[dict] = []
     if conversation_id:
         result = await db.execute(
@@ -760,6 +1231,7 @@ async def generate_fill_instructions(
             for m in db_messages
         ]
 
+    # Load character info
     char_result = await db.execute(
         select(AICharacter).where(
             AICharacter.id == character_id,
@@ -775,7 +1247,6 @@ async def generate_fill_instructions(
         "persona": character.persona or "",
     }
 
-
     # Resolve prompt: blocks from scheme, or legacy prompt_text
     resolved_blocks: list[TableFillSchemeBlock] = []
     resolved_prompt_text = prompt_text
@@ -787,23 +1258,13 @@ async def generate_fill_instructions(
             raise ValueError("Scheme not found")
 
         temperature = scheme.temperature
-        if scheme.is_default:
-            resolved_prompt_text = DEFAULT_TABLE_FILL_PROMPT_TEMPLATE
-            resolved_blocks = []
+        # Use blocks if available, otherwise prompt_text, otherwise default template
+        if scheme.blocks:
+            resolved_blocks = list(scheme.blocks)
+        elif scheme.prompt_text:
+            resolved_prompt_text = scheme.prompt_text
         else:
-            if scheme.blocks:
-                resolved_blocks = list(scheme.blocks)
-            else:
-                resolved_prompt_text = scheme.prompt_text
-
-    # Load table scheme if specified
-    table_scheme_tables: dict | None = None
-    if table_scheme_id:
-        try:
-            ts_record = await get_table_scheme_record(db, user_id, table_scheme_id)
-            table_scheme_tables = ts_record.tables
-        except Exception:
-            logger.warning("Failed to load table scheme %s, using legacy schema", table_scheme_id)
+            resolved_prompt_text = DEFAULT_TABLE_FILL_PROMPT_TEMPLATE
 
     llm_messages = _build_fill_prompt(
         character_info, messages, memory_data, target_tables,
@@ -814,8 +1275,28 @@ async def generate_fill_instructions(
 
     adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
     response = await adapter.generate(llm_messages, temperature=temperature)
-    return _parse_llm_response(response.content)
 
+    # Build CoAT parse context
+    table_index_map = {i: tn for i, tn in enumerate(target_tables)}
+    row_id_map: dict[str, list[uuid.UUID]] = {}
+    for tn in target_tables:
+        row_id_map[tn] = [
+            uuid.UUID(rec["id"]) for rec in memory_data.get(tn, []) if "id" in rec
+        ]
+    column_maps: dict[str, list[dict]] = column_defs_for_table
+
+    return _parse_llm_response(
+        response.content,
+        table_index_map=table_index_map,
+        row_id_map=row_id_map,
+        column_maps=column_maps,
+        valid_tables=valid_names,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Apply fill instructions
+# ---------------------------------------------------------------------------
 
 
 async def apply_fill_instructions(
@@ -830,21 +1311,19 @@ async def apply_fill_instructions(
     for i, inst in enumerate(instructions):
         try:
             model_cls = get_model_class(inst.table)
-            if not model_cls:
-                results.append(InstructionResult(
-                    index=i, success=False, error=f"Invalid table: {inst.table}",
-                ))
-                continue
-
             table_name = inst.table
 
             if inst.op == "insert":
                 data = inst.data or {}
                 content = data.get("content", {})
-                typed_fields = {
-                    k: v for k, v in data.items()
-                    if k != "content" and k in TABLE_TYPED_FIELDS.get(table_name, [])
-                }
+                # For builtin tables, use TABLE_TYPED_FIELDS; for custom, no typed fields
+                if is_builtin_table(table_name):
+                    typed_fields = {
+                        k: v for k, v in data.items()
+                        if k != "content" and k in TABLE_TYPED_FIELDS.get(table_name, [])
+                    }
+                else:
+                    typed_fields = {}
                 record = await create_record(
                     db, model_cls, user_id, character_id,
                     content, table_name, typed_fields=typed_fields,
@@ -866,10 +1345,13 @@ async def apply_fill_instructions(
                     continue
                 data = inst.data or {}
                 content = data.get("content", {})
-                typed_fields = {
-                    k: v for k, v in data.items()
-                    if k != "content" and k in TABLE_TYPED_FIELDS.get(table_name, [])
-                }
+                if is_builtin_table(table_name):
+                    typed_fields = {
+                        k: v for k, v in data.items()
+                        if k != "content" and k in TABLE_TYPED_FIELDS.get(table_name, [])
+                    }
+                else:
+                    typed_fields = {}
                 record = await user_update_record(
                     db, model_cls, inst.record_id, user_id,
                     content, table_name, typed_fields=typed_fields,

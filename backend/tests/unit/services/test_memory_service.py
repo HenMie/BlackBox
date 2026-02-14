@@ -13,8 +13,10 @@ from app.models.memory import (
     MemoryChatSummary,
     MemoryEvent,
 )
+from app.models.memory import MemoryGeneric
 from app.services.memory import (
-    MEMORY_TABLE_MAP,
+    BUILTIN_TABLE_MAP,
+    BUILTIN_TABLE_NAMES,
     SINGLE_ROW_TABLES,
     VALID_TABLE_NAMES,
     get_model_class,
@@ -39,10 +41,10 @@ class TestTableMap:
             "world_anchor", "mental_state", "characters",
             "tasks", "chat_summaries", "events",
         }
-        assert set(MEMORY_TABLE_MAP.keys()) == expected_keys
+        assert set(BUILTIN_TABLE_MAP.keys()) == expected_keys
 
     def test_valid_table_names_matches_map(self):
-        assert VALID_TABLE_NAMES == set(MEMORY_TABLE_MAP.keys())
+        assert VALID_TABLE_NAMES == BUILTIN_TABLE_NAMES
 
     def test_single_row_tables_are_subset(self):
         assert SINGLE_ROW_TABLES.issubset(VALID_TABLE_NAMES)
@@ -58,9 +60,9 @@ class TestTableMap:
         assert get_model_class("chat_summaries") is MemoryChatSummary
         assert get_model_class("events") is MemoryEvent
 
-    def test_get_model_class_invalid_returns_none(self):
-        assert get_model_class("nonexistent") is None
-        assert get_model_class("") is None
+    def test_get_model_class_custom_returns_generic(self):
+        assert get_model_class("nonexistent") is MemoryGeneric
+        assert get_model_class("custom_table") is MemoryGeneric
 
 
 # ---------------------------------------------------------------------------

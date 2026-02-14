@@ -32,7 +32,8 @@
         "key": "recent_experiences",
         "name": "近期经历",
         "description": "记录用户最近2天的背景故事和后续的关键经历。该列会根据情景发展持续增量更新，最高不超过500字，超过500字会进行精炼压缩到500字以下（压缩时尽可能保持经历的完整性，从开头到最新的事件前后逻辑贯通）。【检查】检查用户的状态与经历是否已根据剧情摘要进行了规划更新。",
-        "examples": []
+        "examples": [],
+        "typed_field": "recent_life_track"
       }
     ],
     "rules": {
@@ -102,13 +103,15 @@
         "key": "name",
         "name": "姓名",
         "description": "人物名字",
-        "examples": []
+        "examples": [],
+        "typed_field": "name"
       },
       {
         "key": "user_relationship",
         "name": "与用户关系",
         "description": "该人物与用户的核心关系",
-        "examples": []
+        "examples": [],
+        "typed_field": "relationship"
       },
       {
         "key": "character_relationship",
@@ -120,7 +123,8 @@
         "key": "basic_traits",
         "name": "基础特征",
         "description": "性别、年龄、职业、外貌及核心性格关键词",
-        "examples": ["男，21岁，大三学生、帅气，性格开朗温和，护妈狂魔"]
+        "examples": ["男，21岁，大三学生、帅气，性格开朗温和，护妈狂魔"],
+        "typed_field": "description"
       },
       {
         "key": "current_location_status",
@@ -132,7 +136,8 @@
         "key": "recent_dynamics",
         "name": "近期动态追踪",
         "description": "记录该人物的背景故事和后续的关键经历。该列会根据剧情发展持续滚动更新，最高不超过300字，超过300字会进行精炼压缩到300字以下。",
-        "examples": ["刚飞回北京，准备过寒假"]
+        "examples": ["刚飞回北京，准备过寒假"],
+        "typed_field": "recent_dynamics"
       }
     ],
     "rules": {
@@ -152,7 +157,8 @@
         "key": "task_code",
         "name": "任务代号",
         "description": "简练的任务标题",
-        "examples": ["洗稿赚钱", "减肥", "染发"]
+        "examples": ["洗稿赚钱", "减肥", "染发"],
+        "typed_field": "title"
       },
       {
         "key": "type_priority",
@@ -170,7 +176,8 @@
         "key": "progress_status",
         "name": "进度与状态",
         "description": "当前做到哪一步了，或者处于什么难点",
-        "examples": ["卡文中(写不出来)", "已坚持3天", "等待资金到位"]
+        "examples": ["卡文中(写不出来)", "已坚持3天", "等待资金到位"],
+        "typed_field": "status"
       },
       {
         "key": "deadline",
@@ -202,7 +209,8 @@
         "key": "time_scale",
         "name": "时间刻度",
         "description": "记录本轮事件发生的时间范围",
-        "examples": ["2025-05-10 15:00 - 15:30"]
+        "examples": ["2025-05-10 15:00 - 15:30"],
+        "typed_field": "source_date"
       },
       {
         "key": "coordinates",
@@ -214,7 +222,8 @@
         "key": "deep_record",
         "name": "深度纪实",
         "description": "第三人称上帝视角，但禁止冷漠。必须记录情绪起伏、心理活动、情感反应。拒绝流水账、因果完整、不低于300字。只总结事情，禁止升华结果。",
-        "examples": []
+        "examples": [],
+        "typed_field": "summary"
       },
       {
         "key": "memorable_quote",
@@ -246,7 +255,8 @@
         "key": "event_name",
         "name": "事件名称",
         "description": "简述事件",
-        "examples": ["山山住院", "大猪升职"]
+        "examples": ["山山住院", "大猪升职"],
+        "typed_field": "title"
       },
       {
         "key": "involved_persons",
@@ -258,13 +268,15 @@
         "key": "event_time",
         "name": "发生时间",
         "description": "事件发生的时间",
-        "examples": ["2025-05-10"]
+        "examples": ["2025-05-10"],
+        "typed_field": "event_date"
       },
       {
         "key": "event_details",
         "name": "事件详情",
         "description": "具体描述",
-        "examples": ["山山因阑尾炎住院，已做手术"]
+        "examples": ["山山因阑尾炎住院，已做手术"],
+        "typed_field": "description"
       },
       {
         "key": "current_status",

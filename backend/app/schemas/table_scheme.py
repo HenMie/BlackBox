@@ -15,6 +15,7 @@ class TableSchemeColumnDef(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     description: str = ""
     examples: list[str] = Field(default_factory=list)
+    typed_field: str | None = None
 
 
 class TableSchemeRuleDef(BaseModel):

@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from sqlalchemy import or_, select, update
@@ -10,10 +11,13 @@ from app.models.memory import (
     MemoryTask,
     MemoryChatSummary,
     MemoryEvent,
+    MemoryGeneric,
 )
 from app.models.memory_config import MemoryAuditLog
 
-MEMORY_TABLE_MAP = {
+logger = logging.getLogger(__name__)
+
+BUILTIN_TABLE_MAP = {
     "world_anchor": MemoryWorldAnchor,
     "mental_state": MemoryMentalState,
     "characters": MemoryCharacter,
@@ -22,7 +26,10 @@ MEMORY_TABLE_MAP = {
     "events": MemoryEvent,
 }
 
-VALID_TABLE_NAMES = set(MEMORY_TABLE_MAP.keys())
+BUILTIN_TABLE_NAMES = set(BUILTIN_TABLE_MAP.keys())
+
+# Backward-compatible alias used by code that doesn't pass a scheme.
+VALID_TABLE_NAMES = BUILTIN_TABLE_NAMES
 
 # Single-row tables: only one record per (user_id, character_id)
 SINGLE_ROW_TABLES = {"world_anchor", "mental_state"}
@@ -44,21 +51,38 @@ SEARCH_FIELDS = {
 }
 
 
+def get_valid_table_names(table_scheme_tables: dict | None = None) -> set[str]:
+    """Return all valid table names: builtin + custom scheme tables."""
+    names = set(BUILTIN_TABLE_NAMES)
+    if table_scheme_tables:
+        names.update(table_scheme_tables.keys())
+    return names
+
+
 def get_model_class(table_name: str):
-    cls = MEMORY_TABLE_MAP.get(table_name)
-    if not cls:
-        return None
-    return cls
+    """Return builtin ORM class, or MemoryGeneric for custom tables."""
+    return BUILTIN_TABLE_MAP.get(table_name, MemoryGeneric)
+
+
+def is_builtin_table(table_name: str) -> bool:
+    return table_name in BUILTIN_TABLE_MAP
 
 
 async def list_records(
-    db: AsyncSession, model_cls, user_id: uuid.UUID, character_id: uuid.UUID
+    db: AsyncSession, model_cls, user_id: uuid.UUID, character_id: uuid.UUID,
+    table_name: str | None = None,
 ):
-    result = await db.execute(
+    stmt = (
         select(model_cls)
         .where(model_cls.user_id == user_id, model_cls.character_id == character_id)
-        .order_by(model_cls.created_at)
     )
+    if model_cls is MemoryGeneric:
+        if not table_name:
+            logger.warning("list_records called for MemoryGeneric without table_name, returning empty")
+            return []
+        stmt = stmt.where(MemoryGeneric.table_name == table_name)
+    stmt = stmt.order_by(model_cls.created_at)
+    result = await db.execute(stmt)
     return result.scalars().all()
 
 
@@ -82,8 +106,15 @@ async def create_record(
     table_name: str,
     typed_fields: dict | None = None,
 ):
+    # For MemoryGeneric, handle single_row via table_name lookup
+    is_single_row = table_name in SINGLE_ROW_TABLES
+    if model_cls is MemoryGeneric:
+        # Custom tables: check single_row from caller context is not applicable
+        # (single_row only applies to builtin tables)
+        is_single_row = False
+
     # Single-row tables: upsert (update if exists, create if not)
-    if table_name in SINGLE_ROW_TABLES:
+    if is_single_row:
         result = await db.execute(
             select(model_cls).where(
                 model_cls.user_id == user_id,
@@ -103,16 +134,25 @@ async def create_record(
             await db.refresh(existing)
             return existing
 
-    record = model_cls(
-        user_id=user_id,
-        character_id=character_id,
-        content=content,
-    )
-    if typed_fields:
-        allowed = TABLE_TYPED_FIELDS.get(table_name, [])
-        for key, value in typed_fields.items():
-            if key in allowed:
-                setattr(record, key, value)
+    if model_cls is MemoryGeneric:
+        record = MemoryGeneric(
+            user_id=user_id,
+            character_id=character_id,
+            table_name=table_name,
+            content=content,
+        )
+    else:
+        record = model_cls(
+            user_id=user_id,
+            character_id=character_id,
+            content=content,
+        )
+        if typed_fields:
+            allowed = TABLE_TYPED_FIELDS.get(table_name, [])
+            for key, value in typed_fields.items():
+                if key in allowed:
+                    setattr(record, key, value)
+
     db.add(record)
     await db.commit()
     await db.refresh(record)
@@ -263,16 +303,35 @@ async def search_records(
     keyword: str,
     table_name: str,
 ):
+    # Builtin tables: search typed fields
     fields = SEARCH_FIELDS.get(table_name, [])
-    if not fields:
-        return []
-    pattern = f"%{keyword}%"
-    conditions = [getattr(model_cls, f).ilike(pattern) for f in fields]
-    stmt = (
-        select(model_cls)
-        .where(model_cls.user_id == user_id, model_cls.character_id == character_id)
-        .where(or_(*conditions))
-        .order_by(model_cls.created_at)
-    )
-    result = await db.execute(stmt)
-    return result.scalars().all()
+    if fields:
+        pattern = f"%{keyword}%"
+        conditions = [getattr(model_cls, f).ilike(pattern) for f in fields]
+        stmt = (
+            select(model_cls)
+            .where(model_cls.user_id == user_id, model_cls.character_id == character_id)
+            .where(or_(*conditions))
+            .order_by(model_cls.created_at)
+        )
+        result = await db.execute(stmt)
+        return result.scalars().all()
+
+    # Custom tables (MemoryGeneric): search JSONB content as text
+    if model_cls is MemoryGeneric:
+        from sqlalchemy import cast, String
+        pattern = f"%{keyword}%"
+        stmt = (
+            select(model_cls)
+            .where(
+                model_cls.user_id == user_id,
+                model_cls.character_id == character_id,
+                MemoryGeneric.table_name == table_name,
+                cast(MemoryGeneric.content, String).ilike(pattern),
+            )
+            .order_by(model_cls.created_at)
+        )
+        result = await db.execute(stmt)
+        return result.scalars().all()
+
+    return []

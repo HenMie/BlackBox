@@ -103,11 +103,6 @@ class TableFillSchemeResponse(TimestampedResponse):
 
 # --- AutoFill Config schemas ---
 
-VALID_AUTO_FILL_TABLES = {
-    "world_anchor", "mental_state", "characters", "tasks", "chat_summaries", "events",
-}
-
-
 class TableAutoFillConfig(BaseModel):
     """Per-table override configuration."""
     enabled: bool = True
@@ -136,7 +131,6 @@ class AutoFillConfigUpsert(BaseModel):
 
     @model_validator(mode="after")
     def validate_table_keys(self) -> "AutoFillConfigUpsert":
-        invalid = set(self.table_configs.keys()) - VALID_AUTO_FILL_TABLES
-        if invalid:
-            raise ValueError(f"Invalid table names: {', '.join(sorted(invalid))}")
+        # Table name validation is handled by the service layer when loading the scheme.
+        # Custom schemes may define arbitrary table names.
         return self

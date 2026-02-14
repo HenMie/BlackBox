@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -112,5 +112,25 @@ class MemoryEvent(IDMixin, TimestampMixin, Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     event_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     description: Mapped[str | None] = mapped_column(Text)
+    content: Mapped[dict | None] = mapped_column(JSONB, default={})
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class MemoryGeneric(IDMixin, TimestampMixin, Base):
+    """Generic memory model for custom (non-builtin) tables."""
+    __tablename__ = "memory_generic"
+    __table_args__ = (
+        Index("ix_memory_generic_user_char_table", "user_id", "character_id", "table_name"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    character_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ai_characters.id", ondelete="CASCADE"),
+        nullable=False, index=True,
+    )
+    table_name: Mapped[str] = mapped_column(String(100), nullable=False)
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)

@@ -62,7 +62,6 @@ from app.services.table_scheme import (
     update_table_scheme as update_table_scheme_svc,
 )
 from app.services.memory import (
-    VALID_TABLE_NAMES,
     ai_cas_update_record,
     create_record,
     delete_record,
@@ -79,9 +78,22 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/memory", tags=["memory"])
 
 
+import re as _re
+
+_TABLE_NAME_RE = _re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]{0,99}$')
+
+
 def _validate_table(table_name: str):
-    if table_name not in VALID_TABLE_NAMES:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid table: {table_name}")
+    """Return the ORM model class for a table name.
+
+    Builtin tables return their dedicated model; custom tables return MemoryGeneric.
+    Rejects malformed table names (empty, too long, special characters).
+    """
+    if not _TABLE_NAME_RE.match(table_name):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid table name format: {table_name}",
+        )
     return get_model_class(table_name)
 
 
@@ -444,9 +456,6 @@ async def update_visibility_config(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    if table_name not in VALID_TABLE_NAMES:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid table: {table_name}")
-
     result = await db.execute(
         select(MemoryVisibilityConfig).where(
             MemoryVisibilityConfig.user_id == user.id,
@@ -499,7 +508,7 @@ async def list_memory_records(
     db: AsyncSession = Depends(get_db),
 ):
     model_cls = _validate_table(table_name)
-    records = await list_records(db, model_cls, user.id, character_id)
+    records = await list_records(db, model_cls, user.id, character_id, table_name=table_name)
     return records
 
 

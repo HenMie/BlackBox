@@ -30,7 +30,7 @@ def _make_default_scheme(*, blocks: list[TableFillSchemeBlock], prompt_text: str
     scheme = TableFillScheme()
     scheme.id = USER_ID
     scheme.user_id = USER_ID
-    scheme.name = "默认方案"
+    scheme.name = "默认填表方案"
     scheme.prompt_text = prompt_text
     scheme.temperature = DEFAULT_SCHEME_TEMPERATURE
     scheme.is_default = True

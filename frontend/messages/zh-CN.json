@@ -312,9 +312,9 @@
     "roleUser": "用户",
     "roleAssistant": "助手",
     "blockEmpty": "暂无区块，点击下方添加",
-    "defaultSchemeReadonly": "默认方案，仅可查看和复制",
+    "defaultSchemeReadonly": "默认填表方案，仅可查看和复制",
     "defaultScheme": "默认",
-    "schemeEditor": "方案编辑",
+    "schemeEditor": "填表方案",
     "editScheme": "编辑方案",
     "noSchemes": "暂无填表方案，点击下方创建",
     "backToList": "返回列表",
@@ -668,7 +668,6 @@
       "fields": {
         "role": "角色",
         "title": "标题",
-        "priority": "优先级（0-100）",
         "content": "内容"
       },
       "roleOptions": {
@@ -681,7 +680,6 @@
       "render": "渲染",
       "refresh": "刷新",
       "previewHint": "点击渲染预览拼装后的提示词。",
-      "trimmed": "已裁剪",
       "deleteBlockConfirm": "删除这个块？",
       "newBlockTitle": "新块",
       "blocksTitle": "块（{count}）",
@@ -711,8 +709,7 @@
       "none": "无",
       "stats": {
         "totalChars": "总字符",
-        "estimatedTokens": "估算 Token",
-        "trimmedWarning": "部分块因超出 Token 预算被裁剪"
+        "estimatedTokens": "估算 Token"
       }
     }
   },

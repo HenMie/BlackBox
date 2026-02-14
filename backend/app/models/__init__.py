@@ -9,6 +9,7 @@ from app.models.memory import (
     MemoryTask,
     MemoryChatSummary,
     MemoryEvent,
+    MemoryGeneric,
 )
 from app.models.memory_config import MemoryVisibilityConfig, MemoryAuditLog
 from app.models.conversation import Conversation, Message, MessageMedia
@@ -35,6 +36,7 @@ __all__ = [
     "MemoryTask",
     "MemoryChatSummary",
     "MemoryEvent",
+    "MemoryGeneric",
     "MemoryVisibilityConfig",
     "MemoryAuditLog",
     "Conversation",
