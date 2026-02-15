@@ -2,7 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, or_, select, update, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import (
@@ -130,6 +130,7 @@ async def create_record(
     content: dict,
     table_name: str,
     typed_fields: dict | None = None,
+    source_message_ids: list[str] | None = None,
 ):
     # For MemoryGeneric, handle single_row via table_name lookup
     is_single_row = table_name in SINGLE_ROW_TABLES
@@ -165,6 +166,7 @@ async def create_record(
             character_id=character_id,
             table_name=table_name,
             content=content,
+            source_message_ids=source_message_ids,
         )
     else:
         record = model_cls(
@@ -172,6 +174,9 @@ async def create_record(
             character_id=character_id,
             content=content,
         )
+        # Set source_message_ids if the model supports it (multi-row tables)
+        if source_message_ids and hasattr(model_cls, 'source_message_ids'):
+            record.source_message_ids = source_message_ids
         if typed_fields:
             allowed = TABLE_TYPED_FIELDS.get(table_name, [])
             for key, value in typed_fields.items():
@@ -288,6 +293,7 @@ async def _write_audit_log(
     record_id: uuid.UUID,
     source: str,
     change_patch: dict,
+    source_message_ids: list[str] | None = None,
 ):
     log = MemoryAuditLog(
         user_id=user_id,
@@ -296,6 +302,7 @@ async def _write_audit_log(
         record_id=record_id,
         source=source,
         change_patch=change_patch,
+        source_message_ids=source_message_ids,
     )
     db.add(log)
     await db.commit()
@@ -414,3 +421,106 @@ async def search_records(
         return result.scalars().all()
 
     return []
+
+
+# ---------------------------------------------------------------------------
+# Memory cleanup on message deletion
+# ---------------------------------------------------------------------------
+
+# Multi-row table models that support source_message_ids tracking
+_MULTI_ROW_MODELS = [
+    MemoryCharacter,
+    MemoryTask,
+    MemoryChatSummary,
+    MemoryEvent,
+    MemoryGeneric,
+]
+
+
+async def delete_vectors_by_message_ids(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    message_ids: list[uuid.UUID],
+) -> int:
+    """Delete all ChatMemoryVector records whose source_message_ids overlap
+    with the given message IDs.  Uses the JSONB ``?|`` operator for
+    efficient GIN-indexed lookup.
+
+    Returns the number of deleted vectors.
+    """
+    if not message_ids:
+        return 0
+    id_strings = [str(mid) for mid in message_ids]
+    result = await db.execute(
+        delete(ChatMemoryVector).where(
+            ChatMemoryVector.user_id == user_id,
+            ChatMemoryVector.source_message_ids.isnot(None),
+            text("source_message_ids ?| :ids").bindparams(
+                ids=id_strings,
+            ),
+        )
+    )
+    await db.commit()
+    return result.rowcount
+
+
+async def cleanup_table_memory_by_message_ids(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    message_ids: list[uuid.UUID],
+) -> dict:
+    """Clean up table memory records affected by deleted messages.
+
+    For each multi-row memory model:
+    - Records whose *all* source_message_ids are in the deleted set -> delete
+    - Records with *some* overlap -> remove the deleted IDs from source_message_ids
+
+    Returns summary dict with counts per table.
+    """
+    if not message_ids:
+        return {}
+
+    deleted_id_set = {str(mid) for mid in message_ids}
+    id_strings = list(deleted_id_set)
+    summary: dict[str, dict] = {}
+
+    for model_cls in _MULTI_ROW_MODELS:
+        table_name = model_cls.__tablename__
+        deleted_count = 0
+        updated_count = 0
+
+        # Build query: find records with source_message_ids overlapping deleted IDs
+        stmt = (
+            select(model_cls)
+            .where(
+                model_cls.user_id == user_id,
+                model_cls.character_id == character_id,
+                model_cls.source_message_ids.isnot(None),
+                text("source_message_ids ?| :ids").bindparams(ids=id_strings),
+            )
+        )
+        result = await db.execute(stmt)
+        records = list(result.scalars().all())
+
+        for record in records:
+            current_ids = record.source_message_ids or []
+            remaining = [mid for mid in current_ids if mid not in deleted_id_set]
+
+            if not remaining:
+                # All source messages deleted -> delete the record
+                await db.delete(record)
+                deleted_count += 1
+            else:
+                # Some source messages remain -> update source_message_ids
+                record.source_message_ids = remaining
+                updated_count += 1
+
+        if deleted_count > 0 or updated_count > 0:
+            await db.commit()
+            summary[table_name] = {
+                "deleted": deleted_count,
+                "updated": updated_count,
+            }
+
+    return summary

@@ -34,10 +34,14 @@ async def memory_writeback_task(
     conv_id = uuid.UUID(conversation_id)
 
     async with async_session() as db:
-        # Load the specified messages
+        # Load the specified messages (skip soft-deleted ones to prevent
+        # creating memory records for messages deleted before writeback runs)
         stmt = (
             select(Message)
-            .where(Message.id.in_([uuid.UUID(mid) for mid in message_ids]))
+            .where(
+                Message.id.in_([uuid.UUID(mid) for mid in message_ids]),
+                Message.is_deleted == False,  # noqa: E712
+            )
             .order_by(Message.created_at)
         )
         result = await db.execute(stmt)
@@ -63,6 +67,8 @@ async def memory_writeback_task(
         stored = 0
         for chunk, vector in zip(chunks, vectors):
             importance = score_importance(chunk.text)
+            # Extract source message IDs from chunk metadata
+            chunk_source_ids = chunk.metadata.get("message_ids")
             record = ChatMemoryVector(
                 user_id=uid,
                 character_id=cid,
@@ -71,6 +77,7 @@ async def memory_writeback_task(
                 source_type="chat",
                 importance=importance,
                 chunk_metadata=chunk.metadata_json(),
+                source_message_ids=chunk_source_ids,
             )
             db.add(record)
             stored += 1
@@ -88,7 +95,10 @@ async def memory_writeback_task(
         fill_result = None
         try:
             from app.services.table_fill import auto_fill_if_due
-            fill_result = await auto_fill_if_due(db, uid, cid, conv_id)
+            fill_result = await auto_fill_if_due(
+                db, uid, cid, conv_id,
+                source_message_ids=message_ids,
+            )
         except Exception as e:
             logger.warning("Auto fill failed (non-fatal): %s", e)
 

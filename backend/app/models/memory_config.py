@@ -45,3 +45,4 @@ class MemoryAuditLog(IDMixin, CreatedAtMixin, Base):
     record_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     source: Mapped[str] = mapped_column(String(30), nullable=False)
     change_patch: Mapped[dict | None] = mapped_column(JSONB)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)

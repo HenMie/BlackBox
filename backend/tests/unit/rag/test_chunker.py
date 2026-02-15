@@ -104,3 +104,41 @@ class TestChunkByTurns:
         json_str = chunk.metadata_json()
         assert '"speakers"' in json_str
         assert '"turn_count"' in json_str
+
+    def test_metadata_message_ids_tracked(self):
+        """Each chunk records the source message IDs in metadata."""
+        m1 = _msg("user", "Hello")
+        m2 = _msg("assistant", "Hi there")
+        chunks = chunk_by_turns([m1, m2], max_chunk_chars=5000)
+        assert len(chunks) == 1
+        ids = chunks[0].metadata["message_ids"]
+        assert str(m1.id) in ids
+        assert str(m2.id) in ids
+
+    def test_metadata_message_ids_split_across_chunks(self):
+        """When messages split into multiple chunks, each chunk gets its own message IDs."""
+        long = "X" * 600
+        m1 = _msg("user", long)
+        m2 = _msg("assistant", long)
+        m3 = _msg("user", "short")
+        m4 = _msg("assistant", "also short")
+        chunks = chunk_by_turns([m1, m2, m3, m4], max_chunk_chars=800)
+        assert len(chunks) >= 2
+        # All message IDs should appear across chunks, none duplicated
+        all_ids = []
+        for c in chunks:
+            assert "message_ids" in c.metadata
+            all_ids.extend(c.metadata["message_ids"])
+        assert str(m1.id) in all_ids
+        assert str(m4.id) in all_ids
+        assert len(all_ids) == len(set(all_ids)), "No duplicate message IDs across chunks"
+
+    def test_empty_content_not_in_message_ids(self):
+        """Skipped (empty-content) messages don't appear in message_ids."""
+        m_empty = _msg("user", "")
+        m_real = _msg("assistant", "Real reply")
+        chunks = chunk_by_turns([m_empty, m_real], max_chunk_chars=5000)
+        assert len(chunks) == 1
+        ids = chunks[0].metadata["message_ids"]
+        assert str(m_empty.id) not in ids
+        assert str(m_real.id) in ids

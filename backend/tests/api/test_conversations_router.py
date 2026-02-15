@@ -1,7 +1,7 @@
 """Tests for the conversations router (CRUD + branches, skipping SSE)."""
 
 import uuid
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -119,14 +119,87 @@ async def test_update_conversation(client, mock_db):
 async def test_delete_message(client, mock_db):
     """DELETE /api/v1/conversations/messages/{id} soft-deletes and returns 204."""
     msg = make_message()
+    conv = make_conversation()
 
-    # The _get_user_message helper joins Conversation, so mock two calls:
-    # First for message lookup, then no more needed.
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=msg)
-    mock_db.execute = AsyncMock(return_value=result)
+    # _get_user_message -> returns msg, get_or_404 -> returns conv
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=msg)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
 
-    resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
+    with patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0), \
+         patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}):
+        resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
 
     assert resp.status_code == 204
     assert msg.is_deleted is True
+
+
+@pytest.mark.asyncio
+async def test_delete_message_calls_memory_cleanup(client, mock_db):
+    """DELETE /api/v1/conversations/messages/{id} invokes both memory cleanup functions."""
+    msg = make_message()
+    conv = make_conversation()
+
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=msg)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
+
+    with patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0) as mock_vec, \
+         patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}) as mock_tbl:
+        resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
+
+    assert resp.status_code == 204
+    mock_vec.assert_awaited_once()
+    vec_args = mock_vec.call_args[0]
+    assert vec_args[1] == USER_ID  # user_id
+    assert MSG_ID in vec_args[2]   # message_ids list
+
+    mock_tbl.assert_awaited_once()
+    tbl_args = mock_tbl.call_args[0]
+    assert tbl_args[1] == USER_ID      # user_id
+    assert tbl_args[2] == CHAR_ID      # character_id
+    assert MSG_ID in tbl_args[3]       # message_ids list
+
+
+@pytest.mark.asyncio
+async def test_delete_messages_from_calls_memory_cleanup(client, mock_db):
+    """POST delete-from collects message IDs and invokes memory cleanup."""
+    conv = make_conversation()
+    anchor = make_message()
+    anchor_id = anchor.id
+
+    # 1: get_or_404 for conv, 2: _get_user_message for anchor,
+    # 3: SELECT message IDs, 4: UPDATE soft-delete
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=conv)
+    result_anchor = MagicMock()
+    result_anchor.scalar_one_or_none = MagicMock(return_value=anchor)
+
+    id_row = MagicMock()
+    id_row.__getitem__ = lambda self, idx: anchor_id
+    result_ids = MagicMock()
+    result_ids.all = MagicMock(return_value=[id_row])
+
+    result_update = MagicMock()
+    result_update.rowcount = 1
+
+    mock_db.execute = AsyncMock(
+        side_effect=[result_conv, result_anchor, result_ids, result_update]
+    )
+
+    with patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=1) as mock_vec, \
+         patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}) as mock_tbl:
+        resp = await client.post(
+            f"/api/v1/conversations/{CONV_ID}/messages/delete-from",
+            json={"message_id": str(anchor_id)},
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["deleted_count"] == 1
+    mock_vec.assert_awaited_once()
+    mock_tbl.assert_awaited_once()

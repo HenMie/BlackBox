@@ -23,7 +23,7 @@ def chunk_by_turns(
     """Split conversation messages into chunks by user+assistant turn pairs.
 
     Each chunk contains one or more turn pairs, with metadata recording
-    the date, time, and speakers involved.
+    the date, time, speakers involved, and source message IDs.
     """
     if not messages:
         return []
@@ -34,15 +34,17 @@ def chunk_by_turns(
     speakers: set[str] = set()
     first_ts: datetime | None = None
     last_ts: datetime | None = None
+    current_message_ids: list[str] = []
 
     def _flush():
-        nonlocal current_lines, current_len, speakers, first_ts, last_ts
+        nonlocal current_lines, current_len, speakers, first_ts, last_ts, current_message_ids
         if not current_lines:
             return
         text = "\n".join(current_lines)
         meta = {
             "speakers": sorted(speakers),
             "turn_count": len(current_lines),
+            "message_ids": list(current_message_ids),
         }
         if first_ts:
             meta["date"] = first_ts.strftime("%Y-%m-%d")
@@ -55,6 +57,7 @@ def chunk_by_turns(
         speakers = set()
         first_ts = None
         last_ts = None
+        current_message_ids = []
 
     for msg in messages:
         content = (msg.content or "").strip()
@@ -71,6 +74,7 @@ def chunk_by_turns(
         current_lines.append(line)
         current_len += line_len + 1  # +1 for newline
         speakers.add(msg.role)
+        current_message_ids.append(str(msg.id))
         ts = msg.created_at
         if ts:
             if first_ts is None:

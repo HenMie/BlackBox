@@ -26,6 +26,8 @@ from app.services.memory import (
     delete_record,
     list_records,
     get_record,
+    delete_vectors_by_message_ids,
+    cleanup_table_memory_by_message_ids,
 )
 
 from tests.conftest import USER_ID, CHAR_ID
@@ -293,3 +295,129 @@ class TestListRecords:
 
         assert result == ["r1", "r2"]
         mock_db.execute.assert_awaited_once()
+
+
+# ---------------------------------------------------------------------------
+# delete_vectors_by_message_ids
+# ---------------------------------------------------------------------------
+
+class TestDeleteVectorsByMessageIds:
+    @pytest.mark.asyncio
+    async def test_empty_message_ids_returns_zero(self, mock_db):
+        """No-op when message_ids list is empty."""
+        result = await delete_vectors_by_message_ids(mock_db, USER_ID, [])
+        assert result == 0
+        mock_db.execute.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_deletes_matching_vectors(self, mock_db):
+        """Executes DELETE query and returns rowcount."""
+        mid1 = uuid.uuid4()
+        mid2 = uuid.uuid4()
+        delete_result = MagicMock()
+        delete_result.rowcount = 3
+        mock_db.execute = AsyncMock(return_value=delete_result)
+
+        result = await delete_vectors_by_message_ids(mock_db, USER_ID, [mid1, mid2])
+
+        assert result == 3
+        mock_db.execute.assert_awaited_once()
+        mock_db.commit.assert_awaited_once()
+
+
+# ---------------------------------------------------------------------------
+# cleanup_table_memory_by_message_ids
+# ---------------------------------------------------------------------------
+
+class TestCleanupTableMemoryByMessageIds:
+    @pytest.mark.asyncio
+    async def test_empty_message_ids_returns_empty(self, mock_db):
+        """No-op when message_ids list is empty."""
+        result = await cleanup_table_memory_by_message_ids(
+            mock_db, USER_ID, CHAR_ID, []
+        )
+        assert result == {}
+
+    @pytest.mark.asyncio
+    async def test_deletes_records_with_all_sources_deleted(self, mock_db):
+        """Records whose all source_message_ids are in the deleted set get deleted."""
+        mid1 = uuid.uuid4()
+        mid2 = uuid.uuid4()
+
+        # Create mock records: one with all sources deleted, one with partial
+        record_all_deleted = MagicMock()
+        record_all_deleted.source_message_ids = [str(mid1), str(mid2)]
+        record_all_deleted.__tablename__ = "memory_characters"
+
+        record_partial = MagicMock()
+        record_partial.source_message_ids = [str(mid1), "other-id-not-deleted"]
+        record_partial.__tablename__ = "memory_characters"
+
+        # Each model iteration calls db.execute once; mock returns records for
+        # first model (MemoryCharacter), empty for all others
+        scalars_with_records = MagicMock()
+        scalars_with_records.all.return_value = [record_all_deleted, record_partial]
+        result_with_records = MagicMock()
+        result_with_records.scalars = MagicMock(return_value=scalars_with_records)
+
+        scalars_empty = MagicMock()
+        scalars_empty.all.return_value = []
+        result_empty = MagicMock()
+        result_empty.scalars = MagicMock(return_value=scalars_empty)
+
+        # 5 models: first returns records, rest return empty
+        mock_db.execute = AsyncMock(
+            side_effect=[result_with_records] + [result_empty] * 4
+        )
+
+        summary = await cleanup_table_memory_by_message_ids(
+            mock_db, USER_ID, CHAR_ID, [mid1, mid2]
+        )
+
+        # record_all_deleted should be deleted
+        mock_db.delete.assert_awaited_once_with(record_all_deleted)
+        # record_partial should have its source_message_ids trimmed
+        assert record_partial.source_message_ids == ["other-id-not-deleted"]
+
+    @pytest.mark.asyncio
+    async def test_no_matching_records_returns_empty(self, mock_db):
+        """When no records overlap, returns empty summary."""
+        mid = uuid.uuid4()
+
+        scalars_empty = MagicMock()
+        scalars_empty.all.return_value = []
+        result_empty = MagicMock()
+        result_empty.scalars = MagicMock(return_value=scalars_empty)
+
+        mock_db.execute = AsyncMock(return_value=result_empty)
+
+        summary = await cleanup_table_memory_by_message_ids(
+            mock_db, USER_ID, CHAR_ID, [mid]
+        )
+
+        assert summary == {}
+        mock_db.delete.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# create_record with source_message_ids
+# ---------------------------------------------------------------------------
+
+class TestCreateRecordSourceMessageIds:
+    @pytest.mark.asyncio
+    async def test_multi_row_record_stores_source_message_ids(self, mock_db):
+        """Multi-row record creation passes source_message_ids."""
+        content = {"title": "Buy milk"}
+        source_ids = ["msg-id-1", "msg-id-2"]
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=None),
+        ))
+
+        result = await create_record(
+            mock_db, MemoryTask, USER_ID, CHAR_ID, content, "tasks",
+            source_message_ids=source_ids,
+        )
+
+        mock_db.add.assert_called_once()
+        added_obj = mock_db.add.call_args[0][0]
+        assert added_obj.source_message_ids == source_ids

@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from datetime import datetime
@@ -28,8 +29,14 @@ from app.schemas.conversation import (
     MessageResponse,
 )
 from app.services.chat import deactivate_siblings, stream_chat_response
+from app.services.memory import (
+    cleanup_table_memory_by_message_ids,
+    delete_vectors_by_message_ids,
+)
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
+
+logger = logging.getLogger(__name__)
 
 
 # ---- helpers ----
@@ -473,8 +480,18 @@ async def delete_message(
     db: AsyncSession = Depends(get_db),
 ):
     msg = await _get_user_message(db, user.id, message_id)
+    # Get character_id for memory cleanup
+    conv = await get_or_404(db, Conversation, id=msg.conversation_id, user_id=user.id)
     msg.is_deleted = True
     await db.commit()
+    # Cleanup associated memory data (best-effort; deletion already committed)
+    try:
+        await delete_vectors_by_message_ids(db, user.id, [message_id])
+        await cleanup_table_memory_by_message_ids(
+            db, user.id, conv.character_id, [message_id],
+        )
+    except Exception:
+        logger.exception("Memory cleanup failed for deleted message %s", message_id)
 
 
 @router.post(
@@ -487,13 +504,23 @@ async def delete_messages_from(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     anchor = await _get_user_message(db, user.id, body.message_id)
     if anchor.conversation_id != conversation_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Message does not belong to this conversation",
         )
+    # Collect message IDs before soft-deleting (needed for memory cleanup)
+    id_result = await db.execute(
+        select(Message.id).where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+            Message.created_at >= anchor.created_at,
+        )
+    )
+    deleted_msg_ids = [row[0] for row in id_result.all()]
+
     result = await db.execute(
         update(Message)
         .where(
@@ -504,4 +531,13 @@ async def delete_messages_from(
         .values(is_deleted=True)
     )
     await db.commit()
+    # Cleanup associated memory data (best-effort; deletion already committed)
+    if deleted_msg_ids:
+        try:
+            await delete_vectors_by_message_ids(db, user.id, deleted_msg_ids)
+            await cleanup_table_memory_by_message_ids(
+                db, user.id, conv.character_id, deleted_msg_ids,
+            )
+        except Exception:
+            logger.exception("Memory cleanup failed for batch-deleted messages in conversation %s", conversation_id)
     return BatchDeleteResult(deleted_count=result.rowcount)

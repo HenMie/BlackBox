@@ -1369,6 +1369,7 @@ async def apply_fill_instructions(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     instructions: list[TableFillInstruction],
+    source_message_ids: list[str] | None = None,
 ) -> TableFillApplyResult:
     """Execute fill instructions one by one, collecting results.
 
@@ -1393,11 +1394,13 @@ async def apply_fill_instructions(
                 record = await create_record(
                     db, model_cls, user_id, character_id,
                     content, table_name, typed_fields=typed_fields,
+                    source_message_ids=source_message_ids,
                 )
                 await _write_audit_log(
                     db, user_id, character_id, table_name, record.id,
                     source="ai_table_fill",
                     change_patch={"op": "insert", "data": data},
+                    source_message_ids=source_message_ids,
                 )
                 results.append(InstructionResult(
                     index=i, success=True, record_id=record.id,
@@ -1419,6 +1422,11 @@ async def apply_fill_instructions(
                 existing = await get_record(db, model_cls, inst.record_id, user_id)
                 if existing and existing.content:
                     content = {**existing.content, **content}
+                # Merge source_message_ids (union semantics)
+                if source_message_ids and existing and hasattr(existing, 'source_message_ids'):
+                    prev_ids = existing.source_message_ids or []
+                    merged = list(dict.fromkeys(prev_ids + source_message_ids))
+                    existing.source_message_ids = merged
                 record = await user_update_record(
                     db, model_cls, inst.record_id, user_id,
                     content, table_name, typed_fields=typed_fields,
@@ -1448,6 +1456,7 @@ async def apply_fill_instructions(
                     db, user_id, character_id, table_name, inst.record_id,
                     source="ai_table_fill",
                     change_patch={"op": "delete"},
+                    source_message_ids=source_message_ids,
                 )
                 results.append(InstructionResult(
                     index=i, success=True, record_id=inst.record_id,
@@ -1555,6 +1564,7 @@ async def auto_fill_if_due(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     conversation_id: uuid.UUID,
+    source_message_ids: list[str] | None = None,
 ) -> dict | None:
     """Check AutoFillConfig; if trigger conditions are met, execute table fill.
 
@@ -1584,6 +1594,7 @@ async def auto_fill_if_due(
     if result.instructions:
         apply_result = await apply_fill_instructions(
             db, user_id, character_id, result.instructions,
+            source_message_ids=source_message_ids,
         )
         # Update config.updated_at to mark this trigger
         config.updated_at = datetime.now(timezone.utc)

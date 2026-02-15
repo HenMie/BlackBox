@@ -62,6 +62,7 @@ class MemoryCharacter(IDMixin, TimestampMixin, Base):
     recent_dynamics: Mapped[str | None] = mapped_column(Text)
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class MemoryTask(IDMixin, TimestampMixin, Base):
@@ -79,6 +80,7 @@ class MemoryTask(IDMixin, TimestampMixin, Base):
     status: Mapped[str] = mapped_column(String(20), default="pending")
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class MemoryChatSummary(IDMixin, CreatedAtMixin, Base):
@@ -96,6 +98,7 @@ class MemoryChatSummary(IDMixin, CreatedAtMixin, Base):
     source_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class MemoryEvent(IDMixin, TimestampMixin, Base):
@@ -114,6 +117,7 @@ class MemoryEvent(IDMixin, TimestampMixin, Base):
     description: Mapped[str | None] = mapped_column(Text)
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class MemoryGeneric(IDMixin, TimestampMixin, Base):
@@ -134,3 +138,4 @@ class MemoryGeneric(IDMixin, TimestampMixin, Base):
     table_name: Mapped[str] = mapped_column(String(100), nullable=False)
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)

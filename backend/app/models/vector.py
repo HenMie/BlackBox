@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import Float, ForeignKey, String, Text, Index
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from pgvector.sqlalchemy import Vector
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,3 +27,4 @@ class ChatMemoryVector(IDMixin, CreatedAtMixin, Base):
     source_type: Mapped[str] = mapped_column(String(30), default="chat")
     importance: Mapped[float] = mapped_column(Float, default=0.5)
     chunk_metadata: Mapped[str | None] = mapped_column(Text)
+    source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
