@@ -68,7 +68,7 @@ VARIABLE_DEFINITIONS: list[VariableDefinition] = [
     VariableDefinition(
         "memory", "summary", "variables.memory.summary", ("chat", "diary", "moment"),
         parameters=(
-            ParameterDefinition("max_tokens", "int", "2000", "variables.params.maxTokens", 100, 8000),
+            ParameterDefinition("max_tokens", "int", "2000", "variables.params.maxTokens", None, None),
         ),
     ),
     # --- rag ---
@@ -77,7 +77,7 @@ VARIABLE_DEFINITIONS: list[VariableDefinition] = [
     VariableDefinition(
         "chat", "recent_messages", "variables.chat.recentMessages", ("chat", "diary", "moment"),
         parameters=(
-            ParameterDefinition("count", "int", "10", "variables.params.count", 1, 50),
+            ParameterDefinition("count", "int", "10", "variables.params.count", 1, 100),
         ),
     ),
     VariableDefinition("chat", "recent_summary", "variables.chat.recentSummary", ("diary", "moment")),

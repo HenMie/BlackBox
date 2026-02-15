@@ -16,7 +16,9 @@ from app.services.llm.base import LLMAdapter, LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
+    collect_template_params,
     extract_variables,
+    get_int_param,
     load_bound_template_blocks,
     load_template_config,
     rendered_blocks_to_text,
@@ -169,6 +171,15 @@ async def stream_chat_response(
             db, user_id, conversation.character_id, scope="chat",
         )
 
+        # Extract template variable parameters (e.g. max_tokens, count)
+        tmpl_params = collect_template_params(blocks) if blocks else {}
+        memory_token_budget = get_int_param(
+            tmpl_params, "memory.summary", "max_tokens", 2000, min_val=1,
+        )
+        recent_msg_count = get_int_param(
+            tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
+        )
+
         # RAG memory retrieval (8.3 + 8.4) — load BEFORE template rendering
         # so {{memory.summary}} and {{rag.context}} variables can be resolved
         memory_sections: list[str] = []
@@ -183,6 +194,7 @@ async def stream_chat_response(
             try:
                 mem_ctx = await load_memory_context(
                     db, user_id, conversation.character_id, user_text,
+                    token_budget=memory_token_budget,
                 )
                 structured_text = mem_ctx.to_prompt_text()
                 if structured_text:
@@ -251,6 +263,15 @@ async def stream_chat_response(
                 context["memory"] = {"summary": structured_memory_text}
             if rag_context_text:
                 context["rag"] = {"context": rag_context_text}
+
+            # Build chat.recent_messages context from conversation history
+            if history:
+                tail = history[-recent_msg_count:]
+                lines = []
+                for msg in tail:
+                    role_tag = msg.role
+                    lines.append(f"[{role_tag}] {msg.content or ''}")
+                context["chat"] = {"recent_messages": "\n".join(lines)}
 
             rendered = assemble_prompt(blocks, context=context)
             system_prompt = rendered_blocks_to_text(rendered)

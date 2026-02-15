@@ -10,6 +10,8 @@ from app.services.prompt import (
     extract_variables,
     extract_variables_with_params,
     assemble_prompt,
+    collect_template_params,
+    get_int_param,
     RenderedBlock,
     rendered_blocks_to_text,
     _parse_params,
@@ -232,3 +234,95 @@ class TestRenderedBlocksToText:
     def test_no_system_blocks(self):
         blocks = [RenderedBlock(uuid.uuid4(), "user", "A", "text", 0)]
         assert rendered_blocks_to_text(blocks) == ""
+
+
+# ---------------------------------------------------------------------------
+# collect_template_params
+# ---------------------------------------------------------------------------
+
+class TestCollectTemplateParams:
+    def test_single_block_with_params(self):
+        blocks = [_make_block(content="{{memory.summary(max_tokens=500)}}")]
+        result = collect_template_params(blocks)
+        assert result == {"memory.summary": {"max_tokens": "500"}}
+
+    def test_multiple_blocks(self):
+        blocks = [
+            _make_block(order_no=0, content="{{memory.summary(max_tokens=300)}}"),
+            _make_block(order_no=1, content="{{chat.recent_messages(count=20)}}"),
+        ]
+        result = collect_template_params(blocks)
+        assert result == {
+            "memory.summary": {"max_tokens": "300"},
+            "chat.recent_messages": {"count": "20"},
+        }
+
+    def test_later_occurrence_overrides(self):
+        blocks = [
+            _make_block(order_no=0, content="{{memory.summary(max_tokens=300)}}"),
+            _make_block(order_no=1, content="{{memory.summary(max_tokens=800)}}"),
+        ]
+        result = collect_template_params(blocks)
+        assert result == {"memory.summary": {"max_tokens": "800"}}
+
+    def test_disabled_blocks_excluded(self):
+        blocks = [
+            _make_block(enabled=False, content="{{memory.summary(max_tokens=999)}}"),
+            _make_block(enabled=True, content="{{system.date}}"),
+        ]
+        result = collect_template_params(blocks)
+        assert result == {}
+
+    def test_no_params_returns_empty(self):
+        blocks = [_make_block(content="{{system.date}} and {{user.username}}")]
+        result = collect_template_params(blocks)
+        assert result == {}
+
+    def test_empty_blocks(self):
+        assert collect_template_params([]) == {}
+
+
+# ---------------------------------------------------------------------------
+# get_int_param
+# ---------------------------------------------------------------------------
+
+class TestGetIntParam:
+    def test_returns_value_when_present(self):
+        params = {"memory.summary": {"max_tokens": "500"}}
+        assert get_int_param(params, "memory.summary", "max_tokens", 2000) == 500
+
+    def test_returns_default_when_key_missing(self):
+        params = {}
+        assert get_int_param(params, "memory.summary", "max_tokens", 2000) == 2000
+
+    def test_returns_default_when_param_missing(self):
+        params = {"memory.summary": {"other": "x"}}
+        assert get_int_param(params, "memory.summary", "max_tokens", 2000) == 2000
+
+    def test_returns_default_on_non_int(self):
+        params = {"memory.summary": {"max_tokens": "abc"}}
+        assert get_int_param(params, "memory.summary", "max_tokens", 2000) == 2000
+
+    def test_clamps_below_min(self):
+        params = {"chat.recent_messages": {"count": "0"}}
+        assert get_int_param(
+            params, "chat.recent_messages", "count", 10, min_val=1,
+        ) == 1
+
+    def test_clamps_above_max(self):
+        params = {"chat.recent_messages": {"count": "200"}}
+        assert get_int_param(
+            params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
+        ) == 100
+
+    def test_no_clamp_when_bounds_none(self):
+        params = {"memory.summary": {"max_tokens": "99999"}}
+        assert get_int_param(
+            params, "memory.summary", "max_tokens", 2000, min_val=1,
+        ) == 99999
+
+    def test_negative_value_clamped_to_min(self):
+        params = {"memory.summary": {"max_tokens": "-5"}}
+        assert get_int_param(
+            params, "memory.summary", "max_tokens", 2000, min_val=1,
+        ) == 1

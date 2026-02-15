@@ -23,6 +23,8 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
+    collect_template_params,
+    get_int_param,
     load_bound_template_blocks,
     load_template_config,
     rendered_blocks_to_text,
@@ -87,6 +89,36 @@ async def _diary_exists(
     return result.scalar_one_or_none() is not None
 
 
+async def _load_recent_messages_text(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    count: int,
+) -> str:
+    """Load the most recent messages across conversations for a character."""
+    conv_result = await db.execute(
+        select(Conversation.id).where(
+            Conversation.user_id == user_id,
+            Conversation.character_id == character_id,
+        )
+    )
+    conv_ids = [row[0] for row in conv_result.all()]
+    if not conv_ids:
+        return ""
+
+    msg_result = await db.execute(
+        select(Message).where(
+            Message.conversation_id.in_(conv_ids),
+            Message.is_active == True,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        ).order_by(Message.created_at.desc()).limit(count)
+    )
+    messages = list(reversed(msg_result.scalars().all()))
+    if not messages:
+        return ""
+    return "\n".join(f"[{m.role}] {m.content or ''}" for m in messages)
+
+
 async def generate_diary_content(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -94,14 +126,6 @@ async def generate_diary_content(
     target_date: date,
 ) -> str:
     """Generate diary content using LLM with memory context and diary-scope template."""
-    # Load memory context
-    memory_ctx = await load_memory_context(
-        db, user_id, character_id,
-        user_message=f"写一篇{target_date}的日记",
-        token_budget=3000,
-    )
-    memory_text = memory_ctx.to_prompt_text()
-
     # Load character for variable resolution
     char_result = await db.execute(
         select(AICharacter).where(AICharacter.id == character_id)
@@ -111,8 +135,25 @@ async def generate_diary_content(
     # Load diary-scope template blocks
     blocks = await load_bound_template_blocks(db, user_id, character_id, scope="diary")
 
+    # Extract template variable parameters (e.g. max_tokens for memory.summary)
+    tmpl_params = collect_template_params(blocks) if blocks else {}
+    memory_token_budget = get_int_param(
+        tmpl_params, "memory.summary", "max_tokens", 3000, min_val=1,
+    )
+    recent_msg_count = get_int_param(
+        tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
+    )
+
+    # Load memory context with parameterized token budget
+    memory_ctx = await load_memory_context(
+        db, user_id, character_id,
+        user_message=f"写一篇{target_date}的日记",
+        token_budget=memory_token_budget,
+    )
+    memory_text = memory_ctx.to_prompt_text()
+
     if blocks:
-        context = {
+        context: dict[str, dict[str, str]] = {
             "system": {
                 "date": str(target_date),
                 "character_name": character.name if character else "",
@@ -121,6 +162,16 @@ async def generate_diary_content(
             "memory": {"summary": memory_text},
             "user": await load_user_profile_context(db, user_id, character_id),
         }
+
+        # Build chat.recent_messages context if the template uses it
+        template_text = "\n".join(b.content for b in blocks if b.enabled)
+        if "chat.recent_messages" in template_text:
+            recent_text = await _load_recent_messages_text(
+                db, user_id, character_id, recent_msg_count,
+            )
+            if recent_text:
+                context["chat"] = {"recent_messages": recent_text}
+
         rendered = assemble_prompt(blocks, context)
         system_prompt = rendered_blocks_to_text(rendered)
     else:

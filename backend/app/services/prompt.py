@@ -204,6 +204,50 @@ async def _load_blocks(db: AsyncSession, template_id: uuid.UUID) -> list[PromptB
     return list(result.scalars().all())
 
 
+def collect_template_params(blocks: list[PromptBlock]) -> dict[str, dict[str, str]]:
+    """Extract all variable parameters from template blocks.
+
+    Returns a ``{full_key: {param: value}}`` mapping.
+    When the same variable appears more than once, later parameter values
+    override earlier ones.
+    """
+    combined_text = "\n".join(b.content for b in blocks if b.enabled)
+    result: dict[str, dict[str, str]] = {}
+    for ns, key, params in extract_variables_with_params(combined_text):
+        full_key = f"{ns}.{key}"
+        if params:
+            result[full_key] = {**result.get(full_key, {}), **params}
+    return result
+
+
+def get_int_param(
+    params: dict[str, dict[str, str]],
+    full_key: str,
+    param_name: str,
+    default: int,
+    *,
+    min_val: int | None = None,
+    max_val: int | None = None,
+) -> int:
+    """Safely read an integer parameter from the collected params mapping.
+
+    Falls back to *default* when the key is missing or the value is not a
+    valid integer.  Optional *min_val* / *max_val* clamp the result.
+    """
+    raw = params.get(full_key, {}).get(param_name)
+    if raw is None:
+        return default
+    try:
+        value = int(raw)
+    except (ValueError, TypeError):
+        return default
+    if min_val is not None and value < min_val:
+        value = min_val
+    if max_val is not None and value > max_val:
+        value = max_val
+    return value
+
+
 def rendered_blocks_to_text(blocks: list[RenderedBlock]) -> str:
     """Concatenate rendered blocks into a single system prompt string."""
     parts = [b.content for b in blocks if b.role == "system"]
