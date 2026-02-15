@@ -17,12 +17,17 @@ from app.models.memory import (
 )
 from app.models.memory_config import MemoryVisibilityConfig
 
-# Keywords that trigger loading of specific memory tables
-_CHARACTER_KEYWORDS = {
-    "characters", "chat_summaries", "events",
-}
-
 _TRIGGER_KEYWORDS: dict[str, set[str]] = {
+    "world_anchor": {
+        "世界", "world", "设定", "setting", "背景", "background",
+        "地点", "place", "location", "住", "live", "城市", "city",
+        "生活", "life", "日常", "daily",
+    },
+    "mental_state": {
+        "心情", "mood", "感觉", "feel", "情绪", "emotion", "状态", "state",
+        "心理", "mental", "压力", "stress", "开心", "happy", "难过", "sad",
+        "焦虑", "anxious", "累", "tired",
+    },
     "characters": {
         "谁", "who", "人", "person", "朋友", "friend", "关系", "relationship",
         "认识", "know", "名字", "name", "家人", "family", "同事", "colleague",
@@ -115,8 +120,10 @@ async def load_memory_context(
 ) -> MemoryContext:
     """Load memory tables based on trigger rules and visibility config.
 
-    Tables 1+2 (world_anchor, mental_state): always loaded.
-    Tables 3-6 (characters, tasks, chat_summaries, events): loaded on keyword match.
+    All 6 tables respect trigger_mode from MemoryVisibilityConfig:
+    - "always": loaded every turn (default for world_anchor, mental_state)
+    - "semantic": loaded when keyword match is detected (default for others)
+    - "manual": never auto-loaded
     """
     ctx = MemoryContext()
 
@@ -132,31 +139,35 @@ async def load_memory_context(
     for vc in vis_result.scalars().all():
         visibility_map[vc.table_name] = vc.trigger_mode
 
-    # Always load table 1: world_anchor
-    wa_result = await db.execute(
-        select(MemoryWorldAnchor).where(
-            MemoryWorldAnchor.user_id == user_id,
-            MemoryWorldAnchor.character_id == character_id,
-        )
-    )
-    wa = wa_result.scalar_one_or_none()
-    if wa:
-        ctx.world_anchor = wa.content
-        ctx.world_anchor_life_track = wa.recent_life_track
-
-    # Always load table 2: mental_state
-    ms_result = await db.execute(
-        select(MemoryMentalState).where(
-            MemoryMentalState.user_id == user_id,
-            MemoryMentalState.character_id == character_id,
-        )
-    )
-    ms = ms_result.scalar_one_or_none()
-    if ms:
-        ctx.mental_state = ms.content
-
     # Detect triggered tables from user message
     triggered = detect_triggered_tables(user_message)
+
+    # Table 1: world_anchor (default: always)
+    table_mode = visibility_map.get("world_anchor", "always")
+    if table_mode == "always" or (table_mode == "semantic" and "world_anchor" in triggered):
+        wa_result = await db.execute(
+            select(MemoryWorldAnchor).where(
+                MemoryWorldAnchor.user_id == user_id,
+                MemoryWorldAnchor.character_id == character_id,
+            )
+        )
+        wa = wa_result.scalar_one_or_none()
+        if wa:
+            ctx.world_anchor = wa.content
+            ctx.world_anchor_life_track = wa.recent_life_track
+
+    # Table 2: mental_state (default: always)
+    table_mode = visibility_map.get("mental_state", "always")
+    if table_mode == "always" or (table_mode == "semantic" and "mental_state" in triggered):
+        ms_result = await db.execute(
+            select(MemoryMentalState).where(
+                MemoryMentalState.user_id == user_id,
+                MemoryMentalState.character_id == character_id,
+            )
+        )
+        ms = ms_result.scalar_one_or_none()
+        if ms:
+            ctx.mental_state = ms.content
 
     # Table 3: characters
     table_mode = visibility_map.get("characters", "semantic")

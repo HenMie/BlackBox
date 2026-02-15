@@ -37,12 +37,15 @@ npm run start
 | `/` | `src/app/page.tsx` | 聊天主页面 |
 | `/auth/login` | `src/app/auth/login/page.tsx` | 登录 |
 | `/auth/register` | `src/app/auth/register/page.tsx` | 注册 |
+| `/admin` | `src/app/admin/page.tsx` | 管理面板（统计概览、审计日志） |
+| `/admin/logs` | `src/app/admin/logs/page.tsx` | 审计日志详情（分页、筛选） |
+| `/admin/users` | `src/app/admin/users/page.tsx` | 用户管理（CRUD、状态切换） |
 | `/social` | `src/app/social/page.tsx` | 社交页（日记/动态） |
 | `/settings` | `src/app/settings/page.tsx` | 设置总览 |
 | `/settings/prompts` | `src/app/settings/prompts/page.tsx` | 提示词设置 |
 | `/settings/tokens` | `src/app/settings/tokens/page.tsx` | Token 使用统计 |
 | `/settings/stickers` | `src/app/settings/stickers/page.tsx` | 贴纸设置 |
-| `/settings/memory` | `src/app/settings/memory/page.tsx` | 记忆设置 |
+| `/settings/profiles` | `src/app/settings/profiles/page.tsx` | 用户档案管理（多 persona） |
 | `/settings/characters/[id]` | `src/app/settings/characters/[id]/page.tsx` | 角色详情设置 |
 
 当前不存在独立 `/diary` 与 `/moments` 页面目录，统一在 `/social` 内承载。
@@ -62,11 +65,15 @@ npm run start
   - 语言：`zh-CN`（默认）、`en`
 - PWA：`public/manifest.json`、`public/sw.js`、`src/components/sw-registrar.tsx`
 
-## Hooks（17 个）
+## Hooks（24 个）
 
 | Hook 文件 | 职责 |
 |-----------|------|
+| `use-admin.ts` | 管理面板（统计、审计日志、用户管理） |
+| `use-admin-guard.ts` | 管理员权限守卫 |
 | `use-auth-guard.ts` | 认证守卫 |
+| `use-auto-fill-config.ts` | 自动表格填充配置 |
+| `use-auto-table-fill.ts` | 自动表格填充触发 |
 | `use-backup.ts` | 数据备份/恢复 |
 | `use-calendar.ts` | 日历/纪念日 |
 | `use-characters.ts` | 角色管理 |
@@ -76,27 +83,31 @@ npm run start
 | `use-model-presets.ts` | 模型预设管理 |
 | `use-moments.ts` | 动态 feed |
 | `use-prompt-schemes.ts` | 提示词方案 |
+| `use-prompt-variables.ts` | 提示词变量定义与预览 |
 | `use-prompts.ts` | 提示词模板 |
 | `use-providers.ts` | LLM 提供商凭证 |
 | `use-pwa-install.ts` | PWA 安装提示 |
 | `use-relative-time.ts` | 相对时间格式化 |
 | `use-stickers.ts` | 贴纸管理 |
 | `use-table-fill.ts` | 表格填充 |
+| `use-table-scheme.ts` | 表格方案管理 |
 | `use-token-usage.ts` | Token 用量统计 |
+| `use-user-profiles.ts` | 用户档案管理 |
 
-## 组件结构（59 个非 UI 业务组件 + 22 个 UI 组件）
+## 组件结构（63 个非 UI 业务组件 + 22 个 UI 组件）
 
 ### 聊天组件 (`components/chat/`)
-`chat-input`, `content-block`, `message-item`, `message-list`, `branch-navigator`, `image-gen-placeholder`, `markdown-renderer`, `scheme-model-warning`, `index`
+`chat-input`, `content-block`, `message-item`, `message-list`, `branch-navigator`, `image-gen-placeholder`, `markdown-renderer`, `prompt-inspector`, `scheme-model-warning`
 
 - `markdown-renderer`：基于 Streamdown 的 Markdown 渲染器，支持代码高亮、CJK 优化、SillyTavern 风格引号高亮、图像生成占位符
 - `scheme-model-warning`：当角色绑定的 prompt scheme 缺少 model preset 时，主动向用户展示警告
+- `prompt-inspector`：查看完整 LLM 提示词分解（系统提示、记忆上下文、用户消息等各部分）
 
 ### 记忆组件 (`components/memory/`)
-`memory-form-base`, `memory-table-view`, `memory-manager`, `memory-audit-log`, `memory-visibility-config`, `json-field-editor`, `table-fill-button`, `table-fill-preview`, `forms/` (6 种表单)
+`memory-form-base`, `memory-table-view`, `memory-audit-log`, `memory-visibility-config`, `memory-vector-viewer`, `json-field-editor`, `scheme-editor`, `table-fill-panel`, `table-fill-preview`, `table-scheme-editor`, `forms/` (6 种表单)
 
 ### 提示词组件 (`components/prompts/`)
-`highlight-textarea`, `variable-injector`, `inline-block-card`, `prompt-sidebar`, `prompt-preview`, `prompt-canvas`, `editor-header`
+`highlight-textarea`, `variable-injector`, `variable-picker`, `inline-block-card`, `prompt-sidebar`, `prompt-preview`, `prompt-canvas`, `editor-header`
 
 ### 设置组件 (`components/settings/`)
 `model-preset-dialog`, `model-preset-section`
@@ -129,9 +140,9 @@ npm run start
 
 - 框架：Vitest 4 + Testing Library + jsdom + MSW 2 (API mocking)
 - 测试目录：`frontend/tests/`
-- 31 个测试文件，覆盖：
+- 33 个测试文件，覆盖：
   - **Lib 测试** (4)：api, auth, sse, login-error
-  - **Hooks 测试** (12)：backup, calendar, characters, diary, media, memory, model-presets, moments, prompts, providers, stickers, token-usage
+  - **Hooks 测试** (14)：backup, calendar, characters, diary, media, memory, model-presets, moments, prompts, prompt-variables, providers, stickers, token-usage, user-profiles
   - **Store 测试** (1)：chat-store
   - **组件测试** (14)：chat (6: message-item, chat-input, branch-navigator, message-list, content-block, markdown-renderer), contact-list, diary, locale-switcher, memory-hud, moment-card, moments-feed, sticker-picker, token-usage-chart
 - Mock 服务器：`tests/mocks/server.ts` + `tests/mocks/handlers.ts`
@@ -151,15 +162,15 @@ make test-frontend
 ```text
 frontend/
 ├── src/
-│   ├── app/          # 10 页面路由
-│   ├── components/   # 59 业务组件 + 22 UI 组件
-│   ├── hooks/        # 17 数据 hooks
+│   ├── app/          # 13 页面路由
+│   ├── components/   # 63 业务组件 + 22 UI 组件
+│   ├── hooks/        # 24 数据 hooks
 │   ├── stores/       # Zustand store
 │   ├── lib/          # 5 工具模块 (api, auth, sse, login-error, utils)
 │   └── i18n/         # 国际化配置
 ├── messages/         # zh-CN.json, en.json
 ├── public/           # 静态资源 + PWA
-├── tests/            # 31 测试文件
+├── tests/            # 33 测试文件
 ├── package.json
 ├── next.config.ts
 ├── vitest.config.ts
@@ -172,6 +183,7 @@ frontend/
 
 | Date | Action | Details |
 |------|--------|---------|
+| 2026-02-15 | Updated | 重大更新：新增管理面板 3 页面（admin, admin/logs, admin/users）+ 用户档案页（settings/profiles），移除独立记忆设置页；hooks 17→24（+7：use-admin, use-admin-guard, use-auto-fill-config, use-auto-table-fill, use-prompt-variables, use-table-scheme, use-user-profiles）；业务组件 59→63（+prompt-inspector, memory-vector-viewer, scheme-editor, table-fill-panel, table-scheme-editor, variable-picker；- memory-manager, table-fill-button）；测试 31→33（+use-prompt-variables, use-user-profiles） |
 | 2026-02-14 | Updated | 增量更新：新增聊天组件 `markdown-renderer`（Streamdown Markdown 渲染 + 引号高亮）和 `scheme-model-warning`（prompt scheme 缺模型预设警告）；新增 UI 组件 `alert-dialog`；hooks 计数修正为 17；组件精确统计为 59 业务 + 22 UI；测试修正为 31 个文件（组件测试 14：+1 markdown-renderer）；新增 streamdown 依赖 |
 | 2026-02-12 | Updated | 全量重扫：hooks 更新至 16 个（新增 use-calendar, use-table-fill, use-model-presets, use-prompt-schemes, use-auth-guard, use-relative-time, use-pwa-install）；组件更新（新增 settings/、anniversary-calendar、empty-state 等）；lib 新增 login-error.ts；测试更新（新增 login-error, calendar, characters, chat-store 等）；完善组件分类 |
 | 2026-02-11 | Updated | 同步到最新代码状态：修正路由清单（含 settings 子路由）、移除独立 diary/moments 页面描述、修正 API rewrite 地址、补充 Vitest 测试现状与命令 |
