@@ -35,6 +35,11 @@ _TRIGGER_KEYWORDS: dict[str, set[str]] = {
         "事件", "event", "发生", "happened", "日期", "date", "计划", "plan",
         "生日", "birthday", "纪念", "anniversary", "约会", "appointment", "安排", "schedule",
     },
+    "tasks": {
+        "任务", "task", "待办", "todo", "进度", "progress",
+        "完成", "complete", "做", "do", "计划", "plan",
+        "安排", "arrange", "提醒", "remind",
+    },
 }
 
 
@@ -198,12 +203,12 @@ async def load_memory_context(
                 "description": e.description,
             })
 
-    # Table 4: tasks (load if within budget)
+    # Table 4: tasks (load if within budget, respecting trigger mode)
     estimated_chars = len(ctx.to_prompt_text())
     remaining_budget = token_budget * 4 - estimated_chars  # rough char estimate
     if remaining_budget > 200:
         table_mode = visibility_map.get("tasks", "semantic")
-        if table_mode == "always" or table_mode == "semantic":
+        if table_mode == "always" or (table_mode == "semantic" and "tasks" in triggered):
             tasks_result = await db.execute(
                 select(MemoryTask).where(
                     MemoryTask.user_id == user_id,

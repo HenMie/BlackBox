@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,22 +40,21 @@ async def embed_texts(
     character_id: uuid.UUID,
     texts: list[str],
 ) -> list[list[float]]:
-    """Embed multiple texts, validating dimension on first result."""
+    """Embed multiple texts concurrently, validating dimension on first result."""
     if not texts:
         return []
 
     adapter = await ModelPolicy.resolve(db, user_id, "embedding")
-    vectors: list[list[float]] = []
 
-    for i, text in enumerate(texts):
-        resp = await adapter.embed(text)
-        if i == 0:
-            await validate_and_lock_embedding_dim(
-                db,
-                character_id,
-                embedding_dim=len(resp.vector),
-                embedding_model=adapter.model,
-            )
-        vectors.append(resp.vector)
+    # Concurrently embed all texts
+    results = await asyncio.gather(*(adapter.embed(text) for text in texts))
 
-    return vectors
+    # Validate dimension using the first result
+    await validate_and_lock_embedding_dim(
+        db,
+        character_id,
+        embedding_dim=len(results[0].vector),
+        embedding_model=adapter.model,
+    )
+
+    return [r.vector for r in results]

@@ -1,10 +1,11 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import TaskType
 from app.db import get_db
 from app.deps import get_current_user
+from app.models.ai_character import AICharacter
 from app.models.provider import UserModelProfile
 from app.models.user import User
 from app.schemas.provider import ModelProfileResponse, ModelProfileUpsert
@@ -83,4 +84,28 @@ async def upsert_model_profile(
 
     await db.commit()
     await db.refresh(profile)
+
+    # For embedding task type, warn if any characters have locked embedding dimensions
+    if task_type == "embedding":
+        try:
+            locked_count_result = await db.execute(
+                select(func.count()).select_from(AICharacter).where(
+                    AICharacter.user_id == user.id,
+                    AICharacter.embedding_model.isnot(None),
+                )
+            )
+            locked_count = locked_count_result.scalar() or 0
+            if locked_count > 0:
+                response_data = ModelProfileResponse.model_validate(profile)
+                return {
+                    **response_data.model_dump(mode="json"),
+                    "warning": (
+                        f"{locked_count} character(s) have existing vectors with a locked embedding model. "
+                        "If the new model produces different dimensions, you may need to clear old vectors "
+                        "via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+                    ),
+                }
+        except Exception:
+            pass  # Warning is best-effort; don't fail the config update
+
     return profile

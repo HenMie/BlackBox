@@ -29,5 +29,8 @@ async def validate_and_lock_embedding_dim(
     elif character.embedding_dim != embedding_dim:
         raise HTTPException(
             status_code=422,
-            detail=f"Embedding dimension mismatch: character locked to {character.embedding_dim}, got {embedding_dim}",
+            detail=(
+                f"Embedding dimension mismatch: character locked to {character.embedding_dim}, got {embedding_dim}. "
+                f"Clear vectors first via DELETE /api/v1/memory/vectors/{character_id}"
+            ),
         )

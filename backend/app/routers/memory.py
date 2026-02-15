@@ -63,6 +63,7 @@ from app.services.table_scheme import (
 )
 from app.services.memory import (
     ai_cas_update_record,
+    clear_character_vectors,
     create_record,
     delete_record,
     get_model_class,
@@ -95,6 +96,20 @@ def _validate_table(table_name: str):
             detail=f"Invalid table name format: {table_name}",
         )
     return get_model_class(table_name)
+
+
+# --- Vector Cleanup ---
+
+
+@router.delete("/vectors/{character_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def clear_vectors(
+    character_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Delete all chat memory vectors for a character and reset its embedding lock."""
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await clear_character_vectors(db, user.id, character_id)
 
 
 # --- Table Fill ---

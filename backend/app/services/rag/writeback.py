@@ -31,6 +31,7 @@ async def memory_writeback_task(
     """
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
+    conv_id = uuid.UUID(conversation_id)
 
     async with async_session() as db:
         # Load the specified messages
@@ -83,8 +84,17 @@ async def memory_writeback_task(
             logger.warning("Compression failed (non-fatal): %s", e)
             compression_result = {"error": str(e)}
 
+        # Auto table fill (if configured)
+        fill_result = None
+        try:
+            from app.services.table_fill import auto_fill_if_due
+            fill_result = await auto_fill_if_due(db, uid, cid, conv_id)
+        except Exception as e:
+            logger.warning("Auto fill failed (non-fatal): %s", e)
+
         return {
             "status": "ok",
             "chunks_stored": stored,
             "compression": compression_result,
+            "auto_fill": fill_result,
         }

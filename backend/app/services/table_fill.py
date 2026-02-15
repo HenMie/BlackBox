@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1523,3 +1523,71 @@ async def upsert_auto_fill_config(
 
     config = await get_auto_fill_config(db, user_id, character_id)
     return config  # type: ignore[return-value]
+
+
+# ---------------------------------------------------------------------------
+# Auto fill (triggered from writeback)
+# ---------------------------------------------------------------------------
+
+
+async def _count_messages_since(
+    db: AsyncSession,
+    conversation_id: uuid.UUID,
+    since: "datetime | None",
+) -> int:
+    """Count non-deleted messages in a conversation since a given timestamp."""
+    stmt = (
+        select(func.count())
+        .select_from(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+    if since:
+        stmt = stmt.where(Message.created_at > since)
+    result = await db.execute(stmt)
+    return result.scalar() or 0
+
+
+async def auto_fill_if_due(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+) -> dict | None:
+    """Check AutoFillConfig; if trigger conditions are met, execute table fill.
+
+    Returns a summary dict on success, or None if not triggered.
+    """
+    from datetime import datetime, timezone
+
+    config = await get_auto_fill_config(db, user_id, character_id)
+    if not config or not config.enabled or not config.scheme_id:
+        return None
+
+    # Count messages since last fill (using config.updated_at as the marker)
+    msg_count = await _count_messages_since(db, conversation_id, config.updated_at)
+    # update_frequency is in "rounds" (one round = user + assistant = 2 messages)
+    if msg_count < config.update_frequency * 2:
+        return None
+
+    # Trigger fill
+    result = await generate_fill_instructions(
+        db, user_id, character_id,
+        conversation_id=conversation_id,
+        scheme_id=config.scheme_id,
+        table_scheme_id=config.table_scheme_id,
+        context_depth=config.context_depth,
+    )
+
+    if result.instructions:
+        apply_result = await apply_fill_instructions(
+            db, user_id, character_id, result.instructions,
+        )
+        # Update config.updated_at to mark this trigger
+        config.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        return {"thought": result.thought, "applied": len(apply_result.results)}
+
+    return None

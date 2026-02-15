@@ -2,7 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import (
@@ -15,6 +15,8 @@ from app.models.memory import (
     MemoryGeneric,
 )
 from app.models.memory_config import MemoryAuditLog
+from app.models.vector import ChatMemoryVector
+from app.models.ai_character import AICharacter
 
 logger = logging.getLogger(__name__)
 
@@ -316,6 +318,38 @@ async def list_audit_logs(
     stmt = stmt.order_by(MemoryAuditLog.created_at.desc()).limit(limit).offset(offset)
     result = await db.execute(stmt)
     return result.scalars().all()
+
+
+async def clear_character_vectors(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> int:
+    """Delete all ChatMemoryVector rows for a character and reset embedding lock."""
+    result = await db.execute(
+        delete(ChatMemoryVector).where(
+            ChatMemoryVector.user_id == user_id,
+            ChatMemoryVector.character_id == character_id,
+        )
+    )
+    deleted_count = result.rowcount
+
+    # Reset embedding lock on the character
+    await db.execute(
+        update(AICharacter)
+        .where(AICharacter.id == character_id, AICharacter.user_id == user_id)
+        .values(embedding_model=None, embedding_dim=4096)
+    )
+
+    await db.commit()
+
+    await _write_audit_log(
+        db, user_id, character_id, "chat_memory_vectors", character_id,
+        source="user_vector_clear",
+        change_patch={"deleted_count": deleted_count},
+    )
+
+    return deleted_count
 
 
 async def search_records(
