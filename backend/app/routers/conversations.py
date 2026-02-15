@@ -343,7 +343,8 @@ async def switch_branch(
     msg.is_active = True
     await db.commit()
     await db.refresh(msg)
-    return msg
+    enriched = await _enrich_messages(db, [msg])
+    return enriched[0]
 
 
 # ==== 7.4 List branches at a branch point ====
