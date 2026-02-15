@@ -116,8 +116,7 @@ async def load_memory_context(
     """Load memory tables based on trigger rules and visibility config.
 
     Tables 1+2 (world_anchor, mental_state): always loaded.
-    Tables 3,5,6 (characters, chat_summaries, events): loaded on keyword match.
-    Table 4 (tasks): loaded if within token budget.
+    Tables 3-6 (characters, tasks, chat_summaries, events): loaded on keyword match.
     """
     ctx = MemoryContext()
 
