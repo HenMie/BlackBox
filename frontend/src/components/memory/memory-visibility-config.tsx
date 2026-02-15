@@ -55,6 +55,13 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
 
   useEffect(() => {
     const state: Record<string, RowState> = {};
+    for (let i = 0; i < schemeTables.length; i++) {
+      state[schemeTables[i].key] = {
+        visible: true,
+        trigger_mode: "always",
+        display_order: i,
+      };
+    }
     for (const cfg of configs) {
       state[cfg.table_name] = {
         visible: cfg.visible,
@@ -63,7 +70,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
       };
     }
     setLocalState(state);
-  }, [configs]);
+  }, [configs, schemeTables]);
 
   function updateLocal(tableName: string, patch: Partial<RowState>) {
     setLocalState((prev) => ({
@@ -92,7 +99,19 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          {t("visibilityHint")}
+        </p>
+        <ul className="text-[11px] text-muted-foreground/70 leading-relaxed space-y-0.5 list-disc list-inside">
+          <li>{t("visibleHint")}</li>
+          <li>{t("triggerModeHint")}</li>
+          <li>{t("displayOrderHint")}</li>
+        </ul>
+      </div>
+
+      <div className="space-y-3">
       {schemeTables.map((table) => {
         const row = localState[table.key];
         if (!row) return null;
@@ -162,6 +181,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
           </div>
         );
       })}
+      </div>
     </div>
   );
 }

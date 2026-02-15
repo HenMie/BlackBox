@@ -73,15 +73,12 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   const handleParamInsert = () => {
     if (!configuring) return;
     const params = configuring.parameters!;
-    // Build param string, only include non-default values
-    const parts: string[] = [];
-    for (const p of params) {
+    // Always include parameters so the intent is explicit
+    const parts = params.map((p) => {
       const val = paramValues[p.name] ?? p.default;
-      if (val !== p.default) {
-        parts.push(`${p.name}=${val}`);
-      }
-    }
-    const suffix = parts.length > 0 ? `(${parts.join(",")})` : "";
+      return `${p.name}=${val}`;
+    });
+    const suffix = `(${parts.join(",")})`;
     onInsert(`${configuring.full_key}${suffix}`);
     setConfiguring(null);
     setParamValues({});
@@ -103,10 +100,12 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
         </Button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-80 p-0"
+        className="w-80 p-0 flex flex-col overflow-hidden"
         align="end"
         side="bottom"
         sideOffset={4}
+        collisionPadding={8}
+        style={{ maxHeight: 'var(--radix-popover-content-available-height, 400px)' }}
       >
         {configuring ? (
           <ParamConfigPanel
@@ -120,7 +119,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
         ) : (
           <>
             {/* Search */}
-            <div className="p-2 border-b">
+            <div className="p-2 border-b shrink-0">
               <div className="relative">
                 <Search className="absolute left-2 top-1/2 -translate-y-1/2 size-3.5 text-muted-foreground" />
                 <Input
@@ -133,7 +132,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
             </div>
 
             {/* Variable list */}
-            <ScrollArea className="max-h-72">
+            <ScrollArea className="flex-1 min-h-0">
               {loading ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
                   Loading...
@@ -183,15 +182,12 @@ function ParamConfigPanel({
 }) {
   const params = variable.parameters!;
 
-  // Build preview string
-  const parts: string[] = [];
-  for (const p of params) {
+  // Build preview string — always show all parameters
+  const parts = params.map((p) => {
     const val = paramValues[p.name] ?? p.default;
-    if (val !== p.default) {
-      parts.push(`${p.name}=${val}`);
-    }
-  }
-  const suffix = parts.length > 0 ? `(${parts.join(",")})` : "";
+    return `${p.name}=${val}`;
+  });
+  const suffix = `(${parts.join(",")})`;
   const preview = `{{${variable.full_key}${suffix}}}`;
 
   return (
@@ -299,12 +295,12 @@ function NamespaceGroup({
             <button
               key={v.full_key}
               onClick={() => onInsert(v)}
-              className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group"
+              className="flex items-start gap-2 w-full px-2 py-1.5 text-left hover:bg-accent/50 rounded-sm transition-colors group min-w-0 overflow-hidden"
             >
-              <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0">
+              <code className="text-[11px] font-mono text-primary bg-primary/10 px-1 py-0.5 rounded shrink-0 max-w-[60%] truncate">
                 {`{{${v.full_key}}}`}
               </code>
-              <span className="text-[11px] text-muted-foreground group-hover:text-foreground leading-tight pt-0.5">
+              <span className="text-[11px] text-muted-foreground group-hover:text-foreground leading-tight pt-0.5 truncate min-w-0">
                 {t(v.description_key)}
               </span>
               {v.parameters && v.parameters.length > 0 && (
