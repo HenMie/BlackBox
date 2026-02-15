@@ -44,17 +44,31 @@ async def test_create_conversation(client, mock_db):
 
 @pytest.mark.asyncio
 async def test_list_conversations(client, mock_db):
-    """GET /api/v1/conversations returns a list."""
+    """GET /api/v1/conversations returns a list with last_message_content."""
     convs = [make_conversation(), make_conversation(id=uuid.uuid4(), title="Second")]
-    result = MagicMock()
-    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=convs)))
-    mock_db.execute = AsyncMock(return_value=result)
+
+    # First execute: conversation query -> .scalars().all()
+    conv_result = MagicMock()
+    conv_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=convs)))
+
+    # Second execute: last message query -> .all() returns Row-like tuples
+    msg_row = MagicMock()
+    msg_row.conversation_id = convs[0].id
+    msg_row.content = "Hello from last message"
+    msg_result = MagicMock()
+    msg_result.all = MagicMock(return_value=[msg_row])
+
+    mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result])
 
     resp = await client.get("/api/v1/conversations")
 
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 2
+    # First conv has a last message preview
+    assert data[0]["last_message_content"] == "Hello from last message"
+    # Second conv has no message
+    assert data[1]["last_message_content"] is None
 
 
 @pytest.mark.asyncio

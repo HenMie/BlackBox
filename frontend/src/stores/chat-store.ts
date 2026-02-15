@@ -16,6 +16,7 @@ export interface Conversation {
   character_id: string;
   title: string | null;
   status: string;
+  last_message_content: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -111,6 +112,29 @@ export interface MemoryStatus {
 // Monotonic counter incremented after auto-fill writes.
 // Components that display memory data can use this as a refresh trigger.
 let _memoryVersion = 0;
+
+// Content chunk batching: coalesce high-frequency chunks into per-frame updates
+let pendingChunks = "";
+let rafId: number | null = null;
+
+function flushChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
+  if (pendingChunks) {
+    const chunks = pendingChunks;
+    pendingChunks = "";
+    set((s) => ({ streamingContent: s.streamingContent + chunks }));
+  }
+  rafId = null;
+}
+
+/** Cancel pending RAF and synchronously flush remaining chunks */
+function cancelAndFlush(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+  if (pendingChunks) {
+    const chunks = pendingChunks;
+    pendingChunks = "";
+    set((s) => ({ streamingContent: s.streamingContent + chunks }));
+  }
+}
 
 interface ChatState {
   // 会话列表
@@ -212,6 +236,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
   selectConversation: async (id) => {
     get().stopStreaming();
+    // Reset chunk batching state
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    pendingChunks = "";
     set({
       currentConversationId: id,
       messages: [],
@@ -331,6 +358,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     if (payload.sticker_id) body.sticker_id = payload.sticker_id;
     if (payload.media_asset_ids?.length) body.media_asset_ids = payload.media_asset_ids;
 
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
     const controller = await connectSSE(
       `/v1/conversations/${convId}/messages`,
       body,
@@ -338,9 +367,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
         lastEventId: get().lastEventId || undefined,
         onEvent: (event) => handleSSEEvent(event, set, get),
         onError: () => {
+          if (safetyTimer) clearTimeout(safetyTimer);
           set({ sending: false, error: ERROR_SEND_MESSAGE });
         },
         onClose: () => {
+          if (safetyTimer) clearTimeout(safetyTimer);
           set({ sending: false, streamingMessageId: null });
           // 重新加载消息确保一致性
           get().reloadLatestMessages(convId);
@@ -349,6 +380,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
     );
 
     set({ abortController: controller });
+
+    // Safety timeout: force-reset if sending stays true for >120s
+    safetyTimer = setTimeout(() => {
+      if (get().sending) {
+        console.warn("[chat-store] SSE stream timeout after 120s, force-resetting");
+        get().stopStreaming();
+        set({ sending: false, streamingMessageId: null });
+        get().reloadLatestMessages(convId);
+      }
+    }, 120_000);
   },
 
   regenerateMessage: async (messageId) => {
@@ -357,15 +398,19 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     set({ sending: true, error: null, streamingContent: "" });
 
+    let safetyTimer: ReturnType<typeof setTimeout> | null = null;
+
     const controller = await connectSSE(
       `/v1/conversations/messages/${messageId}/regenerate`,
       {},
       {
         onEvent: (event) => handleSSEEvent(event, set, get),
         onError: () => {
+          if (safetyTimer) clearTimeout(safetyTimer);
           set({ sending: false, error: ERROR_SEND_MESSAGE });
         },
         onClose: () => {
+          if (safetyTimer) clearTimeout(safetyTimer);
           set({ sending: false, streamingMessageId: null });
           get().reloadLatestMessages(convId);
         },
@@ -373,6 +418,16 @@ export const useChatStore = create<ChatState>((set, get) => ({
     );
 
     set({ abortController: controller });
+
+    // Safety timeout: force-reset if sending stays true for >120s
+    safetyTimer = setTimeout(() => {
+      if (get().sending) {
+        console.warn("[chat-store] SSE stream timeout after 120s, force-resetting");
+        get().stopStreaming();
+        set({ sending: false, streamingMessageId: null });
+        get().reloadLatestMessages(convId);
+      }
+    }, 120_000);
   },
 
   editMessage: async (messageId, content) => {
@@ -432,6 +487,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   stopStreaming: () => {
+    // Cancel RAF and discard unflushed chunks (user intentionally stopped)
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    pendingChunks = "";
     const controller = get().abortController;
     if (controller) {
       controller.abort();
@@ -467,7 +525,10 @@ function handleSSEEvent(
     }
     case "content_chunk": {
       const chunk = event.data.content as string;
-      set((s) => ({ streamingContent: s.streamingContent + chunk }));
+      pendingChunks += chunk;
+      if (!rafId) {
+        rafId = requestAnimationFrame(() => flushChunks(set));
+      }
       break;
     }
     case "memory_trigger": {
@@ -592,6 +653,8 @@ function handleSSEEvent(
       break;
     }
     case "done": {
+      // Flush any remaining buffered chunks before finalizing
+      cancelAndFlush(set);
       // 流完成，将流式内容合并为正式消息
       const state = get();
       if (state.streamingMessageId) {

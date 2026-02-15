@@ -24,6 +24,7 @@ class ConversationResponse(TimestampedResponse):
     character_id: uuid.UUID
     title: str | None
     status: str
+    last_message_content: str | None = None
 
 
 # --- Messages ---

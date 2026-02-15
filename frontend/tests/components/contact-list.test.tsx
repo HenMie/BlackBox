@@ -72,6 +72,7 @@ const mockConversations: Conversation[] = [
     character_id: "char-1",
     title: "Chat with Alice",
     status: "active",
+    last_message_content: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-02-01T12:00:00Z",
   },

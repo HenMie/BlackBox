@@ -238,7 +238,9 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
                   )}
                 </div>
                 <p className="w-full text-left text-xs text-muted-foreground truncate mt-0.5">
-                  {item.latestConv?.title || t("lastMessage")}
+                  {item.latestConv
+                    ? (item.latestConv.last_message_content || item.latestConv.title || t("newChat"))
+                    : t("lastMessage")}
                 </p>
               </div>
 

@@ -3,8 +3,8 @@ import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from fastapi.responses import StreamingResponse
-from sqlalchemy import select, update
+from sse_starlette import EventSourceResponse
+from sqlalchemy import select, update, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import ConversationStatus, MessageRole
@@ -69,14 +69,11 @@ async def _validate_parent(
 
 
 def _streaming_response(generator):
-    return StreamingResponse(
+    return EventSourceResponse(
         generator,
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        ping=15,
+        headers={"X-Accel-Buffering": "no"},
+        send_timeout=30,
     )
 
 
@@ -153,7 +150,44 @@ async def list_conversations(
     if status_filter in (ConversationStatus.ACTIVE, ConversationStatus.ARCHIVED):
         query = query.where(Conversation.status == status_filter)
     result = await db.execute(query)
-    return result.scalars().all()
+    convs = list(result.scalars().all())
+    if not convs:
+        return []
+
+    # Enrich with last message preview (batch IN + map pattern)
+    conv_ids = [c.id for c in convs]
+    last_msg_subq = (
+        select(
+            Message.conversation_id,
+            Message.content,
+        )
+        .where(
+            Message.conversation_id.in_(conv_ids),
+            Message.is_deleted == False,  # noqa: E712
+            Message.is_active == True,  # noqa: E712
+        )
+        .order_by(Message.conversation_id, desc(Message.created_at))
+        .distinct(Message.conversation_id)
+    )
+    msg_result = await db.execute(last_msg_subq)
+    preview_map: dict[uuid.UUID, str] = {}
+    for row in msg_result.all():
+        content = row.content
+        if content:
+            preview_map[row.conversation_id] = content[:100]
+
+    return [
+        ConversationResponse(
+            id=c.id,
+            character_id=c.character_id,
+            title=c.title,
+            status=c.status,
+            last_message_content=preview_map.get(c.id),
+            created_at=c.created_at,
+            updated_at=c.updated_at,
+        )
+        for c in convs
+    ]
 
 
 @router.get("/{conversation_id}", response_model=ConversationResponse)
