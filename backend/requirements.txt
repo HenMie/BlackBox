@@ -1,6 +1,7 @@
 # Core
 fastapi==0.115.*
 uvicorn[standard]==0.34.*
+sse-starlette==2.4.*
 pydantic-settings==2.7.*
 email-validator==2.2.*
 

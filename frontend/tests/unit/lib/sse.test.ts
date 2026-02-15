@@ -1,4 +1,41 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+
+// Mock eventsource-parser
+vi.mock("eventsource-parser", () => ({
+  createParser: vi.fn((callbacks: { onEvent?: (event: unknown) => void; onComment?: (comment: string) => void }) => {
+    const eventCallback = callbacks.onEvent;
+    const commentCallback = callbacks.onComment;
+    return {
+      feed(text: string) {
+        // Simple SSE parsing for tests: split by double-newline, parse each event
+        const events = text.split("\n\n").filter(Boolean);
+        for (const block of events) {
+          const lines = block.split("\n");
+          let event = "";
+          let data = "";
+          let id = "";
+          for (const line of lines) {
+            if (line.startsWith("event:")) {
+              event = line.slice(line[6] === " " ? 7 : 6).trim();
+            } else if (line.startsWith("data:")) {
+              const val = line.slice(line[5] === " " ? 6 : 5);
+              data = data ? data + "\n" + val : val;
+            } else if (line.startsWith("id:")) {
+              id = line.slice(line[3] === " " ? 4 : 3).trim();
+            } else if (line.startsWith(":")) {
+              commentCallback?.(line.slice(1).trim());
+            }
+          }
+          if (data) {
+            eventCallback?.({ event: event || "message", data, id: id || undefined });
+          }
+        }
+      },
+      reset() {},
+    };
+  }),
+}));
+
 import { connectSSE } from "@/lib/sse";
 
 /**
@@ -157,5 +194,34 @@ describe("connectSSE", () => {
 
     const call = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(call[1].headers["Authorization"]).toBe("Bearer sse-token");
+  });
+
+  it("ignores heartbeat comments from sse-starlette", async () => {
+    const sseText =
+      ": ping\n\n" +
+      "event: content_chunk\ndata: {\"content\":\"hello\"}\n\n";
+
+    const stream = buildSSEStream([sseText]);
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      body: stream,
+    });
+
+    const onEvent = vi.fn();
+    const onClose = vi.fn();
+
+    await connectSSE("/v1/stream", {}, { onEvent, onClose });
+
+    await vi.waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+
+    expect(onEvent).toHaveBeenCalledTimes(1);
+    expect(onEvent).toHaveBeenCalledWith({
+      event: "content_chunk",
+      data: { content: "hello" },
+      id: undefined,
+    });
   });
 });

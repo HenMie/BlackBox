@@ -109,3 +109,7 @@ Object.defineProperty(window, "matchMedia", {
     dispatchEvent: vi.fn(),
   })),
 });
+
+// ---------- requestAnimationFrame polyfill ----------
+vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 0) as unknown as number);
+vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));

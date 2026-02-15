@@ -11,7 +11,6 @@ from app.services.chat import (
     deactivate_siblings,
     load_conversation_messages,
     build_llm_messages,
-    _sse_event,
 )
 from app.services.llm.base import LLMMessage
 from app.models.ai_character import AICharacter
@@ -210,27 +209,8 @@ class TestBuildLlmMessages:
 
 
 # ---------------------------------------------------------------------------
-# _sse_event formatting
+# stream_chat_response integration helpers
 # ---------------------------------------------------------------------------
-
-class TestSseEvent:
-    def test_basic_event(self):
-        result = _sse_event("content_chunk", {"content": "hello"})
-        assert "event: content_chunk" in result
-        assert '"content": "hello"' in result or '"content":"hello"' in result
-
-    def test_with_event_id(self):
-        result = _sse_event("done", {"ok": True}, event_id="42")
-        assert "id: 42" in result
-
-    def test_without_event_id(self):
-        result = _sse_event("done", {"ok": True})
-        assert "id:" not in result
-
-    def test_ends_with_double_newline(self):
-        result = _sse_event("done", {})
-        assert result.endswith("\n\n")
-
 
 def _make_scalar_result(value):
     result = MagicMock()
@@ -355,10 +335,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
         conversation,
         parent_message,
     ):
-        lines = [line for line in payload.splitlines() if line.startswith("event:") or line.startswith("data:")]
-        event_name = lines[0].replace("event: ", "")
-        data_json = lines[1].replace("data: ", "")
-        events.append((event_name, json.loads(data_json)))
+        events.append((payload["event"], json.loads(payload["data"])))
 
     event_names = [name for name, _ in events]
     assert "message_start" in event_names
@@ -470,10 +447,8 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
         conversation,
         parent_message,
     ):
-        lines = [line for line in payload.splitlines() if line.startswith("event:") or line.startswith("data:")]
-        event_name = lines[0].replace("event: ", "")
-        if event_name == "memory_trigger":
-            memory_trigger_payload = json.loads(lines[1].replace("data: ", ""))
+        if payload["event"] == "memory_trigger":
+            memory_trigger_payload = json.loads(payload["data"])
             break
 
     assert memory_trigger_payload is not None

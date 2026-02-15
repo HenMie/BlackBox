@@ -35,18 +35,6 @@ from app.services.llm.base import UsageInfo
 logger = logging.getLogger(__name__)
 
 
-def _sse_event(event: str, data: dict, event_id: str | None = None) -> str:
-    """Format a single SSE event."""
-    parts = []
-    if event_id:
-        parts.append(f"id: {event_id}")
-    parts.append(f"event: {event}")
-    parts.append(f"data: {json.dumps(data, ensure_ascii=False)}")
-    parts.append("")
-    parts.append("")
-    return "\n".join(parts)
-
-
 async def load_conversation_messages(
     db: AsyncSession,
     conversation_id: uuid.UUID,
@@ -95,7 +83,7 @@ async def stream_chat_response(
     parent_message: Message,
     *,
     regen_group_id: uuid.UUID | None = None,
-) -> AsyncIterator[str]:
+) -> AsyncIterator[dict]:
     """Stream an AI response as SSE events.
 
     Used for both normal message send and regeneration.
@@ -132,7 +120,7 @@ async def stream_chat_response(
     }
     if regen_group_id:
         start_data["regen_group_id"] = str(regen_group_id)
-    yield _sse_event("message_start", start_data, event_id=str(event_seq))
+    yield {"event": "message_start", "data": json.dumps(start_data, ensure_ascii=False), "id": str(event_seq)}
 
     # Stream content from LLM
     collected_content: list[str] = []
@@ -187,6 +175,7 @@ async def stream_chat_response(
         rag_context_text = ""
         loaded_tables: list[str] = []
         vector_hit_count = 0
+        vector_status = "ready"
         if recall_enabled and character:
             user_text = parent_message.content or ""
 
@@ -228,17 +217,22 @@ async def stream_chat_response(
                 if rag_text:
                     rag_context_text = f"[Related Memories]\n{rag_text}"
                     memory_sections.append(rag_context_text)
+            except ValueError as e:
+                logger.warning("Vector recall skipped (no embedding model configured): %s", e)
+                vector_status = "no_embedding_model"
             except Exception as e:
                 logger.warning("RAG retrieval failed (non-fatal): %s", e)
+                vector_status = "error"
 
             if recall_visible_in_chat:
                 event_seq += 1
-                yield _sse_event("memory_trigger", {
+                yield {"event": "memory_trigger", "data": json.dumps({
                     "message_id": str(assistant_msg.id),
                     "tables_loaded": bool(loaded_tables),
                     "loaded_tables": loaded_tables,
                     "vector_hit_count": vector_hit_count,
-                }, event_id=str(event_seq))
+                    "vector_status": vector_status,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
         # Build context and assemble prompt with all variable data
         system_prompt: str | None = None
@@ -383,10 +377,10 @@ async def stream_chat_response(
 
         # Emit prompt_inspect SSE event
         event_seq += 1
-        yield _sse_event("prompt_inspect", {
+        yield {"event": "prompt_inspect", "data": json.dumps({
             "message_id": str(assistant_msg.id),
             **prompt_inspect_data,
-        }, event_id=str(event_seq))
+        }, ensure_ascii=False), "id": str(event_seq)}
 
         async for chunk in adapter.stream(
             llm_messages,
@@ -398,10 +392,10 @@ async def stream_chat_response(
         ):
             collected_content.append(chunk)
             event_seq += 1
-            yield _sse_event("content_chunk", {
+            yield {"event": "content_chunk", "data": json.dumps({
                 "message_id": str(assistant_msg.id),
                 "content": chunk,
-            }, event_id=str(event_seq))
+            }, ensure_ascii=False), "id": str(event_seq)}
 
         assistant_msg.content = "".join(collected_content)
 
@@ -436,21 +430,21 @@ async def stream_chat_response(
         # Execute image generation jobs and send SSE events (13.6-13.7)
         for job in image_jobs:
             event_seq += 1
-            yield _sse_event("image_job", {
+            yield {"event": "image_job", "data": json.dumps({
                 "job_id": str(job.id),
                 "message_id": str(assistant_msg.id),
                 "status": "running",
-            }, event_id=str(event_seq))
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             try:
                 completed_job = await execute_image_job(db, job)
                 event_seq += 1
-                yield _sse_event("image_job", {
+                yield {"event": "image_job", "data": json.dumps({
                     "job_id": str(completed_job.id),
                     "message_id": str(assistant_msg.id),
                     "status": completed_job.status,
                     **(completed_job.result or {}),
-                }, event_id=str(event_seq))
+                }, ensure_ascii=False), "id": str(event_seq)}
 
                 # On success, remove placeholder from message content
                 if completed_job.status == "completed":
@@ -461,12 +455,12 @@ async def stream_chat_response(
             except Exception as e:
                 logger.warning("Image job %s failed (non-fatal): %s", job.id, e)
                 event_seq += 1
-                yield _sse_event("image_job", {
+                yield {"event": "image_job", "data": json.dumps({
                     "job_id": str(job.id),
                     "message_id": str(assistant_msg.id),
                     "status": "failed",
                     "error": "Image generation failed",
-                }, event_id=str(event_seq))
+                }, ensure_ascii=False), "id": str(event_seq)}
 
         # Enqueue async memory writeback (8.5) — only if write is enabled
         if write_enabled and assistant_msg.content:
@@ -481,10 +475,10 @@ async def stream_chat_response(
                 )
                 if write_visible_in_chat:
                     event_seq += 1
-                    yield _sse_event("memory_update", {
+                    yield {"event": "memory_update", "data": json.dumps({
                         "message_id": str(assistant_msg.id),
                         "status": "enqueued",
-                    }, event_id=str(event_seq))
+                    }, ensure_ascii=False), "id": str(event_seq)}
             except Exception as e:
                 logger.warning("Memory writeback enqueue failed (non-fatal): %s", e)
 
@@ -505,11 +499,11 @@ async def stream_chat_response(
             logger.warning("Token usage recording failed (non-fatal): %s", e)
 
         event_seq += 1
-        yield _sse_event("token_usage", {
+        yield {"event": "token_usage", "data": json.dumps({
             "provider": adapter.provider,
             "model": adapter.model,
             "completion_tokens": est_completion,
-        }, event_id=str(event_seq))
+        }, ensure_ascii=False), "id": str(event_seq)}
 
         # Extract <tableEdit> blocks from AI response (inline table edit suggestion)
         if assistant_msg.content and "<tableEdit>" in assistant_msg.content:
@@ -523,10 +517,10 @@ async def stream_chat_response(
                     te_json_str = te_match.group(1).strip()
                     te_data = json.loads(te_json_str)
                     event_seq += 1
-                    yield _sse_event("table_edit_suggestion", {
+                    yield {"event": "table_edit_suggestion", "data": json.dumps({
                         "message_id": str(assistant_msg.id),
                         "instructions": te_data if isinstance(te_data, list) else te_data.get("instructions", []),
-                    }, event_id=str(event_seq))
+                    }, ensure_ascii=False), "id": str(event_seq)}
 
                     # Remove the <tableEdit> block from stored content
                     cleaned = re.sub(
@@ -545,16 +539,16 @@ async def stream_chat_response(
         await db.commit()
 
         event_seq += 1
-        yield _sse_event("error", {
+        yield {"event": "error", "data": json.dumps({
             "message_id": str(assistant_msg.id),
             "error": str(e),
-        }, event_id=str(event_seq))
+        }, ensure_ascii=False), "id": str(event_seq)}
 
     # done
     event_seq += 1
-    yield _sse_event("done", {
+    yield {"event": "done", "data": json.dumps({
         "message_id": str(assistant_msg.id),
-    }, event_id=str(event_seq))
+    }, ensure_ascii=False), "id": str(event_seq)}
 
 
 async def deactivate_siblings(

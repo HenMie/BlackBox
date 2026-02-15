@@ -1,4 +1,4 @@
-.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-setup dev-migrate test test-backend test-frontend test-e2e
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-worker dev-setup dev-migrate test test-backend test-frontend test-e2e
 
 # ─── OS Detection ───
 ifeq ($(OS),Windows_NT)
@@ -24,6 +24,7 @@ help: ## Show this help
 	@echo "  make dev-infra-reset Stop Docker infra and delete data volumes"
 	@echo "  make dev-backend     Start backend with hot-reload"
 	@echo "  make dev-frontend    Start frontend with hot-reload"
+	@echo "  make dev-worker      Start TaskIQ worker for async tasks"
 	@echo "  make dev-migrate     Run database migrations"
 	@echo ""
 	@echo "Testing:"
@@ -87,6 +88,10 @@ dev-backend: ## Start backend with hot-reload
 dev-frontend: ## Start frontend with hot-reload
 	cd frontend && npm run dev
 
+dev-worker: ## Start TaskIQ worker for async tasks
+	@cp .env backend/.env && echo "Synced .env -> backend/.env"
+	cd backend && $(CURDIR)/$(VENV_PY) -m taskiq worker app.taskiq_broker:broker
+
 # ─── Full Stack ───
 dev: dev-infra ## Start full dev stack
 	@echo "Waiting for infra to be healthy..."
@@ -105,6 +110,7 @@ dev: dev-infra ## Start full dev stack
 	@echo "Press Ctrl+C to stop both servers."
 	@trap 'kill 0' INT TERM; \
 		$(MAKE) dev-backend & \
+		$(MAKE) dev-worker & \
 		$(MAKE) dev-frontend & \
 		wait
 

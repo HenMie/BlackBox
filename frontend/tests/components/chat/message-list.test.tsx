@@ -53,7 +53,13 @@ vi.mock("@/stores/chat-store", () => ({
       regenerateMessage: vi.fn(),
       editMessage: vi.fn(),
       deleteMessage: vi.fn(),
+      deleteMessagesFrom: vi.fn(),
       imageJobs: mockImageJobs,
+      promptInspectData: {},
+      error: null,
+      loadOlderMessages: vi.fn(),
+      hasOlderMessages: false,
+      loadingOlder: false,
     }),
 }));
 

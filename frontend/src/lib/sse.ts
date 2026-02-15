@@ -20,7 +20,7 @@ export interface SSEClientOptions {
 
 /**
  * 向后端 POST 并消费 SSE 流。
- * 不使用浏览器 EventSource（它只支持 GET），而是用 fetch + ReadableStream 手动解析。
+ * 不使用浏览器 EventSource（它只支持 GET），而是用 fetch + ReadableStream + eventsource-parser 解析。
  */
 export async function connectSSE(
   path: string,
@@ -72,50 +72,37 @@ export async function connectSSE(
     if (!reader) throw new Error("No response body");
 
     const decoder = new TextDecoder();
-    let buffer = "";
 
-    // 异步读取并解析 SSE
+    // 异步读取并通过 eventsource-parser 解析 SSE
     (async () => {
-      let currentEvent = "";
-      let currentData = "";
-      let currentId = "";
+      const { createParser } = await import("eventsource-parser");
+
+      const parser = createParser({
+        onEvent(event) {
+          try {
+            const parsed = JSON.parse(event.data);
+            options.onEvent({
+              event: event.event || "message",
+              data: parsed,
+              id: event.id || undefined,
+            });
+          } catch (e) {
+            console.warn("[sse] Failed to parse SSE data:", event.event, event.data, e);
+          }
+        },
+        onComment(_comment: string) {
+          // sse-starlette 的心跳注释 (: ping)，静默忽略
+        },
+      });
 
       try {
         while (true) {
           const { done, value } = await reader.read();
           if (done) break;
-
-          buffer += decoder.decode(value, { stream: true });
-          // 兼容 \r\n 和 \n 换行
-          const lines = buffer.replace(/\r\n/g, "\n").split("\n");
-          buffer = lines.pop() || "";
-
-          for (const rawLine of lines) {
-            const line = rawLine.trimEnd();
-            if (line.startsWith("event: ")) {
-              currentEvent = line.slice(7).trim();
-            } else if (line.startsWith("data: ")) {
-              currentData = line.slice(6);
-            } else if (line.startsWith("id: ")) {
-              currentId = line.slice(4).trim();
-            } else if (line === "" && currentEvent && currentData) {
-              // 空行 = 事件结束
-              try {
-                const parsed = JSON.parse(currentData);
-                options.onEvent({
-                  event: currentEvent,
-                  data: parsed,
-                  id: currentId || undefined,
-                });
-              } catch {
-                // 忽略解析失败
-              }
-              currentEvent = "";
-              currentData = "";
-              currentId = "";
-            }
-          }
+          parser.feed(decoder.decode(value, { stream: true }));
         }
+        // 流结束后 flush TextDecoder 残余字节
+        parser.feed(decoder.decode());
       } catch (err) {
         if (!controller.signal.aborted) {
           options.onError?.(err instanceof Error ? err : new Error(String(err)));

@@ -27,7 +27,7 @@ FROM python:3.12-slim
 ARG NODE_MAJOR=20
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 ca-certificates curl gnupg \
+    libpq5 ca-certificates curl gnupg nginx \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
@@ -49,6 +49,9 @@ WORKDIR /app/frontend
 COPY --from=frontend-builder /app/public ./public
 COPY --from=frontend-builder /app/.next/standalone ./
 COPY --from=frontend-builder /app/.next/static ./.next/static
+
+# Nginx config
+COPY nginx.conf /etc/nginx/nginx.conf
 
 # Entrypoint
 WORKDIR /app

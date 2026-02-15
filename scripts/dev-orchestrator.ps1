@@ -572,7 +572,10 @@ function Get-StateFilePids {
     return @($result)
   }
 
-  foreach ($key in @("backend", "frontend")) {
+  foreach ($key in @("backend", "frontend", "worker")) {
+    if (-not ($state.PSObject.Properties.Name -contains $key)) {
+      continue
+    }
     $entry = $state.$key
     if ($null -ne $entry -and $null -ne $entry.pid) {
       [void]$result.Add([int]$entry.pid)
@@ -585,7 +588,8 @@ function Get-StateFilePids {
 function Save-StateFile {
   param(
     [System.Diagnostics.Process]$BackendProcess,
-    [System.Diagnostics.Process]$FrontendProcess
+    [System.Diagnostics.Process]$FrontendProcess,
+    [System.Diagnostics.Process]$WorkerProcess
   )
 
   Ensure-RunDirectory
@@ -603,6 +607,14 @@ function Save-StateFile {
     frontend = [ordered]@{
       pid = $FrontendProcess.Id
       command = "npm run dev"
+      startedAt = $timestamp
+    }
+  }
+
+  if ($null -ne $WorkerProcess) {
+    $state["worker"] = [ordered]@{
+      pid = $WorkerProcess.Id
+      command = "taskiq worker app.taskiq_broker:broker"
       startedAt = $timestamp
     }
   }
@@ -631,7 +643,9 @@ function Stop-ProcessTree {
     return
   }
 
-  Stop-Process -Id $TargetPid -Force -ErrorAction SilentlyContinue
+  # Use taskkill /T first to kill the entire process tree (parent + all children).
+  # This is critical for uvicorn --reload which spawns child workers on the listening port.
+  cmd /c "taskkill /PID $TargetPid /T /F >nul 2>nul"
   Start-Sleep -Milliseconds 250
 
   $afterStop = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
@@ -640,15 +654,13 @@ function Stop-ProcessTree {
     return
   }
 
-  cmd /c "taskkill /PID $TargetPid /T /F >nul 2>nul"
-  if ($LASTEXITCODE -eq 0) {
-    Write-Host ("[Info] Stopped PID {0} ({1})" -f $TargetPid, $Reason)
-    return
-  }
+  # Fallback to Stop-Process if taskkill did not remove the target
+  Stop-Process -Id $TargetPid -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 250
 
   $stillRunning = Get-Process -Id $TargetPid -ErrorAction SilentlyContinue
   if ($null -eq $stillRunning) {
-    Write-Host ("[Info] PID {0} already exited ({1})" -f $TargetPid, $Reason)
+    Write-Host ("[Info] Stopped PID {0} ({1})" -f $TargetPid, $Reason)
   } else {
     Write-Host ("[Warn] Failed to stop PID {0} ({1})" -f $TargetPid, $Reason)
   }
@@ -963,6 +975,7 @@ function Start-DevEnvironment {
 
   $backendProcess = $null
   $frontendProcess = $null
+  $workerProcess = $null
 
   try {
     if (-not $reuseBackend) {
@@ -972,6 +985,17 @@ function Start-DevEnvironment {
       Write-Host "[Info] Backend startup skipped because an existing healthy listener is reused."
     }
 
+    Write-Step "Starting TaskIQ worker..."
+    $workerProcess = Start-Process -FilePath $script:PythonExe `
+      -ArgumentList @("-m", "taskiq", "worker", "app.taskiq_broker:broker") `
+      -WorkingDirectory $script:BackendDir `
+      -PassThru
+
+    if ($null -eq $workerProcess) {
+      throw "Failed to start TaskIQ worker process."
+    }
+    Write-Host ("[Info] TaskIQ Worker PID: {0}" -f $workerProcess.Id)
+
     if (-not $reuseFrontend) {
       $frontendProcess = Start-FrontendProcess
     } else {
@@ -979,7 +1003,7 @@ function Start-DevEnvironment {
     }
 
     if ($null -ne $backendProcess -and $null -ne $frontendProcess) {
-      Save-StateFile -BackendProcess $backendProcess -FrontendProcess $frontendProcess
+      Save-StateFile -BackendProcess $backendProcess -FrontendProcess $frontendProcess -WorkerProcess $workerProcess
     } else {
       Remove-StateFile
       Write-Host "[Info] State file skipped because one or more services were reused."
@@ -1009,7 +1033,10 @@ function Show-Status {
     Write-Host "[Info] State file: not found."
   } else {
     Write-Host ("[Info] State file updatedAt: {0}" -f $state.updatedAt)
-    foreach ($key in @("backend", "frontend")) {
+    foreach ($key in @("backend", "frontend", "worker")) {
+      if (-not ($state.PSObject.Properties.Name -contains $key)) {
+        continue
+      }
       $entry = $state.$key
       if ($null -ne $entry -and $null -ne $entry.pid) {
         $running = Get-Process -Id ([int]$entry.pid) -ErrorAction SilentlyContinue
