@@ -21,6 +21,7 @@ export function MessageList({ conversationId }: MessageListProps) {
   const editMessage = useChatStore((s) => s.editMessage);
   const deleteMessagesFrom = useChatStore((s) => s.deleteMessagesFrom);
   const imageJobs = useChatStore((s) => s.imageJobs);
+  const promptInspectData = useChatStore((s) => s.promptInspectData);
   const error = useChatStore((s) => s.error);
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
@@ -253,6 +254,7 @@ export function MessageList({ conversationId }: MessageListProps) {
                   streamingContent={isStreaming ? streamingContent : undefined}
                   conversationId={conversationId}
                   imageJobs={imageJobs}
+                  promptInspectData={promptInspectData[msg.id] ?? null}
                   onRegenerate={regenerateMessage}
                   onEdit={editMessage}
                   onDelete={handleDeleteClick}

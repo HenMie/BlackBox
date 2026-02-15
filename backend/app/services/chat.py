@@ -297,6 +297,97 @@ async def stream_chat_response(
 
         llm_messages = build_llm_messages(history, system_prompt=system_prompt)
 
+        # Build prompt inspect data for debugging / transparency (SillyTavern-style)
+        def _estimate_tokens(text: str | None) -> int:
+            return len(text) // 4 if text else 0
+
+        inspect_sections: list[dict] = []
+        if system_prompt:
+            inspect_sections.append({
+                "key": "system_prompt",
+                "content": system_prompt,
+                "char_count": len(system_prompt),
+                "token_estimate": _estimate_tokens(system_prompt),
+            })
+        if structured_memory_text:
+            inspect_sections.append({
+                "key": "memory",
+                "content": structured_memory_text,
+                "char_count": len(structured_memory_text),
+                "token_estimate": _estimate_tokens(structured_memory_text),
+            })
+        if rag_context_text:
+            inspect_sections.append({
+                "key": "rag",
+                "content": rag_context_text,
+                "char_count": len(rag_context_text),
+                "token_estimate": _estimate_tokens(rag_context_text),
+            })
+        # Chat history section (exclude system prompt message)
+        chat_msgs = [m for m in llm_messages if m.role != "system"]
+        chat_text = "\n".join(m.content for m in chat_msgs)
+        inspect_sections.append({
+            "key": "chat_history",
+            "content": chat_text,
+            "char_count": len(chat_text),
+            "token_estimate": _estimate_tokens(chat_text),
+            "message_count": len(chat_msgs),
+        })
+
+        inspect_messages = [
+            {
+                "role": m.role,
+                "content": m.content,
+                "token_estimate": _estimate_tokens(m.content),
+            }
+            for m in llm_messages
+        ]
+        total_token_estimate = sum(m["token_estimate"] for m in inspect_messages)
+
+        prompt_inspect_data = {
+            "model_info": {
+                "provider": adapter.provider,
+                "model": adapter.model,
+                "temperature": tmpl_config.get("temperature", 0.7),
+                "max_tokens": tmpl_config.get("max_tokens", 4096),
+                "top_p": tmpl_config.get("top_p", 1.0),
+            },
+            "sections": inspect_sections,
+            "messages": inspect_messages,
+            "total_token_estimate": total_token_estimate,
+        }
+
+        # Store truncated version in metadata to avoid DB bloat;
+        # full data is already sent via SSE for the live session.
+        _MAX_STORED_CHARS = 5000
+
+        def _truncate_for_storage(data: dict) -> dict:
+            return {
+                "model_info": data["model_info"],
+                "total_token_estimate": data["total_token_estimate"],
+                "sections": [
+                    {**s, "content": s["content"][:_MAX_STORED_CHARS] + ("…" if len(s["content"]) > _MAX_STORED_CHARS else "")}
+                    for s in data["sections"]
+                ],
+                "messages": [
+                    {**m, "content": m["content"][:_MAX_STORED_CHARS] + ("…" if len(m["content"]) > _MAX_STORED_CHARS else "")}
+                    for m in data["messages"]
+                ],
+            }
+
+        assistant_msg.metadata_ = {
+            **(assistant_msg.metadata_ or {}),
+            "prompt_inspect": _truncate_for_storage(prompt_inspect_data),
+        }
+        await db.commit()
+
+        # Emit prompt_inspect SSE event
+        event_seq += 1
+        yield _sse_event("prompt_inspect", {
+            "message_id": str(assistant_msg.id),
+            **prompt_inspect_data,
+        }, event_id=str(event_seq))
+
         async for chunk in adapter.stream(
             llm_messages,
             temperature=tmpl_config.get("temperature", 0.7),

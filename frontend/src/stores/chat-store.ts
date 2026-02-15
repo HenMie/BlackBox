@@ -63,6 +63,33 @@ export interface ImageJobState {
   error?: string;
 }
 
+export interface PromptInspectSection {
+  key: string;
+  content: string;
+  char_count: number;
+  token_estimate: number;
+  message_count?: number;
+}
+
+export interface PromptInspectMessage {
+  role: string;
+  content: string;
+  token_estimate: number;
+}
+
+export interface PromptInspectData {
+  model_info: {
+    provider: string;
+    model: string;
+    temperature: number;
+    max_tokens: number;
+    top_p: number;
+  };
+  sections: PromptInspectSection[];
+  messages: PromptInspectMessage[];
+  total_token_estimate: number;
+}
+
 export interface MemoryRecallStatus {
   message_id?: string;
   loaded_tables?: string[];
@@ -100,6 +127,9 @@ interface ChatState {
 
   // AI 填表建议 (key = message_id)
   pendingTableEdits: Record<string, FillInstruction[]>;
+
+  // Prompt inspect data (key = message_id)
+  promptInspectData: Record<string, PromptInspectData>;
 
   // Token 用量 (最近一次 LLM 调用)
   lastTokenUsage: { provider: string; model: string; completion_tokens?: number } | null;
@@ -146,6 +176,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   streamingContent: "",
   imageJobs: {},
   pendingTableEdits: {},
+  promptInspectData: {},
   lastTokenUsage: null,
   memoryStatus: { updatedAt: null },
   memoryVersion: 0,
@@ -187,6 +218,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       streamingMessageId: null,
       streamingContent: "",
       imageJobs: {},
+      promptInspectData: {},
       memoryStatus: { updatedAt: null },
       error: null,
       hasOlderMessages: false,
@@ -202,11 +234,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=50`,
       );
-      set({
+      const extracted = extractPromptInspectFromMessages(data.messages);
+      set((s) => ({
         messages: data.messages,
         hasOlderMessages: data.has_more,
         olderCursor: data.next_cursor,
-      });
+        promptInspectData: { ...s.promptInspectData, ...extracted },
+      }));
     } catch {
       set({ error: ERROR_LOAD_MESSAGES });
     } finally {
@@ -224,10 +258,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${currentConversationId}/messages?${params}`,
       );
+      const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => ({
         messages: [...data.messages, ...s.messages],
         hasOlderMessages: data.has_more,
         olderCursor: data.next_cursor,
+        promptInspectData: { ...s.promptInspectData, ...extracted },
       }));
     } catch {
       // Silent fail, user can retry by scrolling up again
@@ -241,6 +277,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${conversationId}/messages?limit=50`,
       );
+      const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => {
         const newEarliest = data.messages[0]?.created_at;
         const olderMessages = newEarliest
@@ -253,6 +290,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
             olderMessages.length > 0
               ? (olderMessages[0]?.created_at ?? data.next_cursor)
               : data.next_cursor,
+          promptInspectData: { ...s.promptInspectData, ...extracted },
         };
       });
     } catch {
@@ -524,6 +562,35 @@ function handleSSEEvent(
       }
       break;
     }
+    case "prompt_inspect": {
+      const piMsgId = event.data.message_id as string;
+      const piModelInfo = event.data.model_info;
+      const piSections = event.data.sections;
+      const piMessages = event.data.messages;
+      const piTotal = event.data.total_token_estimate;
+      if (
+        piMsgId &&
+        piModelInfo &&
+        typeof piModelInfo === "object" &&
+        Array.isArray(piSections) &&
+        Array.isArray(piMessages) &&
+        typeof piTotal === "number"
+      ) {
+        const inspectData: PromptInspectData = {
+          model_info: piModelInfo as PromptInspectData["model_info"],
+          sections: piSections as PromptInspectSection[],
+          messages: piMessages as PromptInspectMessage[],
+          total_token_estimate: piTotal,
+        };
+        set((s) => ({
+          promptInspectData: {
+            ...s.promptInspectData,
+            [piMsgId]: inspectData,
+          },
+        }));
+      }
+      break;
+    }
     case "done": {
       // 流完成，将流式内容合并为正式消息
       const state = get();
@@ -555,6 +622,20 @@ function handleSSEEvent(
 function toStringArray(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   return value.filter((item): item is string => typeof item === "string");
+}
+
+/**
+ * Extract prompt_inspect data from message metadata for messages loaded from API.
+ */
+function extractPromptInspectFromMessages(messages: Message[]): Record<string, PromptInspectData> {
+  const result: Record<string, PromptInspectData> = {};
+  for (const msg of messages) {
+    const pi = msg.metadata?.prompt_inspect as PromptInspectData | undefined;
+    if (pi && pi.model_info && Array.isArray(pi.sections) && Array.isArray(pi.messages) && typeof pi.total_token_estimate === "number") {
+      result[msg.id] = pi;
+    }
+  }
+  return result;
 }
 
 /**

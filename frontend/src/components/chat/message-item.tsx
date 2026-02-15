@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Pencil, RefreshCw, Trash2, Copy, Check } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, Copy, Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,7 +10,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { motion } from "framer-motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
-import type { Message, ImageJobState } from "@/stores/chat-store";
+import { PromptInspector } from "./prompt-inspector";
+import type { Message, ImageJobState, PromptInspectData } from "@/stores/chat-store";
 
 interface MessageItemProps {
   message: Message;
@@ -19,6 +20,7 @@ interface MessageItemProps {
   streamingContent?: string;
   conversationId: string;
   imageJobs?: Record<string, ImageJobState>;
+  promptInspectData?: PromptInspectData | null;
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, content: string) => void;
   onDelete?: (messageId: string) => void;
@@ -55,6 +57,7 @@ export function MessageItem({
   streamingContent,
   conversationId,
   imageJobs,
+  promptInspectData,
   onRegenerate,
   onEdit,
   onDelete,
@@ -65,6 +68,7 @@ export function MessageItem({
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
   const [copied, setCopied] = useState(false);
+  const [showPromptInspector, setShowPromptInspector] = useState(false);
   const t = useTranslations("chat");
   const tc = useTranslations("common");
 
@@ -195,6 +199,18 @@ export function MessageItem({
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             </Button>
+            {!isUser && promptInspectData && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => setShowPromptInspector(true)}
+                title={t("viewPrompt")}
+                aria-label={t("viewPrompt")}
+                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+              >
+                <FileText className="h-3 w-3" />
+              </Button>
+            )}
             {onEdit && (
               <Button
                 size="icon-xs"
@@ -235,6 +251,13 @@ export function MessageItem({
         )}
       </div>
     </div>
+    {!isUser && (
+      <PromptInspector
+        open={showPromptInspector}
+        onOpenChange={setShowPromptInspector}
+        data={promptInspectData ?? null}
+      />
+    )}
     </ConditionalSlideIn>
   );
 }
