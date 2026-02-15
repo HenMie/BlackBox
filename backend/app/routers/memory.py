@@ -16,6 +16,7 @@ from app.schemas.memory import (
     MemoryAICASUpdate,
     MemoryRecordCreate,
     MemoryRecordUpdate,
+    VectorRecordResponse,
     VisibilityConfigResponse,
     VisibilityConfigUpdate,
 )
@@ -69,6 +70,7 @@ from app.services.memory import (
     get_model_class,
     get_record,
     list_audit_logs,
+    list_character_vectors,
     list_records,
     search_records,
     user_update_record,
@@ -98,7 +100,20 @@ def _validate_table(table_name: str):
     return get_model_class(table_name)
 
 
-# --- Vector Cleanup ---
+# --- Vector Management ---
+
+
+@router.get("/vectors/{character_id}", response_model=list[VectorRecordResponse])
+async def list_vectors(
+    character_id: uuid.UUID,
+    limit: int = 50,
+    offset: int = 0,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List chat memory vectors for a character (without embedding data)."""
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    return await list_character_vectors(db, user.id, character_id, limit, offset)
 
 
 @router.delete("/vectors/{character_id}", status_code=status.HTTP_204_NO_CONTENT)

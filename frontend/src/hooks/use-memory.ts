@@ -146,6 +146,51 @@ export function useMemoryAuditLog(characterId: string | null, tableName?: string
   return { logs, loading, refresh };
 }
 
+export interface VectorRecord {
+  id: string;
+  content: string;
+  source_type: string;
+  importance: number;
+  chunk_metadata: string | null;
+  created_at: string;
+}
+
+export function useMemoryVectors(characterId: string | null) {
+  const [vectors, setVectors] = useState<VectorRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [clearing, setClearing] = useState(false);
+
+  const refresh = useCallback(async () => {
+    if (!characterId) return;
+    setLoading(true);
+    try {
+      const data = await api<VectorRecord[]>(`/v1/memory/vectors/${characterId}`);
+      setVectors(data);
+    } catch {
+      setVectors([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [characterId]);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const clearAll = useCallback(async () => {
+    if (!characterId) return;
+    setClearing(true);
+    try {
+      await api(`/v1/memory/vectors/${characterId}`, { method: "DELETE" });
+      setVectors([]);
+    } finally {
+      setClearing(false);
+    }
+  }, [characterId]);
+
+  return { vectors, loading, clearing, refresh, clearAll };
+}
+
 export function useMemoryVisibility(characterId: string | null) {
   const [configs, setConfigs] = useState<VisibilityConfig[]>([]);
   const [loading, setLoading] = useState(false);

@@ -377,7 +377,24 @@
     "tsRule_insert": "Insert",
     "tsRule_update": "Update",
     "tsRule_delete": "Delete",
-    "tsChecks": "Checks"
+    "tsChecks": "Checks",
+    "vectorMemory": "Vector Memory",
+    "visibilityConfig": "Visibility Config",
+    "vectorsTitle": "Vectorized Memory Data",
+    "vectorsCount": "{count} vectors",
+    "vectorsEmpty": "No vectorized memory yet. Vectors are generated automatically after conversations.",
+    "vectorsClearAll": "Clear Vectors",
+    "vectorsClearConfirm": "Clear all vectorized memory data? This will reset the embedding model lock and cannot be undone.",
+    "vectorsClearing": "Clearing...",
+    "vectorsSourceChat": "Chat",
+    "vectorsImportance": "Importance",
+    "vectorsContent": "Content",
+    "vectorsExpand": "Expand",
+    "vectorsCollapse": "Collapse",
+    "vectorsImportanceHigh": "High importance",
+    "vectorsImportanceMedium": "Medium importance",
+    "vectorsImportanceLow": "Low importance",
+    "vectorsEmptyHint": "Vector memories power semantic search, helping AI recall conversation context."
   },
   "diary": {
     "weekdays": [

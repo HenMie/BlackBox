@@ -377,7 +377,24 @@
     "tsRule_insert": "新增",
     "tsRule_update": "更新",
     "tsRule_delete": "删除",
-    "tsChecks": "检查规则"
+    "tsChecks": "检查规则",
+    "vectorMemory": "向量记忆",
+    "visibilityConfig": "可见性配置",
+    "vectorsTitle": "向量化记忆数据",
+    "vectorsCount": "{count} 条向量",
+    "vectorsEmpty": "暂无向量化记忆数据。对话后系统会自动生成。",
+    "vectorsClearAll": "清空向量",
+    "vectorsClearConfirm": "确认清空所有向量化记忆数据？此操作将重置嵌入模型锁定，不可撤回。",
+    "vectorsClearing": "清空中...",
+    "vectorsSourceChat": "聊天",
+    "vectorsImportance": "重要性",
+    "vectorsContent": "内容",
+    "vectorsExpand": "展开",
+    "vectorsCollapse": "收起",
+    "vectorsImportanceHigh": "高重要性",
+    "vectorsImportanceMedium": "中重要性",
+    "vectorsImportanceLow": "低重要性",
+    "vectorsEmptyHint": "向量记忆用于语义搜索，帮助 AI 更好地回忆对话内容。"
   },
   "diary": {
     "weekdays": [

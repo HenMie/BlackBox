@@ -352,6 +352,28 @@ async def clear_character_vectors(
     return deleted_count
 
 
+async def list_character_vectors(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    limit: int = 50,
+    offset: int = 0,
+) -> list:
+    """List chat memory vectors for a character (excluding embedding data)."""
+    stmt = (
+        select(ChatMemoryVector)
+        .where(
+            ChatMemoryVector.user_id == user_id,
+            ChatMemoryVector.character_id == character_id,
+        )
+        .order_by(ChatMemoryVector.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    )
+    result = await db.execute(stmt)
+    return result.scalars().all()
+
+
 async def search_records(
     db: AsyncSession,
     model_cls,

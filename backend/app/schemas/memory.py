@@ -81,6 +81,15 @@ class MemoryToggleUpdate(BaseModel):
     memory_write_visible_in_chat: bool | None = None
 
 
+class VectorRecordResponse(OrmBase):
+    id: uuid.UUID
+    content: str
+    source_type: str
+    importance: float
+    chunk_metadata: str | None = None
+    created_at: datetime
+
+
 class AuditLogResponse(OrmBase):
     id: uuid.UUID
     table_name: str
