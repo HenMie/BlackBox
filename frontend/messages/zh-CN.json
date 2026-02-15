@@ -129,7 +129,7 @@
   },
   "chat": {
     "inputPlaceholder": "输入消息...",
-    "saveAndSend": "保存并发送",
+    "save": "保存",
     "copy": "复制",
     "edit": "编辑",
     "regenerate": "重新生成",

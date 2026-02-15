@@ -111,18 +111,20 @@ describe("MessageItem", () => {
 
     unmount();
 
-    // For assistant messages: copy + regenerate + delete (no edit)
+    // For assistant messages: copy + edit + regenerate + delete
     const aiMsg = makeMessage({ role: "assistant", content: "response" });
     render(
       <MessageItem
         message={aiMsg}
         conversationId="conv-1"
+        onEdit={onEdit}
         onRegenerate={onRegenerate}
         onDelete={onDelete}
       />,
     );
 
     expect(screen.getByTitle("copy")).toBeInTheDocument();
+    expect(screen.getByTitle("edit")).toBeInTheDocument();
     expect(screen.getByTitle("regenerate")).toBeInTheDocument();
     expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
   });
@@ -149,8 +151,8 @@ describe("MessageItem", () => {
     expect(textarea).toHaveValue("original text");
 
     // There should be save and cancel buttons
-    // t("saveAndSend") => "saveAndSend", tc("cancel") => "cancel"
-    expect(screen.getByText("saveAndSend")).toBeInTheDocument();
+    // t("save") => "save", tc("cancel") => "cancel"
+    expect(screen.getByText("save")).toBeInTheDocument();
     expect(screen.getByText("cancel")).toBeInTheDocument();
   });
 });

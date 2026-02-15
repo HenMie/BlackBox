@@ -129,7 +129,7 @@
   },
   "chat": {
     "inputPlaceholder": "Type a message...",
-    "saveAndSend": "Save & Send",
+    "save": "Save",
     "copy": "Copy",
     "edit": "Edit",
     "regenerate": "Regenerate",

@@ -412,7 +412,7 @@ async def regenerate_message(
 
 # ==== 7.6 Edit message ====
 
-@router.patch("/messages/{message_id}")
+@router.patch("/messages/{message_id}", response_model=MessageResponse)
 async def edit_message(
     message_id: uuid.UUID,
     body: MessageEdit,
@@ -420,30 +420,14 @@ async def edit_message(
     db: AsyncSession = Depends(get_db),
 ):
     original = await _get_user_message(db, user.id, message_id)
-    if original.role != MessageRole.USER:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Can only edit user messages")
 
-    conv = await get_or_404(db, Conversation, id=original.conversation_id, user_id=user.id)
-
-    # Deactivate original branch
-    original.is_active = False
-
-    # Create new user message at the same branch point
-    new_msg = Message(
-        conversation_id=original.conversation_id,
-        parent_id=original.parent_id,
-        role=MessageRole.USER,
-        content=body.content,
-        is_active=True,
-    )
-    db.add(new_msg)
+    # Update content in-place (no branching, no AI re-generation)
+    original.content = body.content
     await db.commit()
-    await db.refresh(new_msg)
+    await db.refresh(original)
 
-    # Trigger new AI response on the new branch
-    return _streaming_response(
-        stream_chat_response(db, user.id, conv, new_msg)
-    )
+    enriched = await _enrich_messages(db, [original])
+    return enriched[0]
 
 
 # ==== 7.6 Delete message (soft) ====

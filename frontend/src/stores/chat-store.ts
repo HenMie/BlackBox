@@ -341,24 +341,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
     const convId = get().currentConversationId;
     if (!convId) return;
 
-    set({ sending: true, error: null, streamingContent: "" });
-
-    const controller = await connectSSE(
+    const updated = await api<Message>(
       `/v1/conversations/messages/${messageId}`,
-      { content },
-      {
-        onEvent: (event) => handleSSEEvent(event, set, get),
-        onError: () => {
-          set({ sending: false, error: ERROR_SEND_MESSAGE });
-        },
-        onClose: () => {
-          set({ sending: false, streamingMessageId: null });
-          get().reloadLatestMessages(convId);
-        },
-      },
+      { method: "PATCH", body: JSON.stringify({ content }) },
     );
-
-    set({ abortController: controller });
+    set((s) => ({
+      messages: s.messages.map((m) => (m.id === messageId ? { ...m, content: updated.content } : m)),
+    }));
   },
 
   deleteMessage: async (messageId) => {

@@ -164,7 +164,7 @@ export function MessageItem({
               />
               <div className="flex gap-2">
                 <Button size="xs" onClick={handleEditSubmit}>
-                  {t("saveAndSend")}
+                  {t("save")}
                 </Button>
                 <Button size="xs" variant="ghost" onClick={handleEditCancel}>
                   {tc("cancel")}
@@ -195,7 +195,7 @@ export function MessageItem({
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             </Button>
-            {isUser && onEdit && (
+            {onEdit && (
               <Button
                 size="icon-xs"
                 variant="ghost"
