@@ -135,7 +135,7 @@ class OpenAIAdapter(LLMAdapter):
 
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         payload = {
-            "model": kwargs.get("embedding_model", "text-embedding-3-small"),
+            "model": kwargs.get("embedding_model", self.model),
             "input": text,
         }
         async with httpx.AsyncClient(timeout=60) as client:

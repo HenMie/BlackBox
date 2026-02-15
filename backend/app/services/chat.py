@@ -465,14 +465,34 @@ async def stream_chat_response(
         # Enqueue async memory writeback (8.5) — only if write is enabled
         if write_enabled and assistant_msg.content:
             try:
-                from app.services.rag.writeback import memory_writeback_task
+                from taskiq import TaskiqMessage
+                from redis.asyncio import Redis as _AsyncRedis
+                from app.taskiq_broker import broker as _broker
+
                 message_ids = [str(parent_message.id), str(assistant_msg.id)]
-                await memory_writeback_task.kiq(
-                    user_id=str(user_id),
-                    character_id=str(conversation.character_id),
-                    conversation_id=str(conversation.id),
-                    message_ids=message_ids,
+
+                # Build a TaskiqMessage manually and push directly to Redis.
+                # taskiq's kiq()/kick() silently fail to persist data when
+                # called from within an SSE async-generator context, while
+                # direct async lpush with the same connection pool works.
+                task_message = TaskiqMessage(
+                    task_id=str(uuid.uuid4()),
+                    task_name="app.services.rag.writeback:memory_writeback_task",
+                    labels={},
+                    args=[],
+                    kwargs={
+                        "user_id": str(user_id),
+                        "character_id": str(conversation.character_id),
+                        "conversation_id": str(conversation.id),
+                        "message_ids": message_ids,
+                    },
                 )
+                broker_msg = _broker.formatter.dumps(task_message)
+                queue_name = broker_msg.labels.get("queue_name") or _broker.queue_name
+                async with _AsyncRedis(connection_pool=_broker.connection_pool) as conn:
+                    _push_result = await conn.lpush(queue_name, broker_msg.message)
+                logger.info("Writeback enqueued: queue=%s", queue_name)
+
                 if write_visible_in_chat:
                     event_seq += 1
                     yield {"event": "memory_update", "data": json.dumps({

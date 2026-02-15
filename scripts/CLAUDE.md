@@ -6,7 +6,7 @@ BlackBox 开发环境编排脚本模块，提供 Windows 下一键启动/停止/
 
 ## 模块职责
 
-- 一键启动完整开发栈（Docker 基础设施 + 数据库迁移 + 后端 + 前端）
+- 一键启动完整开发栈（Docker 基础设施 + 数据库迁移 + 后端 + TaskIQ Worker + 前端）
 - 一键停止所有服务
 - 查询各服务运行状态
 
@@ -36,6 +36,7 @@ pwsh scripts/dev-orchestrator.ps1 Status
    - 等待数据库就绪
    - 运行 Alembic 数据库迁移
    - 启动后端 uvicorn 服务（端口 8000）
+   - 启动 TaskIQ Worker（异步任务：记忆写回、图像生成、备份恢复）
    - 启动前端 Next.js 开发服务器（端口 3000）
 
 2. `Stop` 命令：逆序停止所有服务进程和 Docker 容器

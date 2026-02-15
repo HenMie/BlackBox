@@ -9,6 +9,7 @@ from app.db import async_session
 from app.exceptions import AppError
 from app.models.user import User
 from app.routers import admin, auth, backup, calendar, characters, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
+from app.taskiq_broker import broker
 
 settings = get_settings()
 
@@ -70,3 +71,15 @@ async def ensure_admin():
         if user and user.role != UserRole.ADMIN:
             user.role = UserRole.ADMIN
             await db.commit()
+
+
+@app.on_event("startup")
+async def startup_broker():
+    """Initialize TaskIQ broker connection pool in the server event loop."""
+    await broker.startup()
+
+
+@app.on_event("shutdown")
+async def shutdown_broker():
+    """Gracefully close TaskIQ broker connections."""
+    await broker.shutdown()

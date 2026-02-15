@@ -285,15 +285,6 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     async def _fake_record_usage(*args, **kwargs):
         return None
 
-    class _FakeTask:
-        def __init__(self):
-            self.calls = []
-
-        async def kiq(self, **kwargs):
-            self.calls.append(kwargs)
-
-    fake_task = _FakeTask()
-
     # build execute side effects: char lookup + message history query
     character = AICharacter()
     character.id = conversation.character_id
@@ -321,12 +312,25 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
     monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
 
-    import types
-    import sys
+    # Mock the direct-Redis-push writeback path (broker + Redis)
+    mock_formatter_result = MagicMock()
+    mock_formatter_result.labels = {}
+    mock_formatter_result.message = b"fake-task-message"
 
-    fake_module = types.ModuleType("app.services.rag.writeback")
-    fake_module.memory_writeback_task = fake_task
-    sys.modules["app.services.rag.writeback"] = fake_module
+    mock_broker = MagicMock()
+    mock_broker.queue_name = "taskiq"
+    mock_broker.formatter.dumps.return_value = mock_formatter_result
+    mock_broker.connection_pool = MagicMock()
+
+    mock_redis_conn = AsyncMock()
+    mock_redis_conn.lpush = AsyncMock(return_value=1)
+
+    mock_redis_cls = MagicMock()
+    mock_redis_cls.return_value.__aenter__ = AsyncMock(return_value=mock_redis_conn)
+    mock_redis_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    monkeypatch.setattr("app.taskiq_broker.broker", mock_broker)
+    monkeypatch.setattr("redis.asyncio.Redis", mock_redis_cls)
 
     events = []
     async for payload in chat_module.stream_chat_response(
@@ -343,7 +347,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     assert "done" in event_names
     assert "memory_trigger" not in event_names
     assert "memory_update" not in event_names
-    assert len(fake_task.calls) == 1
+    assert mock_redis_conn.lpush.call_count == 1
 
 
 @pytest.mark.asyncio
