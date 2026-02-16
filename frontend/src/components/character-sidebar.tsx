@@ -10,6 +10,7 @@ import { Separator } from "@/components/ui/separator";
 import { api } from "@/lib/api";
 import { useCharacters, type Character } from "@/hooks/use-characters";
 import { CharacterDialog } from "./character-dialog";
+import { ConfirmDeleteDialog } from "./confirm-delete-dialog";
 
 interface CharacterSidebarProps {
   selectedId: string | null;
@@ -20,6 +21,8 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
   const { characters, loading, refresh } = useCharacters();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingCharacter, setEditingCharacter] = useState<Character | null>(null);
+  const [deletingCharacter, setDeletingCharacter] = useState<Character | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
   const t = useTranslations("character");
   const tc = useTranslations("common");
 
@@ -33,10 +36,18 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
     setDialogOpen(true);
   }
 
-  async function handleDelete(character: Character) {
-    if (!confirm(t("deleteConfirm", { name: character.name }))) return;
-    await api(`/v1/characters/${character.id}`, { method: "DELETE" });
-    refresh();
+  async function handleDelete() {
+    if (!deletingCharacter) return;
+    setDeleteLoading(true);
+    try {
+      await api(`/v1/characters/${deletingCharacter.id}`, { method: "DELETE" });
+      refresh();
+    } catch {
+      // silent: sidebar has no toast infrastructure; error is non-critical
+    } finally {
+      setDeleteLoading(false);
+      setDeletingCharacter(null);
+    }
   }
 
   return (
@@ -90,7 +101,7 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
                     className="h-6 w-6 text-destructive"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDelete(char);
+                      setDeletingCharacter(char);
                     }}
                   >
                     <Trash2 className="h-3 w-3" />
@@ -106,6 +117,13 @@ export function CharacterSidebar({ selectedId, onSelect }: CharacterSidebarProps
         onOpenChange={setDialogOpen}
         character={editingCharacter}
         onSaved={refresh}
+      />
+      <ConfirmDeleteDialog
+        open={!!deletingCharacter}
+        onOpenChange={(open) => { if (!open) setDeletingCharacter(null); }}
+        name={deletingCharacter?.name ?? ""}
+        onConfirm={handleDelete}
+        loading={deleteLoading}
       />
     </>
   );
