@@ -197,3 +197,93 @@ class TestRebuildVectors:
         assert result["cancelled"] is True
         assert result["conversations_processed"] == 0
         assert result["chunks_stored"] == 0
+
+
+# ---------------------------------------------------------------------------
+# rebuild_vectors (partial / start_from)
+# ---------------------------------------------------------------------------
+
+
+class TestRebuildVectorsPartial:
+    @pytest.mark.asyncio
+    async def test_partial_skips_clear(self, mock_db):
+        """When start_from > 0, does not clear existing vectors."""
+        from datetime import datetime, timezone
+
+        conv_id = uuid.uuid4()
+        # Create 5 mock messages with timestamps
+        messages = []
+        for i in range(5):
+            msg = MagicMock()
+            msg.conversation_id = conv_id
+            msg.created_at = datetime(2026, 1, 1, 0, i, tzinfo=timezone.utc)
+            messages.append(msg)
+
+        with (
+            patch(
+                "app.services.memory_rebuild.clear_character_vectors",
+                new_callable=AsyncMock,
+            ) as mock_clear,
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild.chunk_by_turns",
+            ) as mock_chunk,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.run_compression",
+                new_callable=AsyncMock,
+            ) as mock_compress,
+        ):
+            mock_load.return_value = [(conv_id, messages)]
+            mock_cancel.return_value = False
+            mock_chunk.return_value = []  # No chunks to simplify test
+            mock_compress.return_value = {}
+
+            job_id = uuid.uuid4()
+            result = await rebuild_vectors(mock_db, USER_ID, CHAR_ID, job_id, start_from=3)
+
+        # clear_character_vectors should NOT be called in partial mode
+        mock_clear.assert_not_awaited()
+        assert result["vectors_deleted"] == 0
+        # Only 2 messages after offset 3 (indices 3,4 from 5 messages)
+        assert result["conversations_processed"] == 1
+
+    @pytest.mark.asyncio
+    async def test_partial_empty_after_offset(self, mock_db):
+        """When start_from exceeds message count, returns early."""
+        from datetime import datetime, timezone
+
+        conv_id = uuid.uuid4()
+        msg = MagicMock()
+        msg.conversation_id = conv_id
+        msg.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        with (
+            patch(
+                "app.services.memory_rebuild.clear_character_vectors",
+                new_callable=AsyncMock,
+            ) as mock_clear,
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+        ):
+            mock_load.return_value = [(conv_id, [msg])]
+
+            job_id = uuid.uuid4()
+            result = await rebuild_vectors(mock_db, USER_ID, CHAR_ID, job_id, start_from=100)
+
+        mock_clear.assert_not_awaited()
+        assert result["vectors_deleted"] == 0
+        assert result["conversations_processed"] == 0
+        assert result["chunks_stored"] == 0

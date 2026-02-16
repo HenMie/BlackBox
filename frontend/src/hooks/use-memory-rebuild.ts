@@ -85,17 +85,21 @@ export function useMemoryRebuild(characterId: string | null) {
     }
   }, [characterId]);
 
-  const startRebuild = useCallback(async (mode: "vectors" | "all") => {
+  const startRebuild = useCallback(async (mode: "vectors" | "all", startFrom?: number) => {
     if (!characterId) return;
     setError(null);
     setIsRebuilding(true);
     setActiveJob(null);
     try {
+      const payload: Record<string, unknown> = { mode };
+      if (startFrom !== undefined && startFrom > 0) {
+        payload.start_from = startFrom;
+      }
       const data = await api<StartRebuildResponse>(
         `/v1/memory/rebuild/${characterId}`,
         {
           method: "POST",
-          body: JSON.stringify({ mode }),
+          body: JSON.stringify(payload),
         }
       );
       jobIdRef.current = data.job_id;

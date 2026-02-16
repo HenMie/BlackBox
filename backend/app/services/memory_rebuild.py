@@ -106,23 +106,54 @@ async def rebuild_vectors(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     job_id: uuid.UUID,
+    start_from: int = 0,
 ) -> dict:
     """Rebuild all chat memory vectors from conversation history.
 
-    1. Clear existing vectors and reset embedding lock.
+    1. Clear existing vectors and reset embedding lock (skipped when start_from > 0).
     2. Load all active messages grouped by conversation.
     3. For each conversation: chunk -> batch embed -> score -> store.
     4. Run rolling compression after all conversations are processed.
+
+    When start_from > 0, performs an incremental rebuild: existing vectors are
+    kept and only messages from the given chronological offset onward are processed.
     """
-    # 1. Clear existing vectors + reset embedding lock
-    deleted = await clear_character_vectors(db, user_id, character_id)
-    logger.info("Cleared %d vectors for character %s", deleted, character_id)
+    is_partial = start_from > 0
+
+    # 1. Conditionally clear existing vectors + reset embedding lock
+    if not is_partial:
+        deleted = await clear_character_vectors(db, user_id, character_id)
+        logger.info("Cleared %d vectors for character %s", deleted, character_id)
+    else:
+        deleted = 0
+        logger.info("Partial rebuild from message %d for character %s", start_from, character_id)
 
     # 2. Load all messages grouped by conversation
     conv_messages = await _load_all_messages(db, user_id, character_id)
     if not conv_messages:
         logger.info("No messages found for character %s, skipping vector rebuild", character_id)
         return {"vectors_deleted": deleted, "conversations_processed": 0, "chunks_stored": 0}
+
+    # 2b. Apply start_from offset if partial
+    if is_partial:
+        all_msgs: list[Message] = []
+        for _cid, msgs in conv_messages:
+            all_msgs.extend(msgs)
+        all_msgs.sort(key=lambda m: m.created_at)
+        all_msgs = all_msgs[start_from:]
+
+        if not all_msgs:
+            logger.info("No messages after offset %d for character %s", start_from, character_id)
+            return {"vectors_deleted": 0, "conversations_processed": 0, "chunks_stored": 0}
+
+        # Re-group by conversation_id
+        groups_map: dict[uuid.UUID, list[Message]] = defaultdict(list)
+        ordered_conv_ids: list[uuid.UUID] = []
+        for msg in all_msgs:
+            if msg.conversation_id not in groups_map:
+                ordered_conv_ids.append(msg.conversation_id)
+            groups_map[msg.conversation_id].append(msg)
+        conv_messages = [(cid, groups_map[cid]) for cid in ordered_conv_ids]
 
     total_convs = len(conv_messages)
     total_stored = 0
@@ -203,12 +234,17 @@ async def rebuild_table_fill(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     job_id: uuid.UUID,
+    start_from: int = 0,
 ) -> dict:
     """Rebuild all memory tables from conversation history.
 
     Uses a single-pass strategy: load the most recent MAX_REBUILD_CONTEXT
     messages across all conversations, then call generate_fill_instructions
     once and apply the results.
+
+    When start_from > 0, performs an incremental rebuild: existing memory
+    records are kept and only messages from the given chronological offset
+    onward are considered.
     """
     # Lazy imports to avoid circular dependencies
     from app.services.table_fill import apply_fill_instructions, generate_fill_instructions
@@ -227,10 +263,16 @@ async def rebuild_table_fill(
         scheme_id = config.scheme_id
         table_scheme_id = config.table_scheme_id
 
-    # 2. Clear all memory table records
-    await _update_progress(db, job_id, "clearing_tables", 0, 1)
-    tables_deleted = await delete_all_character_memory(db, user_id, character_id)
-    logger.info("Cleared %d memory records for character %s", tables_deleted, character_id)
+    is_partial = start_from > 0
+
+    # 2. Conditionally clear all memory table records
+    if not is_partial:
+        await _update_progress(db, job_id, "clearing_tables", 0, 1)
+        tables_deleted = await delete_all_character_memory(db, user_id, character_id)
+        logger.info("Cleared %d memory records for character %s", tables_deleted, character_id)
+    else:
+        tables_deleted = 0
+        logger.info("Partial table fill rebuild from message %d for character %s", start_from, character_id)
 
     # Check cancellation after clearing
     if await _check_cancelled(db, job_id):
@@ -247,6 +289,12 @@ async def rebuild_table_fill(
     for _conv_id, msgs in conv_messages:
         all_messages.extend(msgs)
     all_messages.sort(key=lambda m: m.created_at)
+
+    if is_partial:
+        all_messages = all_messages[start_from:]
+
+    if not all_messages:
+        return {"tables_deleted": tables_deleted, "instructions_applied": 0}
 
     recent = all_messages[-MAX_REBUILD_CONTEXT:]
     # Format messages for direct injection into generate_fill_instructions
@@ -324,13 +372,17 @@ async def rebuild_all(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     job_id: uuid.UUID,
+    start_from: int = 0,
 ) -> dict:
-    """Full rebuild: vectors first, then table fill."""
-    result_vectors = await rebuild_vectors(db, user_id, character_id, job_id)
+    """Full rebuild: vectors first, then table fill.
+
+    When start_from > 0, both sub-rebuilds run in incremental mode.
+    """
+    result_vectors = await rebuild_vectors(db, user_id, character_id, job_id, start_from=start_from)
     if result_vectors.get("cancelled"):
         return {"vectors": result_vectors, "cancelled": True}
 
-    result_table = await rebuild_table_fill(db, user_id, character_id, job_id)
+    result_table = await rebuild_table_fill(db, user_id, character_id, job_id, start_from=start_from)
     if result_table.get("cancelled"):
         return {"vectors": result_vectors, "table_fill": result_table, "cancelled": True}
 
@@ -388,11 +440,13 @@ async def memory_rebuild_task(
     character_id: str,
     job_id: str,
     mode: str,
+    start_from: int = 0,
 ) -> dict:
     """Background task entry point for memory rebuild.
 
     Receives string IDs (TaskIQ serialization), converts to UUIDs,
     and dispatches to the appropriate rebuild function based on mode.
+    When start_from > 0, runs in incremental mode without clearing existing data.
     """
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
@@ -412,11 +466,11 @@ async def memory_rebuild_task(
 
         try:
             if mode == MemoryRebuildMode.VECTORS:
-                result = await rebuild_vectors(db, uid, cid, jid)
+                result = await rebuild_vectors(db, uid, cid, jid, start_from=start_from)
             elif mode == MemoryRebuildMode.TABLE_FILL:
-                result = await rebuild_table_fill(db, uid, cid, jid)
+                result = await rebuild_table_fill(db, uid, cid, jid, start_from=start_from)
             elif mode == MemoryRebuildMode.ALL:
-                result = await rebuild_all(db, uid, cid, jid)
+                result = await rebuild_all(db, uid, cid, jid, start_from=start_from)
             else:
                 raise ValueError(f"Unknown rebuild mode: {mode}")
 

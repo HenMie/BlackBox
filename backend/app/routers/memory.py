@@ -582,6 +582,7 @@ async def start_rebuild(
         payload={
             "character_id": str(character_id),
             "mode": body.mode,
+            "start_from": body.start_from if body.start_from is not None else 0,
         },
     )
     db.add(job)
@@ -597,6 +598,7 @@ async def start_rebuild(
             character_id=str(character_id),
             job_id=str(job.id),
             mode=body.mode,
+            start_from=body.start_from if body.start_from is not None else 0,
         )
         logger.info("Rebuild task enqueued: job_id=%s, mode=%s", job.id, body.mode)
     except Exception as e:

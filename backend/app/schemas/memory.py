@@ -104,6 +104,7 @@ class AuditLogResponse(OrmBase):
 
 class MemoryRebuildRequest(BaseModel):
     mode: str = Field(pattern=r"^(vectors|all)$")
+    start_from: int | None = Field(default=None, ge=0, description="0-based message offset; when > 0, incremental rebuild without clearing existing data")
 
 
 class MemoryRebuildEstimate(BaseModel):

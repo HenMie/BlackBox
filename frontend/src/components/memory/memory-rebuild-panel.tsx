@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { RefreshCw, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -43,7 +43,13 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
   } = useMemoryRebuild(characterId);
 
   const [mode, setMode] = useState<"vectors" | "all">("vectors");
+  const [startFrom, setStartFrom] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
+
+  // Reset startFrom when character changes to avoid stale offset
+  useEffect(() => {
+    setStartFrom(0);
+  }, [characterId]);
 
   const isRunning =
     activeJob &&
@@ -60,7 +66,7 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
 
   async function handleConfirm() {
     setConfirmOpen(false);
-    await startRebuild(mode);
+    await startRebuild(mode, startFrom);
   }
 
   async function handleCancel() {
@@ -241,8 +247,45 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
         </div>
       </div>
 
-      {/* Warning for "all" mode */}
-      {mode === "all" && (
+      {/* Start position selector */}
+      {estimate && estimate.message_count > 0 && (
+        <div className="space-y-2">
+          <Label className="text-xs text-muted-foreground">
+            {t("rebuildStartFromLabel")}
+          </Label>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={estimate.message_count}
+              value={startFrom === 0 ? 1 : startFrom + 1}
+              onChange={(e) => {
+                const val = parseInt(e.target.value, 10);
+                if (isNaN(val) || val <= 1) {
+                  setStartFrom(0);
+                } else {
+                  setStartFrom(Math.min(val - 1, estimate.message_count - 1));
+                }
+              }}
+              className="w-20 rounded-md border border-border bg-background px-2.5 py-1.5 text-sm text-foreground"
+            />
+            <span className="text-xs text-muted-foreground">
+              / {estimate.message_count} {t("rebuildMessageUnit")}
+            </span>
+          </div>
+          {startFrom > 0 && (
+            <p className="text-xs text-blue-600 dark:text-blue-400">
+              {t("rebuildPartialHint", {
+                skip: startFrom,
+                process: estimate.message_count - startFrom,
+              })}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Warning for "all" mode (only in full rebuild, not incremental) */}
+      {mode === "all" && startFrom === 0 && (
         <div className="flex gap-2 rounded-md bg-yellow-500/10 px-3 py-2.5">
           <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-600 dark:text-yellow-400 mt-0.5" />
           <div className="space-y-1 text-xs text-yellow-600 dark:text-yellow-400">
@@ -274,7 +317,7 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("rebuildConfirm")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("rebuildConfirmDesc")}
+              {startFrom > 0 ? t("rebuildConfirmDescPartial") : t("rebuildConfirmDesc")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

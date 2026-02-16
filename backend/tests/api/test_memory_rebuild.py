@@ -140,3 +140,53 @@ async def test_cancel_rebuild(client, mock_db):
 
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_start_rebuild_with_start_from(client, mock_db):
+    """POST /api/v1/memory/rebuild/{character_id} accepts start_from parameter."""
+    select_result = MagicMock()
+    select_result.scalar_one_or_none.return_value = None
+    mock_db.execute = AsyncMock(return_value=select_result)
+
+    async def _set_id(obj):
+        obj.id = JOB_ID
+
+    mock_db.refresh = AsyncMock(side_effect=_set_id)
+
+    mock_redis_instance = AsyncMock()
+
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch("redis.asyncio.Redis", return_value=mock_redis_instance),
+        patch(
+            "app.services.memory_rebuild.memory_rebuild_task.kiq",
+            new_callable=AsyncMock,
+        ),
+    ):
+        mock_get.return_value = MagicMock()
+
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "all", "start_from": 50},
+        )
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["job_id"] == str(JOB_ID)
+    assert data["status"] == "pending"
+    assert data["mode"] == "all"
+
+
+@pytest.mark.asyncio
+async def test_start_rebuild_invalid_start_from(client, mock_db):
+    """POST /api/v1/memory/rebuild/{character_id} rejects negative start_from."""
+    with patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get:
+        mock_get.return_value = MagicMock()
+
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "vectors", "start_from": -1},
+        )
+
+    assert resp.status_code == 422
