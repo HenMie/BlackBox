@@ -162,6 +162,9 @@ interface ChatState {
   memoryStatus: MemoryStatus;
   memoryVersion: number;
 
+  // Branch cache
+  branchCache: Record<string, Message[]>;
+
   // UI 状态
   loading: boolean;
   sending: boolean;
@@ -204,6 +207,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   lastTokenUsage: null,
   memoryStatus: { updatedAt: null },
   memoryVersion: 0,
+  branchCache: {},
   loading: false,
   sending: false,
   error: null,
@@ -247,6 +251,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       imageJobs: {},
       promptInspectData: {},
       memoryStatus: { updatedAt: null },
+      branchCache: {},
       error: null,
       hasOlderMessages: false,
       olderCursor: null,
@@ -268,6 +273,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
         olderCursor: data.next_cursor,
         promptInspectData: { ...s.promptInspectData, ...extracted },
       }));
+      // Prefetch branches for all messages with a parent
+      const messagesWithParent = data.messages.filter(m => m.parent_id);
+      const uniqueParentIds = [...new Set(messagesWithParent.map(m => m.parent_id!))];
+      Promise.all(
+        uniqueParentIds.map(parentId => get().getBranches(conversationId, parentId))
+      ).catch(() => {}); // prefetch failure is non-blocking
     } catch {
       set({ error: ERROR_LOAD_MESSAGES });
     } finally {
@@ -320,6 +331,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
           promptInspectData: { ...s.promptInspectData, ...extracted },
         };
       });
+      // Clear branch cache before prefetch so stale entries are discarded
+      set({ branchCache: {} });
+      const allMessages = get().messages;
+      const messagesWithParent = allMessages.filter(m => m.parent_id);
+      const uniqueParentIds = [...new Set(messagesWithParent.map(m => m.parent_id!))];
+      Promise.all(
+        uniqueParentIds.map(parentId => get().getBranches(conversationId, parentId))
+      ).catch(() => {});
     } catch {
       // Silent fail
     }
@@ -474,16 +493,34 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   switchBranch: async (conversationId, messageId) => {
+    const parentId = get().messages.find(m => m.id === messageId)?.parent_id;
     await api(`/v1/conversations/${conversationId}/branches/switch`, {
       method: "POST",
       body: JSON.stringify({ message_id: messageId }),
     });
+    // Invalidate branch cache for this parent so next load gets fresh data
+    if (parentId) {
+      const cacheKey = `${conversationId}:${parentId}`;
+      set((s) => {
+        const newCache = { ...s.branchCache };
+        delete newCache[cacheKey];
+        return { branchCache: newCache };
+      });
+    }
     await get().loadMessages(conversationId);
   },
 
   getBranches: async (conversationId, parentId) => {
+    const cacheKey = `${conversationId}:${parentId}`;
+    const cached = get().branchCache[cacheKey];
+    if (cached) return cached;
+
     const query = parentId ? `?parent_id=${parentId}` : "";
-    return api<Message[]>(`/v1/conversations/${conversationId}/branches${query}`);
+    const res = await api<Message[]>(`/v1/conversations/${conversationId}/branches${query}`);
+    set((s) => ({
+      branchCache: { ...s.branchCache, [cacheKey]: res },
+    }));
+    return res;
   },
 
   stopStreaming: () => {

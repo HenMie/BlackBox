@@ -1,7 +1,17 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
+
+// Module-level concurrent request deduplication
+const inflight = new Map<string, Promise<any[]>>();
+
+function deduped<T>(key: string, fetcher: () => Promise<T[]>): Promise<T[]> {
+  if (inflight.has(key)) return inflight.get(key)! as Promise<T[]>;
+  const p = fetcher().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
 
 export interface MemoryRecord {
   id: string;
@@ -46,12 +56,16 @@ export type MemoryTableKey = string;
 export function useMemoryTable(tableName: string, characterId: string | null, refreshKey?: number) {
   const [records, setRecords] = useState<MemoryRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const lastRefreshKey = useRef<number | undefined>(undefined);
 
   const refresh = useCallback(async () => {
     if (!characterId) return;
     setLoading(true);
     try {
-      const data = await api<MemoryRecord[]>(`/v1/memory/${tableName}/${characterId}`);
+      const key = `${tableName}:${characterId}`;
+      const data = await deduped(key, () =>
+        api<MemoryRecord[]>(`/v1/memory/${tableName}/${characterId}`)
+      );
       setRecords(data);
     } catch {
       setRecords([]);
@@ -61,6 +75,9 @@ export function useMemoryTable(tableName: string, characterId: string | null, re
   }, [tableName, characterId]);
 
   useEffect(() => {
+    // Only re-fetch when refreshKey actually changes (skip duplicate triggers)
+    if (refreshKey === lastRefreshKey.current && lastRefreshKey.current !== undefined) return;
+    lastRefreshKey.current = refreshKey;
     refresh();
   }, [refresh, refreshKey]);
 

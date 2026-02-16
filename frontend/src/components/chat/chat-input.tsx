@@ -8,14 +8,19 @@ import { useTranslations } from "next-intl";
 import { Send, Paperclip, X, Loader2, Plus, Image, Brain } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { StickerPicker } from "@/components/sticker-picker";
 import { useMediaUpload, getMediaUrl, type MediaAsset } from "@/hooks/use-media";
+
+const StickerPicker = dynamic(
+  () => import("@/components/sticker-picker").then(m => ({ default: m.StickerPicker })),
+  { ssr: false, loading: () => <span className="inline-flex size-8" /> }
+);
 import type { Sticker } from "@/hooks/use-stickers";
 import type { SendMessagePayload } from "@/stores/chat-store";
 

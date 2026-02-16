@@ -21,6 +21,23 @@ vi.mock("@tiptap/extension-placeholder", () => ({
   default: { configure: () => ({}) },
 }));
 
+// Mock next/dynamic to use React.lazy + Suspense (works with vitest async resolution)
+vi.mock("next/dynamic", () => {
+  const React = require("react");
+  return {
+    default: (loader: () => Promise<{ default: React.ComponentType }>) => {
+      const LazyComp = React.lazy(loader);
+      return function DynamicWrapper(props: Record<string, unknown>) {
+        return React.createElement(
+          React.Suspense,
+          { fallback: null },
+          React.createElement(LazyComp, props),
+        );
+      };
+    },
+  };
+});
+
 // Mock StickerPicker (it uses dynamic imports internally)
 vi.mock("@/components/sticker-picker", () => ({
   StickerPicker: ({ onSelect }: { onSelect: (s: unknown) => void }) => (
@@ -64,10 +81,10 @@ describe("ChatInput", () => {
     expect(fileInput).toBeInTheDocument();
   });
 
-  it("shows the sticker picker trigger", () => {
+  it("shows the sticker picker trigger", async () => {
     const onSend = vi.fn();
     render(<ChatInput onSend={onSend} />);
 
-    expect(screen.getByTestId("sticker-picker")).toBeInTheDocument();
+    expect(await screen.findByTestId("sticker-picker")).toBeInTheDocument();
   });
 });

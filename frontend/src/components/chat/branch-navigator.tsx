@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, memo } from "react";
 import { ChevronLeft, ChevronRight, GitBranch } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useChatStore, type Message } from "@/stores/chat-store";
@@ -11,7 +11,7 @@ interface BranchNavigatorProps {
   currentMessageId: string;
 }
 
-export function BranchNavigator({
+export const BranchNavigator = memo(function BranchNavigator({
   conversationId,
   parentId,
   currentMessageId,
@@ -70,4 +70,8 @@ export function BranchNavigator({
       </Button>
     </div>
   );
-}
+}, (prev, next) => (
+  prev.conversationId === next.conversationId &&
+  prev.parentId === next.parentId &&
+  prev.currentMessageId === next.currentMessageId
+));

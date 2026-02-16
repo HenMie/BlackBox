@@ -26,6 +26,11 @@ export function MessageList({ conversationId }: MessageListProps) {
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
   const loadingOlder = useChatStore((s) => s.loadingOlder);
+  const conversations = useChatStore((s) => s.conversations);
+  const currentCharacterId = useMemo(
+    () => conversations.find((c) => c.id === conversationId)?.character_id ?? undefined,
+    [conversations, conversationId]
+  );
   const t = useTranslations("chat");
   const tc = useTranslations("common");
 
@@ -34,7 +39,10 @@ export function MessageList({ conversationId }: MessageListProps) {
   const selectMode = selectAnchorId !== null;
 
   // 只显示活跃且未删除的消息
-  const visibleMessages = messages.filter((m) => m.is_active && !m.is_deleted);
+  const visibleMessages = useMemo(
+    () => messages.filter((m) => m.is_active && !m.is_deleted),
+    [messages]
+  );
 
   // 从锚点到末尾的所有消息被选中
   const selectedIds = useMemo(() => {
@@ -86,25 +94,28 @@ export function MessageList({ conversationId }: MessageListProps) {
   }, []);
 
   // 如果有流式消息且不在列表中，追加一个临时消息用于渲染
-  const displayMessages: Message[] = [...visibleMessages];
-  const hasStreamingInList = visibleMessages.some(
-    (m) => m.id === streamingMessageId,
-  );
-  if (streamingMessageId && !hasStreamingInList) {
-    displayMessages.push({
-      id: streamingMessageId,
-      conversation_id: conversationId,
-      parent_id: null,
-      regen_group_id: null,
-      role: "assistant",
-      content: streamingContent,
-      is_active: true,
-      is_deleted: false,
-      metadata: null,
-      media: [],
-      created_at: new Date().toISOString(),
-    });
-  }
+  const displayMessages = useMemo(() => {
+    const result = [...visibleMessages];
+    const hasStreamingInList = visibleMessages.some(
+      (m) => m.id === streamingMessageId,
+    );
+    if (streamingMessageId && !hasStreamingInList) {
+      result.push({
+        id: streamingMessageId,
+        conversation_id: conversationId,
+        parent_id: null,
+        regen_group_id: null,
+        role: "assistant" as const,
+        content: streamingContent,
+        is_active: true,
+        is_deleted: false,
+        metadata: null,
+        media: [],
+        created_at: new Date().toISOString(),
+      });
+    }
+    return result;
+  }, [visibleMessages, streamingMessageId, streamingContent, conversationId]);
 
   // Track known message IDs to avoid re-playing animations on virtual remount
   const knownIdsRef = useRef<Set<string>>(new Set());
@@ -135,19 +146,31 @@ export function MessageList({ conversationId }: MessageListProps) {
     overscan: 5,
   });
 
-  // 检测用户是否在底部附近
+  // 检测用户是否在底部附近 + 加载旧消息
+  const rafIdRef = useRef<number>(0);
+
   const handleScroll = useCallback(() => {
     const el = parentRef.current;
     if (!el) return;
-    const threshold = 100;
-    isNearBottomRef.current =
-      el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
 
-    // Trigger loading older messages when near top
+    // 数据加载：立即触发（不需要 RAF，避免延迟导致顶部空白）
     if (el.scrollTop < 100 && hasOlderMessages && !loadingOlder) {
       loadOlderMessages();
     }
+
+    // 布局读取：通过 RAF 节流
+    if (rafIdRef.current) return;
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = 0;
+      const el = parentRef.current;
+      if (!el) return;
+      isNearBottomRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight < 100;
+    });
   }, [hasOlderMessages, loadingOlder, loadOlderMessages]);
+
+  // Cleanup RAF on unmount
+  useEffect(() => () => cancelAnimationFrame(rafIdRef.current), []);
 
   // 仅在用户已处于底部时自动滚动
   useEffect(() => {
@@ -234,6 +257,14 @@ export function MessageList({ conversationId }: MessageListProps) {
             const msg = displayMessages[virtualItem.index];
             const isStreaming = msg.id === streamingMessageId;
 
+            // 仅提取该消息相关的 imageJobs（大多数消息为 undefined）
+            const imageEntries = msg.content?.includes('[generating_image:')
+              ? Object.entries(imageJobs).filter(([id]) => msg.content!.includes(id))
+              : undefined;
+            const msgImageJobs = imageEntries && imageEntries.length > 0
+              ? Object.fromEntries(imageEntries)
+              : undefined;
+
             return (
               <div
                 key={virtualItem.key}
@@ -245,6 +276,7 @@ export function MessageList({ conversationId }: MessageListProps) {
                   left: 0,
                   width: "100%",
                   transform: `translateY(${virtualItem.start}px)`,
+                  contain: "layout style",
                 }}
               >
                 <MessageItem
@@ -253,7 +285,7 @@ export function MessageList({ conversationId }: MessageListProps) {
                   isStreaming={isStreaming}
                   streamingContent={isStreaming ? streamingContent : undefined}
                   conversationId={conversationId}
-                  imageJobs={imageJobs}
+                  imageJobs={msgImageJobs}
                   promptInspectData={promptInspectData[msg.id] ?? null}
                   onRegenerate={regenerateMessage}
                   onEdit={editMessage}
@@ -261,6 +293,7 @@ export function MessageList({ conversationId }: MessageListProps) {
                   selectMode={selectMode}
                   isSelected={selectedIds.has(msg.id)}
                   onToggleSelect={handleToggleSelect}
+                  characterId={currentCharacterId}
                 />
               </div>
             );

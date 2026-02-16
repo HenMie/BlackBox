@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { useCharacters } from "@/hooks/use-characters";
+import { useCharacters, invalidateCharacterCache } from "@/hooks/use-characters";
 
 describe("useCharacters", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
+    invalidateCharacterCache();
   });
 
   it("fetches characters on mount", async () => {

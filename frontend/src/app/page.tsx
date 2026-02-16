@@ -1,13 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
+import dynamic from "next/dynamic";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
-import { ChatInput } from "@/components/chat/chat-input";
-import { MemoryDrawer } from "@/components/memory-drawer";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { TokenDisplay } from "@/components/token-display";
@@ -19,6 +18,25 @@ import { MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { motion, useMotionValue, useTransform } from "framer-motion";
 
+// Dynamic imports for code splitting
+function ChatInputSkeleton() {
+  return (
+    <div className="border-t bg-background px-4 py-3">
+      <div className="h-[52px] rounded-xl bg-muted animate-pulse" />
+    </div>
+  );
+}
+
+const ChatInput = dynamic(
+  () => import("@/components/chat/chat-input").then(m => ({ default: m.ChatInput })),
+  { ssr: false, loading: () => <ChatInputSkeleton /> }
+);
+
+const MemoryDrawer = dynamic(
+  () => import("@/components/memory-drawer").then(m => ({ default: m.MemoryDrawer })),
+  { ssr: false }
+);
+
 export default function Home() {
   const t = useTranslations("chat");
   const currentConversationId = useChatStore((s) => s.currentConversationId);
@@ -26,7 +44,7 @@ export default function Home() {
   const sending = useChatStore((s) => s.sending);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
-  const { characters } = useCharacters();
+  const { characters, refresh: refreshCharacters } = useCharacters();
 
   // Derive characterId for auto-fill hook (hooks must be called before early returns)
   const _currentConv = conversations.find((c) => c.id === currentConversationId);
@@ -36,6 +54,22 @@ export default function Home() {
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const authed = useAuthGuard();
+
+  // Idle preload ChatInput
+  useEffect(() => {
+    if (typeof requestIdleCallback !== "undefined") {
+      const id = requestIdleCallback(() => {
+        import("@/components/chat/chat-input");
+      });
+      return () => cancelIdleCallback(id);
+    } else {
+      const id = setTimeout(() => {
+        import("@/components/chat/chat-input");
+      }, 1);
+      return () => clearTimeout(id);
+    }
+  }, []);
+
   if (!authed) return null;
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
@@ -53,7 +87,7 @@ export default function Home() {
     <>
     <AppLayout
       leftPanel={
-        <ContactList onSelectConversation={handleSelectConversation} />
+        <ContactList characters={characters} refreshCharacters={refreshCharacters} onSelectConversation={handleSelectConversation} />
       }
       mobileShowChat={mobileShowChat}
       mobileShowBack={mobileShowChat}

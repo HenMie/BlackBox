@@ -62,8 +62,8 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
   const [pinned, setPinned] = useState<string[]>(DEFAULT_PINNED);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (schemes.length === 0) refresh();
+  }, [schemes.length, refresh]);
 
   useEffect(() => {
     if (!characterId) return;

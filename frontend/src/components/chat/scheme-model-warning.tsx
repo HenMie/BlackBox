@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Settings } from "lucide-react";
 import Link from "next/link";
-import { api } from "@/lib/api";
 import type { Character } from "@/hooks/use-characters";
-import type { PromptScheme } from "@/hooks/use-prompt-schemes";
-import type { PromptTemplate } from "@/hooks/use-prompts";
+import { usePromptSchemes, type PromptScheme } from "@/hooks/use-prompt-schemes";
+import { useTemplates } from "@/hooks/use-prompts";
 
 interface SchemeModelWarningProps {
   character: Character;
@@ -22,54 +21,10 @@ interface SchemeModelWarningProps {
  */
 export function SchemeModelWarning({ character }: SchemeModelWarningProps) {
   const t = useTranslations("chat");
-  const [schemes, setSchemes] = useState<PromptScheme[]>([]);
-  const [templates, setTemplates] = useState<PromptTemplate[]>([]);
-  const [loaded, setLoaded] = useState(false);
+  const { schemes, loading: schemesLoading } = usePromptSchemes();
+  const { templates, loading: templatesLoading } = useTemplates();
 
-  // Collect scheme IDs that need checking
-  const schemeIdsToCheck = useMemo(() => {
-    const ids: string[] = [];
-    if (character.chat_scheme_id) ids.push(character.chat_scheme_id);
-    if (character.diary_enabled && character.diary_scheme_id)
-      ids.push(character.diary_scheme_id);
-    if (character.moment_enabled && character.moment_scheme_id)
-      ids.push(character.moment_scheme_id);
-    return ids;
-  }, [
-    character.chat_scheme_id,
-    character.diary_scheme_id,
-    character.moment_scheme_id,
-    character.diary_enabled,
-    character.moment_enabled,
-  ]);
-
-  useEffect(() => {
-    if (schemeIdsToCheck.length === 0) {
-      setSchemes([]);
-      setTemplates([]);
-      setLoaded(true);
-      return;
-    }
-
-    let cancelled = false;
-    Promise.all([
-      api<PromptScheme[]>("/v1/prompt-schemes"),
-      api<PromptTemplate[]>("/v1/prompts/templates"),
-    ])
-      .then(([schemesData, templatesData]) => {
-        if (!cancelled) {
-          setSchemes(schemesData);
-          setTemplates(templatesData);
-          setLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [schemeIdsToCheck.length]);
+  const loaded = !schemesLoading && !templatesLoading;
 
   // Build list of missing-model scope labels.
   // A scheme is considered "missing model" only when neither the scheme

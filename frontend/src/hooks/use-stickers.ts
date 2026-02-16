@@ -3,6 +3,16 @@
 import { useState, useCallback, useEffect } from "react";
 import { api } from "@/lib/api";
 
+// Request dedup cache – not a data source. Call invalidateStickerCache() after writes.
+let _cache: StickerPack[] | null = null;
+let _cacheTime = 0;
+const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+
+export function invalidateStickerCache() {
+  _cache = null;
+  _cacheTime = 0;
+}
+
 export interface Sticker {
   id: string;
   pack_id: string;
@@ -33,7 +43,12 @@ export function useStickerPacks() {
   const refresh = useCallback(async () => {
     try {
       setLoading(true);
+      invalidateStickerCache();
       const data = await api<StickerPack[]>("/v1/stickers/packs");
+      if (data.length > 0) {
+        _cache = data;
+        _cacheTime = Date.now();
+      }
       setPacks(data);
       setError(null);
     } catch {
@@ -44,6 +59,11 @@ export function useStickerPacks() {
   }, []);
 
   useEffect(() => {
+    if (_cache && Date.now() - _cacheTime < STALE_MS) {
+      setPacks(_cache);
+      setLoading(false);
+      return;
+    }
     refresh();
   }, [refresh]);
 
@@ -52,6 +72,7 @@ export function useStickerPacks() {
       method: "POST",
       body: JSON.stringify({ name }),
     });
+    invalidateStickerCache();
     setPacks((prev) => [...prev, pack]);
     return pack;
   }, []);
@@ -61,12 +82,14 @@ export function useStickerPacks() {
       method: "PATCH",
       body: JSON.stringify({ name }),
     });
+    invalidateStickerCache();
     setPacks((prev) => prev.map((p) => (p.id === id ? pack : p)));
     return pack;
   }, []);
 
   const deletePack = useCallback(async (id: string) => {
     await api(`/v1/stickers/packs/${id}`, { method: "DELETE" });
+    invalidateStickerCache();
     setPacks((prev) => prev.filter((p) => p.id !== id));
   }, []);
 

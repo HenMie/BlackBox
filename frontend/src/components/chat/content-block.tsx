@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import { FileIcon, Download, Sparkles, X } from "lucide-react";
 import { getMediaUrl } from "@/hooks/use-media";
 import type { MediaAttachment, ImageJobState } from "@/stores/chat-store";
-import { useChatStore } from "@/stores/chat-store";
 import { useTableFill, type FillInstruction } from "@/hooks/use-table-fill";
 import { TableFillPreview } from "@/components/memory/table-fill-preview";
 import { MarkdownRenderer } from "./markdown-renderer";
@@ -17,16 +16,13 @@ interface ContentBlockProps {
   metadata?: Record<string, unknown> | null;
   messageId?: string;
   isStreaming?: boolean;
+  pendingEdits?: FillInstruction[];
+  characterId?: string;
+  onClearPendingEdits?: (messageId: string) => void;
 }
 
-export function ContentBlock({ content, media, imageJobs, metadata, messageId, isStreaming }: ContentBlockProps) {
+export function ContentBlock({ content, media, imageJobs, metadata, messageId, isStreaming, pendingEdits, characterId, onClearPendingEdits }: ContentBlockProps) {
   const t = useTranslations("memory");
-  const pendingEdits = useChatStore((s) => messageId ? s.pendingTableEdits[messageId] : undefined);
-  const clearPendingTableEdits = useChatStore((s) => s.clearPendingTableEdits);
-  const characterId = useChatStore((s) => {
-    const convId = s.currentConversationId;
-    return convId ? s.conversations.find((c) => c.id === convId)?.character_id : undefined;
-  });
 
   const stickerMediaId = metadata?.sticker_id
     ? media?.[0]?.media_asset_id
@@ -42,6 +38,7 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId, i
           src={getMediaUrl(stickerMediaId)}
           alt="sticker"
           className="h-[120px] w-[120px] object-contain"
+          loading="lazy"
         />
       </div>
     );
@@ -72,6 +69,7 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId, i
                 src={getMediaUrl(img.media_asset_id)}
                 alt="sticker"
                 className="h-[120px] w-[120px] object-contain"
+                loading="lazy"
               />
             ))}
           </div>
@@ -130,7 +128,7 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId, i
         <TableEditSuggestionCard
           edits={pendingEdits}
           characterId={characterId}
-          onDismiss={() => clearPendingTableEdits(messageId)}
+          onDismiss={() => onClearPendingEdits?.(messageId)}
         />
       )}
     </div>

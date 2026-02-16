@@ -11,20 +11,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CharacterDialog } from "@/components/character-dialog";
 import { EmptyState } from "@/components/empty-state";
-import { useCharacters, type Character } from "@/hooks/use-characters";
+import type { Character } from "@/hooks/use-characters";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { FadeIn } from "@/components/motion";
 
 interface ContactListProps {
+  characters: Character[];
+  refreshCharacters: () => void;
   onSelectConversation?: (conversationId: string) => void;
   className?: string;
 }
 
-export function ContactList({ onSelectConversation, className }: ContactListProps) {
+export function ContactList({ characters, refreshCharacters, onSelectConversation, className }: ContactListProps) {
   const t = useTranslations("contacts");
   const locale = useLocale();
   const router = useRouter();
-  const { characters, refresh: refreshChars } = useCharacters();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const loadConversations = useChatStore((s) => s.loadConversations);
@@ -278,7 +279,7 @@ export function ContactList({ onSelectConversation, className }: ContactListProp
         onOpenChange={setCharDialogOpen}
         character={null}
         onSaved={() => {
-          refreshChars();
+          refreshCharacters();
           loadConversations();
         }}
       />

@@ -15,7 +15,7 @@ vi.mock("@/components/character-dialog", () => ({
   CharacterDialog: () => null,
 }));
 
-// Character hook mock data
+// Character mock data (passed as props now)
 const mockCharacters: Character[] = [
   {
     id: "char-1",
@@ -27,12 +27,17 @@ const mockCharacters: Character[] = [
     embedding_dim: 1536,
     memory_recall_enabled: true,
     memory_write_enabled: true,
+    memory_recall_visible_in_chat: true,
+    memory_write_visible_in_chat: true,
     prompt_template_id: null,
     diary_template_id: null,
     moment_template_id: null,
     chat_scheme_id: null,
     diary_scheme_id: null,
     moment_scheme_id: null,
+    user_profile_id: null,
+    diary_enabled: false,
+    moment_enabled: false,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
   },
@@ -46,25 +51,23 @@ const mockCharacters: Character[] = [
     embedding_dim: 1536,
     memory_recall_enabled: true,
     memory_write_enabled: true,
+    memory_recall_visible_in_chat: true,
+    memory_write_visible_in_chat: true,
     prompt_template_id: null,
     diary_template_id: null,
     moment_template_id: null,
     chat_scheme_id: null,
     diary_scheme_id: null,
     moment_scheme_id: null,
+    user_profile_id: null,
+    diary_enabled: false,
+    moment_enabled: false,
     created_at: "2026-01-02T00:00:00Z",
     updated_at: "2026-01-02T00:00:00Z",
   },
 ];
 
-vi.mock("@/hooks/use-characters", () => ({
-  useCharacters: () => ({
-    characters: mockCharacters,
-    loading: false,
-    error: null,
-    refresh: vi.fn(),
-  }),
-}));
+const mockRefreshCharacters = vi.fn();
 
 const mockConversations: Conversation[] = [
   {
@@ -99,7 +102,7 @@ describe("ContactList", () => {
   });
 
   it("renders character list", () => {
-    render(<ContactList />);
+    render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />);
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Bob")).toBeInTheDocument();
@@ -110,7 +113,7 @@ describe("ContactList", () => {
     const onSelect = vi.fn();
     mockSelectConversation.mockResolvedValue(undefined);
 
-    render(<ContactList onSelectConversation={onSelect} />);
+    render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} onSelectConversation={onSelect} />);
 
     // Click on Alice (who has conv-1)
     await user.click(screen.getByText("Alice"));
@@ -120,7 +123,7 @@ describe("ContactList", () => {
   });
 
   it("shows conversation title as preview text", () => {
-    render(<ContactList />);
+    render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />);
 
     expect(screen.getByText("Chat with Alice")).toBeInTheDocument();
   });

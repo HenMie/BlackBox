@@ -3,6 +3,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
+// Request dedup cache – not a data source. Call invalidateTemplateCache() after writes.
+let _cache: PromptTemplate[] | null = null;
+let _cacheTime = 0;
+let _cacheScope: string | undefined = undefined;
+const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+
+export function invalidateTemplateCache() {
+  _cache = null;
+  _cacheTime = 0;
+  _cacheScope = undefined;
+}
+
 // --- Types ---
 
 export interface PromptTemplate {
@@ -60,12 +72,18 @@ export function useTemplates(scope?: string) {
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
+      invalidateTemplateCache();
       const params = new URLSearchParams();
       if (scope) params.set("scope", scope);
       const qs = params.toString();
       const data = await api<PromptTemplate[]>(
         `/v1/prompts/templates${qs ? `?${qs}` : ""}`
       );
+      if (data.length > 0) {
+        _cache = data;
+        _cacheTime = Date.now();
+        _cacheScope = scope;
+      }
       setTemplates(data);
     } catch {
       setTemplates([]);
@@ -75,8 +93,13 @@ export function useTemplates(scope?: string) {
   }, [scope]);
 
   useEffect(() => {
+    if (_cache && Date.now() - _cacheTime < STALE_MS && _cacheScope === scope) {
+      setTemplates(_cache);
+      setLoading(false);
+      return;
+    }
     refresh();
-  }, [refresh]);
+  }, [refresh, scope]);
 
   return { templates, loading, refresh };
 }
@@ -120,6 +143,7 @@ export async function createTemplate(body: {
   reasoning_effort?: string | null;
   enable_thinking?: boolean;
 }) {
+  invalidateTemplateCache();
   return api<PromptTemplate>("/v1/prompts/templates", {
     method: "POST",
     body: JSON.stringify(body),
@@ -139,6 +163,7 @@ export async function updateTemplate(
     enable_thinking: boolean;
   }>
 ) {
+  invalidateTemplateCache();
   return api<PromptTemplate>(`/v1/prompts/templates/${id}`, {
     method: "PATCH",
     body: JSON.stringify(body),
@@ -146,6 +171,7 @@ export async function updateTemplate(
 }
 
 export async function deleteTemplate(id: string) {
+  invalidateTemplateCache();
   return api(`/v1/prompts/templates/${id}`, { method: "DELETE" });
 }
 
@@ -206,6 +232,7 @@ export async function renderPreview(body: {
 }
 
 export async function duplicateTemplate(id: string) {
+  invalidateTemplateCache();
   return api<TemplateWithBlocks>(`/v1/prompts/templates/${id}/duplicate`, {
     method: "POST",
   });

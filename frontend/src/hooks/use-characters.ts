@@ -28,6 +28,16 @@ export interface Character {
   updated_at: string;
 }
 
+// Request dedup cache
+let _cache: Character[] | null = null;
+let _cacheTime = 0;
+const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+
+export function invalidateCharacterCache() {
+  _cache = null;
+  _cacheTime = 0;
+}
+
 export function useCharacters() {
   const [characters, setCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(true);
@@ -36,7 +46,10 @@ export function useCharacters() {
   const refresh = useCallback(async () => {
     try {
       setLoading(true);
+      invalidateCharacterCache();
       const data = await api<Character[]>("/v1/characters");
+      _cache = data;
+      _cacheTime = Date.now();
       setCharacters(data);
       setError(null);
     } catch {
@@ -47,6 +60,11 @@ export function useCharacters() {
   }, []);
 
   useEffect(() => {
+    if (_cache && Date.now() - _cacheTime < STALE_MS) {
+      setCharacters(_cache);
+      setLoading(false);
+      return;
+    }
     refresh();
   }, [refresh]);
 

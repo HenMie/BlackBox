@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useState } from "react";
+import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { Pencil, RefreshCw, Trash2, Copy, Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -10,8 +11,13 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { motion } from "framer-motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
-import { PromptInspector } from "./prompt-inspector";
+import { useChatStore } from "@/stores/chat-store";
 import type { Message, ImageJobState, PromptInspectData } from "@/stores/chat-store";
+
+const PromptInspector = dynamic(
+  () => import("./prompt-inspector").then(m => ({ default: m.PromptInspector })),
+  { ssr: false }
+);
 
 interface MessageItemProps {
   message: Message;
@@ -27,6 +33,7 @@ interface MessageItemProps {
   selectMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (messageId: string) => void;
+  characterId?: string;
 }
 
 function ConditionalSlideIn({
@@ -50,7 +57,7 @@ function ConditionalSlideIn({
   );
 }
 
-export function MessageItem({
+export const MessageItem = memo(function MessageItem({
   message,
   isNew,
   isStreaming,
@@ -64,6 +71,7 @@ export function MessageItem({
   selectMode,
   isSelected,
   onToggleSelect,
+  characterId,
 }: MessageItemProps) {
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
@@ -71,6 +79,9 @@ export function MessageItem({
   const [showPromptInspector, setShowPromptInspector] = useState(false);
   const t = useTranslations("chat");
   const tc = useTranslations("common");
+
+  const pendingEdits = useChatStore((s) => message.id ? s.pendingTableEdits[message.id] : undefined);
+  const clearPendingTableEdits = useChatStore((s) => s.clearPendingTableEdits);
 
   const isUser = message.role === "user";
   const isSticker = !!(
@@ -182,7 +193,7 @@ export function MessageItem({
               <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.3s]" />
             </div>
           ) : (
-            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} isStreaming={isStreaming} />
+            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} isStreaming={isStreaming} pendingEdits={pendingEdits} characterId={characterId} onClearPendingEdits={clearPendingTableEdits} />
           )}
         </div>
 
@@ -260,4 +271,23 @@ export function MessageItem({
     )}
     </ConditionalSlideIn>
   );
-}
+}, (prev, next) => {
+  return (
+    prev.message.id === next.message.id &&
+    prev.message.content === next.message.content &&
+    prev.message.is_active === next.message.is_active &&
+    prev.message.is_deleted === next.message.is_deleted &&
+    prev.message.created_at === next.message.created_at &&
+    prev.message.media === next.message.media &&
+    prev.message.metadata === next.message.metadata &&
+    prev.isStreaming === next.isStreaming &&
+    prev.streamingContent === next.streamingContent &&
+    prev.isNew === next.isNew &&
+    prev.selectMode === next.selectMode &&
+    prev.isSelected === next.isSelected &&
+    prev.imageJobs === next.imageJobs &&
+    prev.promptInspectData === next.promptInspectData &&
+    prev.conversationId === next.conversationId &&
+    prev.characterId === next.characterId
+  );
+});
