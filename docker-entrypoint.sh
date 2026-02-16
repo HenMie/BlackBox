@@ -20,7 +20,7 @@ WORKER_PID=$!
 # Start frontend (internal port 3001, nginx fronts port 3000)
 echo "Starting frontend..."
 cd /app/frontend
-PORT=3001 node server.js &
+HOSTNAME=127.0.0.1 PORT=3001 node server.js &
 FRONTEND_PID=$!
 
 # Start nginx (unified entry point on port 3000)
