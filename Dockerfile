@@ -43,6 +43,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=backend-builder /install /usr/local
 WORKDIR /app/backend
 COPY backend/ .
+ENV PYTHONPATH=/app/backend
 
 # Frontend (Next.js standalone output)
 WORKDIR /app/frontend
