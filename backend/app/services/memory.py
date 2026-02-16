@@ -381,6 +381,62 @@ async def list_character_vectors(
     return result.scalars().all()
 
 
+async def delete_all_character_memory(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    table_names: list[str] | None = None,
+) -> int:
+    """Delete all memory table records for a character.
+
+    If *table_names* is provided, only those tables are cleared.
+    Handles both builtin tables and custom tables (MemoryGeneric).
+    Returns total number of deleted records.
+    """
+    total = 0
+
+    # Builtin tables
+    for name, model_cls in BUILTIN_TABLE_MAP.items():
+        if table_names and name not in table_names:
+            continue
+        result = await db.execute(
+            delete(model_cls).where(
+                model_cls.user_id == user_id,
+                model_cls.character_id == character_id,
+            )
+        )
+        total += result.rowcount
+
+    # Custom tables (MemoryGeneric)
+    if table_names:
+        custom_names = [n for n in table_names if n not in BUILTIN_TABLE_NAMES]
+        if custom_names:
+            result = await db.execute(
+                delete(MemoryGeneric).where(
+                    MemoryGeneric.user_id == user_id,
+                    MemoryGeneric.character_id == character_id,
+                    MemoryGeneric.table_name.in_(custom_names),
+                )
+            )
+            total += result.rowcount
+    else:
+        # Clear all custom tables for this character
+        result = await db.execute(
+            delete(MemoryGeneric).where(
+                MemoryGeneric.user_id == user_id,
+                MemoryGeneric.character_id == character_id,
+            )
+        )
+        total += result.rowcount
+
+    await db.commit()
+    logger.info(
+        "Cleared %d memory records for character %s (tables=%s)",
+        total, character_id, table_names or "all",
+    )
+    return total
+
+
 async def search_records(
     db: AsyncSession,
     model_cls,

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.constants import JobStatus
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
@@ -16,6 +17,10 @@ from app.schemas.memory import (
     MemoryAICASUpdate,
     MemoryRecordCreate,
     MemoryRecordUpdate,
+    MemoryRebuildEstimate,
+    MemoryRebuildJobResponse,
+    MemoryRebuildRequest,
+    MemoryRebuildStatusResponse,
     VectorRecordResponse,
     VisibilityConfigResponse,
     VisibilityConfigUpdate,
@@ -512,7 +517,174 @@ async def update_visibility_config(
     return config
 
 
-# --- Generic table CRUD (must come after /visibility/ routes) ---
+# --- Memory Rebuild (must come before generic /{table_name}/ routes) ---
+
+
+@router.get("/rebuild/{character_id}/estimate", response_model=MemoryRebuildEstimate)
+async def get_rebuild_estimate_endpoint(
+    character_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return rebuild estimate (conversation count, message count)."""
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    from app.services.memory_rebuild import get_rebuild_estimate
+    result = await get_rebuild_estimate(db, user.id, character_id)
+    return result
+
+
+@router.post(
+    "/rebuild/{character_id}",
+    response_model=MemoryRebuildJobResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def start_rebuild(
+    character_id: uuid.UUID,
+    body: MemoryRebuildRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Start a memory rebuild job with atomic concurrency guard."""
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+
+    from app.models.token_usage import AsyncJob
+    from sqlalchemy import text as _text
+
+    # Advisory lock to serialize concurrent requests for the same character
+    lock_key = int.from_bytes(
+        (str(user.id) + str(character_id)).encode()[:8], "big"
+    ) & 0x7FFFFFFFFFFFFFFF
+    await db.execute(_text("SELECT pg_advisory_xact_lock(:key)").bindparams(key=lock_key))
+
+    # Check for existing active rebuild job
+    active_stmt = (
+        select(AsyncJob)
+        .where(
+            AsyncJob.job_type == "memory_rebuild",
+            AsyncJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),
+            AsyncJob.user_id == user.id,
+            _text("payload->>'character_id' = :cid").bindparams(cid=str(character_id)),
+        )
+        .limit(1)
+    )
+    existing = (await db.execute(active_stmt)).scalar_one_or_none()
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A rebuild job is already active for this character",
+        )
+
+    # Create AsyncJob
+    job = AsyncJob(
+        user_id=user.id,
+        job_type="memory_rebuild",
+        status=JobStatus.PENDING,
+        payload={
+            "character_id": str(character_id),
+            "mode": body.mode,
+        },
+    )
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+
+    # Enqueue TaskIQ task
+    try:
+        from app.services.memory_rebuild import memory_rebuild_task
+
+        await memory_rebuild_task.kiq(
+            user_id=str(user.id),
+            character_id=str(character_id),
+            job_id=str(job.id),
+            mode=body.mode,
+        )
+        logger.info("Rebuild task enqueued: job_id=%s, mode=%s", job.id, body.mode)
+    except Exception as e:
+        logger.error("Failed to enqueue rebuild task: %s", e)
+        job.status = JobStatus.FAILED
+        job.error_message = f"Failed to enqueue: {e}"
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to start rebuild job",
+        )
+
+    return MemoryRebuildJobResponse(
+        job_id=job.id, status=job.status, mode=body.mode,
+    )
+
+
+@router.get("/rebuild/{character_id}/status/{job_id}", response_model=MemoryRebuildStatusResponse)
+async def get_rebuild_status(
+    character_id: uuid.UUID,
+    job_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Query rebuild job progress."""
+    from app.models.token_usage import AsyncJob
+    result = await db.execute(
+        select(AsyncJob).where(
+            AsyncJob.id == job_id,
+            AsyncJob.user_id == user.id,
+            AsyncJob.job_type == "memory_rebuild",
+        )
+    )
+    job = result.scalar_one_or_none()
+    if not job:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+
+    payload = job.payload or {}
+    progress = None
+    if job.status == JobStatus.RUNNING and isinstance(job.result, dict) and "stage" in job.result:
+        progress = job.result
+
+    # Sanitize error message - don't leak internal details to client
+    safe_error: str | None = None
+    if job.error_message:
+        safe_error = "Memory rebuild failed. Please try again or contact support."
+
+    return MemoryRebuildStatusResponse(
+        job_id=job.id,
+        status=job.status,
+        mode=payload.get("mode", "unknown"),
+        progress=progress,
+        error=safe_error,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
+@router.post("/rebuild/{character_id}/cancel/{job_id}", status_code=status.HTTP_200_OK)
+async def cancel_rebuild(
+    character_id: uuid.UUID,
+    job_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cancel a running rebuild job."""
+    from app.models.token_usage import AsyncJob
+    from sqlalchemy import update as _update
+    result = await db.execute(
+        _update(AsyncJob)
+        .where(
+            AsyncJob.id == job_id,
+            AsyncJob.user_id == user.id,
+            AsyncJob.job_type == "memory_rebuild",
+            AsyncJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),
+        )
+        .values(status=JobStatus.CANCELLED)
+    )
+    await db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found or already completed",
+        )
+    return {"ok": True}
+
+
+# --- Generic table CRUD (must come after /visibility/ and /rebuild/ routes) ---
 
 
 @router.get("/{table_name}/{character_id}/search")

@@ -97,3 +97,31 @@ class AuditLogResponse(OrmBase):
     source: str
     change_patch: dict | None = None
     created_at: datetime
+
+
+# --- Memory Rebuild ---
+
+
+class MemoryRebuildRequest(BaseModel):
+    mode: str = Field(pattern=r"^(vectors|all)$")
+
+
+class MemoryRebuildEstimate(BaseModel):
+    conversation_count: int
+    message_count: int
+
+
+class MemoryRebuildJobResponse(BaseModel):
+    job_id: uuid.UUID
+    status: str
+    mode: str
+
+
+class MemoryRebuildStatusResponse(BaseModel):
+    job_id: uuid.UUID
+    status: str
+    mode: str
+    progress: dict | None = None
+    error: str | None = None
+    created_at: datetime
+    updated_at: datetime | None = None

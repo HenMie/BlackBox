@@ -1170,6 +1170,7 @@ async def generate_fill_instructions(
     scheme_id: uuid.UUID | None = None,
     context_depth: int | None = None,
     table_scheme_id: uuid.UUID | None = None,
+    messages_override: list[dict] | None = None,
 ) -> TableFillResponse:
     """Load context, call LLM, parse response to generate fill instructions."""
 
@@ -1213,7 +1214,9 @@ async def generate_fill_instructions(
 
     # Load conversation messages
     messages: list[dict] = []
-    if conversation_id:
+    if messages_override is not None:
+        messages = messages_override
+    elif conversation_id:
         result = await db.execute(
             select(Message)
             .join(Conversation, Message.conversation_id == Conversation.id)

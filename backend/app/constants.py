@@ -75,6 +75,7 @@ class JobStatus(StrEnum):
     RUNNING = "running"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class MemoryTable(StrEnum):
@@ -101,6 +102,13 @@ class JobType(StrEnum):
     RESTORE = "restore"
     EXPORT = "export"
     IMPORT = "import"
+    MEMORY_REBUILD = "memory_rebuild"
+
+
+class MemoryRebuildMode(StrEnum):
+    VECTORS = "vectors"
+    TABLE_FILL = "table_fill"
+    ALL = "all"
 
 
 # ---- Numeric defaults ----

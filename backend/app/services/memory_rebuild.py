@@ -1,0 +1,457 @@
+from __future__ import annotations
+
+import logging
+import uuid
+from collections import defaultdict
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.constants import JobStatus, MemoryRebuildMode
+from app.db import async_session
+from app.models.auto_fill_config import AutoFillConfig
+from app.models.conversation import Conversation, Message
+from app.models.token_usage import AsyncJob
+from app.models.vector import ChatMemoryVector
+from app.services.memory import clear_character_vectors, delete_all_character_memory
+from app.services.rag.chunker import chunk_by_turns
+from app.services.rag.compressor import run_compression
+from app.services.rag.embedding import embed_texts
+from app.services.rag.scorer import score_importance
+from app.taskiq_broker import broker
+
+logger = logging.getLogger(__name__)
+
+REBUILD_EMBED_BATCH_SIZE = 20
+MAX_REBUILD_CONTEXT = 200
+
+
+# ---------------------------------------------------------------------------
+# Helper functions
+# ---------------------------------------------------------------------------
+
+
+async def _load_all_messages(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> list[tuple[uuid.UUID, list[Message]]]:
+    """Load all active messages for a character, grouped by conversation.
+
+    Only includes messages from active conversations where the message
+    is on the active branch (is_active=True) and not soft-deleted.
+    Returns list of (conversation_id, messages) ordered by conversation
+    creation time, messages ordered by created_at within each group.
+    """
+    stmt = (
+        select(Message)
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.user_id == user_id,
+            Conversation.character_id == character_id,
+            Conversation.status == "active",
+            Message.is_active == True,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .order_by(Conversation.created_at, Message.created_at)
+    )
+    result = await db.execute(stmt)
+    messages = list(result.scalars().all())
+
+    if not messages:
+        return []
+
+    # Group by conversation_id preserving order
+    groups_map: dict[uuid.UUID, list[Message]] = defaultdict(list)
+    ordered_conv_ids: list[uuid.UUID] = []
+    for msg in messages:
+        if msg.conversation_id not in groups_map:
+            ordered_conv_ids.append(msg.conversation_id)
+        groups_map[msg.conversation_id].append(msg)
+
+    return [(cid, groups_map[cid]) for cid in ordered_conv_ids]
+
+
+async def _update_progress(
+    db: AsyncSession,
+    job_id: uuid.UUID,
+    stage: str,
+    processed: int,
+    total: int,
+) -> None:
+    """Update AsyncJob.result JSONB with current progress."""
+    result = await db.execute(select(AsyncJob).where(AsyncJob.id == job_id))
+    job = result.scalar_one_or_none()
+    if job:
+        job.result = {"stage": stage, "processed": processed, "total": total}
+        await db.commit()
+
+
+async def _check_cancelled(db: AsyncSession, job_id: uuid.UUID) -> bool:
+    """Check if the job has been cancelled by the user."""
+    result = await db.execute(
+        select(AsyncJob.status).where(AsyncJob.id == job_id)
+    )
+    status = result.scalar_one_or_none()
+    return status == JobStatus.CANCELLED
+
+
+# ---------------------------------------------------------------------------
+# Rebuild: vectors
+# ---------------------------------------------------------------------------
+
+
+async def rebuild_vectors(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> dict:
+    """Rebuild all chat memory vectors from conversation history.
+
+    1. Clear existing vectors and reset embedding lock.
+    2. Load all active messages grouped by conversation.
+    3. For each conversation: chunk -> batch embed -> score -> store.
+    4. Run rolling compression after all conversations are processed.
+    """
+    # 1. Clear existing vectors + reset embedding lock
+    deleted = await clear_character_vectors(db, user_id, character_id)
+    logger.info("Cleared %d vectors for character %s", deleted, character_id)
+
+    # 2. Load all messages grouped by conversation
+    conv_messages = await _load_all_messages(db, user_id, character_id)
+    if not conv_messages:
+        logger.info("No messages found for character %s, skipping vector rebuild", character_id)
+        return {"vectors_deleted": deleted, "conversations_processed": 0, "chunks_stored": 0}
+
+    total_convs = len(conv_messages)
+    total_stored = 0
+
+    # 3. Process each conversation
+    for idx, (conv_id, messages) in enumerate(conv_messages):
+        # Check cancellation between conversations
+        if await _check_cancelled(db, job_id):
+            logger.info("Rebuild cancelled at conversation %d/%d", idx, total_convs)
+            return {
+                "vectors_deleted": deleted,
+                "conversations_processed": idx,
+                "chunks_stored": total_stored,
+                "cancelled": True,
+            }
+
+        # Chunk messages into text chunks
+        chunks = chunk_by_turns(messages)
+        if not chunks:
+            await _update_progress(db, job_id, "vectorizing", idx + 1, total_convs)
+            continue
+
+        # Batch embed in groups of REBUILD_EMBED_BATCH_SIZE
+        texts = [c.text for c in chunks]
+        vectors: list[list[float]] = []
+        for batch_start in range(0, len(texts), REBUILD_EMBED_BATCH_SIZE):
+            batch = texts[batch_start : batch_start + REBUILD_EMBED_BATCH_SIZE]
+            batch_vectors = await embed_texts(db, user_id, character_id, batch)
+            vectors.extend(batch_vectors)
+
+        # Score importance and store vectors
+        for chunk, vector in zip(chunks, vectors):
+            importance = score_importance(chunk.text)
+            chunk_source_ids = chunk.metadata.get("message_ids")
+            record = ChatMemoryVector(
+                user_id=user_id,
+                character_id=character_id,
+                content=chunk.text,
+                embedding=vector,
+                source_type="chat",
+                importance=importance,
+                chunk_metadata=chunk.metadata_json(),
+                source_message_ids=chunk_source_ids,
+            )
+            db.add(record)
+            total_stored += 1
+
+        await db.commit()
+        await _update_progress(db, job_id, "vectorizing", idx + 1, total_convs)
+        logger.debug(
+            "Rebuild: conversation %s done (%d/%d), %d chunks stored",
+            conv_id, idx + 1, total_convs, len(chunks),
+        )
+
+    # 4. Run rolling compression
+    await _update_progress(db, job_id, "compressing", total_convs, total_convs)
+    try:
+        compression = await run_compression(db, user_id, character_id)
+    except Exception as e:
+        logger.warning("Compression failed during rebuild (non-fatal): %s", e)
+        compression = {"error": str(e)}
+
+    return {
+        "vectors_deleted": deleted,
+        "conversations_processed": total_convs,
+        "chunks_stored": total_stored,
+        "compression": compression,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Rebuild: table fill
+# ---------------------------------------------------------------------------
+
+
+async def rebuild_table_fill(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> dict:
+    """Rebuild all memory tables from conversation history.
+
+    Uses a single-pass strategy: load the most recent MAX_REBUILD_CONTEXT
+    messages across all conversations, then call generate_fill_instructions
+    once and apply the results.
+    """
+    # Lazy imports to avoid circular dependencies
+    from app.services.table_fill import apply_fill_instructions, generate_fill_instructions
+
+    # 1. Load AutoFillConfig for scheme_id / table_scheme_id
+    scheme_id = None
+    table_scheme_id = None
+    config_result = await db.execute(
+        select(AutoFillConfig).where(
+            AutoFillConfig.user_id == user_id,
+            AutoFillConfig.character_id == character_id,
+        )
+    )
+    config = config_result.scalar_one_or_none()
+    if config:
+        scheme_id = config.scheme_id
+        table_scheme_id = config.table_scheme_id
+
+    # 2. Clear all memory table records
+    await _update_progress(db, job_id, "clearing_tables", 0, 1)
+    tables_deleted = await delete_all_character_memory(db, user_id, character_id)
+    logger.info("Cleared %d memory records for character %s", tables_deleted, character_id)
+
+    # Check cancellation after clearing
+    if await _check_cancelled(db, job_id):
+        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "cancelled": True}
+
+    # 3. Load all messages sorted by time, take most recent MAX_REBUILD_CONTEXT
+    conv_messages = await _load_all_messages(db, user_id, character_id)
+    if not conv_messages:
+        logger.info("No messages found for character %s, skipping table fill rebuild", character_id)
+        return {"tables_deleted": tables_deleted, "instructions_applied": 0}
+
+    # Flatten and sort all messages by created_at
+    all_messages: list[Message] = []
+    for _conv_id, msgs in conv_messages:
+        all_messages.extend(msgs)
+    all_messages.sort(key=lambda m: m.created_at)
+
+    recent = all_messages[-MAX_REBUILD_CONTEXT:]
+    # Format messages for direct injection into generate_fill_instructions
+    messages_for_fill = [
+        {"role": m.role, "content": m.content or ""}
+        for m in recent
+    ]
+
+    # 4. Generate fill instructions (single LLM call with cross-conversation context)
+    await _update_progress(db, job_id, "table_filling", 0, 1)
+
+    # Check cancellation before LLM call
+    if await _check_cancelled(db, job_id):
+        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "cancelled": True}
+
+    fill_response = await generate_fill_instructions(
+        db,
+        user_id,
+        character_id,
+        context_depth=MAX_REBUILD_CONTEXT,
+        scheme_id=scheme_id,
+        table_scheme_id=table_scheme_id,
+        messages_override=messages_for_fill,
+    )
+
+    # 5. Apply instructions
+    instructions_count = len(fill_response.instructions)
+    applied_count = 0
+    failed_count = 0
+
+    if instructions_count > 0:
+        # Check cancellation before applying
+        if await _check_cancelled(db, job_id):
+            return {
+                "tables_deleted": tables_deleted,
+                "instructions_count": instructions_count,
+                "instructions_applied": 0,
+                "instructions_failed": 0,
+                "cancelled": True,
+            }
+
+        apply_result = await apply_fill_instructions(
+            db, user_id, character_id, fill_response.instructions,
+        )
+        for r in apply_result.results:
+            if r.success:
+                applied_count += 1
+            else:
+                failed_count += 1
+
+    # 6. Run rolling compression
+    await _update_progress(db, job_id, "compressing", 1, 1)
+    try:
+        compression = await run_compression(db, user_id, character_id)
+    except Exception as e:
+        logger.warning("Compression failed during table fill rebuild (non-fatal): %s", e)
+        compression = {"error": str(e)}
+
+    return {
+        "tables_deleted": tables_deleted,
+        "instructions_count": instructions_count,
+        "instructions_applied": applied_count,
+        "instructions_failed": failed_count,
+        "compression": compression,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Rebuild: all (vectors + table fill)
+# ---------------------------------------------------------------------------
+
+
+async def rebuild_all(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> dict:
+    """Full rebuild: vectors first, then table fill."""
+    result_vectors = await rebuild_vectors(db, user_id, character_id, job_id)
+    if result_vectors.get("cancelled"):
+        return {"vectors": result_vectors, "cancelled": True}
+
+    result_table = await rebuild_table_fill(db, user_id, character_id, job_id)
+    if result_table.get("cancelled"):
+        return {"vectors": result_vectors, "table_fill": result_table, "cancelled": True}
+
+    return {"vectors": result_vectors, "table_fill": result_table}
+
+
+# ---------------------------------------------------------------------------
+# Estimate
+# ---------------------------------------------------------------------------
+
+
+async def get_rebuild_estimate(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> dict:
+    """Return rebuild cost estimate: conversation and message counts.
+
+    Only counts active conversations with non-deleted, active-branch messages.
+    """
+    conv_count_result = await db.execute(
+        select(func.count(Conversation.id)).where(
+            Conversation.user_id == user_id,
+            Conversation.character_id == character_id,
+            Conversation.status == "active",
+        )
+    )
+
+    msg_count_result = await db.execute(
+        select(func.count(Message.id))
+        .join(Conversation, Message.conversation_id == Conversation.id)
+        .where(
+            Conversation.user_id == user_id,
+            Conversation.character_id == character_id,
+            Conversation.status == "active",
+            Message.is_active == True,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+
+    return {
+        "conversation_count": conv_count_result.scalar() or 0,
+        "message_count": msg_count_result.scalar() or 0,
+    }
+
+
+# ---------------------------------------------------------------------------
+# TaskIQ entry point
+# ---------------------------------------------------------------------------
+
+
+@broker.task
+async def memory_rebuild_task(
+    user_id: str,
+    character_id: str,
+    job_id: str,
+    mode: str,
+) -> dict:
+    """Background task entry point for memory rebuild.
+
+    Receives string IDs (TaskIQ serialization), converts to UUIDs,
+    and dispatches to the appropriate rebuild function based on mode.
+    """
+    uid = uuid.UUID(user_id)
+    cid = uuid.UUID(character_id)
+    jid = uuid.UUID(job_id)
+
+    async with async_session() as db:
+        # Mark job as running
+        job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
+        job = job_result.scalar_one_or_none()
+        if not job:
+            logger.error("Rebuild job %s not found", jid)
+            return {"status": "error", "error": "job_not_found"}
+
+        job.status = JobStatus.RUNNING
+        job.attempts += 1
+        await db.commit()
+
+        try:
+            if mode == MemoryRebuildMode.VECTORS:
+                result = await rebuild_vectors(db, uid, cid, jid)
+            elif mode == MemoryRebuildMode.TABLE_FILL:
+                result = await rebuild_table_fill(db, uid, cid, jid)
+            elif mode == MemoryRebuildMode.ALL:
+                result = await rebuild_all(db, uid, cid, jid)
+            else:
+                raise ValueError(f"Unknown rebuild mode: {mode}")
+
+            # If cancelled mid-execution, the status is already set by the user;
+            # just persist the partial result.
+            if result.get("cancelled"):
+                job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
+                job = job_result.scalar_one_or_none()
+                if job:
+                    job.result = result
+                    await db.commit()
+                logger.info("Rebuild job %s cancelled with partial result", jid)
+                return result
+
+            # Mark completed with final result
+            job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
+            job = job_result.scalar_one_or_none()
+            if job:
+                job.status = JobStatus.COMPLETED
+                job.result = result
+                await db.commit()
+
+            logger.info("Rebuild job %s completed: %s", jid, result)
+            return result
+
+        except Exception as e:
+            logger.exception("Rebuild task failed for job %s", jid)
+            try:
+                await db.rollback()
+                job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
+                job = job_result.scalar_one_or_none()
+                if job:
+                    job.status = JobStatus.FAILED
+                    job.error_message = str(e)[:500]
+                    await db.commit()
+            except Exception:
+                logger.exception("Failed to update job %s status to failed", jid)
+            return {"status": "error", "error": str(e)}

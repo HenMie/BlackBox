@@ -18,6 +18,22 @@ from app.taskiq_broker import broker
 logger = logging.getLogger(__name__)
 
 
+async def _is_rebuild_in_progress(db, character_id: uuid.UUID) -> bool:
+    """Check if a memory rebuild job is active for this character."""
+    from app.models.token_usage import AsyncJob
+    from sqlalchemy import text as _text
+    result = await db.execute(
+        select(AsyncJob.id)
+        .where(
+            AsyncJob.job_type == "memory_rebuild",
+            AsyncJob.status.in_(["pending", "running"]),
+            _text("payload->>'character_id' = :cid").bindparams(cid=str(character_id)),
+        )
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
+
+
 @broker.task
 async def memory_writeback_task(
     user_id: str,
@@ -34,6 +50,10 @@ async def memory_writeback_task(
     conv_id = uuid.UUID(conversation_id)
 
     async with async_session() as db:
+        # Skip writeback if a memory rebuild is in progress for this character
+        if await _is_rebuild_in_progress(db, cid):
+            logger.info("Skipping writeback: rebuild in progress for character %s", cid)
+            return {"status": "skipped_rebuild_in_progress"}
         # Load the specified messages (skip soft-deleted ones to prevent
         # creating memory records for messages deleted before writeback runs)
         stmt = (

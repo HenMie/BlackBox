@@ -43,6 +43,7 @@ import {
   X,
   Database,
   Eye,
+  RefreshCw,
 } from "lucide-react";
 import {
   useMemoryTable,
@@ -55,6 +56,7 @@ import { SchemeEditor } from "@/components/memory/scheme-editor";
 import { TableSchemeEditor } from "@/components/memory/table-scheme-editor";
 import { MemoryVectorViewer } from "@/components/memory/memory-vector-viewer";
 import { MemoryVisibilityConfig } from "@/components/memory/memory-visibility-config";
+import { MemoryRebuildPanel } from "@/components/memory/memory-rebuild-panel";
 import { useTableSchemes, type TableSchemeColumnDef } from "@/hooks/use-table-scheme";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { cn } from "@/lib/utils";
@@ -119,7 +121,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
   // Reset activeView when dynamicTables changes and current view is no longer valid
   useEffect(() => {
     if (dynamicTables.length > 0) {
-      const isSpecialView = activeView === "ai_fill" || activeView === "schemes" || activeView === "table_schemes" || activeView === "vectors" || activeView === "visibility";
+      const isSpecialView = activeView === "ai_fill" || activeView === "schemes" || activeView === "table_schemes" || activeView === "vectors" || activeView === "visibility" || activeView === "rebuild";
       if (!isSpecialView && !dynamicTables.find((dt) => dt.key === activeView)) {
         setActiveView(dynamicTables[0].key);
       }
@@ -239,6 +241,19 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               <Eye className="h-3.5 w-3.5" />
               {t("visibilityConfig")}
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("rebuild")}
+              className={cn(
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
+                activeView === "rebuild"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/60 text-muted-foreground active:bg-muted"
+              )}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              {t("rebuild")}
+            </button>
           </div>
         </div>
 
@@ -335,6 +350,19 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 <Eye className="h-4 w-4 shrink-0" />
                 {t("visibilityConfig")}
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveView("rebuild")}
+                className={cn(
+                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  activeView === "rebuild"
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <RefreshCw className="h-4 w-4 shrink-0" />
+                {t("rebuild")}
+              </button>
             </div>
           </nav>
 
@@ -351,6 +379,8 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 <MemoryVectorViewer characterId={characterId} />
               ) : activeView === "visibility" ? (
                 <MemoryVisibilityConfig characterId={characterId} />
+              ) : activeView === "rebuild" ? (
+                <MemoryRebuildPanel characterId={characterId} />
               ) : (
                 <MemoryTableEditor
                   key={activeView}

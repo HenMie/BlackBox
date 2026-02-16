@@ -1,14 +1,14 @@
 """Add source_message_ids to memory tables for deletion cascade.
 
-Revision ID: 0002
-Revises: 0001
+Revision ID: 0009_add_source_message_ids
+Revises: 0008_memory_generic
 """
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0002"
-down_revision = "0001"
+revision = "0009_add_source_message_ids"
+down_revision = "0008_memory_generic"
 branch_labels = None
 depends_on = None
 
