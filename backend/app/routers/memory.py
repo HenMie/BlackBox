@@ -638,8 +638,11 @@ async def get_rebuild_status(
 
     payload = job.payload or {}
     progress = None
+    result_data = None
     if job.status == JobStatus.RUNNING and isinstance(job.result, dict) and "stage" in job.result:
         progress = job.result
+    elif job.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED):
+        result_data = job.result if isinstance(job.result, dict) else None
 
     # Sanitize error message - don't leak internal details to client
     safe_error: str | None = None
@@ -651,6 +654,7 @@ async def get_rebuild_status(
         status=job.status,
         mode=payload.get("mode", "unknown"),
         progress=progress,
+        result=result_data,
         error=safe_error,
         created_at=job.created_at,
         updated_at=job.updated_at,
@@ -661,29 +665,34 @@ async def get_rebuild_status(
 async def cancel_rebuild(
     character_id: uuid.UUID,
     job_id: uuid.UUID,
+    discard: bool = False,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Cancel a running rebuild job."""
+    """Cancel a running rebuild job. If discard=True, also wipe all memory."""
     from app.models.token_usage import AsyncJob
-    from sqlalchemy import update as _update
-    result = await db.execute(
-        _update(AsyncJob)
-        .where(
+    job = (await db.execute(
+        select(AsyncJob).where(
             AsyncJob.id == job_id,
             AsyncJob.user_id == user.id,
             AsyncJob.job_type == "memory_rebuild",
             AsyncJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),
         )
-        .values(status=JobStatus.CANCELLED)
-    )
-    await db.commit()
-    if result.rowcount == 0:
+    )).scalar_one_or_none()
+    if not job:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Job not found or already completed",
+            detail="Job not found or not cancellable",
         )
-    return {"ok": True}
+
+    job.status = JobStatus.CANCELLED
+    if discard:
+        payload = dict(job.payload or {})
+        payload["cancel_discard"] = True
+        job.payload = payload
+    await db.commit()
+
+    return {"ok": True, "discard": discard}
 
 
 # --- Generic table CRUD (must come after /visibility/ and /rebuild/ routes) ---

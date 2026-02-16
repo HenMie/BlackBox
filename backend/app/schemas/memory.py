@@ -103,13 +103,16 @@ class AuditLogResponse(OrmBase):
 
 
 class MemoryRebuildRequest(BaseModel):
-    mode: str = Field(pattern=r"^(vectors|all)$")
+    mode: str = Field(pattern=r"^(vectors|table_fill|all)$")
     start_from: int | None = Field(default=None, ge=0, description="0-based message offset; when > 0, incremental rebuild without clearing existing data")
 
 
 class MemoryRebuildEstimate(BaseModel):
     conversation_count: int
     message_count: int
+    context_depth: int
+    update_frequency: int
+    table_fill_batches: int
 
 
 class MemoryRebuildJobResponse(BaseModel):
@@ -123,6 +126,7 @@ class MemoryRebuildStatusResponse(BaseModel):
     status: str
     mode: str
     progress: dict | None = None
+    result: dict | None = None
     error: str | None = None
     created_at: datetime
     updated_at: datetime | None = None

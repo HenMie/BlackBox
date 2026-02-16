@@ -4,6 +4,9 @@ import { api } from "@/lib/api";
 export interface RebuildEstimate {
   conversation_count: number;
   message_count: number;
+  context_depth: number;
+  update_frequency: number;
+  table_fill_batches: number;
 }
 
 export interface RebuildJob {
@@ -16,6 +19,7 @@ export interface RebuildJob {
     total: number;
   };
   error?: string;
+  result: Record<string, unknown> | null;
   created_at: string;
   updated_at?: string;
 }
@@ -85,7 +89,7 @@ export function useMemoryRebuild(characterId: string | null) {
     }
   }, [characterId]);
 
-  const startRebuild = useCallback(async (mode: "vectors" | "all", startFrom?: number) => {
+  const startRebuild = useCallback(async (mode: "vectors" | "table_fill" | "all", startFrom?: number) => {
     if (!characterId) return;
     setError(null);
     setIsRebuilding(true);
@@ -103,7 +107,7 @@ export function useMemoryRebuild(characterId: string | null) {
         }
       );
       jobIdRef.current = data.job_id;
-      setActiveJob({ ...data, created_at: new Date().toISOString() });
+      setActiveJob({ ...data, result: null, created_at: new Date().toISOString() });
       startPolling();
     } catch {
       setIsRebuilding(false);
@@ -111,12 +115,11 @@ export function useMemoryRebuild(characterId: string | null) {
     }
   }, [characterId, startPolling]);
 
-  const cancelRebuild = useCallback(async () => {
+  const cancelRebuild = useCallback(async (discard: boolean = false) => {
     if (!characterId || !jobIdRef.current) return;
     try {
-      await api(`/v1/memory/rebuild/${characterId}/cancel/${jobIdRef.current}`, {
-        method: "POST",
-      });
+      const url = `/v1/memory/rebuild/${characterId}/cancel/${jobIdRef.current}${discard ? '?discard=true' : ''}`;
+      await api(url, { method: "POST" });
       stopPolling();
       setIsRebuilding(false);
       setActiveJob((prev) => prev ? { ...prev, status: "cancelled" } : null);

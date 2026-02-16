@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import uuid
 from collections import defaultdict
 
@@ -23,7 +24,6 @@ from app.taskiq_broker import broker
 logger = logging.getLogger(__name__)
 
 REBUILD_EMBED_BATCH_SIZE = 20
-MAX_REBUILD_CONTEXT = 200
 
 
 # ---------------------------------------------------------------------------
@@ -236,11 +236,12 @@ async def rebuild_table_fill(
     job_id: uuid.UUID,
     start_from: int = 0,
 ) -> dict:
-    """Rebuild all memory tables from conversation history.
+    """Rebuild all memory tables from conversation history using batched LLM calls.
 
-    Uses a single-pass strategy: load the most recent MAX_REBUILD_CONTEXT
-    messages across all conversations, then call generate_fill_instructions
-    once and apply the results.
+    Simulates the normal incremental table-fill flow: steps through all messages
+    in batches using the character's AutoFillConfig context_depth (window) and
+    update_frequency (step). Each batch makes one LLM call and applies instructions
+    so that subsequent batches see accumulated memory state.
 
     When start_from > 0, performs an incremental rebuild: existing memory
     records are kept and only messages from the given chronological offset
@@ -249,7 +250,7 @@ async def rebuild_table_fill(
     # Lazy imports to avoid circular dependencies
     from app.services.table_fill import apply_fill_instructions, generate_fill_instructions
 
-    # 1. Load AutoFillConfig for scheme_id / table_scheme_id
+    # 1. Load AutoFillConfig for scheme_id / table_scheme_id / batch params
     scheme_id = None
     table_scheme_id = None
     config_result = await db.execute(
@@ -262,6 +263,10 @@ async def rebuild_table_fill(
     if config:
         scheme_id = config.scheme_id
         table_scheme_id = config.table_scheme_id
+
+    # Convert rounds to messages (1 round = 2 messages)
+    window = max(2, (config.context_depth if config else 3) * 2)
+    step = max(2, (config.update_frequency if config else 1) * 2)
 
     is_partial = start_from > 0
 
@@ -278,11 +283,11 @@ async def rebuild_table_fill(
     if await _check_cancelled(db, job_id):
         return {"tables_deleted": tables_deleted, "instructions_applied": 0, "cancelled": True}
 
-    # 3. Load all messages sorted by time, take most recent MAX_REBUILD_CONTEXT
+    # 3. Load all messages sorted by time
     conv_messages = await _load_all_messages(db, user_id, character_id)
     if not conv_messages:
         logger.info("No messages found for character %s, skipping table fill rebuild", character_id)
-        return {"tables_deleted": tables_deleted, "instructions_applied": 0}
+        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "batches_total": 0, "batches_processed": 0}
 
     # Flatten and sort all messages by created_at
     all_messages: list[Message] = []
@@ -294,59 +299,83 @@ async def rebuild_table_fill(
         all_messages = all_messages[start_from:]
 
     if not all_messages:
-        return {"tables_deleted": tables_deleted, "instructions_applied": 0}
+        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "batches_total": 0, "batches_processed": 0}
 
-    recent = all_messages[-MAX_REBUILD_CONTEXT:]
-    # Format messages for direct injection into generate_fill_instructions
-    messages_for_fill = [
-        {"role": m.role, "content": m.content or ""}
-        for m in recent
-    ]
+    # 4. Calculate batches
+    N = len(all_messages)
+    if N <= window:
+        batches = [(0, N)]
+    else:
+        batches = []
+        for i in range(0, N - window + step, step):
+            end = min(i + window, N)
+            start = max(0, end - window)
+            if not batches or batches[-1] != (start, end):
+                batches.append((start, end))
 
-    # 4. Generate fill instructions (single LLM call with cross-conversation context)
-    await _update_progress(db, job_id, "table_filling", 0, 1)
-
-    # Check cancellation before LLM call
-    if await _check_cancelled(db, job_id):
-        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "cancelled": True}
-
-    fill_response = await generate_fill_instructions(
-        db,
-        user_id,
-        character_id,
-        context_depth=MAX_REBUILD_CONTEXT,
-        scheme_id=scheme_id,
-        table_scheme_id=table_scheme_id,
-        messages_override=messages_for_fill,
-    )
-
-    # 5. Apply instructions
-    instructions_count = len(fill_response.instructions)
+    total_batches = len(batches)
     applied_count = 0
     failed_count = 0
+    instructions_count = 0
+    batches_processed = 0
 
-    if instructions_count > 0:
-        # Check cancellation before applying
+    # 5. Loop over batches
+    for batch_idx, (batch_start, batch_end) in enumerate(batches):
+        # Check cancellation between every batch
         if await _check_cancelled(db, job_id):
+            logger.info("Table fill rebuild cancelled at batch %d/%d", batch_idx, total_batches)
             return {
                 "tables_deleted": tables_deleted,
                 "instructions_count": instructions_count,
-                "instructions_applied": 0,
-                "instructions_failed": 0,
+                "instructions_applied": applied_count,
+                "instructions_failed": failed_count,
+                "batches_total": total_batches,
+                "batches_processed": batches_processed,
                 "cancelled": True,
             }
 
-        apply_result = await apply_fill_instructions(
-            db, user_id, character_id, fill_response.instructions,
-        )
-        for r in apply_result.results:
-            if r.success:
-                applied_count += 1
-            else:
-                failed_count += 1
+        # Build messages for this batch
+        messages_for_fill = [
+            {"role": m.role, "content": m.content or ""}
+            for m in all_messages[batch_start:batch_end]
+        ]
 
-    # 6. Run rolling compression
-    await _update_progress(db, job_id, "compressing", 1, 1)
+        await _update_progress(db, job_id, "table_filling", batch_idx, total_batches)
+
+        # Generate fill instructions (one LLM call per batch)
+        fill_response = await generate_fill_instructions(
+            db,
+            user_id,
+            character_id,
+            context_depth=len(messages_for_fill),
+            scheme_id=scheme_id,
+            table_scheme_id=table_scheme_id,
+            messages_override=messages_for_fill,
+        )
+
+        batch_instructions = fill_response.instructions
+        instructions_count += len(batch_instructions)
+
+        # Apply instructions for this batch
+        if batch_instructions:
+            apply_result = await apply_fill_instructions(
+                db, user_id, character_id, batch_instructions,
+            )
+            for r in apply_result.results:
+                if r.success:
+                    applied_count += 1
+                else:
+                    failed_count += 1
+
+        batches_processed += 1
+        await _update_progress(db, job_id, "table_filling", batch_idx + 1, total_batches)
+        logger.debug(
+            "Table fill rebuild: batch %d/%d done, %d instructions",
+            batch_idx + 1, total_batches, len(batch_instructions),
+        )
+
+    # 6. Run rolling compression once at the end
+    await _update_progress(db, job_id, "compressing", total_batches, total_batches)
     try:
         compression = await run_compression(db, user_id, character_id)
     except Exception as e:
@@ -358,6 +387,8 @@ async def rebuild_table_fill(
         "instructions_count": instructions_count,
         "instructions_applied": applied_count,
         "instructions_failed": failed_count,
+        "batches_total": total_batches,
+        "batches_processed": batches_processed,
         "compression": compression,
     }
 
@@ -399,9 +430,11 @@ async def get_rebuild_estimate(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
 ) -> dict:
-    """Return rebuild cost estimate: conversation and message counts.
+    """Return rebuild cost estimate: conversation count, message count, and batch info.
 
     Only counts active conversations with non-deleted, active-branch messages.
+    Also loads AutoFillConfig to calculate table_fill_batches using the same
+    batch formula as rebuild_table_fill (with rounds-to-messages conversion).
     """
     conv_count_result = await db.execute(
         select(func.count(Conversation.id)).where(
@@ -423,9 +456,35 @@ async def get_rebuild_estimate(
         )
     )
 
+    # Load AutoFillConfig for batch calculation
+    config_result = await db.execute(
+        select(AutoFillConfig).where(
+            AutoFillConfig.user_id == user_id,
+            AutoFillConfig.character_id == character_id,
+        )
+    )
+    config = config_result.scalar_one_or_none()
+    context_depth = config.context_depth if config else 3
+    update_frequency = config.update_frequency if config else 1
+
+    # Convert rounds to messages for batch calculation
+    window = max(2, context_depth * 2)
+    step = max(2, update_frequency * 2)
+
+    msg_count = msg_count_result.scalar() or 0
+    if msg_count == 0:
+        table_fill_batches = 0
+    elif msg_count <= window:
+        table_fill_batches = 1
+    else:
+        table_fill_batches = math.ceil((msg_count - window) / step) + 1
+
     return {
         "conversation_count": conv_count_result.scalar() or 0,
-        "message_count": msg_count_result.scalar() or 0,
+        "message_count": msg_count,
+        "context_depth": context_depth,
+        "update_frequency": update_frequency,
+        "table_fill_batches": table_fill_batches,
     }
 
 
@@ -475,11 +534,16 @@ async def memory_rebuild_task(
                 raise ValueError(f"Unknown rebuild mode: {mode}")
 
             # If cancelled mid-execution, the status is already set by the user;
-            # just persist the partial result.
+            # just persist the partial result. Check for discard-cancel.
             if result.get("cancelled"):
                 job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
                 job = job_result.scalar_one_or_none()
                 if job:
+                    if (job.payload or {}).get("cancel_discard"):
+                        await delete_all_character_memory(db, uid, cid)
+                        await db.commit()
+                        result["discarded"] = True
+                        logger.info("Rebuild job %s: discard-cancel, wiped all memory", jid)
                     job.result = result
                     await db.commit()
                 logger.info("Rebuild job %s cancelled with partial result", jid)

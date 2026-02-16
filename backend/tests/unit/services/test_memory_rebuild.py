@@ -5,12 +5,15 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.constants import JobStatus
 from app.services.memory_rebuild import (
     get_rebuild_estimate,
     _load_all_messages,
     _check_cancelled,
     _update_progress,
     rebuild_vectors,
+    rebuild_table_fill,
+    memory_rebuild_task,
 )
 from tests.conftest import USER_ID, CHAR_ID
 
@@ -30,13 +33,19 @@ class TestGetRebuildEstimate:
         msg_result = MagicMock()
         msg_result.scalar.return_value = 42
 
-        mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result])
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = None
+
+        mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result, config_result])
 
         result = await get_rebuild_estimate(mock_db, USER_ID, CHAR_ID)
 
         assert result["conversation_count"] == 3
         assert result["message_count"] == 42
-        assert mock_db.execute.await_count == 2
+        assert result["context_depth"] == 3
+        assert result["update_frequency"] == 1
+        assert result["table_fill_batches"] > 0
+        assert mock_db.execute.await_count == 3
 
 
 # ---------------------------------------------------------------------------
@@ -202,6 +211,464 @@ class TestRebuildVectors:
 # ---------------------------------------------------------------------------
 # rebuild_vectors (partial / start_from)
 # ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# rebuild_table_fill (batched)
+# ---------------------------------------------------------------------------
+
+
+class TestBatchedRebuildTableFill:
+    """Tests for the batched table-fill rebuild logic."""
+
+    @staticmethod
+    def _make_messages(count: int) -> list:
+        """Create mock messages with sequential timestamps."""
+        from datetime import datetime, timezone
+
+        msgs = []
+        for i in range(count):
+            msg = MagicMock()
+            msg.role = "user" if i % 2 == 0 else "assistant"
+            msg.content = f"message-{i}"
+            msg.created_at = datetime(2026, 1, 1, 0, i, tzinfo=timezone.utc)
+            msg.conversation_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            msgs.append(msg)
+        return msgs
+
+    @staticmethod
+    def _make_config(context_depth: int = 3, update_frequency: int = 1):
+        """Create a mock AutoFillConfig."""
+        config = MagicMock()
+        config.context_depth = context_depth
+        config.update_frequency = update_frequency
+        config.scheme_id = None
+        config.table_scheme_id = None
+        return config
+
+    @staticmethod
+    def _mock_fill_response(instruction_count: int = 0):
+        """Create a mock FillResponse with given instruction count."""
+        resp = MagicMock()
+        resp.instructions = [MagicMock() for _ in range(instruction_count)]
+        return resp
+
+    @staticmethod
+    def _mock_apply_result(applied: int = 0, failed: int = 0):
+        """Create a mock ApplyResult."""
+        result = MagicMock()
+        results = []
+        for _ in range(applied):
+            r = MagicMock()
+            r.success = True
+            results.append(r)
+        for _ in range(failed):
+            r = MagicMock()
+            r.success = False
+            results.append(r)
+        result.results = results
+        return result
+
+    @pytest.mark.asyncio
+    async def test_batch_calculation_rounds_conversion(self, mock_db):
+        """Given 20 messages, context_depth=3 (window=6), update_frequency=1 (step=2),
+        verify batch count = ceil((20-6)/2) + 1 = 8 and LLM called 8 times."""
+        import math
+
+        messages = self._make_messages(20)
+        config = self._make_config(context_depth=3, update_frequency=1)
+        fill_resp = self._mock_fill_response(1)
+        apply_res = self._mock_apply_result(applied=1)
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete,
+            patch(
+                "app.services.memory_rebuild.run_compression",
+                new_callable=AsyncMock,
+            ) as mock_compress,
+            patch(
+                "app.services.table_fill.generate_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_gen,
+            patch(
+                "app.services.table_fill.apply_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_apply,
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            conv_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            mock_load.return_value = [(conv_id, messages)]
+            mock_cancel.return_value = False
+            mock_gen.return_value = fill_resp
+            mock_apply.return_value = apply_res
+            mock_delete.return_value = 5
+            mock_compress.return_value = {}
+
+            job_id = uuid.uuid4()
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
+
+        expected_batches = math.ceil((20 - 6) / 2) + 1  # 8
+        assert result["batches_total"] == expected_batches
+        assert result["batches_processed"] == expected_batches
+        assert mock_gen.await_count == expected_batches
+        assert mock_apply.await_count == expected_batches
+
+    @pytest.mark.asyncio
+    async def test_single_batch_when_few_messages(self, mock_db):
+        """Given 4 messages, context_depth=3 (window=6), messages < window,
+        verify exactly 1 batch and 1 LLM call."""
+        messages = self._make_messages(4)
+        config = self._make_config(context_depth=3, update_frequency=1)
+        fill_resp = self._mock_fill_response(0)
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete,
+            patch(
+                "app.services.memory_rebuild.run_compression",
+                new_callable=AsyncMock,
+            ) as mock_compress,
+            patch(
+                "app.services.table_fill.generate_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_gen,
+            patch(
+                "app.services.table_fill.apply_fill_instructions",
+                new_callable=AsyncMock,
+            ),
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            conv_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            mock_load.return_value = [(conv_id, messages)]
+            mock_cancel.return_value = False
+            mock_gen.return_value = fill_resp
+            mock_delete.return_value = 0
+            mock_compress.return_value = {}
+
+            job_id = uuid.uuid4()
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
+
+        assert result["batches_total"] == 1
+        assert result["batches_processed"] == 1
+        assert mock_gen.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_zero_messages_early_return(self, mock_db):
+        """Given 0 messages, verify function returns early with batches_total=0."""
+        config = self._make_config()
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete,
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            mock_load.return_value = []
+            mock_cancel.return_value = False
+            mock_delete.return_value = 0
+
+            job_id = uuid.uuid4()
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
+
+        assert result["batches_total"] == 0
+        assert result["batches_processed"] == 0
+        assert result["instructions_applied"] == 0
+
+    @pytest.mark.asyncio
+    async def test_cancel_between_batches(self, mock_db):
+        """Set job status to CANCELLED after 2 batches. Verify loop stops,
+        result has cancelled=True, batches_processed=2."""
+        messages = self._make_messages(20)
+        config = self._make_config(context_depth=3, update_frequency=1)
+        fill_resp = self._mock_fill_response(0)
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        cancel_call_count = 0
+
+        async def _cancel_after_2(*args, **kwargs):
+            nonlocal cancel_call_count
+            cancel_call_count += 1
+            # Cancel is checked once after clearing + once before each batch
+            # Call 1: after clearing (False), Call 2: before batch 0 (False),
+            # Call 3: before batch 1 (False), Call 4: before batch 2 (True)
+            return cancel_call_count >= 4
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+                side_effect=_cancel_after_2,
+            ),
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete,
+            patch(
+                "app.services.table_fill.generate_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_gen,
+            patch(
+                "app.services.table_fill.apply_fill_instructions",
+                new_callable=AsyncMock,
+            ),
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            conv_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            mock_load.return_value = [(conv_id, messages)]
+            mock_gen.return_value = fill_resp
+            mock_delete.return_value = 0
+
+            job_id = uuid.uuid4()
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
+
+        assert result["cancelled"] is True
+        assert result["batches_processed"] == 2
+
+    @pytest.mark.asyncio
+    async def test_discard_cancel(self, mock_db):
+        """After cancellation, set cancel_discard=True in job payload.
+        Verify delete_all_character_memory is called in memory_rebuild_task."""
+        # Build a mock job that starts as RUNNING, then CANCELLED with cancel_discard
+        job_running = MagicMock()
+        job_running.status = JobStatus.RUNNING
+        job_running.attempts = 0
+        job_running.result = None
+
+        job_cancelled = MagicMock()
+        job_cancelled.payload = {"cancel_discard": True, "mode": "table_fill"}
+        job_cancelled.result = None
+
+        # We need to mock the entire session context manager
+        mock_session = AsyncMock()
+        mock_session.commit = AsyncMock()
+        mock_session.rollback = AsyncMock()
+
+        call_count = 0
+
+        async def _mock_execute(stmt):
+            nonlocal call_count
+            call_count += 1
+            r = MagicMock()
+            if call_count == 1:
+                # Mark job as running
+                r.scalar_one_or_none.return_value = job_running
+            else:
+                # Subsequent selects return cancelled job
+                r.scalar_one_or_none.return_value = job_cancelled
+            return r
+
+        mock_session.execute = AsyncMock(side_effect=_mock_execute)
+
+        # Mock rebuild_table_fill to return cancelled result
+        cancelled_result = {"cancelled": True, "batches_total": 5, "batches_processed": 2}
+
+        with (
+            patch(
+                "app.services.memory_rebuild.async_session",
+            ) as mock_async_session,
+            patch(
+                "app.services.memory_rebuild.rebuild_table_fill",
+                new_callable=AsyncMock,
+            ) as mock_rebuild,
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete_mem,
+        ):
+            # Setup async context manager
+            mock_async_session.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_async_session.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            mock_rebuild.return_value = cancelled_result
+            mock_delete_mem.return_value = 10
+
+            result = await memory_rebuild_task(
+                str(USER_ID), str(CHAR_ID), str(uuid.uuid4()), "table_fill",
+            )
+
+        assert result.get("discarded") is True
+        mock_delete_mem.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_start_from_with_batching(self, mock_db):
+        """Verify start_from=10 slices messages before batch calculation,
+        so batch count is based on remaining messages."""
+        import math
+
+        messages = self._make_messages(20)
+        config = self._make_config(context_depth=3, update_frequency=1)
+        fill_resp = self._mock_fill_response(0)
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.run_compression",
+                new_callable=AsyncMock,
+            ) as mock_compress,
+            patch(
+                "app.services.table_fill.generate_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_gen,
+            patch(
+                "app.services.table_fill.apply_fill_instructions",
+                new_callable=AsyncMock,
+            ),
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            conv_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            mock_load.return_value = [(conv_id, messages)]
+            mock_cancel.return_value = False
+            mock_gen.return_value = fill_resp
+            mock_compress.return_value = {}
+
+            job_id = uuid.uuid4()
+            # start_from=10 means only 10 messages remain (index 10..19)
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id, start_from=10)
+
+        # 10 remaining messages, window=6, step=2
+        # ceil((10-6)/2) + 1 = 3
+        remaining = 10
+        window = 6
+        step = 2
+        expected = math.ceil((remaining - window) / step) + 1  # 3
+        assert result["batches_total"] == expected
+
+    @pytest.mark.asyncio
+    async def test_division_by_zero_guard(self, mock_db):
+        """If update_frequency=0, verify step defaults to max(2, 0*2)=2
+        and no ZeroDivisionError."""
+        messages = self._make_messages(10)
+        config = self._make_config(context_depth=0, update_frequency=0)
+        fill_resp = self._mock_fill_response(0)
+
+        config_result = MagicMock()
+        config_result.scalar_one_or_none.return_value = config
+
+        with (
+            patch(
+                "app.services.memory_rebuild._load_all_messages",
+                new_callable=AsyncMock,
+            ) as mock_load,
+            patch(
+                "app.services.memory_rebuild._check_cancelled",
+                new_callable=AsyncMock,
+            ) as mock_cancel,
+            patch(
+                "app.services.memory_rebuild._update_progress",
+                new_callable=AsyncMock,
+            ),
+            patch(
+                "app.services.memory_rebuild.delete_all_character_memory",
+                new_callable=AsyncMock,
+            ) as mock_delete,
+            patch(
+                "app.services.memory_rebuild.run_compression",
+                new_callable=AsyncMock,
+            ) as mock_compress,
+            patch(
+                "app.services.table_fill.generate_fill_instructions",
+                new_callable=AsyncMock,
+            ) as mock_gen,
+            patch(
+                "app.services.table_fill.apply_fill_instructions",
+                new_callable=AsyncMock,
+            ),
+        ):
+            mock_db.execute = AsyncMock(return_value=config_result)
+            conv_id = uuid.UUID("00000000-0000-0000-0000-000000000003")
+            mock_load.return_value = [(conv_id, messages)]
+            mock_cancel.return_value = False
+            mock_gen.return_value = fill_resp
+            mock_delete.return_value = 0
+            mock_compress.return_value = {}
+
+            job_id = uuid.uuid4()
+            # Should not raise ZeroDivisionError
+            result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
+
+        # window = max(2, 0*2) = 2, step = max(2, 0*2) = 2
+        # 10 messages, ceil((10-2)/2) + 1 = 5
+        assert result["batches_total"] == 5
+        assert result["batches_processed"] == 5
 
 
 class TestRebuildVectorsPartial:

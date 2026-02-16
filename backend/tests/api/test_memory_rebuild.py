@@ -14,7 +14,13 @@ JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000010")
 @pytest.mark.asyncio
 async def test_get_rebuild_estimate(client, mock_db):
     """GET /api/v1/memory/rebuild/{character_id}/estimate returns 200 with estimate."""
-    estimate = {"conversation_count": 5, "message_count": 120}
+    estimate = {
+        "conversation_count": 5,
+        "message_count": 120,
+        "context_depth": 3,
+        "update_frequency": 1,
+        "table_fill_batches": 56,
+    }
 
     with (
         patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
@@ -132,14 +138,21 @@ async def test_get_rebuild_status_not_found(client, mock_db):
 @pytest.mark.asyncio
 async def test_cancel_rebuild(client, mock_db):
     """POST /api/v1/memory/rebuild/{character_id}/cancel/{job_id} returns 200."""
-    update_result = MagicMock()
-    update_result.rowcount = 1
-    mock_db.execute = AsyncMock(return_value=update_result)
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "running"
+    job.payload = {"character_id": str(CHAR_ID), "mode": "vectors"}
+
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = job
+    mock_db.execute = AsyncMock(return_value=result_mock)
 
     resp = await client.post(f"/api/v1/memory/rebuild/{CHAR_ID}/cancel/{JOB_ID}")
 
     assert resp.status_code == 200
-    assert resp.json()["ok"] is True
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["discard"] is False
 
 
 @pytest.mark.asyncio
@@ -190,3 +203,85 @@ async def test_start_rebuild_invalid_start_from(client, mock_db):
         )
 
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_get_rebuild_estimate_with_auto_fill_config(client, mock_db):
+    """GET estimate returns all 5 fields including context_depth, update_frequency, table_fill_batches."""
+    estimate = {
+        "conversation_count": 10,
+        "message_count": 100,
+        "context_depth": 5,
+        "update_frequency": 2,
+        "table_fill_batches": 24,
+    }
+
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch(
+            "app.services.memory_rebuild.get_rebuild_estimate",
+            new_callable=AsyncMock,
+        ) as mock_estimate,
+    ):
+        mock_get.return_value = MagicMock()
+        mock_estimate.return_value = estimate
+
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/estimate")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["conversation_count"] == 10
+    assert data["message_count"] == 100
+    assert data["context_depth"] == 5
+    assert data["update_frequency"] == 2
+    assert data["table_fill_batches"] == 24
+
+
+@pytest.mark.asyncio
+async def test_cancel_rebuild_with_discard(client, mock_db):
+    """POST cancel with ?discard=true returns discard: true and sets payload flag."""
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "running"
+    job.payload = {"character_id": str(CHAR_ID), "mode": "all"}
+
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = job
+    mock_db.execute = AsyncMock(return_value=result_mock)
+
+    resp = await client.post(f"/api/v1/memory/rebuild/{CHAR_ID}/cancel/{JOB_ID}?discard=true")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["ok"] is True
+    assert data["discard"] is True
+    # Verify the job payload was updated with cancel_discard flag
+    assert job.payload["cancel_discard"] is True
+
+
+@pytest.mark.asyncio
+async def test_get_rebuild_status_terminal_with_result(client, mock_db):
+    """GET status for cancelled job with result returns result field, progress is null."""
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "cancelled"
+    job.payload = {"mode": "table_fill", "character_id": str(CHAR_ID)}
+    job.result = {"cancelled": True, "discarded": True, "batches_processed": 3, "batches_total": 10}
+    job.error_message = None
+    job.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = job
+    mock_db.execute = AsyncMock(return_value=result_mock)
+
+    resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/status/{JOB_ID}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["job_id"] == str(JOB_ID)
+    assert data["status"] == "cancelled"
+    assert data["progress"] is None
+    assert data["result"] is not None
+    assert data["result"]["discarded"] is True
+    assert data["result"]["cancelled"] is True

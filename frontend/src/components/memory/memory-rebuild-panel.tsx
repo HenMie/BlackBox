@@ -42,9 +42,10 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
     error,
   } = useMemoryRebuild(characterId);
 
-  const [mode, setMode] = useState<"vectors" | "all">("vectors");
+  const [mode, setMode] = useState<"vectors" | "table_fill" | "all">("vectors");
   const [startFrom, setStartFrom] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
   // Reset startFrom when character changes to avoid stale offset
   useEffect(() => {
@@ -69,8 +70,13 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
     await startRebuild(mode, startFrom);
   }
 
-  async function handleCancel() {
-    await cancelRebuild();
+  async function handleCancelKeep() {
+    await cancelRebuild(false);
+  }
+
+  async function handleCancelDiscard() {
+    setDiscardConfirmOpen(false);
+    await cancelRebuild(true);
   }
 
   /* ── Rebuilding state ─── */
@@ -84,11 +90,14 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
 
         <p className="text-sm text-muted-foreground">
           {progress
-            ? t("rebuildProgress", {
-                stage: t(`stage${capitalize(progress.stage)}`),
-                processed,
-                total,
-              })
+            ? t(
+                progress.stage === "table_filling" ? "rebuildBatchProgress" : "rebuildProgress",
+                {
+                  stage: t(`stage${capitalize(progress.stage)}`),
+                  processed,
+                  total,
+                }
+              )
             : t("rebuildStarting")}
         </p>
 
@@ -100,13 +109,37 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
           />
         </div>
 
-        <Button
-          variant="outline"
-          onClick={handleCancel}
-          className="w-full cursor-pointer"
-        >
-          {t("rebuildCancel")}
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={handleCancelKeep}
+            className="flex-1 cursor-pointer"
+          >
+            {t("rebuildCancelKeep")}
+          </Button>
+          <Button
+            variant="destructive"
+            onClick={() => setDiscardConfirmOpen(true)}
+            className="flex-1 cursor-pointer"
+          >
+            {t("rebuildCancelDiscard")}
+          </Button>
+        </div>
+
+        <AlertDialog open={discardConfirmOpen} onOpenChange={setDiscardConfirmOpen}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{t("rebuildDiscardConfirm")}</AlertDialogTitle>
+              <AlertDialogDescription>{t("rebuildDiscardConfirmDesc")}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className="cursor-pointer">{t("rebuildCancel")}</AlertDialogCancel>
+              <AlertDialogAction onClick={handleCancelDiscard} className="cursor-pointer">
+                {t("rebuildCancelDiscard")}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     );
   }
@@ -158,13 +191,16 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
 
   /* ── Cancelled state ─── */
   if (activeJob?.status === "cancelled") {
+    const wasDiscarded = !!activeJob.result?.discarded;
     return (
       <div className="space-y-4">
         <div className="flex items-center gap-2">
           <RefreshCw className="h-4 w-4 text-muted-foreground" />
           <Label className="text-sm font-medium">{t("rebuildTitle")}</Label>
         </div>
-        <p className="text-sm text-muted-foreground">{t("rebuildCancelled")}</p>
+        <p className="text-sm text-muted-foreground">
+          {wasDiscarded ? t("rebuildDiscarded") : t("rebuildCancelled")}
+        </p>
         <Button
           variant="outline"
           onClick={() => setActiveJob(null)}
@@ -186,12 +222,23 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
 
       {/* Estimate */}
       {estimate && (
-        <p className="text-sm text-muted-foreground">
-          {t("rebuildEstimate", {
-            conversations: estimate.conversation_count,
-            messages: estimate.message_count,
-          })}
-        </p>
+        <div className="space-y-1">
+          <p className="text-sm text-muted-foreground">
+            {t("rebuildEstimate", {
+              conversations: estimate.conversation_count,
+              messages: estimate.message_count,
+            })}
+          </p>
+          {(mode === "all" || mode === "table_fill") && estimate.table_fill_batches > 0 && (
+            <p className="text-sm text-muted-foreground">
+              {t("rebuildTableFillEstimate", {
+                batches: estimate.table_fill_batches,
+                contextDepth: estimate.context_depth,
+                updateFrequency: estimate.update_frequency,
+              })}
+            </p>
+          )}
+        </div>
       )}
 
       {/* Mode selector */}
@@ -221,6 +268,28 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
               )}
             </div>
             {t("rebuildVectors")}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("table_fill")}
+            className={cn(
+              "flex items-center gap-2.5 w-full rounded-md border px-3 py-2.5 text-sm transition-colors text-left cursor-pointer",
+              mode === "table_fill"
+                ? "border-primary bg-primary/5 text-foreground"
+                : "border-border text-muted-foreground hover:border-muted-foreground/30",
+            )}
+          >
+            <div
+              className={cn(
+                "h-3.5 w-3.5 rounded-full border-2 shrink-0 flex items-center justify-center",
+                mode === "table_fill" ? "border-primary" : "border-muted-foreground/40",
+              )}
+            >
+              {mode === "table_fill" && (
+                <div className="h-1.5 w-1.5 rounded-full bg-primary" />
+              )}
+            </div>
+            {t("rebuildTableFill")}
           </button>
           <button
             type="button"
@@ -284,8 +353,8 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
         </div>
       )}
 
-      {/* Warning for "all" mode (only in full rebuild, not incremental) */}
-      {mode === "all" && startFrom === 0 && (
+      {/* Warning for "all" or "table_fill" mode (only in full rebuild, not incremental) */}
+      {(mode === "all" || mode === "table_fill") && startFrom === 0 && (
         <div className="flex gap-2 rounded-md bg-yellow-500/10 px-3 py-2.5">
           <AlertTriangle className="h-4 w-4 shrink-0 text-yellow-600 dark:text-yellow-400 mt-0.5" />
           <div className="space-y-1 text-xs text-yellow-600 dark:text-yellow-400">
