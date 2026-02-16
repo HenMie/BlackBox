@@ -27,6 +27,15 @@ interface RowState {
   display_order: number;
 }
 
+const DEFAULT_TABLE_CONFIG: Record<string, { trigger_mode: string; display_order: number }> = {
+  world_anchor: { trigger_mode: "always", display_order: 0 },
+  mental_state: { trigger_mode: "always", display_order: 1 },
+  tasks: { trigger_mode: "semantic", display_order: 2 },
+  characters: { trigger_mode: "semantic", display_order: 3 },
+  events: { trigger_mode: "semantic", display_order: 4 },
+  chat_summaries: { trigger_mode: "semantic", display_order: 5 },
+};
+
 export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
@@ -47,19 +56,22 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
 
   const schemeTables = useMemo(() => {
     if (!activeScheme) return [];
-    return Object.entries(activeScheme.tables).map(([key, def]) => ({
-      key,
-      displayName: def.display_name,
-    }));
+    return Object.entries(activeScheme.tables)
+      .map(([key, def]) => ({
+        key,
+        displayName: def.display_name,
+      }))
+      .sort((a, b) => (DEFAULT_TABLE_CONFIG[a.key]?.display_order ?? 99) - (DEFAULT_TABLE_CONFIG[b.key]?.display_order ?? 99));
   }, [activeScheme]);
 
   useEffect(() => {
     const state: Record<string, RowState> = {};
     for (let i = 0; i < schemeTables.length; i++) {
+      const defaults = DEFAULT_TABLE_CONFIG[schemeTables[i].key];
       state[schemeTables[i].key] = {
         visible: true,
-        trigger_mode: "always",
-        display_order: i,
+        trigger_mode: defaults?.trigger_mode ?? "semantic",
+        display_order: defaults?.display_order ?? i,
       };
     }
     for (const cfg of configs) {

@@ -27,7 +27,7 @@ class MemoryVisibilityConfig(IDMixin, TimestampMixin, Base):
     table_name: Mapped[str] = mapped_column(String(50), nullable=False)
     visible: Mapped[bool] = mapped_column(default=True)
     display_order: Mapped[int] = mapped_column(Integer, default=0)
-    trigger_mode: Mapped[str] = mapped_column(String(20), default="always")
+    trigger_mode: Mapped[str] = mapped_column(String(20), default="semantic")
 
 
 class MemoryAuditLog(IDMixin, CreatedAtMixin, Base):

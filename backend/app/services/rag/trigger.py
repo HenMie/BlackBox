@@ -54,10 +54,10 @@ class MemoryContext:
     world_anchor: dict | None = None
     world_anchor_life_track: str | None = None
     mental_state: dict | None = None
-    characters: list[dict] = field(default_factory=list)
-    chat_summaries: list[dict] = field(default_factory=list)
-    events: list[dict] = field(default_factory=list)
     tasks: list[dict] = field(default_factory=list)
+    characters: list[dict] = field(default_factory=list)
+    events: list[dict] = field(default_factory=list)
+    chat_summaries: list[dict] = field(default_factory=list)
 
     def to_prompt_text(self) -> str:
         """Render loaded memory into a text block for the system prompt."""
@@ -69,6 +69,9 @@ class MemoryContext:
             sections.append(f"[Recent Life]\n{self.world_anchor_life_track}")
         if self.mental_state:
             sections.append(f"[Mental State]\n{json.dumps(self.mental_state, ensure_ascii=False)}")
+        if self.tasks:
+            lines = [f"{t.get('title', '')} [{t.get('status', '')}]" for t in self.tasks]
+            sections.append(f"[Tasks]\n" + "\n".join(lines))
         if self.characters:
             lines = []
             for c in self.characters:
@@ -79,10 +82,6 @@ class MemoryContext:
                     parts.append(f"- {c['recent_dynamics']}")
                 lines.append(" ".join(parts))
             sections.append(f"[Known People]\n" + "\n".join(lines))
-        if self.chat_summaries:
-            lines = [s.get("summary", "") for s in self.chat_summaries if s.get("summary")]
-            if lines:
-                sections.append(f"[Chat History Summary]\n" + "\n".join(lines))
         if self.events:
             lines = []
             for e in self.events:
@@ -91,9 +90,10 @@ class MemoryContext:
                     parts.append(f"({e['event_date']})")
                 lines.append(" ".join(parts))
             sections.append(f"[Events]\n" + "\n".join(lines))
-        if self.tasks:
-            lines = [f"{t.get('title', '')} [{t.get('status', '')}]" for t in self.tasks]
-            sections.append(f"[Tasks]\n" + "\n".join(lines))
+        if self.chat_summaries:
+            lines = [s.get("summary", "") for s in self.chat_summaries if s.get("summary")]
+            if lines:
+                sections.append(f"[Chat History Summary]\n" + "\n".join(lines))
 
         return "\n\n".join(sections)
 
@@ -115,8 +115,6 @@ async def load_memory_context(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     user_message: str,
-    *,
-    token_budget: int = 2000,
 ) -> MemoryContext:
     """Load memory tables based on trigger rules and visibility config.
 
@@ -142,7 +140,7 @@ async def load_memory_context(
     # Detect triggered tables from user message
     triggered = detect_triggered_tables(user_message)
 
-    # Table 1: world_anchor (default: always)
+    # 1. world_anchor (default: always)
     table_mode = visibility_map.get("world_anchor", "always")
     if table_mode == "always" or (table_mode == "semantic" and "world_anchor" in triggered):
         wa_result = await db.execute(
@@ -156,7 +154,7 @@ async def load_memory_context(
             ctx.world_anchor = wa.content
             ctx.world_anchor_life_track = wa.recent_life_track
 
-    # Table 2: mental_state (default: always)
+    # 2. mental_state (default: always)
     table_mode = visibility_map.get("mental_state", "always")
     if table_mode == "always" or (table_mode == "semantic" and "mental_state" in triggered):
         ms_result = await db.execute(
@@ -169,7 +167,20 @@ async def load_memory_context(
         if ms:
             ctx.mental_state = ms.content
 
-    # Table 3: characters
+    # 3. tasks (default: semantic)
+    table_mode = visibility_map.get("tasks", "semantic")
+    if table_mode == "always" or (table_mode == "semantic" and "tasks" in triggered):
+        tasks_result = await db.execute(
+            select(MemoryTask).where(
+                MemoryTask.user_id == user_id,
+                MemoryTask.character_id == character_id,
+                MemoryTask.status != "completed",
+            ).order_by(MemoryTask.created_at.desc()).limit(10)
+        )
+        for t in tasks_result.scalars().all():
+            ctx.tasks.append({"title": t.title, "status": t.status})
+
+    # 4. characters (default: semantic)
     table_mode = visibility_map.get("characters", "semantic")
     if table_mode == "always" or (table_mode == "semantic" and "characters" in triggered):
         chars_result = await db.execute(
@@ -185,19 +196,7 @@ async def load_memory_context(
                 "recent_dynamics": c.recent_dynamics,
             })
 
-    # Table 5: chat_summaries
-    table_mode = visibility_map.get("chat_summaries", "semantic")
-    if table_mode == "always" or (table_mode == "semantic" and "chat_summaries" in triggered):
-        sums_result = await db.execute(
-            select(MemoryChatSummary).where(
-                MemoryChatSummary.user_id == user_id,
-                MemoryChatSummary.character_id == character_id,
-            ).order_by(MemoryChatSummary.created_at.desc()).limit(10)
-        )
-        for s in sums_result.scalars().all():
-            ctx.chat_summaries.append({"summary": s.summary})
-
-    # Table 6: events
+    # 5. events (default: semantic)
     table_mode = visibility_map.get("events", "semantic")
     if table_mode == "always" or (table_mode == "semantic" and "events" in triggered):
         events_result = await db.execute(
@@ -213,20 +212,16 @@ async def load_memory_context(
                 "description": e.description,
             })
 
-    # Table 4: tasks (load if within budget, respecting trigger mode)
-    estimated_chars = len(ctx.to_prompt_text())
-    remaining_budget = token_budget * 4 - estimated_chars  # rough char estimate
-    if remaining_budget > 200:
-        table_mode = visibility_map.get("tasks", "semantic")
-        if table_mode == "always" or (table_mode == "semantic" and "tasks" in triggered):
-            tasks_result = await db.execute(
-                select(MemoryTask).where(
-                    MemoryTask.user_id == user_id,
-                    MemoryTask.character_id == character_id,
-                    MemoryTask.status != "completed",
-                ).order_by(MemoryTask.created_at.desc()).limit(10)
-            )
-            for t in tasks_result.scalars().all():
-                ctx.tasks.append({"title": t.title, "status": t.status})
+    # 6. chat_summaries (default: semantic)
+    table_mode = visibility_map.get("chat_summaries", "semantic")
+    if table_mode == "always" or (table_mode == "semantic" and "chat_summaries" in triggered):
+        sums_result = await db.execute(
+            select(MemoryChatSummary).where(
+                MemoryChatSummary.user_id == user_id,
+                MemoryChatSummary.character_id == character_id,
+            ).order_by(MemoryChatSummary.created_at.desc()).limit(10)
+        )
+        for s in sums_result.scalars().all():
+            ctx.chat_summaries.append({"summary": s.summary})
 
     return ctx

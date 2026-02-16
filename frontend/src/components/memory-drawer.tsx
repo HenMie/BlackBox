@@ -87,6 +87,15 @@ const KNOWN_TABLE_ICONS: Record<string, React.ComponentType<{ className?: string
   events: CalendarDays,
 };
 
+const TABLE_DISPLAY_ORDER: Record<string, number> = {
+  world_anchor: 0,
+  mental_state: 1,
+  tasks: 2,
+  characters: 3,
+  events: 4,
+  chat_summaries: 5,
+};
+
 // ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
@@ -116,12 +125,14 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
   const dynamicTables = useMemo((): DynamicTable[] => {
     const scheme = activeScheme ?? schemes[0] ?? null;
     if (!scheme) return [];
-    return Object.entries(scheme.tables).map(([key, def]) => ({
-      key,
-      displayName: def.display_name,
-      singleRow: def.single_row,
-      columns: def.columns,
-    }));
+    return Object.entries(scheme.tables)
+      .map(([key, def]) => ({
+        key,
+        displayName: def.display_name,
+        singleRow: def.single_row,
+        columns: def.columns,
+      }))
+      .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
   }, [activeScheme, schemes]);
 
   // Reset activeView when dynamicTables changes and current view is no longer valid

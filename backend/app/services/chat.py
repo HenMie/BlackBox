@@ -161,9 +161,6 @@ async def stream_chat_response(
 
         # Extract template variable parameters (e.g. max_tokens, count)
         tmpl_params = collect_template_params(blocks) if blocks else {}
-        memory_token_budget = get_int_param(
-            tmpl_params, "memory.summary", "max_tokens", 2000, min_val=1,
-        )
         recent_msg_count = get_int_param(
             tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
         )
@@ -183,7 +180,6 @@ async def stream_chat_response(
             try:
                 mem_ctx = await load_memory_context(
                     db, user_id, conversation.character_id, user_text,
-                    token_budget=memory_token_budget,
                 )
                 structured_text = mem_ctx.to_prompt_text()
                 if structured_text:
@@ -193,14 +189,14 @@ async def stream_chat_response(
                     loaded_tables.append("world_anchor")
                 if mem_ctx.mental_state is not None:
                     loaded_tables.append("mental_state")
-                if mem_ctx.characters:
-                    loaded_tables.append("characters")
-                if mem_ctx.chat_summaries:
-                    loaded_tables.append("chat_summaries")
-                if mem_ctx.events:
-                    loaded_tables.append("events")
                 if mem_ctx.tasks:
                     loaded_tables.append("tasks")
+                if mem_ctx.characters:
+                    loaded_tables.append("characters")
+                if mem_ctx.events:
+                    loaded_tables.append("events")
+                if mem_ctx.chat_summaries:
+                    loaded_tables.append("chat_summaries")
             except Exception as e:
                 logger.warning("Memory trigger failed (non-fatal): %s", e)
 

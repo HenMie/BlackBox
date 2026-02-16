@@ -94,6 +94,58 @@
     },
     "checks": ""
   },
+  "tasks": {
+    "display_name": "任务与计划",
+    "description": "记录所有当前正在进行的任务或计划。",
+    "single_row": false,
+    "columns": [
+      {
+        "key": "task_code",
+        "name": "任务代号",
+        "description": "简练的任务标题",
+        "examples": ["洗稿赚钱", "减肥", "染发"],
+        "typed_field": "title"
+      },
+      {
+        "key": "type_priority",
+        "name": "类型与优先级",
+        "description": "[生存主线](必做，关乎生死存亡) / [日常修行](长期坚持) / [短期特攻](短期突发) / [未来愿景](画饼阶段)",
+        "examples": ["[生存主线]", "[日常修行]", "[短期特攻]", "[未来愿景]"]
+      },
+      {
+        "key": "task_description",
+        "name": "任务描述",
+        "description": "简述任务的目标和要求",
+        "examples": []
+      },
+      {
+        "key": "progress_status",
+        "name": "进度与状态",
+        "description": "当前做到哪一步了，或者处于什么难点",
+        "examples": ["卡文中(写不出来)", "已坚持3天", "等待资金到位"],
+        "typed_field": "status"
+      },
+      {
+        "key": "deadline",
+        "name": "截止时间",
+        "description": "大致的时间节点",
+        "examples": ["今晚10点前", "长期", "2028年"]
+      },
+      {
+        "key": "role_function",
+        "name": "角色的职能",
+        "description": "规定角色在这个任务里该扮演什么角色",
+        "examples": ["监督者", "啦啦队", "协作方", "聆听者"]
+      }
+    ],
+    "rules": {
+      "init": "初始化时为当前生存蓝图插入一个条目。",
+      "insert": "对话中有未记录的任务或讨论计划时添加。",
+      "update": "当任务或计划内容、状态有变化或进展时更新。",
+      "delete": "当任务/计划完成，或已经彻底放弃、搁置时，删除处理。"
+    },
+    "checks": ""
+  },
   "characters": {
     "display_name": "重要人物",
     "description": "记录所有关键人物的详细信息和动态状态。",
@@ -148,55 +200,50 @@
     },
     "checks": ""
   },
-  "tasks": {
-    "display_name": "任务与计划",
-    "description": "记录所有当前正在进行的任务或计划。",
+  "events": {
+    "display_name": "既定事件",
+    "description": "记录\"既定\"的\"重要事件\"。",
     "single_row": false,
     "columns": [
       {
-        "key": "task_code",
-        "name": "任务代号",
-        "description": "简练的任务标题",
-        "examples": ["洗稿赚钱", "减肥", "染发"],
+        "key": "event_name",
+        "name": "事件名称",
+        "description": "简述事件",
+        "examples": ["山山住院", "大猪升职"],
         "typed_field": "title"
       },
       {
-        "key": "type_priority",
-        "name": "类型与优先级",
-        "description": "[生存主线](必做，关乎生死存亡) / [日常修行](长期坚持) / [短期特攻](短期突发) / [未来愿景](画饼阶段)",
-        "examples": ["[生存主线]", "[日常修行]", "[短期特攻]", "[未来愿景]"]
+        "key": "involved_persons",
+        "name": "涉及人物",
+        "description": "相关角色",
+        "examples": ["山山、妈妈"]
       },
       {
-        "key": "task_description",
-        "name": "任务描述",
-        "description": "简述任务的目标和要求",
-        "examples": []
+        "key": "event_time",
+        "name": "发生时间",
+        "description": "事件发生的时间",
+        "examples": ["2025-05-10"],
+        "typed_field": "event_date"
       },
       {
-        "key": "progress_status",
-        "name": "进度与状态",
-        "description": "当前做到哪一步了，或者处于什么难点",
-        "examples": ["卡文中(写不出来)", "已坚持3天", "等待资金到位"],
-        "typed_field": "status"
+        "key": "event_details",
+        "name": "事件详情",
+        "description": "具体描述",
+        "examples": ["山山因阑尾炎住院，已做手术"],
+        "typed_field": "description"
       },
       {
-        "key": "deadline",
-        "name": "截止时间",
-        "description": "大致的时间节点",
-        "examples": ["今晚10点前", "长期", "2028年"]
-      },
-      {
-        "key": "role_function",
-        "name": "角色的职能",
-        "description": "规定角色在这个任务里该扮演什么角色",
-        "examples": ["监督者", "啦啦队", "协作方", "聆听者"]
+        "key": "current_status",
+        "name": "当前状态",
+        "description": "事件当前状态，仅限\"进行中\"或\"已结束\"",
+        "examples": ["进行中", "已结束"]
       }
     ],
     "rules": {
-      "init": "初始化时为当前生存蓝图插入一个条目。",
-      "insert": "对话中有未记录的任务或讨论计划时添加。",
-      "update": "当任务或计划内容、状态有变化或进展时更新。",
-      "delete": "当任务/计划完成，或已经彻底放弃、搁置时，删除处理。"
+      "init": "根据聊天内容，判断是否属于\"既定\"的\"重要事件\"，如：\"某角色生了孩子\"、\"某角色死亡\"、\"某角色住院\"（需要AI穷举内容，对\"重要\"进行定性）。",
+      "insert": "当对话中出现新的既定重要事件时插入。",
+      "update": "当事件有进一步进展时，进行增量插入修改。",
+      "delete": "禁止删除。"
     },
     "checks": ""
   },
@@ -242,53 +289,6 @@
       "init": "初始化时，插入一条新记录用作记录正文剧情，如果提供的正文包含多轮交互，将其总结为一条记录后插入。",
       "insert": "每轮交互结束后，插入一条新记录，如果提供的正文包含多轮交互，将其总结为一条记录后插入。",
       "update": "禁止操作。",
-      "delete": "禁止删除。"
-    },
-    "checks": ""
-  },
-  "events": {
-    "display_name": "既定事件",
-    "description": "记录\"既定\"的\"重要事件\"。",
-    "single_row": false,
-    "columns": [
-      {
-        "key": "event_name",
-        "name": "事件名称",
-        "description": "简述事件",
-        "examples": ["山山住院", "大猪升职"],
-        "typed_field": "title"
-      },
-      {
-        "key": "involved_persons",
-        "name": "涉及人物",
-        "description": "相关角色",
-        "examples": ["山山、妈妈"]
-      },
-      {
-        "key": "event_time",
-        "name": "发生时间",
-        "description": "事件发生的时间",
-        "examples": ["2025-05-10"],
-        "typed_field": "event_date"
-      },
-      {
-        "key": "event_details",
-        "name": "事件详情",
-        "description": "具体描述",
-        "examples": ["山山因阑尾炎住院，已做手术"],
-        "typed_field": "description"
-      },
-      {
-        "key": "current_status",
-        "name": "当前状态",
-        "description": "事件当前状态，仅限\"进行中\"或\"已结束\"",
-        "examples": ["进行中", "已结束"]
-      }
-    ],
-    "rules": {
-      "init": "根据聊天内容，判断是否属于\"既定\"的\"重要事件\"，如：\"某角色生了孩子\"、\"某角色死亡\"、\"某角色住院\"（需要AI穷举内容，对\"重要\"进行定性）。",
-      "insert": "当对话中出现新的既定重要事件时插入。",
-      "update": "当事件有进一步进展时，进行增量插入修改。",
       "delete": "禁止删除。"
     },
     "checks": ""

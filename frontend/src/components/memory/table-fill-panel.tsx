@@ -56,6 +56,15 @@ const KNOWN_TABLE_ICONS: Record<string, React.ComponentType<{ className?: string
   events: CalendarDays,
 };
 
+const TABLE_DISPLAY_ORDER: Record<string, number> = {
+  world_anchor: 0,
+  mental_state: 1,
+  tasks: 2,
+  characters: 3,
+  events: 4,
+  chat_summaries: 5,
+};
+
 const OP_STYLES: Record<
   string,
   { border: string; variant: "default" | "secondary" | "outline" | "destructive" }
@@ -139,10 +148,12 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
 
   const configTables = useMemo(() => {
     if (!activeTableScheme) return [];
-    return Object.entries(activeTableScheme.tables).map(([key, def]) => ({
-      key,
-      displayName: def.display_name,
-    }));
+    return Object.entries(activeTableScheme.tables)
+      .map(([key, def]) => ({
+        key,
+        displayName: def.display_name,
+      }))
+      .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
   }, [activeTableScheme]);
 
   useEffect(() => {
@@ -162,6 +173,14 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       setDirty(false);
     }
   }, [config]);
+
+  // Auto-select first table scheme if none set (server config or fresh state)
+  useEffect(() => {
+    if (tableSchemes.length > 0 && !tableSchemeId) {
+      setTableSchemeId(tableSchemes[0].id);
+      setDirty(true);
+    }
+  }, [tableSchemes, tableSchemeId]);
 
   function markDirty() {
     setDirty(true);
@@ -445,10 +464,12 @@ function ManualFillTab({
 
   const fillTables = useMemo(() => {
     if (!fillTableScheme) return [];
-    return Object.entries(fillTableScheme.tables).map(([key, def]) => ({
-      key,
-      displayName: def.display_name,
-    }));
+    return Object.entries(fillTableScheme.tables)
+      .map(([key, def]) => ({
+        key,
+        displayName: def.display_name,
+      }))
+      .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
   }, [fillTableScheme]);
 
   const tableDisplayNames = useMemo(() => {
@@ -479,6 +500,13 @@ function ManualFillTab({
       setSchemeId(schemes[0].id);
     }
   }, [schemes, schemeId]);
+
+  // Auto-select first table scheme
+  useEffect(() => {
+    if (tableSchemes.length > 0 && !tableSchemeId) {
+      setTableSchemeId(tableSchemes[0].id);
+    }
+  }, [tableSchemes, tableSchemeId]);
 
   // Select all instructions when response arrives
   useEffect(() => {
@@ -769,7 +797,9 @@ function ManualFillTab({
 
           {/* Instructions grouped by table */}
           <div className="space-y-3">
-            {Object.entries(grouped).map(([tableName, items]) => (
+            {Object.entries(grouped)
+              .sort(([a], [b]) => (TABLE_DISPLAY_ORDER[a] ?? 99) - (TABLE_DISPLAY_ORDER[b] ?? 99))
+              .map(([tableName, items]) => (
               <div key={tableName} className="space-y-1.5">
                 <h4 className="text-sm font-medium">
                   {tableDisplayNames[tableName] ?? tableName}
