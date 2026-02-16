@@ -21,6 +21,12 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -178,6 +184,19 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
             })}
             <button
               type="button"
+              onClick={() => setActiveView("vectors")}
+              className={cn(
+                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
+                activeView === "vectors"
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted/60 text-muted-foreground active:bg-muted"
+              )}
+            >
+              <Database className="h-3.5 w-3.5" />
+              {t("vectorMemory")}
+            </button>
+            <button
+              type="button"
               onClick={() => setActiveView("ai_fill")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
@@ -214,19 +233,6 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
             >
               <Table2 className="h-3.5 w-3.5" />
               {t("tsEditor")}
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveView("vectors")}
-              className={cn(
-                "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "vectors"
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-muted/60 text-muted-foreground active:bg-muted"
-              )}
-            >
-              <Database className="h-3.5 w-3.5" />
-              {t("vectorMemory")}
             </button>
             <button
               type="button"
@@ -282,6 +288,19 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                   </button>
                 );
               })}
+              <button
+                type="button"
+                onClick={() => setActiveView("vectors")}
+                className={cn(
+                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  activeView === "vectors"
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                <Database className="h-4 w-4 shrink-0" />
+                {t("vectorMemory")}
+              </button>
             </div>
             <Separator className="my-2" />
             <div className="px-2">
@@ -323,19 +342,6 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               >
                 <Table2 className="h-4 w-4 shrink-0" />
                 {t("tsEditor")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView("vectors")}
-                className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "vectors"
-                    ? "bg-accent text-accent-foreground font-medium"
-                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
-                )}
-              >
-                <Database className="h-4 w-4 shrink-0" />
-                {t("vectorMemory")}
               </button>
               <button
                 type="button"
@@ -717,7 +723,11 @@ function MultiRowEditor({
                   <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                 )}
                 <div className="flex-1 min-w-0">
-                  <RecordCardSummary record={record} tableName={tableName} />
+                  <RecordCardSummary
+                    record={record}
+                    tableName={tableName}
+                    onStatusChange={(newStatus) => onUpdate(record.id, { status: newStatus })}
+                  />
                 </div>
                 <Badge variant="outline" className="text-[10px] px-1.5 py-0 shrink-0">
                   v{record.version}
@@ -801,9 +811,11 @@ function MultiRowEditor({
 function RecordCardSummary({
   record,
   tableName,
+  onStatusChange,
 }: {
   record: MemoryRecord;
   tableName: string;
+  onStatusChange?: (status: string) => void;
 }) {
   const t = useTranslations("memory");
 
@@ -824,7 +836,7 @@ function RecordCardSummary({
       return (
         <div className="flex items-center gap-2 text-sm">
           <span className="font-medium truncate">{record.title || t("noRecords")}</span>
-          {record.status && <StatusBadge status={record.status} />}
+          {record.status && <StatusBadge status={record.status} onStatusChange={onStatusChange} />}
         </div>
       );
 
@@ -863,7 +875,9 @@ function RecordCardSummary({
 
 // ── Status Badge ──────────────────────────────────────────
 
-function StatusBadge({ status }: { status: string }) {
+const STATUS_OPTIONS = ["pending", "in_progress", "done"] as const;
+
+function StatusBadge({ status, onStatusChange }: { status: string; onStatusChange?: (status: string) => void }) {
   const t = useTranslations("memory");
 
   const labelMap: Record<string, string> = {
@@ -878,9 +892,37 @@ function StatusBadge({ status }: { status: string }) {
     done: "default",
   };
 
+  if (!onStatusChange) {
+    return (
+      <Badge variant={variantMap[status] ?? "outline"} className="text-[10px] px-1.5 py-0">
+        {labelMap[status] ?? status}
+      </Badge>
+    );
+  }
+
   return (
-    <Badge variant={variantMap[status] ?? "outline"} className="text-[10px] px-1.5 py-0">
-      {labelMap[status] ?? status}
-    </Badge>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+        <Badge
+          variant={variantMap[status] ?? "outline"}
+          className="text-[10px] px-1.5 py-0 cursor-pointer hover:opacity-80"
+        >
+          {labelMap[status] ?? status}
+        </Badge>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+        {STATUS_OPTIONS.map((opt) => (
+          <DropdownMenuItem
+            key={opt}
+            disabled={status === opt}
+            onSelect={() => onStatusChange(opt)}
+          >
+            <Badge variant={variantMap[opt] ?? "outline"} className="text-[10px] px-1.5 py-0">
+              {labelMap[opt] ?? opt}
+            </Badge>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

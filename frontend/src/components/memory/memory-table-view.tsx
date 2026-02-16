@@ -12,6 +12,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -68,6 +74,17 @@ const STATUS_VARIANTS: Record<string, "secondary" | "default" | "destructive"> =
   done: "destructive",
 };
 
+const STATUS_OPTIONS = ["pending", "in_progress", "done"] as const;
+
+function statusLabel(status: string, t: (key: string) => string): string {
+  switch (status) {
+    case "pending": return t("statusPending");
+    case "in_progress": return t("statusInProgress");
+    case "done": return t("statusDone");
+    default: return status;
+  }
+}
+
 export function MemoryTableView({ tableName, characterId, singleRow = false }: MemoryTableViewProps) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
@@ -117,6 +134,10 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
   async function handleDelete(recordId: string) {
     if (!confirm(t("deleteConfirm"))) return;
     await remove(recordId);
+  }
+
+  async function handleStatusChange(recordId: string, newStatus: string) {
+    await update(recordId, { status: newStatus });
   }
 
   function openCreate() {
@@ -198,16 +219,29 @@ export function MemoryTableView({ tableName, characterId, singleRow = false }: M
                     </span>
                   )}
                   {tableName === "tasks" && record.status && (
-                    <Badge
-                      variant={STATUS_VARIANTS[record.status] ?? "secondary"}
-                      className="text-xs"
-                    >
-                      {record.status === "pending"
-                        ? t("statusPending")
-                        : record.status === "in_progress"
-                        ? t("statusInProgress")
-                        : t("statusDone")}
-                    </Badge>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
+                        <Badge
+                          variant={STATUS_VARIANTS[record.status] ?? "secondary"}
+                          className="text-xs cursor-pointer hover:opacity-80"
+                        >
+                          {statusLabel(record.status, t)}
+                        </Badge>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" onClick={(e) => e.stopPropagation()}>
+                        {STATUS_OPTIONS.map((opt) => (
+                          <DropdownMenuItem
+                            key={opt}
+                            disabled={record.status === opt}
+                            onSelect={() => handleStatusChange(record.id, opt)}
+                          >
+                            <Badge variant={STATUS_VARIANTS[opt] ?? "secondary"} className="text-xs">
+                              {statusLabel(opt, t)}
+                            </Badge>
+                          </DropdownMenuItem>
+                        ))}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   )}
                 </div>
                 <Button
