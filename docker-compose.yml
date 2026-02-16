@@ -7,7 +7,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-blackbox}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-blackbox}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - ./data/postgres:/var/lib/postgresql/data
     shm_size: 256m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-blackbox} -d ${POSTGRES_DB:-blackbox}"]
@@ -25,7 +25,7 @@ services:
     image: redis:7-alpine
     restart: unless-stopped
     volumes:
-      - redisdata:/data
+      - ./data/redis:/data
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -40,16 +40,14 @@ services:
         max-file: "3"
 
   blackbox:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     ports:
       - "${PORT:-3000}:3000"
     env_file:
       - .env
     volumes:
-      - storage:/app/backend/storage
+      - ./storage:/app/backend/storage
     depends_on:
       postgres:
         condition: service_healthy
@@ -66,8 +64,3 @@ services:
       options:
         max-size: "20m"
         max-file: "5"
-
-volumes:
-  pgdata:
-  redisdata:
-  storage:
