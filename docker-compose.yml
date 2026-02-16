@@ -43,7 +43,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     ports:
-      - "${PORT:-3000}:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     env_file:
       - .env
     volumes:
