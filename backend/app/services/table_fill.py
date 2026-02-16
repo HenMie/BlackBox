@@ -186,8 +186,19 @@ async def list_table_fill_schemes(
     user_id: uuid.UUID,
     locale: str | None = None,
 ) -> list[TableFillScheme]:
-    await ensure_default_fill_scheme(db, user_id, locale)
     schemes = await _fetch_table_fill_schemes(db, user_id)
+
+    if not any(s.is_default for s in schemes):
+        await create_table_fill_scheme(
+            db,
+            user_id,
+            _resolve_default_scheme_name(locale),
+            "",
+            temperature=DEFAULT_SCHEME_TEMPERATURE,
+            blocks_data=DEFAULT_TABLE_FILL_BLOCKS,
+            is_default=True,
+        )
+        schemes = await _fetch_table_fill_schemes(db, user_id)
 
     patched = await _patch_legacy_default_scheme_blocks(db, schemes)
     if patched:
@@ -677,7 +688,7 @@ def _build_coat_table_data(
     memory_data: dict[str, list[dict]],
     scheme_tables: dict,
 ) -> str:
-    """Build CoAT-format <当前表格数据> content for $0 placeholder."""
+    """Build CoAT-format <当前表格数据> content for {{table_data}} variable."""
     parts: list[str] = []
     for idx, tn in enumerate(table_names):
         tdef = scheme_tables.get(tn, {})
@@ -746,7 +757,7 @@ _LEGACY_TO_MAGIC: dict[str, str] = {
 _MAGIC_VAR_RE = re.compile(r'\{\{(\w+)\}\}|\$([01UC48])')
 
 # Detection regex: checks whether block content uses magic variables (either format).
-_MAGIC_DETECT_RE = re.compile(r'\{\{\w+\}\}|\$[0148UCuc](?![a-zA-Z0-9_])')
+_MAGIC_DETECT_RE = re.compile(r'\{\{\w+\}\}|\$[0148UC](?![a-zA-Z0-9_])')
 
 
 # ---------------------------------------------------------------------------

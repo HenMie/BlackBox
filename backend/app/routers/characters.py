@@ -1,3 +1,4 @@
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -24,6 +25,7 @@ from app.services.table_fill import ensure_default_fill_scheme, upsert_auto_fill
 from app.services.table_scheme import ensure_default_scheme
 
 router = APIRouter(prefix="/api/v1/characters", tags=["characters"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)
@@ -62,13 +64,16 @@ async def create_character(
     await db.refresh(character)
 
     # Auto-create AutoFillConfig with default fill scheme and table scheme
-    fill_scheme = await ensure_default_fill_scheme(db, user.id)
-    table_scheme = await ensure_default_scheme(db, user.id)
-    await upsert_auto_fill_config(
-        db, user.id, character.id,
-        scheme_id=fill_scheme.id,
-        table_scheme_id=table_scheme.id,
-    )
+    try:
+        fill_scheme = await ensure_default_fill_scheme(db, user.id)
+        table_scheme = await ensure_default_scheme(db, user.id)
+        await upsert_auto_fill_config(
+            db, user.id, character.id,
+            scheme_id=fill_scheme.id,
+            table_scheme_id=table_scheme.id,
+        )
+    except Exception:
+        logger.warning("Failed to auto-create fill config for character %s", character.id)
 
     return character
 

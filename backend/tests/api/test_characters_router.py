@@ -47,7 +47,7 @@ async def test_create_character(client, mock_db):
         patch("app.routers.characters.validate_scheme_bindings", new_callable=AsyncMock),
         patch("app.routers.characters.ensure_default_fill_scheme", new_callable=AsyncMock, return_value=mock_fill_scheme),
         patch("app.routers.characters.ensure_default_scheme", new_callable=AsyncMock, return_value=mock_table_scheme),
-        patch("app.routers.characters.upsert_auto_fill_config", new_callable=AsyncMock),
+        patch("app.routers.characters.upsert_auto_fill_config", new_callable=AsyncMock) as mock_upsert,
     ):
         resp = await client.post("/api/v1/characters", json={
             "name": "Alice",
@@ -63,6 +63,11 @@ async def test_create_character(client, mock_db):
     assert data["chat_scheme_id"] == str(chat_sid)
     assert data["diary_scheme_id"] == str(diary_sid)
     assert data["moment_scheme_id"] == str(moment_sid)
+    # Verify AutoFillConfig was created with default schemes
+    mock_upsert.assert_awaited_once()
+    call_kwargs = mock_upsert.call_args.kwargs
+    assert call_kwargs["scheme_id"] == mock_fill_scheme.id
+    assert call_kwargs["table_scheme_id"] == mock_table_scheme.id
 
 
 @pytest.mark.asyncio
