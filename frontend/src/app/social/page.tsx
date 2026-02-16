@@ -13,13 +13,14 @@ import { useDiaryEntry, useDiaryDates } from "@/hooks/use-diary";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { api } from "@/lib/api";
 
 type SocialTab = "moments" | "diary" | "calendar";
 
 export default function SocialPage() {
   const authed = useAuthGuard();
   const t = useTranslations("social");
-  const { characters } = useCharacters();
+  const { characters, refresh: refreshCharacters } = useCharacters();
   const [activeTab, setActiveTab] = useState<SocialTab>("moments");
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -33,10 +34,30 @@ export default function SocialPage() {
       : (characters[0]?.id ?? null);
   }, [characters, selectedCharacterId]);
 
-  const activeCharacterName = useMemo(() => {
-    if (!activeCharacterId) return undefined;
-    return characters.find((c) => c.id === activeCharacterId)?.name;
+  const activeCharacter = useMemo(() => {
+    if (!activeCharacterId) return null;
+    return characters.find((c) => c.id === activeCharacterId) ?? null;
   }, [characters, activeCharacterId]);
+
+  const activeCharacterName = activeCharacter?.name;
+
+  const festivalsEnabled = activeCharacter?.festivals_enabled ?? true;
+
+  const handleFestivalsEnabledChange = useCallback(
+    async (enabled: boolean) => {
+      if (!activeCharacterId) return;
+      try {
+        await api(`/v1/characters/${activeCharacterId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ festivals_enabled: enabled }),
+        });
+        refreshCharacters();
+      } catch {
+        // silently fail
+      }
+    },
+    [activeCharacterId, refreshCharacters],
+  );
 
   const { entry, loading: entryLoading, fetchEntry } = useDiaryEntry(activeCharacterId);
   const { dates, fetchDates } = useDiaryDates(activeCharacterId);
@@ -159,7 +180,11 @@ export default function SocialPage() {
           <TabsContent value="calendar" className="flex-1 overflow-hidden">
             <div className="h-full overflow-y-auto">
               <div className="mx-auto max-w-3xl px-4 py-6">
-                <AnniversaryCalendar characterId={activeCharacterId} />
+                <AnniversaryCalendar
+                  characterId={activeCharacterId}
+                  festivalsEnabled={festivalsEnabled}
+                  onFestivalsEnabledChange={(enabled) => void handleFestivalsEnabledChange(enabled)}
+                />
               </div>
             </div>
           </TabsContent>

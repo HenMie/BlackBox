@@ -24,6 +24,7 @@ export interface Character {
   user_profile_id: string | null;
   diary_enabled: boolean;
   moment_enabled: boolean;
+  festivals_enabled: boolean;
   created_at: string;
   updated_at: string;
 }

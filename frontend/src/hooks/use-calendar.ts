@@ -9,14 +9,7 @@ export interface CalendarItem {
   title: string;
   date: string;
   note?: string | null;
-}
-
-export interface FestivalPreference {
-  id?: string | null;
-  festival_code: string;
-  enabled: boolean;
-  title_override?: string | null;
-  note?: string | null;
+  is_lunar?: boolean | null;
 }
 
 export interface Anniversary {
@@ -34,10 +27,6 @@ interface CalendarMonthResponse {
   items: CalendarItem[];
 }
 
-interface FestivalPreferenceListResponse {
-  items: FestivalPreference[];
-}
-
 interface AnniversaryMutationInput {
   title: string;
   date: string;
@@ -46,7 +35,6 @@ interface AnniversaryMutationInput {
 
 export function useCalendar(characterId: string | null) {
   const [items, setItems] = useState<CalendarItem[]>([]);
-  const [preferences, setPreferences] = useState<FestivalPreference[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -83,51 +71,6 @@ export function useCalendar(characterId: string | null) {
       } finally {
         setLoading(false);
       }
-    },
-    [characterId],
-  );
-
-  const loadFestivalPreferences = useCallback(async () => {
-    if (!characterId) {
-      setPreferences([]);
-      return;
-    }
-
-    try {
-      const data = await api<FestivalPreferenceListResponse>(
-        `/v1/calendar/${characterId}/festivals/preferences`,
-      );
-      setPreferences(data.items);
-    } catch {
-      setError("Failed to load festival preferences");
-    }
-  }, [characterId]);
-
-  const setFestivalEnabled = useCallback(
-    async (festivalCode: string, enabled: boolean) => {
-      if (!characterId) return;
-      setError(null);
-      const updated = await api<FestivalPreference>(
-        `/v1/calendar/${characterId}/festivals/preferences/${festivalCode}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify({ enabled }),
-        },
-      );
-
-      setPreferences((prev) => {
-        const index = prev.findIndex(
-          (item) => item.festival_code === festivalCode,
-        );
-        if (index < 0) {
-          return [...prev, updated];
-        }
-        const next = [...prev];
-        next[index] = updated;
-        return next;
-      });
-
-      return updated;
     },
     [characterId],
   );
@@ -174,12 +117,9 @@ export function useCalendar(characterId: string | null) {
     items,
     anniversaries,
     festivals,
-    preferences,
     loading,
     error,
     refreshMonth,
-    loadFestivalPreferences,
-    setFestivalEnabled,
     createAnniversary,
     updateAnniversary,
     deleteAnniversary,

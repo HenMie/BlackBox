@@ -25,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.db import async_session
 from app.models.ai_character import AICharacter
-from app.models.calendar import FestivalPreference
 from app.models.conversation import Conversation, Message, MessageMedia
 from app.models.media import MediaAsset, StickerPack, Sticker
 from app.models.memory import (
@@ -67,7 +66,6 @@ _USER_TABLES = [
     MemoryTask,
     MemoryChatSummary,
     MemoryEvent,
-    FestivalPreference,
     MemoryVisibilityConfig,
     MemoryAuditLog,
     AIDiaryEntry,
@@ -88,7 +86,6 @@ _DIRECT_USER_ID_TABLES = {
     AICharacter, Conversation, MediaAsset, StickerPack,
     MemoryWorldAnchor, MemoryMentalState, MemoryCharacter,
     MemoryTask, MemoryChatSummary, MemoryEvent,
-    FestivalPreference,
     MemoryVisibilityConfig, MemoryAuditLog,
     AIDiaryEntry, AIMoment, AIMomentInteraction,
     PromptTemplate, TokenUsageLedger, TokenUsageDaily,
@@ -126,7 +123,6 @@ _IMPORT_ORDER = [
     (MemoryTask, "memory_tasks"),
     (MemoryChatSummary, "memory_chat_summaries"),
     (MemoryEvent, "memory_events"),
-    (FestivalPreference, "calendar_festival_preferences"),
     (MemoryVisibilityConfig, "memory_visibility_config"),
     (MemoryAuditLog, "memory_audit_logs"),
     (AIDiaryEntry, "ai_diary_entries"),
@@ -328,7 +324,7 @@ async def _delete_user_data(db: AsyncSession, user_id: uuid.UUID):
     direct_delete_order = [
         AIMoment, AIDiaryEntry,
         MemoryAuditLog, MemoryVisibilityConfig,
-        FestivalPreference, MemoryEvent, MemoryChatSummary, MemoryTask,
+        MemoryEvent, MemoryChatSummary, MemoryTask,
         MemoryCharacter, MemoryMentalState, MemoryWorldAnchor,
         TokenUsageLedger, TokenUsageDaily,
         StickerPack, MediaAsset,

@@ -25,39 +25,6 @@ test.describe("Calendar API", () => {
     expect(Array.isArray(body.items)).toBeTruthy();
   });
 
-  test("should list festival preferences", async ({
-    authenticatedPage,
-    authToken,
-    testCharacterId,
-  }) => {
-    const response = await authenticatedPage.request.get(
-      `/api/v1/calendar/${testCharacterId}/festivals/preferences`,
-      {
-        headers: { Authorization: `Bearer ${authToken}` },
-      }
-    );
-    expect(response.ok()).toBeTruthy();
-
-    const body = (await response.json()) as { items: unknown[] };
-    expect(body).toHaveProperty("items");
-    expect(Array.isArray(body.items)).toBeTruthy();
-  });
-
-  test("should update festival preference", async ({
-    authenticatedPage,
-    authToken,
-    testCharacterId,
-  }) => {
-    const response = await authenticatedPage.request.patch(
-      `/api/v1/calendar/${testCharacterId}/festivals/preferences/new_year`,
-      {
-        headers: { Authorization: `Bearer ${authToken}` },
-        data: { enabled: true, note: "E2E test" },
-      }
-    );
-    expect(response.ok()).toBeTruthy();
-  });
-
   test("should create an anniversary", async ({
     authenticatedPage,
     authToken,
@@ -70,7 +37,6 @@ test.describe("Calendar API", () => {
         data: {
           title: "E2E Anniversary",
           date: "2026-06-15",
-          recurrence: "yearly",
         },
       }
     );
@@ -94,7 +60,6 @@ test.describe("Calendar API", () => {
         data: {
           title: "E2E Anniversary To Update",
           date: "2026-07-20",
-          recurrence: "yearly",
         },
       }
     );

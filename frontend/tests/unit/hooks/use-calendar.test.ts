@@ -29,6 +29,7 @@ describe("useCalendar", () => {
               title: "元旦",
               date: "2026-01-01",
               note: null,
+              is_lunar: false,
             },
             {
               type: "anniversary",
@@ -59,78 +60,6 @@ describe("useCalendar", () => {
     expect(result.current.anniversaries[0].title).toBe("相识纪念");
   });
 
-  it("loadFestivalPreferences 拉取节日偏好", async () => {
-    server.use(
-      http.get("/api/v1/calendar/:characterId/festivals/preferences", () => {
-        return HttpResponse.json({
-          items: [
-            {
-              festival_code: "new_year",
-              enabled: true,
-              title_override: null,
-              note: null,
-            },
-            {
-              festival_code: "valentines_day",
-              enabled: false,
-              title_override: "二人世界日",
-              note: "仅私人提醒",
-            },
-          ],
-        });
-      }),
-    );
-
-    const { result } = renderHook(() => useCalendar(CHARACTER_ID));
-
-    await act(async () => {
-      await result.current.loadFestivalPreferences();
-    });
-
-    expect(result.current.preferences).toHaveLength(2);
-    expect(result.current.preferences[1].festival_code).toBe("valentines_day");
-    expect(result.current.preferences[1].enabled).toBe(false);
-  });
-
-  it("setFestivalEnabled 更新本地偏好状态", async () => {
-    server.use(
-      http.get("/api/v1/calendar/:characterId/festivals/preferences", () => {
-        return HttpResponse.json({
-          items: [
-            {
-              festival_code: "new_year",
-              enabled: true,
-              title_override: null,
-              note: null,
-            },
-          ],
-        });
-      }),
-      http.patch("/api/v1/calendar/:characterId/festivals/preferences/:festivalCode", ({ params }) => {
-        return HttpResponse.json({
-          festival_code: params.festivalCode,
-          enabled: false,
-          title_override: null,
-          note: null,
-        });
-      }),
-    );
-
-    const { result } = renderHook(() => useCalendar(CHARACTER_ID));
-
-    await act(async () => {
-      await result.current.loadFestivalPreferences();
-    });
-
-    await act(async () => {
-      const updated = await result.current.setFestivalEnabled("new_year", false);
-      expect(updated?.enabled).toBe(false);
-    });
-
-    expect(result.current.preferences[0].festival_code).toBe("new_year");
-    expect(result.current.preferences[0].enabled).toBe(false);
-  });
-
   it("refreshMonth 失败时写入错误信息", async () => {
     server.use(
       http.get("/api/v1/calendar/:characterId", () => {
@@ -153,7 +82,6 @@ describe("useCalendar", () => {
 
     await act(async () => {
       await result.current.refreshMonth(2026, 3);
-      await result.current.loadFestivalPreferences();
       await result.current.deleteAnniversary("evt-1");
     });
 
@@ -167,7 +95,6 @@ describe("useCalendar", () => {
     })).rejects.toThrow("character_id missing");
 
     expect(result.current.items).toEqual([]);
-    expect(result.current.preferences).toEqual([]);
     expect(result.current.loading).toBe(false);
   });
 });

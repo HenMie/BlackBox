@@ -21,6 +21,7 @@ class CharacterCreate(BaseModel):
     user_profile_id: uuid.UUID | None = None
     diary_enabled: bool = True
     moment_enabled: bool = True
+    festivals_enabled: bool = True
 
 
 class CharacterUpdate(BaseModel):
@@ -36,6 +37,7 @@ class CharacterUpdate(BaseModel):
     user_profile_id: uuid.UUID | None = None
     diary_enabled: bool | None = None
     moment_enabled: bool | None = None
+    festivals_enabled: bool | None = None
 
 
 class CharacterResponse(TimestampedResponse):
@@ -58,3 +60,4 @@ class CharacterResponse(TimestampedResponse):
     user_profile_id: uuid.UUID | None
     diary_enabled: bool
     moment_enabled: bool
+    festivals_enabled: bool

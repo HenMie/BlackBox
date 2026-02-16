@@ -3,14 +3,13 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
-from app.models.calendar import FestivalPreference
 from app.models.memory import MemoryEvent
 from app.models.user import User
 from app.shortcuts import get_or_404
@@ -20,22 +19,10 @@ from app.schemas.calendar import (
     AnniversaryUpdate,
     CalendarItem,
     CalendarMonthResponse,
-    FestivalPreferenceListResponse,
-    FestivalPreferencePatch,
-    FestivalPreferenceResponse,
 )
+from app.services.festival import get_festivals_for_month
 
 router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"])
-
-
-_FESTIVAL_CATALOG: dict[str, dict[str, int | str]] = {
-    "new_year": {"title": "\u5143\u65e6", "month": 1, "day": 1},
-    "valentines_day": {"title": "\u60c5\u4eba\u8282", "month": 2, "day": 14},
-    "qixi": {"title": "\u4e03\u5915", "month": 8, "day": 22},
-    "mid_autumn": {"title": "\u4e2d\u79cb\u8282", "month": 9, "day": 17},
-    "national_day": {"title": "\u56fd\u5e86\u8282", "month": 10, "day": 1},
-    "christmas": {"title": "\u5723\u8bde\u8282", "month": 12, "day": 25},
-}
 
 
 def _anniversary_date_from_event(event: MemoryEvent) -> date | None:
@@ -90,34 +77,24 @@ async def get_calendar_month(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
-
-    pref_result = await db.execute(
-        select(FestivalPreference).where(
-            FestivalPreference.user_id == user.id,
-            FestivalPreference.character_id == character_id,
-        )
-    )
-    pref_map = {item.festival_code: item for item in pref_result.scalars().all()}
+    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     items: list[CalendarItem] = []
-    for code, meta in _FESTIVAL_CATALOG.items():
-        if int(meta["month"]) != month:
-            continue
-        pref = pref_map.get(code)
-        if pref and not pref.enabled:
-            continue
 
-        items.append(
-            CalendarItem(
-                type="festival",
-                code=code,
-                title=(pref.title_override if pref and pref.title_override else str(meta["title"])),
-                date=date(year, int(meta["month"]), int(meta["day"])),
-                note=(pref.note if pref else None),
+    # Festivals (from borax, if enabled)
+    if character.festivals_enabled:
+        for festival in get_festivals_for_month(year, month):
+            items.append(
+                CalendarItem(
+                    type="festival",
+                    code=festival.code,
+                    title=festival.title,
+                    date=festival.date,
+                    is_lunar=festival.is_lunar,
+                )
             )
-        )
 
+    # Anniversaries (from MemoryEvent)
     anniversaries = await _load_anniversaries(db, user.id, character_id)
     for event in anniversaries:
         event_date = _anniversary_date_from_event(event)
@@ -142,84 +119,6 @@ async def get_calendar_month(
 
     items.sort(key=lambda item: (item.date, item.type, item.title))
     return CalendarMonthResponse(year=year, month=month, items=items)
-
-
-@router.get(
-    "/{character_id}/festivals/preferences",
-    response_model=FestivalPreferenceListResponse,
-)
-async def list_festival_preferences(
-    character_id: uuid.UUID,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
-
-    result = await db.execute(
-        select(FestivalPreference).where(
-            FestivalPreference.user_id == user.id,
-            FestivalPreference.character_id == character_id,
-        )
-    )
-    pref_map = {pref.festival_code: pref for pref in result.scalars().all()}
-
-    items: list[FestivalPreferenceResponse] = []
-    for code in _FESTIVAL_CATALOG:
-        pref = pref_map.get(code)
-        if pref:
-            items.append(FestivalPreferenceResponse.model_validate(pref))
-        else:
-            items.append(
-                FestivalPreferenceResponse(
-                    festival_code=code,
-                    enabled=True,
-                    title_override=None,
-                    note=None,
-                )
-            )
-
-    return FestivalPreferenceListResponse(items=items)
-
-
-@router.patch(
-    "/{character_id}/festivals/preferences/{festival_code}",
-    response_model=FestivalPreferenceResponse,
-)
-async def patch_festival_preference(
-    character_id: uuid.UUID,
-    festival_code: str,
-    body: FestivalPreferencePatch,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
-
-    if festival_code not in _FESTIVAL_CATALOG:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Festival not found")
-
-    result = await db.execute(
-        select(FestivalPreference).where(
-            FestivalPreference.user_id == user.id,
-            FestivalPreference.character_id == character_id,
-            FestivalPreference.festival_code == festival_code,
-        )
-    )
-    pref = result.scalar_one_or_none()
-    if pref is None:
-        pref = FestivalPreference(
-            user_id=user.id,
-            character_id=character_id,
-            festival_code=festival_code,
-        )
-        db.add(pref)
-
-    update_fields = body.model_dump(exclude_unset=True)
-    for key, value in update_fields.items():
-        setattr(pref, key, value)
-
-    await db.commit()
-    await db.refresh(pref)
-    return pref
 
 
 @router.post(
@@ -273,6 +172,8 @@ async def _get_user_anniversary_event(
     character_id: uuid.UUID,
     event_id: uuid.UUID,
 ) -> MemoryEvent:
+    from fastapi import HTTPException
+
     result = await db.execute(
         select(MemoryEvent).where(
             MemoryEvent.id == event_id,

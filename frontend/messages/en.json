@@ -445,6 +445,10 @@
     "rebuildCompleted": "Memory rebuild completed",
     "rebuildFailed": "Memory rebuild failed",
     "rebuildCancelled": "Memory rebuild cancelled",
+    "rebuildStartFromLabel": "Start from",
+    "rebuildMessageUnit": "messages",
+    "rebuildPartialHint": "Incremental mode: skipping first {skip} messages, processing {process} remaining (existing data preserved)",
+    "rebuildConfirmDescPartial": "Memory will be rebuilt incrementally from the specified position. Existing data will not be cleared.",
     "stageVectorizing": "Vectorizing",
     "stageTable_filling": "Filling memory tables",
     "stageCompressing": "Compressing memory",
@@ -495,7 +499,7 @@
     "noItems": "No items for this day",
     "festival": "Festival",
     "anniversary": "Anniversary",
-    "festivalPreferences": "Festival Preferences",
+    "showFestivals": "Show Festivals",
     "addAnniversary": "Add Anniversary",
     "editAnniversary": "Edit Anniversary",
     "deleteAnniversary": "Delete Anniversary",
@@ -517,15 +521,7 @@
       "Thu",
       "Fri",
       "Sat"
-    ],
-    "festivalNames": {
-      "new_year": "New Year's Day",
-      "valentines_day": "Valentine's Day",
-      "qixi": "Qixi",
-      "mid_autumn": "Mid-Autumn Festival",
-      "national_day": "National Day",
-      "christmas": "Christmas"
-    }
+    ]
   },
   "contacts": {
     "title": "Messages",

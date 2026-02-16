@@ -14,30 +14,13 @@ class CalendarItem(BaseModel):
     title: str
     date: dt.date
     note: str | None = None
+    is_lunar: bool | None = None
 
 
 class CalendarMonthResponse(BaseModel):
     year: int
     month: int
     items: list[CalendarItem]
-
-
-class FestivalPreferenceResponse(OrmBase):
-    id: uuid.UUID | None = None
-    festival_code: str
-    enabled: bool
-    title_override: str | None = None
-    note: str | None = None
-
-
-class FestivalPreferenceListResponse(BaseModel):
-    items: list[FestivalPreferenceResponse]
-
-
-class FestivalPreferencePatch(BaseModel):
-    enabled: bool | None = None
-    title_override: str | None = Field(None, max_length=200)
-    note: str | None = None
 
 
 class AnniversaryCreate(BaseModel):

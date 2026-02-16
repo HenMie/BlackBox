@@ -445,6 +445,10 @@
     "rebuildCompleted": "记忆重建完成",
     "rebuildFailed": "记忆重建失败",
     "rebuildCancelled": "记忆重建已取消",
+    "rebuildStartFromLabel": "起始位置",
+    "rebuildMessageUnit": "条消息",
+    "rebuildPartialHint": "增量模式：跳过前 {skip} 条消息，仅处理后 {process} 条（不清除已有数据）",
+    "rebuildConfirmDescPartial": "将从指定位置开始增量重建记忆，已有数据不会被清除。",
     "stageVectorizing": "向量化中",
     "stageTable_filling": "填充记忆表中",
     "stageCompressing": "压缩记忆中",
@@ -495,7 +499,7 @@
     "noItems": "当天暂无事项",
     "festival": "节日",
     "anniversary": "纪念日",
-    "festivalPreferences": "节日偏好",
+    "showFestivals": "显示节日",
     "addAnniversary": "新增纪念日",
     "editAnniversary": "编辑纪念日",
     "deleteAnniversary": "删除纪念日",
@@ -517,14 +521,6 @@
       "五",
       "六"
     ],
-    "festivalNames": {
-      "new_year": "元旦",
-      "valentines_day": "情人节",
-      "qixi": "七夕",
-      "mid_autumn": "中秋节",
-      "national_day": "国庆节",
-      "christmas": "圣诞节"
-    },
     "writeUnknown": "未知"
   },
   "contacts": {

@@ -95,38 +95,28 @@ async def test_get_calendar_month_feb_29_maps_to_feb_28(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_patch_festival_preference_effective(client, mock_db):
-    """PATCH /festivals/preferences/{festival_code} updates preference."""
-    result_missing_pref = MagicMock()
-    result_missing_pref.scalar_one_or_none = MagicMock(return_value=None)
+async def test_get_calendar_month_festivals_disabled(client, mock_db):
+    """When festivals_enabled=False, no festival items are returned."""
+    # Mock character with festivals_enabled=False
+    char_mock = MagicMock()
+    char_mock.festivals_enabled = False
+
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char_mock)
 
     mock_db.execute = AsyncMock(
         side_effect=[
-            _mock_character_exists_result(),
-            result_missing_pref,
+            char_result,
+            _mock_scalars_result([]),
         ]
     )
 
-    async def _refresh_side_effect(obj):
-        obj.id = uuid.uuid4()
-        obj.festival_code = "new_year"
-        obj.enabled = False
-        obj.title_override = "新年"
-        obj.note = "休息"
-
-    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
-
-    resp = await client.patch(
-        f"/api/v1/calendar/{CHAR_ID}/festivals/preferences/new_year",
-        json={"enabled": False, "title_override": "新年", "note": "休息"},
-    )
+    resp = await client.get(f"/api/v1/calendar/{CHAR_ID}?year=2026&month=2")
 
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["festival_code"] == "new_year"
-    assert body["enabled"] is False
-    assert body["title_override"] == "新年"
-    assert body["note"] == "休息"
+    data = resp.json()
+    festival_items = [item for item in data["items"] if item["type"] == "festival"]
+    assert len(festival_items) == 0
 
 
 @pytest.mark.asyncio
@@ -183,4 +173,3 @@ async def test_anniversary_crud(client, mock_db):
         f"/api/v1/calendar/{CHAR_ID}/anniversaries/{event_id}",
     )
     assert delete_resp.status_code == 204
-

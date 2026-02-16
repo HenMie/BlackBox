@@ -10,13 +10,14 @@ import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   type CalendarItem,
-  type FestivalPreference,
   useCalendar,
 } from "@/hooks/use-calendar";
 import { cn } from "@/lib/utils";
 
 interface AnniversaryCalendarProps {
   characterId: string | null;
+  festivalsEnabled: boolean;
+  onFestivalsEnabledChange: (enabled: boolean) => void;
 }
 
 interface AnniversaryFormState {
@@ -26,17 +27,14 @@ interface AnniversaryFormState {
   note: string;
 }
 
-export function AnniversaryCalendar({ characterId }: AnniversaryCalendarProps) {
+export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivalsEnabledChange }: AnniversaryCalendarProps) {
   const t = useTranslations("calendar");
   const tc = useTranslations("common");
   const {
     items,
-    preferences,
     loading,
     error,
     refreshMonth,
-    loadFestivalPreferences,
-    setFestivalEnabled,
     createAnniversary,
     updateAnniversary,
     deleteAnniversary,
@@ -59,36 +57,24 @@ export function AnniversaryCalendar({ characterId }: AnniversaryCalendarProps) {
   useEffect(() => {
     if (!characterId) return;
     void refreshMonth(year, month);
-  }, [characterId, month, refreshMonth, year]);
-
-  useEffect(() => {
-    if (!characterId) return;
-    void loadFestivalPreferences();
-  }, [characterId, loadFestivalPreferences]);
+  }, [characterId, festivalsEnabled, month, refreshMonth, year]);
 
   const itemsByDay = useMemo(() => {
     const map = new Map<string, CalendarItem[]>();
     for (const item of items) {
+      if (!festivalsEnabled && item.type === "festival") continue;
       const key = item.date;
       const list = map.get(key) ?? [];
       list.push(item);
       map.set(key, list);
     }
     return map;
-  }, [items]);
+  }, [items, festivalsEnabled]);
 
   const selectedItems = useMemo(
     () => itemsByDay.get(selectedDate) ?? [],
     [itemsByDay, selectedDate],
   );
-
-  const festivalPreferences = useMemo(() => {
-    const map = new Map<string, FestivalPreference>();
-    for (const pref of preferences) {
-      map.set(pref.festival_code, pref);
-    }
-    return map;
-  }, [preferences]);
 
   const monthDays = getDaysInMonth(year, month);
   const firstWeekday = getFirstDayOfWeek(year, month);
@@ -278,29 +264,12 @@ export function AnniversaryCalendar({ characterId }: AnniversaryCalendarProps) {
       </div>
 
       <div className="rounded-2xl border bg-card p-4">
-        <h4 className="mb-2 text-sm font-semibold">{t("festivalPreferences")}</h4>
-        <div className="space-y-2">
-          {preferences.map((pref) => (
-            <div
-              key={pref.festival_code}
-              className="flex items-center justify-between rounded-lg border px-3 py-2"
-            >
-              <span className="text-sm">{t(`festivalNames.${pref.festival_code}`)}</span>
-              <Switch
-                checked={festivalPreferences.get(pref.festival_code)?.enabled ?? true}
-                onCheckedChange={(checked) => {
-                  void (async () => {
-                    try {
-                      await setFestivalEnabled(pref.festival_code, checked);
-                      await refreshMonth(year, month);
-                    } catch {
-                      return;
-                    }
-                  })();
-                }}
-              />
-            </div>
-          ))}
+        <div className="flex items-center justify-between">
+          <h4 className="text-sm font-semibold">{t("showFestivals")}</h4>
+          <Switch
+            checked={festivalsEnabled}
+            onCheckedChange={onFestivalsEnabledChange}
+          />
         </div>
       </div>
 
@@ -383,4 +352,3 @@ function toDateString(year: number, month: number, day: number): string {
   const d = String(day).padStart(2, "0");
   return `${year}-${m}-${d}`;
 }
-

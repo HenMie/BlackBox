@@ -61,3 +61,4 @@ class AICharacter(IDMixin, TimestampMixin, Base):
     )
     diary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     moment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    festivals_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
