@@ -38,7 +38,10 @@ from app.services.memory import (
 )
 
 from app.constants import DEFAULT_SCHEME_TEMPERATURE
-from app.services.table_scheme import get_table_scheme as get_table_scheme_record
+from app.services.table_scheme import (
+    ensure_default_scheme,
+    get_table_scheme as get_table_scheme_record,
+)
 
 logger = logging.getLogger(__name__)
 DEFAULT_TABLE_FILL_SCHEME_NAME = "默认填表方案"
@@ -708,7 +711,36 @@ def _build_coat_table_data(
 
 
 # ---------------------------------------------------------------------------
-# Variable substitution (supports both legacy {vars} and CoAT $vars)
+# Magic variable mapping ({{name}} format)
+# ---------------------------------------------------------------------------
+
+# Canonical magic variable names used in fill scheme blocks.
+MAGIC_VAR_TABLE_DATA = "{{table_data}}"
+MAGIC_VAR_CONVERSATION = "{{conversation}}"
+MAGIC_VAR_USER_PROFILE = "{{user_profile}}"
+MAGIC_VAR_CHARACTER_PERSONA = "{{character_persona}}"
+MAGIC_VAR_CHARACTER_EXTRA = "{{character_extra}}"
+MAGIC_VAR_EXTENSION = "{{extension}}"
+
+# Backward-compatible mapping from legacy $X placeholders to {{name}} vars.
+_LEGACY_TO_MAGIC: dict[str, str] = {
+    "$0": MAGIC_VAR_TABLE_DATA,
+    "$1": MAGIC_VAR_CONVERSATION,
+    "$U": MAGIC_VAR_USER_PROFILE,
+    "$C": MAGIC_VAR_CHARACTER_PERSONA,
+    "$4": MAGIC_VAR_CHARACTER_EXTRA,
+    "$8": MAGIC_VAR_EXTENSION,
+}
+
+# Regex matching both new {{name}} format and legacy $X format (single-pass).
+_MAGIC_VAR_RE = re.compile(r'\{\{(\w+)\}\}|\$([01UC48])')
+
+# Detection regex: checks whether block content uses magic variables (either format).
+_MAGIC_DETECT_RE = re.compile(r'\{\{\w+\}\}|\$[0148UCuc](?![a-zA-Z0-9_])')
+
+
+# ---------------------------------------------------------------------------
+# Variable substitution (supports {{name}} magic vars + legacy $X compat)
 # ---------------------------------------------------------------------------
 
 
@@ -718,21 +750,35 @@ def _substitute_vars(
     table_desc: str,
     coat_vars: dict[str, str] | None = None,
 ) -> str:
+    # Magic variable replacement FIRST to avoid {{character_persona}} being
+    # partially consumed by the legacy {character_persona} replacement below.
+    result = text
+    if coat_vars:
+        # Single-pass replacement to prevent expansion injection:
+        # e.g. if {{table_data}} expands to content containing "{{conversation}}",
+        # that inner reference must NOT be expanded again.
+        # Supports both new {{name}} and legacy $X formats.
+        def _replace(m: re.Match) -> str:
+            if m.group(1):
+                # New {{name}} format
+                key = "{{" + m.group(1) + "}}"
+                return coat_vars.get(key, m.group(0))
+            else:
+                # Legacy $X format → map to new key
+                legacy_key = "$" + m.group(2)
+                new_key = _LEGACY_TO_MAGIC.get(legacy_key)
+                if new_key:
+                    return coat_vars.get(new_key, m.group(0))
+                return m.group(0)
+        result = _MAGIC_VAR_RE.sub(_replace, result)
+
+    # Legacy single-brace template variable replacement
     result = (
-        text
+        result
         .replace("{character_name}", character_info.get("name", "未知"))
         .replace("{character_persona}", character_info.get("persona", ""))
         .replace("{table_desc}", table_desc)
     )
-    if coat_vars:
-        # Single-pass replacement to prevent expansion injection:
-        # e.g. if $0 expands to content containing "$1", that "$1" must NOT
-        # be expanded again by the $1 replacement.
-        _COAT_VAR_RE = re.compile(r'\$[01UC48]')
-        result = _COAT_VAR_RE.sub(
-            lambda m: coat_vars.get(m.group(0), m.group(0)),
-            result,
-        )
     return result
 
 
@@ -743,13 +789,13 @@ def _build_coat_vars(
     character_info: dict,
     table_scheme_tables: dict | None,
 ) -> dict[str, str]:
-    """Build the CoAT placeholder mapping."""
-    # $0 — current table data in CoAT format
+    """Build the magic variable mapping for fill scheme blocks."""
+    # {{table_data}} — current table data in CoAT format
     coat_table_data = ""
     if table_scheme_tables:
         coat_table_data = _build_coat_table_data(table_names, memory_data, table_scheme_tables)
 
-    # $1 — recent conversation text
+    # {{conversation}} — recent conversation text
     conversation_parts: list[str] = []
     for msg in messages:
         role = msg.get("role", "unknown")
@@ -758,12 +804,12 @@ def _build_coat_vars(
     conversation_text = "\n".join(conversation_parts)
 
     return {
-        "$0": coat_table_data,
-        "$1": conversation_text,
-        "$U": "",  # user profile (reserved for future)
-        "$C": character_info.get("persona", ""),
-        "$4": "",  # supplementary character info (reserved)
-        "$8": "",  # reserved extension point
+        MAGIC_VAR_TABLE_DATA: coat_table_data,
+        MAGIC_VAR_CONVERSATION: conversation_text,
+        MAGIC_VAR_USER_PROFILE: "",  # reserved for future
+        MAGIC_VAR_CHARACTER_PERSONA: character_info.get("persona", ""),
+        MAGIC_VAR_CHARACTER_EXTRA: "",  # reserved
+        MAGIC_VAR_EXTENSION: "",  # reserved
     }
 
 
@@ -818,11 +864,9 @@ def _build_fill_prompt(
     if enabled_blocks:
         enabled_blocks.sort(key=lambda b: b.order_no)
 
-        # Check if blocks contain CoAT placeholders.
-        # Use word-boundary-aware patterns to avoid false positives (e.g. "$100").
-        _COAT_DETECT_RE = re.compile(r'\$[0148UCuc](?![a-zA-Z0-9_])')
+        # Check if blocks contain magic variable placeholders ({{name}} or legacy $X).
         has_coat_placeholders = any(
-            _COAT_DETECT_RE.search(b.content)
+            _MAGIC_DETECT_RE.search(b.content)
             for b in enabled_blocks
         )
 
@@ -1174,7 +1218,7 @@ async def generate_fill_instructions(
 ) -> TableFillResponse:
     """Load context, call LLM, parse response to generate fill instructions."""
 
-    # Load table scheme if specified
+    # Load table scheme if specified, otherwise auto-load default
     table_scheme_tables: dict | None = None
     if table_scheme_id:
         try:
@@ -1182,6 +1226,13 @@ async def generate_fill_instructions(
             table_scheme_tables = ts_record.tables
         except Exception:
             logger.warning("Failed to load table scheme %s, using legacy schema", table_scheme_id)
+    else:
+        try:
+            ts_record = await ensure_default_scheme(db, user_id)
+            table_scheme_tables = ts_record.tables
+            table_scheme_id = ts_record.id
+        except Exception:
+            logger.warning("Failed to load default table scheme, using legacy schema")
 
     # Determine valid table names and target tables
     valid_names = get_valid_table_names(table_scheme_tables)
@@ -1226,7 +1277,7 @@ async def generate_fill_instructions(
                 Message.is_deleted == False,  # noqa: E712
             )
             .order_by(Message.created_at.desc())
-            .limit(context_depth or 50)
+            .limit((context_depth or 3) * 2)  # context_depth is in rounds (1 round = user + assistant)
         )
         db_messages = list(result.scalars().all())
         db_messages.reverse()

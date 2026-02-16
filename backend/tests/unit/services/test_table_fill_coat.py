@@ -242,42 +242,88 @@ class TestSubstituteVars:
         )
         assert result == "Hello Alice, world_anchor"
 
-    def test_coat_vars_basic(self):
+    def test_magic_vars_basic(self):
+        result = _substitute_vars(
+            "Tables: {{table_data}}\nStory: {{conversation}}\nChar: {{character_persona}}",
+            {"name": "Alice", "persona": "kind"},
+            "desc",
+            coat_vars={
+                "{{table_data}}": "TABLE_DATA",
+                "{{conversation}}": "STORY",
+                "{{character_persona}}": "PERSONA",
+                "{{user_profile}}": "",
+                "{{character_extra}}": "",
+                "{{extension}}": "",
+            },
+        )
+        assert "TABLE_DATA" in result
+        assert "STORY" in result
+        assert "PERSONA" in result
+
+    def test_legacy_dollar_vars_backward_compat(self):
+        """Legacy $X placeholders should still be resolved via magic var mapping."""
         result = _substitute_vars(
             "Tables: $0\nStory: $1\nChar: $C",
             {"name": "Alice", "persona": "kind"},
             "desc",
-            coat_vars={"$0": "TABLE_DATA", "$1": "STORY", "$C": "PERSONA",
-                        "$U": "", "$4": "", "$8": ""},
+            coat_vars={
+                "{{table_data}}": "TABLE_DATA",
+                "{{conversation}}": "STORY",
+                "{{character_persona}}": "PERSONA",
+                "{{user_profile}}": "",
+                "{{character_extra}}": "",
+                "{{extension}}": "",
+            },
         )
         assert "TABLE_DATA" in result
         assert "STORY" in result
         assert "PERSONA" in result
 
     def test_no_cascading_expansion(self):
-        """If $0 expands to content containing '$1', that '$1' must NOT be expanded."""
+        """If {{table_data}} expands to content containing '{{conversation}}', it must NOT be expanded."""
+        result = _substitute_vars(
+            "Data: {{table_data}} | Story: {{conversation}}",
+            {"name": "X", "persona": ""},
+            "",
+            coat_vars={
+                "{{table_data}}": "evil content with {{conversation}} inside",
+                "{{conversation}}": "REAL_STORY",
+                "{{user_profile}}": "",
+                "{{character_persona}}": "",
+                "{{character_extra}}": "",
+                "{{extension}}": "",
+            },
+        )
+        # {{table_data}} should contain the literal "{{conversation}}", not "REAL_STORY"
+        assert "evil content with {{conversation}} inside" in result
+        assert result.count("REAL_STORY") == 1  # only the actual {{conversation}} replacement
+
+    def test_no_cascading_expansion_legacy(self):
+        """Legacy $0 expanding to content with $1 must not cascade."""
         result = _substitute_vars(
             "Data: $0 | Story: $1",
             {"name": "X", "persona": ""},
             "",
             coat_vars={
-                "$0": "evil content with $1 inside",
-                "$1": "REAL_STORY",
-                "$U": "", "$C": "", "$4": "", "$8": "",
+                "{{table_data}}": "evil content with $1 inside",
+                "{{conversation}}": "REAL_STORY",
+                "{{user_profile}}": "",
+                "{{character_persona}}": "",
+                "{{character_extra}}": "",
+                "{{extension}}": "",
             },
         )
-        # $0 should contain the literal "$1", not "REAL_STORY"
         assert "evil content with $1 inside" in result
-        assert result.count("REAL_STORY") == 1  # only the actual $1 replacement
+        assert result.count("REAL_STORY") == 1
 
     def test_coat_vars_none_skips(self):
         result = _substitute_vars(
-            "$0 should remain",
+            "{{table_data}} should remain",
             {"name": "X", "persona": ""},
             "",
             coat_vars=None,
         )
-        assert "$0 should remain" == result
+        assert "{{table_data}} should remain" == result
 
 
 # ---------------------------------------------------------------------------
