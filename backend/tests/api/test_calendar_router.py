@@ -6,12 +6,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from tests.conftest import CHAR_ID, USER_ID
+from tests.conftest import CHAR_ID, USER_ID, make_character
 
 
 def _mock_character_exists_result():
     result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=CHAR_ID)
+    result.scalar_one_or_none = MagicMock(return_value=make_character())
     return result
 
 
@@ -48,7 +48,6 @@ async def test_get_calendar_month_contains_festival_and_anniversary(client, mock
     mock_db.execute = AsyncMock(
         side_effect=[
             _mock_character_exists_result(),
-            _mock_scalars_result([]),
             _mock_scalars_result([event]),
         ]
     )
@@ -81,7 +80,6 @@ async def test_get_calendar_month_feb_29_maps_to_feb_28(client, mock_db):
     mock_db.execute = AsyncMock(
         side_effect=[
             _mock_character_exists_result(),
-            _mock_scalars_result([]),
             _mock_scalars_result([event]),
         ]
     )

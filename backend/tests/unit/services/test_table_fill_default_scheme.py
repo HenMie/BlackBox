@@ -63,7 +63,8 @@ async def test_list_table_fill_schemes_patches_legacy_default_when_blocks_empty(
     )
 
     session.execute = AsyncMock(side_effect=[
-        _make_result([legacy_default]),  # 首次查询
+        _make_result([legacy_default]),  # ensure_default_fill_scheme 查询
+        _make_result([legacy_default]),  # list 主查询
         _make_result([legacy_default]),  # 修复后重查
     ])
 
@@ -101,8 +102,9 @@ async def test_list_table_fill_schemes_patches_default_when_blocks_drifted():
     )
 
     session.execute = AsyncMock(side_effect=[
-        _make_result([drifted_default]),
-        _make_result([drifted_default]),
+        _make_result([drifted_default]),  # ensure_default_fill_scheme 查询
+        _make_result([drifted_default]),  # list 主查询
+        _make_result([drifted_default]),  # 修复后重查
     ])
 
     schemes = await list_table_fill_schemes(session, USER_ID, locale="zh-CN")

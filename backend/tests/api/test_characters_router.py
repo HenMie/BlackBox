@@ -32,8 +32,12 @@ async def test_create_character(client, mock_db):
         obj.memory_write_visible_in_chat = True
         obj.embedding_model = None
         obj.embedding_dim = 4096
+        obj.festivals_enabled = True
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    mock_fill_scheme = MagicMock(id=uuid.uuid4())
+    mock_table_scheme = MagicMock(id=uuid.uuid4())
 
     with (
         patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock),
@@ -41,6 +45,9 @@ async def test_create_character(client, mock_db):
         patch("app.routers.characters.fill_default_scheme_ids", side_effect=_fill),
         patch("app.routers.characters.validate_template_bindings", new_callable=AsyncMock),
         patch("app.routers.characters.validate_scheme_bindings", new_callable=AsyncMock),
+        patch("app.routers.characters.ensure_default_fill_scheme", new_callable=AsyncMock, return_value=mock_fill_scheme),
+        patch("app.routers.characters.ensure_default_scheme", new_callable=AsyncMock, return_value=mock_table_scheme),
+        patch("app.routers.characters.upsert_auto_fill_config", new_callable=AsyncMock),
     ):
         resp = await client.post("/api/v1/characters", json={
             "name": "Alice",

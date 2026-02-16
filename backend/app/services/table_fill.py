@@ -160,24 +160,34 @@ def _resolve_default_scheme_name(locale: str | None) -> str:
 # --- Scheme CRUD ---
 
 
+async def ensure_default_fill_scheme(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    locale: str | None = None,
+) -> TableFillScheme:
+    """Ensure the default fill scheme exists for the user. Idempotent."""
+    schemes = await _fetch_table_fill_schemes(db, user_id)
+    default = next((s for s in schemes if s.is_default), None)
+    if default:
+        return default
+    return await create_table_fill_scheme(
+        db,
+        user_id,
+        _resolve_default_scheme_name(locale),
+        "",
+        temperature=DEFAULT_SCHEME_TEMPERATURE,
+        blocks_data=DEFAULT_TABLE_FILL_BLOCKS,
+        is_default=True,
+    )
+
+
 async def list_table_fill_schemes(
     db: AsyncSession,
     user_id: uuid.UUID,
     locale: str | None = None,
 ) -> list[TableFillScheme]:
+    await ensure_default_fill_scheme(db, user_id, locale)
     schemes = await _fetch_table_fill_schemes(db, user_id)
-
-    if not any(scheme.is_default for scheme in schemes):
-        await create_table_fill_scheme(
-            db,
-            user_id,
-            _resolve_default_scheme_name(locale),
-            "",
-            temperature=DEFAULT_SCHEME_TEMPERATURE,
-            blocks_data=DEFAULT_TABLE_FILL_BLOCKS,
-            is_default=True,
-        )
-        schemes = await _fetch_table_fill_schemes(db, user_id)
 
     patched = await _patch_legacy_default_scheme_blocks(db, schemes)
     if patched:

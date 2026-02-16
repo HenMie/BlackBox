@@ -168,6 +168,7 @@ def make_character(**overrides) -> AICharacter:
         moment_scheme_id=None,
         diary_enabled=True,
         moment_enabled=True,
+        festivals_enabled=True,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )

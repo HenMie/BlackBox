@@ -20,6 +20,8 @@ from app.services.prompt_defaults import (
     ensure_default_prompt_templates,
     ensure_default_prompt_schemes,
 )
+from app.services.table_fill import ensure_default_fill_scheme, upsert_auto_fill_config
+from app.services.table_scheme import ensure_default_scheme
 
 router = APIRouter(prefix="/api/v1/characters", tags=["characters"])
 
@@ -58,6 +60,16 @@ async def create_character(
     db.add(character)
     await db.commit()
     await db.refresh(character)
+
+    # Auto-create AutoFillConfig with default fill scheme and table scheme
+    fill_scheme = await ensure_default_fill_scheme(db, user.id)
+    table_scheme = await ensure_default_scheme(db, user.id)
+    await upsert_auto_fill_config(
+        db, user.id, character.id,
+        scheme_id=fill_scheme.id,
+        table_scheme_id=table_scheme.id,
+    )
+
     return character
 
 
