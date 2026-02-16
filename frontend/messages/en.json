@@ -18,7 +18,8 @@
     "saveFailed": "Save failed",
     "createFailed": "Create failed",
     "validationFailed": "Validation failed",
-    "name": "Name"
+    "name": "Name",
+    "comingSoon": "Coming soon"
   },
   "nav": {
     "chat": "Messages",

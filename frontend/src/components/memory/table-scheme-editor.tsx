@@ -33,7 +33,6 @@ import {
 import { cn } from "@/lib/utils";
 import {
   useTableSchemes,
-  createTableScheme,
   updateTableScheme,
   deleteTableScheme,
   duplicateTableScheme,
@@ -95,23 +94,7 @@ function TableSchemeList({
 }) {
   const t = useTranslations("memory");
   const tc = useTranslations("common");
-  const [creating, setCreating] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
-
-  async function handleCreate() {
-    setCreating(true);
-    try {
-      const scheme = await createTableScheme({
-        name: t("tsNewSchemeName"),
-      });
-      onRefresh();
-      onEdit(scheme.id);
-    } catch {
-      toast.error(tc("createFailed"));
-    } finally {
-      setCreating(false);
-    }
-  }
 
   async function handleDuplicate(id: string) {
     try {
@@ -227,15 +210,11 @@ function TableSchemeList({
       <Button
         variant="outline"
         size="sm"
-        className="w-full gap-1.5 cursor-pointer"
-        onClick={handleCreate}
-        disabled={creating}
+        className="w-full gap-1.5"
+        disabled
+        title={tc("comingSoon")}
       >
-        {creating ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-        ) : (
-          <Plus className="h-3.5 w-3.5" />
-        )}
+        <Plus className="h-3.5 w-3.5" />
         {t("tsCreateScheme")}
       </Button>
 
