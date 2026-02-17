@@ -244,46 +244,75 @@ export default function CharacterEditPage() {
                     />
                   </div>
 
-                  {/* Basic Info */}
+                  {/* Prompt Schemes */}
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">{t("basicInfo") || tc("basicInfo") || "Basic Info"}</CardTitle>
+                      <CardTitle className="text-sm">{t("promptScheme")}</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="space-y-1">
-                        <Label>{tc("name")}</Label>
-                        <Input
-                          value={name}
-                          onChange={(e) => setName(e.target.value)}
-                          maxLength={100}
+                    <CardContent className="space-y-5">
+                      {/* Chat scheme */}
+                      <div className="space-y-2">
+                        <PromptSchemeSelector
+                          scope="chat"
+                          value={chatSchemeId}
+                          onChange={setChatSchemeId}
+                          label={t("chatScheme")}
+                          required
                         />
+                        {chatSchemeId && (
+                          <>
+                            <SchemeImpactWarning
+                              schemeId={chatSchemeId}
+                              currentCharacterId={characterId}
+                            />
+                            <EditSchemeLink schemeId={chatSchemeId} characterId={characterId} />
+                          </>
+                        )}
                       </div>
-                    </CardContent>
-                  </Card>
 
-                  {/* User Profile Binding */}
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">{t("userProfile")}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2">
-                      <p className="text-xs text-muted-foreground">{t("userProfileDesc")}</p>
-                      <Select
-                        value={userProfileId ?? "__none__"}
-                        onValueChange={(v) => setUserProfileId(v === "__none__" ? null : v)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder={t("noProfileBinding")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">{t("noProfileBinding")}</SelectItem>
-                          {userProfiles.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.name} ({p.username})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <Separator />
+
+                      {/* Diary scheme */}
+                      <div className="space-y-2">
+                        <PromptSchemeSelector
+                          scope="diary"
+                          value={diarySchemeId}
+                          onChange={setDiarySchemeId}
+                          label={t("diaryScheme")}
+                          required={diaryEnabled}
+                        />
+                        {diarySchemeId && (
+                          <>
+                            <SchemeImpactWarning
+                              schemeId={diarySchemeId}
+                              currentCharacterId={characterId}
+                            />
+                            <EditSchemeLink schemeId={diarySchemeId} characterId={characterId} />
+                          </>
+                        )}
+                      </div>
+
+                      <Separator />
+
+                      {/* Moment scheme */}
+                      <div className="space-y-2">
+                        <PromptSchemeSelector
+                          scope="moment"
+                          value={momentSchemeId}
+                          onChange={setMomentSchemeId}
+                          label={t("momentScheme")}
+                          required={momentEnabled}
+                        />
+                        {momentSchemeId && (
+                          <>
+                            <SchemeImpactWarning
+                              schemeId={momentSchemeId}
+                              currentCharacterId={characterId}
+                            />
+                            <EditSchemeLink schemeId={momentSchemeId} characterId={characterId} />
+                          </>
+                        )}
+                      </div>
                     </CardContent>
                   </Card>
 
@@ -387,75 +416,46 @@ export default function CharacterEditPage() {
                     </CardContent>
                   </Card>
 
-                  {/* Prompt Schemes */}
+                  {/* Basic Info */}
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">{t("promptScheme")}</CardTitle>
+                      <CardTitle className="text-sm">{t("basicInfo")}</CardTitle>
                     </CardHeader>
-                    <CardContent className="space-y-5">
-                      {/* Chat scheme */}
-                      <div className="space-y-2">
-                        <PromptSchemeSelector
-                          scope="chat"
-                          value={chatSchemeId}
-                          onChange={setChatSchemeId}
-                          label={t("chatScheme")}
-                          required
+                    <CardContent className="space-y-4">
+                      <div className="space-y-1">
+                        <Label>{tc("name")}</Label>
+                        <Input
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          maxLength={100}
                         />
-                        {chatSchemeId && (
-                          <>
-                            <SchemeImpactWarning
-                              schemeId={chatSchemeId}
-                              currentCharacterId={characterId}
-                            />
-                            <EditSchemeLink schemeId={chatSchemeId} />
-                          </>
-                        )}
                       </div>
+                    </CardContent>
+                  </Card>
 
-                      <Separator />
-
-                      {/* Diary scheme */}
-                      <div className="space-y-2">
-                        <PromptSchemeSelector
-                          scope="diary"
-                          value={diarySchemeId}
-                          onChange={setDiarySchemeId}
-                          label={t("diaryScheme")}
-                          required={diaryEnabled}
-                        />
-                        {diarySchemeId && (
-                          <>
-                            <SchemeImpactWarning
-                              schemeId={diarySchemeId}
-                              currentCharacterId={characterId}
-                            />
-                            <EditSchemeLink schemeId={diarySchemeId} />
-                          </>
-                        )}
-                      </div>
-
-                      <Separator />
-
-                      {/* Moment scheme */}
-                      <div className="space-y-2">
-                        <PromptSchemeSelector
-                          scope="moment"
-                          value={momentSchemeId}
-                          onChange={setMomentSchemeId}
-                          label={t("momentScheme")}
-                          required={momentEnabled}
-                        />
-                        {momentSchemeId && (
-                          <>
-                            <SchemeImpactWarning
-                              schemeId={momentSchemeId}
-                              currentCharacterId={characterId}
-                            />
-                            <EditSchemeLink schemeId={momentSchemeId} />
-                          </>
-                        )}
-                      </div>
+                  {/* User Profile Binding */}
+                  <Card>
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-sm">{t("userProfile")}</CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-2">
+                      <p className="text-xs text-muted-foreground">{t("userProfileDesc")}</p>
+                      <Select
+                        value={userProfileId ?? "__none__"}
+                        onValueChange={(v) => setUserProfileId(v === "__none__" ? null : v)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder={t("noProfileBinding")} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__">{t("noProfileBinding")}</SelectItem>
+                          {userProfiles.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {p.name} ({p.username})
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     </CardContent>
                   </Card>
 
@@ -512,10 +512,17 @@ export default function CharacterEditPage() {
   );
 }
 
-function EditSchemeLink({ schemeId }: { schemeId: string }) {
+function EditSchemeLink({
+  schemeId,
+  characterId,
+}: {
+  schemeId: string;
+  characterId: string;
+}) {
   const t = useTranslations("character");
+  const from = encodeURIComponent(`/settings/characters/${characterId}`);
   return (
-    <Link href={`/settings/prompts?schemeId=${schemeId}`}>
+    <Link href={`/settings/prompts?schemeId=${schemeId}&from=${from}`}>
       <Button
         type="button"
         variant="ghost"

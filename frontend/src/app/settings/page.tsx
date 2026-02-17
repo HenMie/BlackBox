@@ -288,6 +288,10 @@ function EmbeddingImageConfigSection({ presetsVersion }: { presetsVersion: numbe
     { key: "embedding", label: t("taskTypes.embedding"), presetType: "embedding" },
     { key: "image_generation", label: t("taskTypes.image_generation"), presetType: "image_generation" },
     { key: "table_fill", label: t("taskTypes.table_fill"), presetType: "text" },
+    { key: "vision", label: t("taskTypes.vision"), presetType: "text" },
+    { key: "memory_analysis", label: t("taskTypes.memory_analysis"), presetType: "text" },
+    { key: "memory_query", label: t("taskTypes.memory_query"), presetType: "text" },
+    { key: "memory_rerank", label: t("taskTypes.memory_rerank"), presetType: "text" },
   ];
 
   return (

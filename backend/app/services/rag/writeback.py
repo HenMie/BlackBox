@@ -122,9 +122,21 @@ async def memory_writeback_task(
         except Exception as e:
             logger.warning("Auto fill failed (non-fatal): %s", e)
 
+        # Generate chat summary if enough turns have passed
+        summary_result = None
+        try:
+            from app.services.rag.summarizer import generate_summary_if_due
+
+            summary_result = await generate_summary_if_due(
+                db, uid, cid, conv_id, message_ids,
+            )
+        except Exception as e:
+            logger.warning("Summary generation failed (non-fatal): %s", e)
+
         return {
             "status": "ok",
             "chunks_stored": stored,
             "compression": compression_result,
             "auto_fill": fill_result,
+            "summary": summary_result,
         }

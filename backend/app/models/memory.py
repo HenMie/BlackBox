@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
+from pgvector.sqlalchemy import Vector
 
 from app.db import Base, IDMixin, TimestampMixin, CreatedAtMixin
 
@@ -63,6 +64,7 @@ class MemoryCharacter(IDMixin, TimestampMixin, Base):
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
     source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
+    embedding = mapped_column(Vector, nullable=True)
 
 
 class MemoryTask(IDMixin, TimestampMixin, Base):
@@ -81,6 +83,7 @@ class MemoryTask(IDMixin, TimestampMixin, Base):
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
     source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
+    embedding = mapped_column(Vector, nullable=True)
 
 
 class MemoryChatSummary(IDMixin, CreatedAtMixin, Base):
@@ -99,6 +102,14 @@ class MemoryChatSummary(IDMixin, CreatedAtMixin, Base):
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
     source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
+    conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    message_id_start: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    message_id_end: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    turn_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    turn_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class MemoryEvent(IDMixin, TimestampMixin, Base):
@@ -118,6 +129,7 @@ class MemoryEvent(IDMixin, TimestampMixin, Base):
     content: Mapped[dict | None] = mapped_column(JSONB, default={})
     version: Mapped[int] = mapped_column(Integer, default=1)
     source_message_ids: Mapped[dict | None] = mapped_column(JSONB)
+    embedding = mapped_column(Vector, nullable=True)
 
 
 class MemoryGeneric(IDMixin, TimestampMixin, Base):

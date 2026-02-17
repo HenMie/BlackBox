@@ -289,7 +289,7 @@ test.describe("Memory Visibility", () => {
       `/api/v1/memory/visibility/${testCharacterId}/world_anchor`,
       {
         headers,
-        data: { visible: true, trigger_mode: "always" },
+        data: { visible: true, trigger_mode: "on" },
       },
     );
     expect(setupResp.ok()).toBeTruthy();
@@ -318,7 +318,7 @@ test.describe("Memory Visibility", () => {
         headers,
         data: {
           visible: true,
-          trigger_mode: "always",
+          trigger_mode: "on",
         },
       },
     );
@@ -332,7 +332,7 @@ test.describe("Memory Visibility", () => {
     };
     expect(config.table_name).toBe("world_anchor");
     expect(config.visible).toBe(true);
-    expect(config.trigger_mode).toBe("always");
+    expect(config.trigger_mode).toBe("on");
 
     // Update again with different values to confirm PATCH works
     const response2 = await authenticatedPage.request.patch(
@@ -341,7 +341,7 @@ test.describe("Memory Visibility", () => {
         headers,
         data: {
           visible: false,
-          trigger_mode: "semantic",
+          trigger_mode: "off",
         },
       },
     );
@@ -352,7 +352,7 @@ test.describe("Memory Visibility", () => {
       trigger_mode: string;
     };
     expect(config2.visible).toBe(false);
-    expect(config2.trigger_mode).toBe("semantic");
+    expect(config2.trigger_mode).toBe("off");
   });
 });
 

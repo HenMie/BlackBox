@@ -375,6 +375,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
 
     class _MemCtx:
         world_anchor = {"a": 1}
+        world_anchor_life_track = None
         mental_state = {"mood": "ok"}
         characters = [{"name": "Alice"}]
         chat_summaries = [{"summary": "S"}]
@@ -418,6 +419,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
     character.memory_write_enabled = True
     character.memory_recall_visible_in_chat = True
     character.memory_write_visible_in_chat = False
+    character.memory_rerank_method = "disabled"
 
     mock_db.execute = AsyncMock(side_effect=[
         _make_scalars_result([]),
@@ -428,10 +430,28 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
     mock_db.commit = AsyncMock()
     mock_db.add = MagicMock()
 
+    from app.services.rag.query_rewriter import RewrittenQuery
+
+    async def _fake_rewrite_query(*args, **kwargs):
+        return RewrittenQuery(queries=["remember"], tables_hint=["characters", "events", "tasks"])
+
+    async def _fake_load_recent_summaries(*args, **kwargs):
+        return [{"summary": "S", "turn_start": 1, "turn_end": 5}]
+
     monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
     monkeypatch.setattr(chat_module, "load_memory_context", _fake_load_memory_context)
     monkeypatch.setattr(chat_module, "embed_text", _fake_embed_text)
     monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
+    monkeypatch.setattr(chat_module, "rewrite_query", _fake_rewrite_query)
+    monkeypatch.setattr(chat_module, "load_recent_summaries", _fake_load_recent_summaries)
+
+    import app.services.rag.embedding as embedding_module
+
+    async def _fake_embed_texts(*args, **kwargs):
+        return [[0.1]]
+
+    monkeypatch.setattr(embedding_module, "embed_texts", _fake_embed_texts)
+
     monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)

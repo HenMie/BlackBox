@@ -1,4 +1,4 @@
-"""Tests for app.services.rag.trigger – keyword detection, memory loading, prompt rendering."""
+"""Tests for app.services.rag.trigger – vector-based memory loading & prompt rendering."""
 
 import uuid
 from unittest.mock import AsyncMock, MagicMock
@@ -7,55 +7,13 @@ import pytest
 
 from app.services.rag.trigger import (
     MemoryContext,
-    detect_triggered_tables,
     load_memory_context,
+    load_recent_summaries,
+    load_summaries_for_chunks,
 )
 
 # Re-use conftest constants
-from tests.conftest import USER_ID, CHAR_ID, make_world_anchor, make_mental_state
-
-
-# ── detect_triggered_tables ──────────────────────────────────────────────
-
-
-class TestDetectTriggeredTables:
-    def test_chinese_character_keyword(self):
-        """Chinese keyword '谁' triggers 'characters' table."""
-        result = detect_triggered_tables("你知道这是谁吗？")
-        assert "characters" in result
-
-    def test_english_character_keyword(self):
-        """English keyword 'friend' triggers 'characters' table."""
-        result = detect_triggered_tables("Tell me about my friend")
-        assert "characters" in result
-
-    def test_chinese_chat_summary_keyword(self):
-        """Chinese keyword '记得' triggers 'chat_summaries' table."""
-        result = detect_triggered_tables("你记得我们昨天聊了什么吗")
-        assert "chat_summaries" in result
-
-    def test_english_event_keyword(self):
-        """English keyword 'birthday' triggers 'events' table."""
-        result = detect_triggered_tables("When is the birthday party?")
-        assert "events" in result
-
-    def test_no_match(self):
-        """Completely neutral message triggers nothing."""
-        result = detect_triggered_tables("今天天气真好")
-        assert result == set()
-
-    def test_multiple_tables_triggered(self):
-        """A message containing keywords from multiple tables triggers all of them."""
-        # '谁' -> characters, '记得' -> chat_summaries, '生日' -> events
-        result = detect_triggered_tables("你记得谁的生日？")
-        assert "characters" in result
-        assert "chat_summaries" in result
-        assert "events" in result
-
-    def test_case_insensitive(self):
-        """English keywords are matched case-insensitively."""
-        result = detect_triggered_tables("TELL ME WHO SHE IS")
-        assert "characters" in result
+from tests.conftest import USER_ID, CHAR_ID, CONV_ID, make_world_anchor, make_mental_state
 
 
 # ── MemoryContext.to_prompt_text ─────────────────────────────────────────
@@ -111,21 +69,30 @@ class TestMemoryContextPrompt:
         assert "[Tasks]" in text
         assert "Buy groceries [pending]" in text
 
+    def test_chat_summaries_section(self):
+        ctx = MemoryContext(chat_summaries=[
+            {"summary": "User discussed weekend plans"},
+            {"summary": "User asked about the weather"},
+        ])
+        text = ctx.to_prompt_text()
+        assert "[Chat History Summary]" in text
+        assert "User discussed weekend plans" in text
+        assert "User asked about the weather" in text
+
 
 # ── load_memory_context ──────────────────────────────────────────────────
 
 
 class TestLoadMemoryContext:
     @pytest.mark.asyncio
-    async def test_always_loads_world_anchor_and_mental_state(self):
-        """World anchor and mental state are always loaded regardless of keywords."""
+    async def test_loads_world_anchor_and_mental_state_with_no_vector(self):
+        """When query_vector is None, still loads single-row tables but skips multi-row vector search."""
         wa = make_world_anchor(
             content={"setting": "forest"},
             recent_life_track="Walked in the park",
         )
         ms = make_mental_state(content={"mood": "calm"})
 
-        # Build a mock db that returns the right objects for each query
         db = AsyncMock()
         call_count = 0
 
@@ -134,7 +101,7 @@ class TestLoadMemoryContext:
             call_count += 1
             result = MagicMock()
             if call_count == 1:
-                # visibility config query - return empty
+                # visibility config query - return empty (defaults to "on")
                 scalars_mock = MagicMock()
                 scalars_mock.all.return_value = []
                 result.scalars.return_value = scalars_mock
@@ -145,7 +112,6 @@ class TestLoadMemoryContext:
                 # mental_state query
                 result.scalar_one_or_none.return_value = ms
             else:
-                # any other query (characters, summaries, events, tasks)
                 scalars_mock = MagicMock()
                 scalars_mock.all.return_value = []
                 result.scalars.return_value = scalars_mock
@@ -154,12 +120,17 @@ class TestLoadMemoryContext:
 
         db.execute = AsyncMock(side_effect=_execute)
 
-        # Use a neutral message that triggers no keyword tables
         ctx = await load_memory_context(db, USER_ID, CHAR_ID, "hello")
 
         assert ctx.world_anchor == {"setting": "forest"}
         assert ctx.world_anchor_life_track == "Walked in the park"
         assert ctx.mental_state == {"mood": "calm"}
+        # No vector search performed, multi-row tables stay empty
+        assert ctx.characters == []
+        assert ctx.events == []
+        assert ctx.tasks == []
+        # Only 3 queries: visibility + world_anchor + mental_state
+        assert call_count == 3
 
     @pytest.mark.asyncio
     async def test_returns_empty_when_no_records(self):
@@ -179,3 +150,197 @@ class TestLoadMemoryContext:
         assert ctx.characters == []
         assert ctx.chat_summaries == []
         assert ctx.events == []
+        assert ctx.tasks == []
+
+    @pytest.mark.asyncio
+    async def test_vector_search_loads_characters(self):
+        """When query_vector is provided and tables_hint includes 'characters', returns character records."""
+        mock_char = MagicMock()
+        mock_char.name = "Alice"
+        mock_char.relationship = "friend"
+        mock_char.description = "A close friend"
+        mock_char.recent_dynamics = "met yesterday"
+
+        db = AsyncMock()
+        call_count = 0
+
+        async def _execute(stmt):
+            nonlocal call_count
+            call_count += 1
+            result = MagicMock()
+            if call_count == 1:
+                # visibility config - empty (defaults to "on")
+                scalars_mock = MagicMock()
+                scalars_mock.all.return_value = []
+                result.scalars.return_value = scalars_mock
+            elif call_count == 2:
+                # world_anchor
+                result.scalar_one_or_none.return_value = None
+            elif call_count == 3:
+                # mental_state
+                result.scalar_one_or_none.return_value = None
+            elif call_count == 4:
+                # vector search for characters
+                scalars_mock = MagicMock()
+                scalars_mock.all.return_value = [mock_char]
+                result.scalars.return_value = scalars_mock
+            else:
+                scalars_mock = MagicMock()
+                scalars_mock.all.return_value = []
+                result.scalars.return_value = scalars_mock
+            return result
+
+        db.execute = AsyncMock(side_effect=_execute)
+
+        ctx = await load_memory_context(
+            db, USER_ID, CHAR_ID, "who is Alice?",
+            query_vector=[0.1] * 10,
+            tables_hint=["characters"],
+        )
+
+        assert len(ctx.characters) == 1
+        assert ctx.characters[0]["name"] == "Alice"
+        assert ctx.characters[0]["relationship"] == "friend"
+        assert ctx.characters[0]["recent_dynamics"] == "met yesterday"
+
+    @pytest.mark.asyncio
+    async def test_visibility_off_skips_table(self):
+        """When visibility config has trigger_mode='off' for a table, that table is skipped."""
+        vis_config = MagicMock()
+        vis_config.table_name = "characters"
+        vis_config.trigger_mode = "off"
+
+        db = AsyncMock()
+        call_count = 0
+
+        async def _execute(stmt):
+            nonlocal call_count
+            call_count += 1
+            result = MagicMock()
+            if call_count == 1:
+                # visibility config - characters is "off"
+                scalars_mock = MagicMock()
+                scalars_mock.all.return_value = [vis_config]
+                result.scalars.return_value = scalars_mock
+            elif call_count == 2:
+                # world_anchor
+                result.scalar_one_or_none.return_value = None
+            elif call_count == 3:
+                # mental_state
+                result.scalar_one_or_none.return_value = None
+            else:
+                scalars_mock = MagicMock()
+                scalars_mock.all.return_value = []
+                result.scalars.return_value = scalars_mock
+            return result
+
+        db.execute = AsyncMock(side_effect=_execute)
+
+        ctx = await load_memory_context(
+            db, USER_ID, CHAR_ID, "who is Alice?",
+            query_vector=[0.1] * 10,
+            tables_hint=["characters"],
+        )
+
+        # characters should be empty because visibility is "off"
+        assert ctx.characters == []
+        # Only 3 queries: visibility + world_anchor + mental_state (no vector search for characters)
+        assert call_count == 3
+
+
+# ── load_recent_summaries ────────────────────────────────────────────────
+
+
+class TestLoadRecentSummaries:
+    @pytest.mark.asyncio
+    async def test_returns_summaries_in_turn_range(self):
+        """Mock DB returns MemoryChatSummary records, verify conversion to dicts."""
+        mock_summary_1 = MagicMock()
+        mock_summary_1.summary = "Discussed weekend plans"
+        mock_summary_1.turn_start = 5
+        mock_summary_1.turn_end = 8
+
+        mock_summary_2 = MagicMock()
+        mock_summary_2.summary = "Talked about hobbies"
+        mock_summary_2.turn_start = 1
+        mock_summary_2.turn_end = 4
+
+        db = AsyncMock()
+        result = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = [mock_summary_1, mock_summary_2]
+        result.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result)
+
+        summaries = await load_recent_summaries(
+            db, USER_ID, CHAR_ID, CONV_ID,
+            skip_turns=10, load_turns=10,
+        )
+
+        assert len(summaries) == 2
+        assert summaries[0]["summary"] == "Discussed weekend plans"
+        assert summaries[0]["turn_start"] == 5
+        assert summaries[0]["turn_end"] == 8
+        assert summaries[1]["summary"] == "Talked about hobbies"
+        assert summaries[1]["turn_start"] == 1
+        assert summaries[1]["turn_end"] == 4
+
+    @pytest.mark.asyncio
+    async def test_returns_empty_when_no_summaries(self):
+        """When DB returns no summaries, result is an empty list."""
+        db = AsyncMock()
+        result = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = []
+        result.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result)
+
+        summaries = await load_recent_summaries(
+            db, USER_ID, CHAR_ID, CONV_ID,
+            skip_turns=10, load_turns=5,
+        )
+
+        assert summaries == []
+
+
+# ── load_summaries_for_chunks ────────────────────────────────────────────
+
+
+class TestLoadSummariesForChunks:
+    @pytest.mark.asyncio
+    async def test_returns_empty_for_empty_ranges(self):
+        """When chunk_turn_ranges is empty, returns [] without querying DB."""
+        db = AsyncMock()
+
+        summaries = await load_summaries_for_chunks(
+            db, USER_ID, CHAR_ID, [],
+        )
+
+        assert summaries == []
+        db.execute.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_returns_overlapping_summaries(self):
+        """When given turn ranges, mock DB returns overlapping summaries."""
+        mock_summary = MagicMock()
+        mock_summary.summary = "Context around chunk"
+        mock_summary.turn_start = 3
+        mock_summary.turn_end = 7
+
+        db = AsyncMock()
+        result = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = [mock_summary]
+        result.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result)
+
+        summaries = await load_summaries_for_chunks(
+            db, USER_ID, CHAR_ID,
+            chunk_turn_ranges=[(4, 6), (10, 15)],
+        )
+
+        assert len(summaries) == 1
+        assert summaries[0]["summary"] == "Context around chunk"
+        assert summaries[0]["turn_start"] == 3
+        assert summaries[0]["turn_end"] == 7
+        db.execute.assert_called_once()

@@ -42,7 +42,8 @@ TABLE_TYPED_FIELDS = {
     "mental_state": [],
     "characters": ["name", "relationship", "description", "recent_dynamics"],
     "tasks": ["title", "status"],
-    "chat_summaries": ["summary", "source_date"],
+    "chat_summaries": ["summary", "source_date", "conversation_id",
+                       "message_id_start", "message_id_end", "turn_start", "turn_end"],
     "events": ["title", "event_date", "description"],
 }
 
@@ -74,6 +75,52 @@ SEARCH_FIELDS = {
     "chat_summaries": ["summary"],
     "events": ["title", "description"],
 }
+
+# Tables that support vector embedding for semantic search
+VECTORIZED_TABLES = {"characters", "events", "tasks"}
+
+# Fields used to build embedding text for each vectorized table
+_EMBED_TEXT_BUILDERS: dict[str, callable] = {
+    "characters": lambda r: " ".join(filter(None, [
+        getattr(r, "name", None),
+        getattr(r, "relationship", None),
+        getattr(r, "description", None),
+        getattr(r, "recent_dynamics", None),
+    ])),
+    "events": lambda r: " ".join(filter(None, [
+        getattr(r, "title", None),
+        getattr(r, "description", None),
+        str(getattr(r, "event_date", None) or ""),
+    ])),
+    "tasks": lambda r: " ".join(filter(None, [
+        getattr(r, "title", None),
+        getattr(r, "status", None),
+    ])),
+}
+
+
+async def _embed_record_text(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    table_name: str,
+    record,
+) -> list[float] | None:
+    """Generate embedding vector for a structured memory record."""
+    builder = _EMBED_TEXT_BUILDERS.get(table_name)
+    if not builder:
+        return None
+
+    text = builder(record).strip()
+    if not text:
+        return None
+
+    try:
+        from app.services.rag.embedding import embed_text
+        return await embed_text(db, user_id, character_id, text)
+    except Exception as e:
+        logger.warning("Auto-embed failed for %s (non-fatal): %s", table_name, e)
+        return None
 
 
 def get_valid_table_names(table_scheme_tables: dict | None = None) -> set[str]:
@@ -184,6 +231,11 @@ async def create_record(
                     setattr(record, key, _coerce_typed_value(key, value, table_name))
 
     db.add(record)
+    # Auto-embed for vectorized multi-row tables
+    if table_name in VECTORIZED_TABLES and hasattr(record, 'embedding'):
+        vec = await _embed_record_text(db, user_id, character_id, table_name, record)
+        if vec is not None:
+            record.embedding = vec
     await db.commit()
     await db.refresh(record)
     return record
@@ -211,6 +263,11 @@ async def user_update_record(
             if key in allowed:
                 setattr(record, key, _coerce_typed_value(key, value, table_name))
     record.version += 1
+    # Re-embed if this is a vectorized table
+    if table_name in VECTORIZED_TABLES and hasattr(record, 'embedding'):
+        vec = await _embed_record_text(db, record.user_id, record.character_id, table_name, record)
+        if vec is not None:
+            record.embedding = vec
     await db.commit()
     await db.refresh(record)
 
@@ -271,6 +328,12 @@ async def ai_cas_update_record(
     )
 
     record = await get_record(db, model_cls, record_id, user_id)
+    # Re-embed after successful CAS update
+    if record and table_name in VECTORIZED_TABLES and hasattr(record, 'embedding'):
+        vec = await _embed_record_text(db, user_id, character_id, table_name, record)
+        if vec is not None:
+            record.embedding = vec
+            await db.commit()
     return True, record
 
 
@@ -332,7 +395,8 @@ async def clear_character_vectors(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
 ) -> int:
-    """Delete all ChatMemoryVector rows for a character and reset embedding lock."""
+    """Delete all ChatMemoryVector rows for a character, clear structured table
+    embeddings, and reset embedding lock."""
     result = await db.execute(
         delete(ChatMemoryVector).where(
             ChatMemoryVector.user_id == user_id,
@@ -340,6 +404,18 @@ async def clear_character_vectors(
         )
     )
     deleted_count = result.rowcount
+
+    # Clear embeddings on structured multi-row tables (M5 fix)
+    for model_cls in [MemoryCharacter, MemoryEvent, MemoryTask]:
+        await db.execute(
+            update(model_cls)
+            .where(
+                model_cls.user_id == user_id,
+                model_cls.character_id == character_id,
+                model_cls.embedding.isnot(None),
+            )
+            .values(embedding=None)
+        )
 
     # Reset embedding lock on the character
     await db.execute(

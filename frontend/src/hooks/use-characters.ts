@@ -25,6 +25,8 @@ export interface Character {
   diary_enabled: boolean;
   moment_enabled: boolean;
   festivals_enabled: boolean;
+  memory_rerank_method: string;
+  memory_recall_config: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;
 }

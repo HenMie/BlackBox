@@ -140,6 +140,11 @@ class TestUserUpdateRecord:
         record.content = {"old": "stuff"}
         record.version = 2
         record.character_id = CHAR_ID
+        record.user_id = USER_ID
+        record.name = "Alice"
+        record.relationship = "friend"
+        record.description = "A test character"
+        record.recent_dynamics = None
         record_id = uuid.uuid4()
 
         # get_record returns our mock record
@@ -148,7 +153,8 @@ class TestUserUpdateRecord:
         ))
 
         new_content = {"new": "stuff"}
-        with patch("app.services.memory._write_audit_log", new_callable=AsyncMock) as audit:
+        with patch("app.services.memory._write_audit_log", new_callable=AsyncMock) as audit, \
+             patch("app.services.memory._embed_record_text", new_callable=AsyncMock, return_value=None) as mock_embed:
             result = await user_update_record(
                 mock_db, MemoryCharacter, record_id, USER_ID, new_content, "characters"
             )

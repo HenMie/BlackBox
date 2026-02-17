@@ -33,6 +33,7 @@ async def test_create_character(client, mock_db):
         obj.embedding_model = None
         obj.embedding_dim = 4096
         obj.festivals_enabled = True
+        obj.memory_rerank_method = "disabled"
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 

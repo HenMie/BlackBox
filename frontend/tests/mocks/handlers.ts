@@ -162,6 +162,9 @@ export const handlers = [
   // Stickers
   http.get(`${API}/v1/stickers/packs`, () => HttpResponse.json([])),
   http.get(`${API}/v1/stickers/search`, () => HttpResponse.json([])),
+  http.post(`${API}/v1/stickers/auto-tag`, () =>
+    HttpResponse.json({ tags: ["happy", "cat", "cute", "waving"] })
+  ),
 
   // Providers
   http.get(`${API}/v1/providers/credentials`, () =>

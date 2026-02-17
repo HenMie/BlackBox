@@ -1,10 +1,14 @@
+"""Memory context loader with vector-based retrieval for structured tables.
+
+Replaces the old keyword-trigger approach with LLM query rewriting + vector search.
+"""
 from __future__ import annotations
 
 import json
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import (
@@ -16,36 +20,6 @@ from app.models.memory import (
     MemoryWorldAnchor,
 )
 from app.models.memory_config import MemoryVisibilityConfig
-
-_TRIGGER_KEYWORDS: dict[str, set[str]] = {
-    "world_anchor": {
-        "世界", "world", "设定", "setting", "背景", "background",
-        "地点", "place", "location", "住", "live", "城市", "city",
-        "生活", "life", "日常", "daily",
-    },
-    "mental_state": {
-        "心情", "mood", "感觉", "feel", "情绪", "emotion", "状态", "state",
-        "心理", "mental", "压力", "stress", "开心", "happy", "难过", "sad",
-        "焦虑", "anxious", "累", "tired",
-    },
-    "characters": {
-        "谁", "who", "人", "person", "朋友", "friend", "关系", "relationship",
-        "认识", "know", "名字", "name", "家人", "family", "同事", "colleague",
-    },
-    "chat_summaries": {
-        "之前", "before", "上次", "last time", "聊过", "talked", "说过", "said",
-        "记得", "remember", "提到", "mentioned", "讨论", "discussed", "回忆", "recall",
-    },
-    "events": {
-        "事件", "event", "发生", "happened", "日期", "date", "计划", "plan",
-        "生日", "birthday", "纪念", "anniversary", "约会", "appointment", "安排", "schedule",
-    },
-    "tasks": {
-        "任务", "task", "待办", "todo", "进度", "progress",
-        "完成", "complete", "做", "do", "计划", "plan",
-        "安排", "arrange", "提醒", "remind",
-    },
-}
 
 
 @dataclass
@@ -71,7 +45,7 @@ class MemoryContext:
             sections.append(f"[Mental State]\n{json.dumps(self.mental_state, ensure_ascii=False)}")
         if self.tasks:
             lines = [f"{t.get('title', '')} [{t.get('status', '')}]" for t in self.tasks]
-            sections.append(f"[Tasks]\n" + "\n".join(lines))
+            sections.append("[Tasks]\n" + "\n".join(lines))
         if self.characters:
             lines = []
             for c in self.characters:
@@ -81,7 +55,7 @@ class MemoryContext:
                 if c.get("recent_dynamics"):
                     parts.append(f"- {c['recent_dynamics']}")
                 lines.append(" ".join(parts))
-            sections.append(f"[Known People]\n" + "\n".join(lines))
+            sections.append("[Known People]\n" + "\n".join(lines))
         if self.events:
             lines = []
             for e in self.events:
@@ -89,43 +63,21 @@ class MemoryContext:
                 if e.get("event_date"):
                     parts.append(f"({e['event_date']})")
                 lines.append(" ".join(parts))
-            sections.append(f"[Events]\n" + "\n".join(lines))
+            sections.append("[Events]\n" + "\n".join(lines))
         if self.chat_summaries:
             lines = [s.get("summary", "") for s in self.chat_summaries if s.get("summary")]
             if lines:
-                sections.append(f"[Chat History Summary]\n" + "\n".join(lines))
+                sections.append("[Chat History Summary]\n" + "\n".join(lines))
 
         return "\n\n".join(sections)
 
 
-def detect_triggered_tables(user_message: str) -> set[str]:
-    """Detect which memory tables should be loaded based on keyword matching."""
-    msg_lower = user_message.lower()
-    triggered: set[str] = set()
-    for table_name, keywords in _TRIGGER_KEYWORDS.items():
-        for kw in keywords:
-            if kw in msg_lower:
-                triggered.add(table_name)
-                break
-    return triggered
-
-
-async def load_memory_context(
+async def _load_visibility_map(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
-    user_message: str,
-) -> MemoryContext:
-    """Load memory tables based on trigger rules and visibility config.
-
-    All 6 tables respect trigger_mode from MemoryVisibilityConfig:
-    - "always": loaded every turn (default for world_anchor, mental_state)
-    - "semantic": loaded when keyword match is detected (default for others)
-    - "manual": never auto-loaded
-    """
-    ctx = MemoryContext()
-
-    # Load visibility config for this character
+) -> dict[str, str]:
+    """Load trigger_mode map for visible tables."""
     vis_result = await db.execute(
         select(MemoryVisibilityConfig).where(
             MemoryVisibilityConfig.user_id == user_id,
@@ -133,16 +85,88 @@ async def load_memory_context(
             MemoryVisibilityConfig.visible == True,  # noqa: E712
         )
     )
-    visibility_map: dict[str, str] = {}
-    for vc in vis_result.scalars().all():
-        visibility_map[vc.table_name] = vc.trigger_mode
+    return {vc.table_name: vc.trigger_mode for vc in vis_result.scalars().all()}
 
-    # Detect triggered tables from user message
-    triggered = detect_triggered_tables(user_message)
 
-    # 1. world_anchor (default: always)
-    table_mode = visibility_map.get("world_anchor", "always")
-    if table_mode == "always" or (table_mode == "semantic" and "world_anchor" in triggered):
+async def _vector_search_table(
+    db: AsyncSession,
+    model_cls,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    query_vector: list[float],
+    top_k: int = 10,
+    max_distance: float = 0.85,
+) -> list:
+    """Vector search on a single structured multi-row table.
+
+    Returns up to top_k results within max_distance threshold (M4 fix).
+    """
+    distance = model_cls.embedding.cosine_distance(query_vector)
+    stmt = (
+        select(model_cls)
+        .where(
+            model_cls.user_id == user_id,
+            model_cls.character_id == character_id,
+            model_cls.embedding.isnot(None),
+        )
+        .where(distance <= max_distance)
+        .order_by(distance)
+        .limit(top_k)
+    )
+    result = await db.execute(stmt)
+    return list(result.scalars().all())
+
+
+def _character_to_dict(c) -> dict:
+    return {
+        "name": c.name,
+        "relationship": c.relationship,
+        "description": c.description,
+        "recent_dynamics": c.recent_dynamics,
+    }
+
+
+def _event_to_dict(e) -> dict:
+    return {
+        "title": e.title,
+        "event_date": str(e.event_date) if e.event_date else None,
+        "description": e.description,
+    }
+
+
+def _task_to_dict(t) -> dict:
+    return {"title": t.title, "status": t.status}
+
+
+async def load_memory_context(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    user_message: str,
+    *,
+    query_vector: list[float] | None = None,
+    tables_hint: list[str] | None = None,
+    top_k: int = 10,
+    max_distance: float = 0.85,
+) -> MemoryContext:
+    """Load memory tables using vector search for multi-row tables.
+
+    Single-row tables (world_anchor, mental_state) are loaded fully
+    when trigger_mode == "on" (default).
+
+    Multi-row tables (characters, events, tasks) use vector search
+    driven by query_vector and tables_hint from LLM query rewriter.
+
+    chat_summaries are NOT loaded here -- they use time-indexed loading
+    via load_recent_summaries() and load_summaries_for_chunks().
+    """
+    ctx = MemoryContext()
+
+    # Load visibility config
+    vis_map = await _load_visibility_map(db, user_id, character_id)
+
+    # 1. world_anchor (default: on)
+    if vis_map.get("world_anchor", "on") == "on":
         wa_result = await db.execute(
             select(MemoryWorldAnchor).where(
                 MemoryWorldAnchor.user_id == user_id,
@@ -154,9 +178,8 @@ async def load_memory_context(
             ctx.world_anchor = wa.content
             ctx.world_anchor_life_track = wa.recent_life_track
 
-    # 2. mental_state (default: always)
-    table_mode = visibility_map.get("mental_state", "always")
-    if table_mode == "always" or (table_mode == "semantic" and "mental_state" in triggered):
+    # 2. mental_state (default: on)
+    if vis_map.get("mental_state", "on") == "on":
         ms_result = await db.execute(
             select(MemoryMentalState).where(
                 MemoryMentalState.user_id == user_id,
@@ -167,61 +190,247 @@ async def load_memory_context(
         if ms:
             ctx.mental_state = ms.content
 
-    # 3. tasks (default: semantic)
-    table_mode = visibility_map.get("tasks", "semantic")
-    if table_mode == "always" or (table_mode == "semantic" and "tasks" in triggered):
-        tasks_result = await db.execute(
-            select(MemoryTask).where(
-                MemoryTask.user_id == user_id,
-                MemoryTask.character_id == character_id,
-                MemoryTask.status != "completed",
-            ).order_by(MemoryTask.created_at.desc()).limit(10)
-        )
-        for t in tasks_result.scalars().all():
-            ctx.tasks.append({"title": t.title, "status": t.status})
+    # 3-5. Multi-row tables: vector search (requires query_vector + tables_hint)
+    if query_vector is not None:
+        searchable = set(tables_hint or [])
 
-    # 4. characters (default: semantic)
-    table_mode = visibility_map.get("characters", "semantic")
-    if table_mode == "always" or (table_mode == "semantic" and "characters" in triggered):
-        chars_result = await db.execute(
-            select(MemoryCharacter).where(
-                MemoryCharacter.user_id == user_id,
-                MemoryCharacter.character_id == character_id,
-            ).order_by(MemoryCharacter.updated_at.desc()).limit(20)
-        )
-        for c in chars_result.scalars().all():
-            ctx.characters.append({
-                "name": c.name,
-                "relationship": c.relationship,
-                "recent_dynamics": c.recent_dynamics,
-            })
+        if "characters" in searchable and vis_map.get("characters", "on") == "on":
+            results = await _vector_search_table(
+                db, MemoryCharacter, user_id, character_id,
+                query_vector, top_k, max_distance,
+            )
+            ctx.characters = [_character_to_dict(c) for c in results]
 
-    # 5. events (default: semantic)
-    table_mode = visibility_map.get("events", "semantic")
-    if table_mode == "always" or (table_mode == "semantic" and "events" in triggered):
-        events_result = await db.execute(
-            select(MemoryEvent).where(
-                MemoryEvent.user_id == user_id,
-                MemoryEvent.character_id == character_id,
-            ).order_by(MemoryEvent.event_date.desc().nulls_last()).limit(10)
-        )
-        for e in events_result.scalars().all():
-            ctx.events.append({
-                "title": e.title,
-                "event_date": str(e.event_date) if e.event_date else None,
-                "description": e.description,
-            })
+        if "events" in searchable and vis_map.get("events", "on") == "on":
+            results = await _vector_search_table(
+                db, MemoryEvent, user_id, character_id,
+                query_vector, top_k, max_distance,
+            )
+            ctx.events = [_event_to_dict(e) for e in results]
 
-    # 6. chat_summaries (default: semantic)
-    table_mode = visibility_map.get("chat_summaries", "semantic")
-    if table_mode == "always" or (table_mode == "semantic" and "chat_summaries" in triggered):
-        sums_result = await db.execute(
-            select(MemoryChatSummary).where(
-                MemoryChatSummary.user_id == user_id,
-                MemoryChatSummary.character_id == character_id,
-            ).order_by(MemoryChatSummary.created_at.desc()).limit(10)
-        )
-        for s in sums_result.scalars().all():
-            ctx.chat_summaries.append({"summary": s.summary})
+        if "tasks" in searchable and vis_map.get("tasks", "on") == "on":
+            results = await _vector_search_table(
+                db, MemoryTask, user_id, character_id,
+                query_vector, top_k, max_distance,
+            )
+            ctx.tasks = [_task_to_dict(t) for t in results]
 
     return ctx
+
+
+# ---------------------------------------------------------------------------
+# Chat summary loading (time-indexed, not vector search)
+# ---------------------------------------------------------------------------
+
+async def load_recent_summaries(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    skip_turns: int,
+    load_turns: int,
+) -> list[dict]:
+    """Load summaries for turns [skip_turns+1, skip_turns+load_turns].
+
+    Use case A: extend context beyond the recent N rounds of full text
+    by including compressed summaries for the preceding M rounds.
+    Uses turn_start/turn_end integer range queries (M3 fix).
+    """
+    stmt = (
+        select(MemoryChatSummary)
+        .where(
+            MemoryChatSummary.user_id == user_id,
+            MemoryChatSummary.character_id == character_id,
+            MemoryChatSummary.conversation_id == conversation_id,
+            MemoryChatSummary.turn_end.isnot(None),
+            MemoryChatSummary.turn_end <= skip_turns,
+            MemoryChatSummary.turn_start >= (skip_turns - load_turns),
+        )
+        .order_by(MemoryChatSummary.turn_start.desc())
+    )
+    result = await db.execute(stmt)
+    return [
+        {
+            "summary": s.summary,
+            "turn_start": s.turn_start,
+            "turn_end": s.turn_end,
+        }
+        for s in result.scalars().all()
+    ]
+
+
+async def load_summaries_for_chunks(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    chunk_turn_ranges: list[tuple[int, int]],
+) -> list[dict]:
+    """Load summaries that cover the turn ranges of vector-hit chunks.
+
+    Use case B: provide context around vector-retrieved chunks to prevent
+    out-of-context issues. Uses turn_start/turn_end range overlap (M3 fix).
+    """
+    if not chunk_turn_ranges:
+        return []
+
+    # Build OR conditions for overlapping turn ranges
+    conditions = []
+    for turn_start, turn_end in chunk_turn_ranges:
+        # Summary overlaps if: summary.turn_start <= chunk.turn_end
+        #                  AND  summary.turn_end >= chunk.turn_start
+        conditions.append(
+            and_(
+                MemoryChatSummary.turn_start <= turn_end,
+                MemoryChatSummary.turn_end >= turn_start,
+            )
+        )
+
+    if not conditions:
+        return []
+
+    from sqlalchemy import or_
+    stmt = (
+        select(MemoryChatSummary)
+        .where(
+            MemoryChatSummary.user_id == user_id,
+            MemoryChatSummary.character_id == character_id,
+            MemoryChatSummary.turn_start.isnot(None),
+            MemoryChatSummary.turn_end.isnot(None),
+            or_(*conditions),
+        )
+        .order_by(MemoryChatSummary.turn_start)
+    )
+    result = await db.execute(stmt)
+    return [
+        {
+            "summary": s.summary,
+            "turn_start": s.turn_start,
+            "turn_end": s.turn_end,
+        }
+        for s in result.scalars().all()
+    ]
+
+
+async def load_summaries_for_vector_hits(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    chunks: list,
+) -> list[dict]:
+    """Load summaries that provide context for retrieved ChatMemoryVector chunks.
+
+    For each retrieved chunk, extracts source_message_ids, determines which
+    conversations they belong to and their approximate turn positions, then
+    finds overlapping summaries per conversation.
+
+    Returns deduplicated summaries sorted by turn_start.
+    """
+    from app.models.conversation import Message
+    from sqlalchemy import or_, func
+
+    if not chunks:
+        return []
+
+    # 1. Collect all source message IDs from chunks
+    all_msg_ids: set[uuid.UUID] = set()
+    for chunk in chunks:
+        src_ids = chunk.source_message_ids
+        if not src_ids:
+            continue
+        for mid in src_ids:
+            try:
+                all_msg_ids.add(uuid.UUID(mid) if isinstance(mid, str) else mid)
+            except (ValueError, AttributeError):
+                continue
+
+    if not all_msg_ids:
+        return []
+
+    # 2. Query messages to get conversation_id and created_at
+    msg_result = await db.execute(
+        select(Message.id, Message.conversation_id, Message.created_at)
+        .where(Message.id.in_(all_msg_ids))
+    )
+    msg_rows = msg_result.all()
+
+    if not msg_rows:
+        return []
+
+    # 3. Group by conversation_id, collect created_at for position estimation
+    from collections import defaultdict
+    conv_msg_times: dict[uuid.UUID, list] = defaultdict(list)
+    for msg_id, conv_id, created_at in msg_rows:
+        conv_msg_times[conv_id].append(created_at)
+
+    # 4. For each conversation, estimate turn positions of chunk messages
+    conv_turn_ranges: list[tuple[uuid.UUID, int, int]] = []
+    for conv_id, timestamps in conv_msg_times.items():
+        earliest = min(timestamps)
+        latest = max(timestamps)
+
+        # Count messages before earliest to estimate turn position
+        before_count_result = await db.execute(
+            select(func.count(Message.id)).where(
+                Message.conversation_id == conv_id,
+                Message.is_deleted == False,  # noqa: E712
+                Message.created_at < earliest,
+            )
+        )
+        before_count = before_count_result.scalar() or 0
+
+        after_count_result = await db.execute(
+            select(func.count(Message.id)).where(
+                Message.conversation_id == conv_id,
+                Message.is_deleted == False,  # noqa: E712
+                Message.created_at <= latest,
+            )
+        )
+        after_count = after_count_result.scalar() or 0
+
+        # Approximate turn positions (2 messages per turn)
+        turn_start = max(0, before_count // 2 - 2)  # expand context by 2 turns
+        turn_end = after_count // 2 + 2
+        conv_turn_ranges.append((conv_id, turn_start, turn_end))
+
+    if not conv_turn_ranges:
+        return []
+
+    # 5. Query summaries that overlap these per-conversation turn ranges
+    conditions = []
+    for conv_id, t_start, t_end in conv_turn_ranges:
+        conditions.append(
+            and_(
+                MemoryChatSummary.conversation_id == conv_id,
+                MemoryChatSummary.turn_start <= t_end,
+                MemoryChatSummary.turn_end >= t_start,
+            )
+        )
+
+    stmt = (
+        select(MemoryChatSummary)
+        .where(
+            MemoryChatSummary.user_id == user_id,
+            MemoryChatSummary.character_id == character_id,
+            MemoryChatSummary.turn_start.isnot(None),
+            MemoryChatSummary.turn_end.isnot(None),
+            or_(*conditions),
+        )
+        .order_by(MemoryChatSummary.turn_start)
+    )
+    result = await db.execute(stmt)
+
+    # Deduplicate by summary id
+    seen: set[uuid.UUID] = set()
+    summaries = []
+    for s in result.scalars().all():
+        if s.id in seen:
+            continue
+        seen.add(s.id)
+        summaries.append({
+            "summary": s.summary,
+            "turn_start": s.turn_start,
+            "turn_end": s.turn_end,
+            "conversation_id": str(s.conversation_id),
+        })
+
+    return summaries

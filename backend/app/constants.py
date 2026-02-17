@@ -40,6 +40,8 @@ class TaskType(StrEnum):
     MAIN_CHAT = "main_chat"
     EMBEDDING = "embedding"
     MEMORY_ANALYSIS = "memory_analysis"
+    MEMORY_QUERY = "memory_query"
+    MEMORY_RERANK = "memory_rerank"
     IMAGE_GENERATION = "image_generation"
     VISION = "vision"
     TABLE_FILL = "table_fill"
@@ -65,9 +67,8 @@ class InteractionType(StrEnum):
 
 
 class TriggerMode(StrEnum):
-    ALWAYS = "always"
-    SEMANTIC = "semantic"
-    MANUAL = "manual"
+    ON = "on"
+    OFF = "off"
 
 
 class JobStatus(StrEnum):

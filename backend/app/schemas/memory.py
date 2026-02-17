@@ -25,6 +25,10 @@ class MemoryRecordResponse(OrmBase):
     source_date: datetime | None = None
     event_date: datetime | None = None
     recent_life_track: str | None = None
+    # chat_summaries fields
+    conversation_id: uuid.UUID | None = None
+    turn_start: int | None = None
+    turn_end: int | None = None
 
 
 class MemoryRecordCreate(BaseModel):
@@ -39,6 +43,10 @@ class MemoryRecordCreate(BaseModel):
     source_date: datetime | None = None
     event_date: datetime | None = None
     recent_life_track: str | None = None
+    # chat_summaries fields
+    conversation_id: uuid.UUID | None = None
+    turn_start: int | None = None
+    turn_end: int | None = None
 
 
 class MemoryRecordUpdate(BaseModel):
@@ -71,7 +79,7 @@ class VisibilityConfigResponse(OrmBase):
 class VisibilityConfigUpdate(BaseModel):
     visible: bool | None = None
     display_order: int | None = None
-    trigger_mode: str | None = Field(None, pattern=r"^(always|semantic|manual)$")
+    trigger_mode: str | None = Field(None, pattern=r"^(on|off)$")
 
 
 class MemoryToggleUpdate(BaseModel):

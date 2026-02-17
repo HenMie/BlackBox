@@ -34,6 +34,7 @@ from app.services.backup import (
     _delete_user_data,
     _serialize_value,
     _row_to_dict,
+    _migrate_old_sticker_rows,
     _USER_TABLES,
     _DIRECT_USER_ID_TABLES,
     _INDIRECT_TABLES,
@@ -284,3 +285,60 @@ class TestCleanupOldBackups:
                 assert f._unlinked is True
             for f in files[3:]:
                 assert f._unlinked is False
+
+
+# ---------------------------------------------------------------------------
+# _migrate_old_sticker_rows
+# ---------------------------------------------------------------------------
+
+class TestMigrateOldStickerRows:
+    def test_converts_old_format_to_tags(self):
+        """Old sticker rows with label/trigger_keywords/emotion_tags are merged into tags."""
+        rows = [
+            {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "pack_id": "00000000-0000-0000-0000-000000000010",
+                "media_asset_id": "00000000-0000-0000-0000-000000000012",
+                "label": "Happy Cat",
+                "trigger_keywords": "cat, cute",
+                "emotion_tags": "happy, joyful",
+            }
+        ]
+        result = _migrate_old_sticker_rows(rows)
+        assert len(result) == 1
+        assert "tags" in result[0]
+        assert result[0]["tags"] == "Happy Cat, cat, cute, happy, joyful"
+        assert "label" not in result[0]
+        assert "trigger_keywords" not in result[0]
+        assert "emotion_tags" not in result[0]
+
+    def test_preserves_new_format(self):
+        """New sticker rows that already have tags are left unchanged."""
+        rows = [
+            {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "pack_id": "00000000-0000-0000-0000-000000000010",
+                "media_asset_id": "00000000-0000-0000-0000-000000000012",
+                "tags": "happy, cat, cute",
+            }
+        ]
+        result = _migrate_old_sticker_rows(rows)
+        assert len(result) == 1
+        assert result[0]["tags"] == "happy, cat, cute"
+        assert "label" not in result[0]
+
+    def test_handles_partial_old_fields(self):
+        """Old rows with only some fields still migrate correctly."""
+        rows = [
+            {
+                "id": "00000000-0000-0000-0000-000000000003",
+                "label": "Smile",
+                "emotion_tags": "happy",
+            }
+        ]
+        result = _migrate_old_sticker_rows(rows)
+        assert result[0]["tags"] == "Smile, happy"
+
+    def test_empty_rows_list(self):
+        """Empty list passes through unchanged."""
+        assert _migrate_old_sticker_rows([]) == []

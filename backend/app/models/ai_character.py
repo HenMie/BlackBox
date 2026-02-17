@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy import Boolean, ForeignKey, Integer, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, IDMixin, TimestampMixin
@@ -59,6 +59,8 @@ class AICharacter(IDMixin, TimestampMixin, Base):
         ForeignKey("user_profiles.id", ondelete="SET NULL"),
         nullable=True, index=True,
     )
+    memory_rerank_method: Mapped[str] = mapped_column(String(20), default="disabled")
+    memory_recall_config: Mapped[dict | None] = mapped_column(JSONB, default=dict, server_default="{}")
     diary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     moment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     festivals_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

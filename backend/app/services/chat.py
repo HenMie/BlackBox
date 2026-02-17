@@ -25,7 +25,8 @@ from app.services.prompt import (
 )
 from app.services.rag.embedding import embed_text
 from app.services.rag.retriever import format_retrieved_context, retrieve
-from app.services.rag.trigger import load_memory_context
+from app.services.rag.trigger import load_memory_context, load_recent_summaries, load_summaries_for_vector_hits
+from app.services.rag.query_rewriter import rewrite_query
 from app.services.user_profile import load_user_profile_context
 from app.services.image_gen import execute_image_job, parse_image_tags, process_image_tags
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
@@ -67,7 +68,7 @@ def build_llm_messages(
 
         # Inject sticker context for messages with sticker metadata (12.3)
         meta = msg.metadata_ or {}
-        if meta.get("sticker_label"):
+        if meta.get("sticker_tags") or meta.get("sticker_label"):
             ctx = build_sticker_context_from_meta(meta)
             content = f"{ctx}\n{content}" if content else ctx
 
@@ -141,6 +142,11 @@ async def stream_chat_response(
             character.memory_write_visible_in_chat if character else False
         )
 
+        # Extract configurable recall parameters (with defaults)
+        from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
+        _rc = (character.memory_recall_config if character else None) or {}
+        recall_cfg = {**MEMORY_RECALL_CONFIG_DEFAULTS, **{k: v for k, v in _rc.items() if v is not None}}
+
         # Load template config for preset-based adapter resolution
         tmpl_config = await load_template_config(
             db, user_id, conversation.character_id, scope="chat",
@@ -165,7 +171,7 @@ async def stream_chat_response(
             tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
         )
 
-        # RAG memory retrieval (8.3 + 8.4) — load BEFORE template rendering
+        # RAG memory retrieval — load BEFORE template rendering
         # so {{memory.summary}} and {{rag.context}} variables can be resolved
         memory_sections: list[str] = []
         structured_memory_text = ""
@@ -176,10 +182,57 @@ async def stream_chat_response(
         if recall_enabled and character:
             user_text = parent_message.content or ""
 
-            # Load structured memory context via semantic trigger (8.4)
+            # Step 1: LLM query rewriting
+            try:
+                recent_ctx = [m.content for m in history[-6:] if m.content]
+                rewritten = await rewrite_query(
+                    db, user_id, conversation.character_id,
+                    user_text, recent_ctx,
+                )
+            except Exception as e:
+                logger.warning("Query rewrite failed (non-fatal): %s", e)
+                from app.services.rag.query_rewriter import RewrittenQuery, SEARCHABLE_TABLES
+                rewritten = RewrittenQuery(
+                    queries=[user_text],
+                    tables_hint=list(SEARCHABLE_TABLES),
+                )
+
+            # Step 2: Embed rewritten queries (average all for M1 fix)
+            query_vector = None
+            try:
+                if rewritten.queries:
+                    from app.services.rag.embedding import embed_texts
+                    vectors = await embed_texts(
+                        db, user_id, conversation.character_id,
+                        rewritten.queries,
+                    )
+                    if vectors:
+                        # Average all query vectors for unified search
+                        dim = len(vectors[0])
+                        avg = [0.0] * dim
+                        for v in vectors:
+                            for i in range(dim):
+                                avg[i] += v[i]
+                        query_vector = [x / len(vectors) for x in avg]
+                else:
+                    query_vector = await embed_text(
+                        db, user_id, conversation.character_id, user_text,
+                    )
+            except ValueError as e:
+                logger.warning("Embedding skipped (no model configured): %s", e)
+                vector_status = "no_embedding_model"
+            except Exception as e:
+                logger.warning("Embedding failed (non-fatal): %s", e)
+                vector_status = "error"
+
+            # Step 3: Structured memory via vector search
             try:
                 mem_ctx = await load_memory_context(
                     db, user_id, conversation.character_id, user_text,
+                    query_vector=query_vector,
+                    tables_hint=rewritten.tables_hint,
+                    top_k=recall_cfg["structured_top_k"],
+                    max_distance=recall_cfg["vector_max_distance"],
                 )
                 structured_text = mem_ctx.to_prompt_text()
                 if structured_text:
@@ -195,30 +248,89 @@ async def stream_chat_response(
                     loaded_tables.append("characters")
                 if mem_ctx.events:
                     loaded_tables.append("events")
-                if mem_ctx.chat_summaries:
-                    loaded_tables.append("chat_summaries")
             except Exception as e:
-                logger.warning("Memory trigger failed (non-fatal): %s", e)
+                logger.warning("Memory context load failed (non-fatal): %s", e)
 
-            # Vector retrieval via pgvector (8.3)
+            # Step 4: Chat vector retrieval (reuse query_vector)
+            retrieved = []
+            if query_vector is not None and vector_status == "ready":
+                try:
+                    retrieved = await retrieve(
+                        db, user_id, conversation.character_id,
+                        query_vector, top_k=recall_cfg["vector_top_k"],
+                    )
+                    vector_hit_count = len(retrieved)
+                    rag_text = format_retrieved_context(retrieved)
+                    if rag_text:
+                        rag_context_text = f"[Related Memories]\n{rag_text}"
+                        memory_sections.append(rag_context_text)
+                except Exception as e:
+                    logger.warning("RAG retrieval failed (non-fatal): %s", e)
+                    vector_status = "error"
+
+            # Step 4.5: Load contextual summaries for vector-hit chunks
+            chunk_context_summaries = []
+            if retrieved and recall_cfg["chunk_context_enabled"]:
+                try:
+                    chunk_context_summaries = await load_summaries_for_vector_hits(
+                        db, user_id, conversation.character_id, retrieved,
+                    )
+                    if chunk_context_summaries:
+                        ctx_lines = [s["summary"] for s in chunk_context_summaries if s.get("summary")]
+                        if ctx_lines:
+                            chunk_ctx_text = "[Chunk Context]\n" + "\n".join(ctx_lines)
+                            memory_sections.append(chunk_ctx_text)
+                except Exception as e:
+                    logger.warning("Chunk context summary loading failed (non-fatal): %s", e)
+
+            # Step 5: Load recent summaries for context extension
             try:
-                query_vector = await embed_text(
-                    db, user_id, conversation.character_id, user_text,
+                recent_summaries = await load_recent_summaries(
+                    db, user_id, conversation.character_id,
+                    conversation.id,
+                    skip_turns=recent_msg_count,
+                    load_turns=20,
                 )
-                retrieved = await retrieve(
-                    db, user_id, conversation.character_id, query_vector, top_k=5,
-                )
-                vector_hit_count = len(retrieved)
-                rag_text = format_retrieved_context(retrieved)
-                if rag_text:
-                    rag_context_text = f"[Related Memories]\n{rag_text}"
-                    memory_sections.append(rag_context_text)
-            except ValueError as e:
-                logger.warning("Vector recall skipped (no embedding model configured): %s", e)
-                vector_status = "no_embedding_model"
+                if recent_summaries:
+                    loaded_tables.append("chat_summaries")
+                    summary_lines = [s["summary"] for s in recent_summaries if s.get("summary")]
+                    if summary_lines:
+                        summary_text = "[Chat History Summary]\n" + "\n".join(summary_lines)
+                        memory_sections.append(summary_text)
             except Exception as e:
-                logger.warning("RAG retrieval failed (non-fatal): %s", e)
-                vector_status = "error"
+                logger.warning("Summary loading failed (non-fatal): %s", e)
+
+            # Step 6: Optional reranking (per-character config)
+            rerank_method = getattr(character, "memory_rerank_method", "disabled")
+            if rerank_method != "disabled" and (mem_ctx or retrieved):
+                try:
+                    from app.services.rag.reranker import (
+                        build_ranked_candidates,
+                        rerank,
+                        rebuild_memory_context_from_ranked,
+                    )
+                    ranked_candidates = build_ranked_candidates(mem_ctx, retrieved)
+                    if ranked_candidates:
+                        ranked = await rerank(
+                            db, user_id, conversation.character_id,
+                            user_text, ranked_candidates,
+                            top_k=10, method=rerank_method,
+                        )
+                        # Rebuild structured memory from reranked results
+                        mem_ctx = rebuild_memory_context_from_ranked(ranked, mem_ctx)
+                        reranked_text = mem_ctx.to_prompt_text()
+                        if reranked_text:
+                            structured_memory_text = reranked_text
+                            # Rebuild memory_sections with reranked content
+                            memory_sections = [reranked_text]
+                            if rag_context_text:
+                                memory_sections.append(rag_context_text)
+                            if recent_summaries:
+                                summary_lines = [s["summary"] for s in recent_summaries if s.get("summary")]
+                                if summary_lines:
+                                    memory_sections.append("[Chat History Summary]\n" + "\n".join(summary_lines))
+                except Exception as e:
+                    logger.warning("Reranking failed (non-fatal): %s", e)
 
             if recall_visible_in_chat:
                 event_seq += 1
@@ -227,7 +339,9 @@ async def stream_chat_response(
                     "tables_loaded": bool(loaded_tables),
                     "loaded_tables": loaded_tables,
                     "vector_hit_count": vector_hit_count,
+                    "chunk_context_count": len(chunk_context_summaries),
                     "vector_status": vector_status,
+                    "query_rewritten": bool(rewritten.queries),
                 }, ensure_ascii=False), "id": str(event_seq)}
 
         # Build context and assemble prompt with all variable data

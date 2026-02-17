@@ -166,6 +166,7 @@ def make_character(**overrides) -> AICharacter:
         chat_scheme_id=None,
         diary_scheme_id=None,
         moment_scheme_id=None,
+        memory_rerank_method="disabled",
         diary_enabled=True,
         moment_enabled=True,
         festivals_enabled=True,

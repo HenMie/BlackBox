@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, useEffect, useRef } from "react";
+import { Suspense, useState, useEffect, useRef, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
@@ -44,6 +44,29 @@ import PromptCanvas, {
 
 const SCOPES = ["chat", "diary", "moment"] as const;
 
+function safeFromHref(raw: string | null): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/settings";
+  try {
+    const url = new URL(raw, location.origin);
+    if (url.origin !== location.origin) return "/settings";
+    return url.pathname + url.search;
+  } catch {
+    return "/settings";
+  }
+}
+
+function BackLink() {
+  const searchParams = useSearchParams();
+  const href = safeFromHref(searchParams.get("from"));
+  return (
+    <Link href={href}>
+      <Button variant="ghost" size="icon" className="h-8 w-8">
+        <ArrowLeft className="h-4 w-4" />
+      </Button>
+    </Link>
+  );
+}
+
 export default function PromptsPage() {
   const t = useTranslations("prompts");
   const ts = useTranslations("settings");
@@ -55,11 +78,10 @@ export default function PromptsPage() {
     <AppLayout>
       <div className="flex h-full flex-col">
         <div className="border-b px-4 pt-4 pb-3 shrink-0 flex items-center gap-3">
-          <Link href="/settings">
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-          </Link>
+          <Suspense fallback={<div className="h-8 w-8" />}>
+            <BackLink />
+          </Suspense>
+
           <div className="flex items-center gap-1.5">
             <span className="text-sm text-muted-foreground">{ts("title")} /</span>
             <h1 className="text-xl font-bold">{t("title")}</h1>
@@ -101,6 +123,21 @@ function PromptsContent() {
   >([]);
   const [showCreate, setShowCreate] = useState(false);
 
+  const from = searchParams.get("from");
+
+  const buildUrl = useCallback(
+    (params?: Record<string, string>) => {
+      const sp = new URLSearchParams();
+      if (params) {
+        for (const [k, v] of Object.entries(params)) sp.set(k, v);
+      }
+      if (from) sp.set("from", from);
+      const qs = sp.toString();
+      return qs ? `/settings/prompts?${qs}` : "/settings/prompts";
+    },
+    [from],
+  );
+
   useEffect(() => {
     if (selectedId || !schemeId) return;
     let cancelled = false;
@@ -109,21 +146,21 @@ function PromptsContent() {
       .then((scheme) => {
         if (cancelled) return;
         if (scheme.template_id) {
-          router.replace(`/settings/prompts?id=${scheme.template_id}`);
+          router.replace(buildUrl({ id: scheme.template_id }));
         } else {
-          router.replace("/settings/prompts");
+          router.replace(buildUrl());
         }
       })
       .catch(() => {
         if (!cancelled) {
-          router.replace("/settings/prompts");
+          router.replace(buildUrl());
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [selectedId, schemeId, router]);
+  }, [selectedId, schemeId, buildUrl, router]);
 
   // Canvas ref for flush
   const canvasRef = useRef<PromptCanvasRef>(null);
@@ -149,7 +186,7 @@ function PromptsContent() {
   // --- Sidebar callbacks ---
   function handleSelect(id: string) {
     canvasRef.current?.flushPendingSaves();
-    router.replace(`/settings/prompts?id=${id}`);
+    router.replace(buildUrl({ id }));
   }
 
   async function handleDelete(id: string) {
@@ -167,7 +204,7 @@ function PromptsContent() {
       await deleteTemplate(id);
       refreshTemplates();
       if (selectedId === id) {
-        router.replace("/settings/prompts");
+        router.replace(buildUrl());
       }
     } catch {
       // ignore
@@ -178,7 +215,7 @@ function PromptsContent() {
     try {
       const newTpl = await duplicateTemplate(id);
       refreshTemplates();
-      router.replace(`/settings/prompts?id=${newTpl.id}`);
+      router.replace(buildUrl({ id: newTpl.id }));
     } catch {
       // ignore
     }
@@ -295,7 +332,7 @@ function PromptsContent() {
             onCreated={(tpl) => {
               setShowCreate(false);
               refreshTemplates();
-              router.replace(`/settings/prompts?id=${tpl.id}`);
+              router.replace(buildUrl({ id: tpl.id }));
             }}
           />
         </DialogContent>

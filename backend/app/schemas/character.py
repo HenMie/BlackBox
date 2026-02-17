@@ -6,6 +6,17 @@ from pydantic import BaseModel, Field
 from app.schemas.base import TimestampedResponse
 
 
+class MemoryRecallConfig(BaseModel):
+    """Configurable parameters for memory recall during chat."""
+    vector_top_k: int = Field(5, ge=1, le=50, description="Top-K for chat vector retrieval")
+    structured_top_k: int = Field(10, ge=1, le=50, description="Top-K for structured table vector search")
+    vector_max_distance: float = Field(0.85, ge=0.1, le=1.0, description="Cosine distance threshold")
+    chunk_context_enabled: bool = Field(True, description="Load summaries for vector-hit chunks")
+
+
+MEMORY_RECALL_CONFIG_DEFAULTS = MemoryRecallConfig().model_dump()
+
+
 class CharacterCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     avatar_url: str | None = None
@@ -22,6 +33,8 @@ class CharacterCreate(BaseModel):
     diary_enabled: bool = True
     moment_enabled: bool = True
     festivals_enabled: bool = True
+    memory_rerank_method: str = "disabled"
+    memory_recall_config: dict | None = None
 
 
 class CharacterUpdate(BaseModel):
@@ -38,6 +51,8 @@ class CharacterUpdate(BaseModel):
     diary_enabled: bool | None = None
     moment_enabled: bool | None = None
     festivals_enabled: bool | None = None
+    memory_rerank_method: str | None = Field(None, pattern=r"^(disabled|llm|cross_encoder)$")
+    memory_recall_config: dict | None = None
 
 
 class CharacterResponse(TimestampedResponse):
@@ -61,3 +76,5 @@ class CharacterResponse(TimestampedResponse):
     diary_enabled: bool
     moment_enabled: bool
     festivals_enabled: bool
+    memory_rerank_method: str
+    memory_recall_config: dict | None = None

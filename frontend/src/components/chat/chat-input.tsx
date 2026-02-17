@@ -137,7 +137,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
       {
         asset: {
           id: sticker.media_asset_id,
-          filename: sticker.label,
+          filename: sticker.tags.split(",")[0]?.trim() || "sticker",
           mime_type: "image/png",
           file_size: 0,
           checksum: "",

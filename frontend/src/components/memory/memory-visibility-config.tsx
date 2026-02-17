@@ -28,12 +28,12 @@ interface RowState {
 }
 
 const DEFAULT_TABLE_CONFIG: Record<string, { trigger_mode: string; display_order: number }> = {
-  world_anchor: { trigger_mode: "always", display_order: 0 },
-  mental_state: { trigger_mode: "always", display_order: 1 },
-  tasks: { trigger_mode: "semantic", display_order: 2 },
-  characters: { trigger_mode: "semantic", display_order: 3 },
-  events: { trigger_mode: "semantic", display_order: 4 },
-  chat_summaries: { trigger_mode: "semantic", display_order: 5 },
+  world_anchor: { trigger_mode: "on", display_order: 0 },
+  mental_state: { trigger_mode: "on", display_order: 1 },
+  tasks: { trigger_mode: "on", display_order: 2 },
+  characters: { trigger_mode: "on", display_order: 3 },
+  events: { trigger_mode: "on", display_order: 4 },
+  chat_summaries: { trigger_mode: "on", display_order: 5 },
 };
 
 export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigProps) {
@@ -70,7 +70,7 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
       const defaults = DEFAULT_TABLE_CONFIG[schemeTables[i].key];
       state[schemeTables[i].key] = {
         visible: true,
-        trigger_mode: defaults?.trigger_mode ?? "semantic",
+        trigger_mode: defaults?.trigger_mode ?? "on",
         display_order: defaults?.display_order ?? i,
       };
     }
@@ -160,9 +160,8 @@ export function MemoryVisibilityConfig({ characterId }: MemoryVisibilityConfigPr
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="always">{t("triggerAlways")}</SelectItem>
-                  <SelectItem value="semantic">{t("triggerSemantic")}</SelectItem>
-                  <SelectItem value="manual">{t("triggerManual")}</SelectItem>
+                  <SelectItem value="on">{t("triggerOn")}</SelectItem>
+                  <SelectItem value="off">{t("triggerOff")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
