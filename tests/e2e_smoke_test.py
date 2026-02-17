@@ -119,12 +119,14 @@ def test_register(client: httpx.Client, ctx: TestContext) -> None:
     """Step 1: Register a new user."""
     ctx.user_email = f"e2e-test-{uuid.uuid4().hex[:8]}@blackbox.test"
     ctx.user_password = "TestPass123!@#"
+    username = f"e2e_user_{uuid.uuid4().hex[:8]}"
 
     r = client.post(
         api_url(ctx, "/api/v1/auth/register"),
         json={
             "email": ctx.user_email,
             "password": ctx.user_password,
+            "username": username,
             "display_name": "E2E Test User",
         },
     )
@@ -299,7 +301,7 @@ def test_memory_visibility(client: httpx.Client, ctx: TestContext) -> None:
     r = client.patch(
         api_url(ctx, f"/api/v1/memory/visibility/{ctx.character_id}/world_anchor"),
         headers=auth_headers(ctx),
-        json={"visible": True, "display_order": 1, "trigger_mode": "always"},
+        json={"visible": True},
     )
     assert r.status_code == 200, f"Visibility update failed: {r.status_code}"
     log_step("Memory visibility update", "PASS")

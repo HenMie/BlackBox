@@ -69,10 +69,11 @@ def auth_setup(client: httpx.Client, base_url: str) -> tuple[str, str, str]:
     """Register a test user and create a character. Returns (token, character_id, conversation_id)."""
     email = f"perf-{uuid.uuid4().hex[:8]}@blackbox.test"
     password = "PerfTest123!@#"
+    username = f"perf_{uuid.uuid4().hex[:8]}"
 
     r = client.post(
         f"{base_url}/api/v1/auth/register",
-        json={"email": email, "password": password, "display_name": "Perf Test"},
+        json={"email": email, "password": password, "username": username, "display_name": "Perf Test"},
     )
     assert r.status_code == 201, f"Register failed: {r.status_code} {r.text}"
     token = r.json()["access_token"]

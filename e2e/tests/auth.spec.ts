@@ -38,7 +38,8 @@ test.describe("Register Flow", () => {
     const registerPage = new RegisterPage(page);
     await registerPage.goto();
 
-    // Fill only password, leave email empty
+    // Fill required username and password, leave email empty
+    await registerPage.usernameInput.fill("e2e-empty-email");
     await registerPage.passwordInput.fill(TEST_PASSWORD);
     await registerPage.submitButton.click();
 
@@ -59,6 +60,7 @@ test.describe("Register Flow", () => {
 
     const email = uniqueEmail("e2e-shortpw");
     await registerPage.emailInput.fill(email);
+    await registerPage.usernameInput.fill("e2e-shortpw");
     await registerPage.passwordInput.fill("short"); // < 8 chars, violates minLength=8
     await registerPage.submitButton.click();
 
@@ -285,6 +287,7 @@ test.describe("Auth Guard", () => {
       data: {
         email,
         password: TEST_PASSWORD,
+        username: email.split("@")[0],
         display_name: "Refresh Token Tester",
       },
     });
