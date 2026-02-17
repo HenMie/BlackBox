@@ -8,7 +8,7 @@ from app.constants import UserRole
 from app.db import async_session
 from app.exceptions import AppError
 from app.models.user import User
-from app.routers import admin, auth, backup, calendar, characters, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
+from app.routers import admin, admin_model_presets, auth, backup, calendar, characters, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
 from app.taskiq_broker import broker
 
 settings = get_settings()
@@ -34,6 +34,7 @@ async def app_error_handler(request: Request, exc: AppError):
 
 app.include_router(auth.router)
 app.include_router(admin.router)
+app.include_router(admin_model_presets.router)
 app.include_router(backup.router)
 app.include_router(calendar.router)
 app.include_router(characters.router)
@@ -83,3 +84,4 @@ async def startup_broker():
 async def shutdown_broker():
     """Gracefully close TaskIQ broker connections."""
     await broker.shutdown()
+

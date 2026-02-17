@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Callable
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.provider import ModelPreset, UserModelProfile, UserProviderCredential
@@ -96,7 +96,10 @@ class ModelPolicy:
             # 5. Fall back: find any model preset with matching provider
             result = await db.execute(
                 select(ModelPreset).where(
-                    ModelPreset.user_id == user_id,
+                    or_(
+                        ModelPreset.user_id.is_(None),
+                        ModelPreset.user_id == user_id,
+                    ),
                     ModelPreset.provider == provider,
                 ).limit(1)
             )
@@ -142,3 +145,4 @@ class ModelPolicy:
 
         base_url = _normalize_base_url(preset.provider, preset.base_url)
         return adapter_cls(api_key=api_key, model=preset.model_name, base_url=base_url)
+

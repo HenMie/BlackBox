@@ -1,10 +1,18 @@
 "use client";
 
+import { useMemo } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Users, MessageSquare, Activity, Shield, Clock } from "lucide-react";
+import { Users, MessageSquare, Activity, Shield, Clock, ArrowRight } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Button } from "@/components/ui/button";
 import { useAdminStats, useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
+import {
+  formatAuditActionLabel,
+  formatAuditTarget,
+  type AuditDisplayOptions,
+} from "@/lib/admin-audit-log";
 
 const STAT_CARDS = [
   { key: "totalUsers", icon: Users, color: "text-blue-500" },
@@ -28,22 +36,46 @@ export default function AdminDashboardPage() {
   const t = useTranslations("admin");
   const tLog = useTranslations("admin.logTable");
   const { data: stats, loading: statsLoading } = useAdminStats();
-  const { data: logsData, loading: logsLoading } = useAdminAuditLogs({ page: 1, per_page: 8 });
+  const actionMessages = tLog.raw("actions") as Record<string, unknown>;
+  const { data: logsData, loading: logsLoading } = useAdminAuditLogs({
+    page: 1,
+    per_page: 8,
+  });
+
+  const auditOptions = useMemo<AuditDisplayOptions>(
+    () => ({
+      labels: {
+        targetModelPreset: tLog("friendly.targetModelPreset"),
+        targetUser: tLog("friendly.targetUser"),
+        targetGeneric: tLog("friendly.targetGeneric"),
+        role: tLog("friendly.fields.role"),
+        status: tLog("friendly.fields.status"),
+        name: tLog("friendly.fields.name"),
+        provider: tLog("friendly.fields.provider"),
+        model: tLog("friendly.fields.model"),
+        baseUrl: tLog("friendly.fields.baseUrl"),
+        type: tLog("friendly.fields.type"),
+        apiKey: tLog("friendly.fields.apiKey"),
+        updated: tLog("friendly.updated"),
+        unknown: tLog("friendly.unknown"),
+      },
+      joiner: " · ",
+    }),
+    [tLog],
+  );
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-6xl mx-auto">
-      {/* Page Header */}
+    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">{t("dashboard")}</h1>
       </div>
 
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         {STAT_CARDS.map(({ key, icon: Icon, color }) => (
           <Card key={key} className="border-border/50 bg-card/50 backdrop-blur-sm">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
-                <div className={`flex items-center justify-center w-9 h-9 rounded-lg bg-muted/50 ${color}`}>
+                <div className={`flex h-9 w-9 items-center justify-center rounded-lg bg-muted/50 ${color}`}>
                   <Icon className="size-4" />
                 </div>
                 <div className="min-w-0">
@@ -51,10 +83,12 @@ export default function AdminDashboardPage() {
                     <Skeleton className="h-7 w-12" />
                   ) : (
                     <p className="text-xl font-bold tabular-nums">
-                      {stats ? (stats as unknown as Record<string, number>)[STAT_FIELD_MAP[key]] : 0}
+                      {stats
+                        ? (stats as unknown as Record<string, number>)[STAT_FIELD_MAP[key]]
+                        : 0}
                     </p>
                   )}
-                  <p className="text-xs text-muted-foreground truncate">
+                  <p className="truncate text-xs text-muted-foreground">
                     {t(`stats.${key}` as Parameters<typeof t>[0])}
                   </p>
                 </div>
@@ -64,13 +98,23 @@ export default function AdminDashboardPage() {
         ))}
       </div>
 
-      {/* Recent Activity */}
       <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
-        <CardHeader className="pb-3">
+        <CardHeader className="flex-row items-center justify-between gap-2 pb-3">
           <CardTitle className="flex items-center gap-2 text-base">
             <Clock className="size-4 text-muted-foreground" />
             {t("recentActivity")}
           </CardTitle>
+          <Button
+            asChild
+            variant="ghost"
+            size="sm"
+            className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <Link href="/admin/logs">
+              {t("viewAllLogs")}
+              <ArrowRight className="size-3.5" />
+            </Link>
+          </Button>
         </CardHeader>
         <CardContent>
           {logsLoading ? (
@@ -80,28 +124,26 @@ export default function AdminDashboardPage() {
               ))}
             </div>
           ) : !logsData?.items.length ? (
-            <p className="text-sm text-muted-foreground py-8 text-center">{tLog("noLogs")}</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">{tLog("noLogs")}</p>
           ) : (
             <div className="space-y-2">
               {logsData.items.map((log: AdminAuditLog) => (
                 <div
                   key={log.id}
-                  className="flex items-center gap-3 px-3 py-2 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors"
+                  className="flex items-center gap-3 rounded-lg bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/50"
                 >
-                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 shrink-0">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
                     <Activity className="size-3.5 text-primary" />
                   </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">
-                      {tLog(`actions.${log.action}` as Parameters<typeof tLog>[0])}
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">
+                      {formatAuditActionLabel(log.action, actionMessages)}
                     </p>
-                    {log.target_id && (
-                      <p className="text-xs text-muted-foreground truncate">
-                        {log.target_type}: {log.target_id}
-                      </p>
-                    )}
+                    <p className="truncate text-xs text-muted-foreground">
+                      {formatAuditTarget(log, auditOptions)}
+                    </p>
                   </div>
-                  <span className="text-xs text-muted-foreground shrink-0">
+                  <span className="shrink-0 text-xs text-muted-foreground">
                     {new Date(log.created_at).toLocaleString()}
                   </span>
                 </div>

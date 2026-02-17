@@ -1,15 +1,16 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Page } from '@playwright/test';
 
-const AXON_BASE_URL = "https://axonhub.nr0.top";
-const AXON_API_KEY = "ah-6f4c56525eae5899b0b29a21fccf9d88a9890d82654e674142e1a5a77cdd6061";
-const CHAT_MODEL = "gemini-3-flash-preview";
-const EMBEDDING_MODEL = "Qwen3-Embedding-8B";
+const AXON_BASE_URL = 'https://axonhub.nr0.top';
+const AXON_API_KEY = 'ah-6f4c56525eae5899b0b29a21fccf9d88a9890d82654e674142e1a5a77cdd6061';
+const CHAT_MODEL = 'gemini-3-flash-preview';
+const EMBEDDING_MODEL = 'Qwen3-Embedding-8B';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 const MOMENT_REQUEST_TIMEOUT_MS = 20_000;
 
 type Tokens = { access: string; refresh: string };
 type BootstrapData = {
   tokens: Tokens;
+  adminToken: string;
   characterId: string;
   conversationId: string;
   momentId?: string;
@@ -32,7 +33,7 @@ async function fetchWithTimeout(
       signal: controller.signal,
     });
   } catch (error) {
-    throw new Error(`${init.method ?? "GET"} ${url} failed: ${String(error)}`);
+    throw new Error((init.method || 'GET') + ' ' + url + ' failed: ' + String(error));
   } finally {
     clearTimeout(timer);
   }
@@ -47,9 +48,9 @@ async function postJSON<T>(
   const response = await fetchWithTimeout(
     url,
     {
-      method: "POST",
+      method: 'POST',
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
         ...(headers ?? {}),
       },
       body: JSON.stringify(body),
@@ -59,7 +60,7 @@ async function postJSON<T>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`POST ${url} failed: ${response.status} ${text}`);
+    throw new Error('POST ' + url + ' failed: ' + String(response.status) + ' ' + text);
   }
 
   return (await response.json()) as T;
@@ -74,9 +75,9 @@ async function patchJSON<T>(
   const response = await fetchWithTimeout(
     url,
     {
-      method: "PATCH",
+      method: 'PATCH',
       headers: {
-        "Content-Type": "application/json",
+        'Content-Type': 'application/json',
         ...(headers ?? {}),
       },
       body: JSON.stringify(body),
@@ -86,29 +87,7 @@ async function patchJSON<T>(
 
   if (!response.ok) {
     const text = await response.text();
-    throw new Error(`PATCH ${url} failed: ${response.status} ${text}`);
-  }
-
-  return (await response.json()) as T;
-}
-
-async function getJSON<T>(
-  url: string,
-  headers?: Record<string, string>,
-  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
-): Promise<T> {
-  const response = await fetchWithTimeout(
-    url,
-    {
-      method: "GET",
-      headers: headers ?? {},
-    },
-    timeoutMs,
-  );
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`GET ${url} failed: ${response.status} ${text}`);
+    throw new Error('PATCH ' + url + ' failed: ' + String(response.status) + ' ' + text);
   }
 
   return (await response.json()) as T;
@@ -119,34 +98,38 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
   if (bootstrapPromise) return bootstrapPromise;
 
   bootstrapPromise = (async () => {
-    const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
-    const email = `e2e-real-${suffix}@test.com`;
-    const password = "TestPassword123!";
+    const suffix = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1_000_000));
+    const email = 'e2e-real-' + suffix + '@test.com';
+    const password = 'TestPassword123!';
+    const username = 'e2e-user-' + suffix;
 
     const auth = await postJSON<{ access_token: string; refresh_token: string }>(
-      `${baseURL}/api/v1/auth/register`,
-      { email, password, display_name: "E2E Real Tester" },
+      baseURL + '/api/v1/auth/register',
+      { email, password, username, display_name: 'E2E Real Tester' },
     );
 
     const tokens: Tokens = {
       access: auth.access_token,
       refresh: auth.refresh_token,
     };
-    const authHeaders = { Authorization: `Bearer ${tokens.access}` };
+    const authHeaders = { Authorization: 'Bearer ' + tokens.access };
+    const explicitAdminToken = (process.env.E2E_ADMIN_TOKEN || '').trim();
+    const adminToken = explicitAdminToken || tokens.access;
+    const adminHeaders = { Authorization: 'Bearer ' + adminToken };
 
     await postJSON(
-      `${baseURL}/api/v1/providers/credentials`,
+      baseURL + '/api/v1/providers/credentials',
       {
-        provider: "gemini",
+        provider: 'gemini',
         api_key: AXON_API_KEY,
       },
       authHeaders,
     );
 
     await patchJSON(
-      `${baseURL}/api/v1/settings/models/main_chat`,
+      baseURL + '/api/v1/settings/models/main_chat',
       {
-        provider: "gemini",
+        provider: 'gemini',
         model: CHAT_MODEL,
         config: {
           base_url: AXON_BASE_URL,
@@ -156,9 +139,9 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     );
 
     await patchJSON(
-      `${baseURL}/api/v1/settings/models/embedding`,
+      baseURL + '/api/v1/settings/models/embedding',
       {
-        provider: "gemini",
+        provider: 'gemini',
         model: EMBEDDING_MODEL,
         config: {
           base_url: AXON_BASE_URL,
@@ -167,37 +150,49 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
-    const preset = await postJSON<{ id: string }>(
-      `${baseURL}/api/v1/model-presets`,
-      {
-        name: `E2E Gemini Preset ${suffix}`,
-        provider: "gemini",
-        api_key: AXON_API_KEY,
-        model_name: CHAT_MODEL,
-        base_url: AXON_BASE_URL,
-      },
-      authHeaders,
-    );
+    let modelPresetId: string | undefined;
+    if (explicitAdminToken) {
+      try {
+        const preset = await postJSON<{ id: string }>(
+          baseURL + '/api/v1/admin/model-presets',
+          {
+            name: 'E2E Gemini Preset ' + suffix,
+            provider: 'gemini',
+            api_key: AXON_API_KEY,
+            model_name: CHAT_MODEL,
+            base_url: AXON_BASE_URL,
+          },
+          adminHeaders,
+        );
+        modelPresetId = preset.id;
+      } catch (error) {
+        console.warn('Skip global model preset setup in E2E bootstrap:', error);
+      }
+    }
+
+    const schemePayload: Record<string, unknown> = {
+      name: 'E2E Chat Scheme ' + suffix,
+      scope: 'chat',
+      temperature: 0.7,
+      top_p: 1,
+      max_tokens: 1024,
+      enable_thinking: false,
+    };
+    if (modelPresetId) {
+      schemePayload.model_preset_id = modelPresetId;
+    }
 
     const scheme = await postJSON<{ id: string }>(
-      `${baseURL}/api/v1/prompt-schemes`,
-      {
-        name: `E2E Chat Scheme ${suffix}`,
-        scope: "chat",
-        model_preset_id: preset.id,
-        temperature: 0.7,
-        top_p: 1,
-        max_tokens: 1024,
-        enable_thinking: false,
-      },
+      baseURL + '/api/v1/prompt-schemes',
+      schemePayload,
       authHeaders,
     );
 
     const character = await postJSON<{ id: string }>(
-      `${baseURL}/api/v1/characters`,
+      baseURL + '/api/v1/characters',
       {
-        name: `E2E Real Character ${suffix}`,
-        persona: "你是一个简洁、友好的助手。",
+        name: 'E2E Real Character ' + suffix,
+        persona: '你是一个简洁、友好的助手。',
         chat_scheme_id: scheme.id,
         memory_recall_enabled: true,
         memory_write_enabled: true,
@@ -208,21 +203,21 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     );
 
     const conversation = await postJSON<{ id: string }>(
-      `${baseURL}/api/v1/conversations`,
+      baseURL + '/api/v1/conversations',
       {
         character_id: character.id,
-        title: `E2E Real Conversation ${suffix}`,
+        title: 'E2E Real Conversation ' + suffix,
       },
       authHeaders,
     );
 
     await postJSON(
-      `${baseURL}/api/v1/memory/world_anchor/${character.id}`,
+      baseURL + '/api/v1/memory/world_anchor/' + character.id,
       {
-        recent_life_track: "最近专注于代码评审与自动化测试。",
+        recent_life_track: '最近专注于代码评审与自动化测试。',
         content: {
-          location: "线上办公",
-          current_goal: "完成端到端回归",
+          location: '线上办公',
+          current_goal: '完成端到端回归',
         },
       },
       authHeaders,
@@ -231,10 +226,10 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
     let momentId: string | undefined;
     try {
       const moment = await postJSON<{ id: string }>(
-        `${baseURL}/api/v1/moments/generate`,
+        baseURL + '/api/v1/moments/generate',
         {
           character_id: character.id,
-          trigger_type: "manual",
+          trigger_type: 'manual',
         },
         authHeaders,
         MOMENT_REQUEST_TIMEOUT_MS,
@@ -246,6 +241,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
 
     cachedBootstrap = {
       tokens,
+      adminToken,
       characterId: character.id,
       conversationId: conversation.id,
       momentId,
@@ -264,6 +260,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
 type AuthFixtures = {
   authenticatedPage: Page;
   authToken: string;
+  adminToken: string;
   testCharacterId: string;
   testConversationId: string;
   testMomentId?: string;
@@ -273,22 +270,27 @@ export const test = base.extend<AuthFixtures>({
   authenticatedPage: async ({ page, baseURL }, use) => {
     const seeded = await bootstrap(baseURL!);
 
-    await page.goto("/auth/login", { waitUntil: "domcontentloaded" });
+    await page.goto('/auth/login', { waitUntil: 'domcontentloaded' });
     await page.evaluate(
       ({ access, refresh }) => {
-        localStorage.setItem("blackbox_access_token", access);
-        localStorage.setItem("blackbox_refresh_token", refresh);
+        localStorage.setItem('blackbox_access_token', access);
+        localStorage.setItem('blackbox_refresh_token', refresh);
       },
       seeded.tokens,
     );
 
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
     await use(page);
   },
 
   authToken: async ({ baseURL }, use) => {
     const seeded = await bootstrap(baseURL!);
     await use(seeded.tokens.access);
+  },
+
+  adminToken: async ({ baseURL }, use) => {
+    const seeded = await bootstrap(baseURL!);
+    await use(seeded.adminToken);
   },
 
   testCharacterId: async ({ baseURL }, use) => {
@@ -308,3 +310,4 @@ export const test = base.extend<AuthFixtures>({
 });
 
 export { expect };
+

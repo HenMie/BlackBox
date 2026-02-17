@@ -1,0 +1,296 @@
+"""Admin model-presets router tests."""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from app.constants import UserRole
+from app.models.admin_audit_log import AdminAuditLog
+from app.models.provider import ModelPreset
+from app.models.user import User
+
+
+ADMIN_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+PRESET_ID = uuid.UUID("00000000-0000-0000-0000-0000000000b1")
+
+
+def _make_preset(**overrides) -> ModelPreset:
+    defaults = dict(
+        id=PRESET_ID,
+        user_id=None,
+        name="Global Primary",
+        provider="openai",
+        base_url="https://api.openai.com/v1",
+        encrypted_key="encrypted-value",
+        key_hint="sk-a...7890",
+        model_name="gpt-4o-mini",
+        preset_type="text",
+        is_valid=False,
+        created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    preset = ModelPreset()
+    for key, value in defaults.items():
+        setattr(preset, key, value)
+    return preset
+
+
+def _make_scalar_result(value):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=value)
+    return result
+
+
+def _make_scalars_result(values):
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=values)))
+    return result
+
+
+def _audit_logs(mock_db) -> list[AdminAuditLog]:
+    logs: list[AdminAuditLog] = []
+    for call in mock_db.add.call_args_list:
+        obj = call.args[0]
+        if isinstance(obj, AdminAuditLog):
+            logs.append(obj)
+    return logs
+
+
+@pytest.fixture
+def admin_user() -> User:
+    user = User()
+    user.id = ADMIN_ID
+    user.email = "admin@example.com"
+    user.role = UserRole.ADMIN
+    user.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    user.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return user
+
+
+@pytest.fixture
+async def admin_client(mock_db, admin_user):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.db import get_db
+    from app.deps import get_admin_user
+    from app.main import app
+
+    async def _override_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_admin_user] = lambda: admin_user
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_admin_create_model_preset_writes_create_audit_log(admin_client, mock_db):
+    """POST /admin/model-presets creates preset and writes model_preset.create audit."""
+
+    async def _flush_side_effect():
+        preset = mock_db.add.call_args_list[0].args[0]
+        preset.id = PRESET_ID
+        preset.created_at = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        preset.updated_at = datetime(2026, 2, 1, tzinfo=timezone.utc)
+        preset.is_valid = False
+
+    mock_db.flush = AsyncMock(side_effect=_flush_side_effect)
+
+    with patch("app.services.admin.encrypt_api_key", return_value="cipher-text"), patch(
+        "app.services.admin.make_key_hint", return_value="sk-a...7890"
+    ):
+        resp = await admin_client.post(
+            "/api/v1/admin/model-presets",
+            json={
+                "name": "Global Image",
+                "provider": "openai",
+                "api_key": "sk-created",
+                "model_name": "dall-e-3",
+                "base_url": "https://api.openai.com/v1",
+                "preset_type": "image",
+            },
+        )
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["id"] == str(PRESET_ID)
+    assert data["name"] == "Global Image"
+    assert data["preset_type"] == "image_generation"
+    assert data["is_global"] is True
+
+    logs = _audit_logs(mock_db)
+    assert len(logs) == 1
+    assert logs[0].action == "model_preset.create"
+
+
+@pytest.mark.asyncio
+async def test_admin_list_model_presets(admin_client, mock_db):
+    """GET /admin/model-presets returns global presets list."""
+    preset = _make_preset(id=uuid.uuid4())
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result([preset]))
+
+    resp = await admin_client.get("/api/v1/admin/model-presets")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["id"] == str(preset.id)
+    assert data[0]["is_global"] is True
+
+
+@pytest.mark.asyncio
+async def test_admin_get_model_preset(admin_client, mock_db):
+    """GET /admin/model-presets/{id} returns preset detail."""
+    preset = _make_preset(id=PRESET_ID)
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    resp = await admin_client.get(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["id"] == str(PRESET_ID)
+    assert data["provider"] == "openai"
+
+
+@pytest.mark.asyncio
+async def test_admin_update_model_preset_writes_update_audit_log(admin_client, mock_db):
+    """PATCH /admin/model-presets/{id} updates preset and writes model_preset.update audit."""
+    preset = _make_preset(id=PRESET_ID)
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.services.admin.encrypt_api_key", return_value="cipher-updated"), patch(
+        "app.services.admin.make_key_hint", return_value="sk-u...1234"
+    ):
+        resp = await admin_client.patch(
+            f"/api/v1/admin/model-presets/{PRESET_ID}",
+            json={
+                "name": "Global Secondary",
+                "api_key": "sk-updated",
+                "model_name": "dall-e-3",
+                "preset_type": "image_generation",
+            },
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["name"] == "Global Secondary"
+    assert data["model_name"] == "dall-e-3"
+    assert data["preset_type"] == "image_generation"
+
+    logs = _audit_logs(mock_db)
+    assert len(logs) == 1
+    assert logs[0].action == "model_preset.update"
+    assert logs[0].detail["name"] == {"from": "Global Primary", "to": "Global Secondary"}
+    assert logs[0].detail["api_key"] == {"updated": True}
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_model_preset_writes_delete_audit_log(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} deletes preset and writes model_preset.delete audit."""
+    preset = _make_preset(id=PRESET_ID)
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_result(preset),
+            _make_scalar_result(None),
+            _make_scalar_result(None),
+            _make_scalar_result(preset),
+        ]
+    )
+
+    resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 204
+    mock_db.delete.assert_awaited_once_with(preset)
+
+    logs = _audit_logs(mock_db)
+    assert len(logs) == 1
+    assert logs[0].action == "model_preset.delete"
+
+
+@pytest.mark.asyncio
+async def test_admin_validate_model_preset_persists_validation_result(admin_client, mock_db):
+    """POST /admin/model-presets/{id}/validate persists is_valid flag."""
+    preset = _make_preset(id=PRESET_ID, base_url="https://custom-gateway.example/v1", is_valid=False)
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.admin_model_presets.decrypt_api_key", return_value="sk-decrypted"), patch(
+        "app.routers.admin_model_presets.validate_api_key",
+        new=AsyncMock(return_value=(True, "API key is valid")),
+    ) as mock_validate:
+        resp = await admin_client.post(f"/api/v1/admin/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "is_valid": True,
+        "message": "API key is valid",
+    }
+    assert preset.is_valid is True
+    mock_db.commit.assert_awaited_once()
+    mock_db.refresh.assert_awaited_once_with(preset)
+    mock_validate.assert_awaited_once_with(
+        "openai",
+        "sk-decrypted",
+        base_url="https://custom-gateway.example/v1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_admin_decrypt_model_preset_key(admin_client, mock_db):
+    """POST /admin/model-presets/{id}/decrypt returns decrypted key."""
+    preset = _make_preset(id=PRESET_ID, encrypted_key="cipher")
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.admin_model_presets.decrypt_api_key", return_value="sk-decrypted"):
+        resp = await admin_client.post(f"/api/v1/admin/model-presets/{PRESET_ID}/decrypt")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "api_key": "sk-decrypted",
+    }
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_model_preset_conflict_with_prompt_template(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} returns 409 when prompt template references preset."""
+    preset = _make_preset(id=PRESET_ID)
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_result(preset),
+            _make_scalar_result(uuid.uuid4()),
+        ]
+    )
+
+    resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 409
+    assert "prompt templates" in resp.json()["detail"]
+    mock_db.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_model_preset_conflict_with_prompt_scheme(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} returns 409 when prompt scheme references preset."""
+    preset = _make_preset(id=PRESET_ID)
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_result(preset),
+            _make_scalar_result(None),
+            _make_scalar_result(uuid.uuid4()),
+        ]
+    )
+
+    resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 409
+    assert "prompt schemes" in resp.json()["detail"]
+    mock_db.delete.assert_not_awaited()

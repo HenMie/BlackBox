@@ -48,9 +48,9 @@ class ExternalDataSource(IDMixin, TimestampMixin, Base):
 class ModelPreset(IDMixin, TimestampMixin, Base):
     __tablename__ = "model_presets"
 
-    user_id: Mapped[uuid.UUID] = mapped_column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False, index=True,
+        nullable=True, index=True,
     )
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
@@ -60,3 +60,4 @@ class ModelPreset(IDMixin, TimestampMixin, Base):
     model_name: Mapped[str] = mapped_column(String(100), nullable=False)
     preset_type: Mapped[str] = mapped_column(String(30), nullable=False, server_default="text")
     is_valid: Mapped[bool] = mapped_column(Boolean, default=False)
+

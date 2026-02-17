@@ -76,6 +76,7 @@ async function sendSSEMessage(
 // ── Shared State ─────────────────────────────────────────────────────
 let accessToken: string;
 let refreshToken: string;
+let adminToken: string;
 let userEmail: string;
 let userPassword: string;
 
@@ -125,6 +126,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(tokens.refresh).toBeTruthy();
     accessToken = tokens.access!;
     refreshToken = tokens.refresh!;
+    adminToken = process.env.E2E_ADMIN_TOKEN ?? accessToken;
   });
 
   test("should logout and login again via UI", async ({ page }) => {
@@ -162,6 +164,7 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(tokens.access).toBeTruthy();
     accessToken = tokens.access!;
     refreshToken = tokens.refresh!;
+    adminToken = process.env.E2E_ADMIN_TOKEN ?? accessToken;
   });
 
   test("should reject login with wrong password", async ({ page }) => {
@@ -263,9 +266,9 @@ test.describe.serial("Full-Flow Simulation", () => {
   }) => {
     const suffix = uniqueSuffix();
     // Create model preset
-    const presetResp = await page.request.post("/api/v1/model-presets", {
+    const presetResp = await page.request.post("/api/v1/admin/model-presets", {
       headers: {
-        ...apiHeaders(accessToken),
+        ...apiHeaders(adminToken),
         "Content-Type": "application/json",
       },
       data: {
@@ -1033,3 +1036,4 @@ test.describe.serial("Full-Flow Simulation", () => {
     expect(tokens.refresh).toBeFalsy();
   });
 }); // end describe.serial
+

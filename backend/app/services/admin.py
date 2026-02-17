@@ -9,7 +9,14 @@ from app.constants import UserRole, UserStatus
 from app.exceptions import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.conversation import Conversation, Message
+from app.models.provider import ModelPreset
 from app.models.user import User
+from app.schemas.model_preset import ModelPresetCreate, ModelPresetUpdate
+from app.services.crypto import encrypt_api_key, make_key_hint
+from app.services.model_preset import (
+    _canonicalize_stored_preset_type,
+    _resolve_request_preset_type,
+)
 
 
 # ── Audit Logging ─────────────────────────────────────────────────
@@ -216,6 +223,189 @@ async def delete_user(
     )
 
     await db.delete(user)
+    await db.commit()
+
+
+# ── Model Preset Management ───────────────────────────────────
+
+
+async def list_model_presets(
+    db: AsyncSession,
+    *,
+    preset_type: str | None = None,
+) -> list[ModelPreset]:
+    canonical_filter = _resolve_request_preset_type(preset_type) if preset_type is not None else None
+
+    result = await db.execute(
+        select(ModelPreset)
+        .where(ModelPreset.user_id.is_(None))
+        .order_by(ModelPreset.created_at)
+    )
+    presets = list(result.scalars().all())
+
+    filtered_presets: list[ModelPreset] = []
+    for preset in presets:
+        canonical_type = _canonicalize_stored_preset_type(
+            preset.preset_type,
+            preset.provider,
+            preset.model_name,
+        )
+        if canonical_filter is None or canonical_type == canonical_filter:
+            preset.preset_type = canonical_type
+            filtered_presets.append(preset)
+
+    return filtered_presets
+
+
+async def get_model_preset(
+    db: AsyncSession,
+    preset_id: uuid.UUID,
+) -> ModelPreset:
+    result = await db.execute(
+        select(ModelPreset).where(
+            ModelPreset.id == preset_id,
+            ModelPreset.user_id.is_(None),
+        )
+    )
+    preset = result.scalar_one_or_none()
+    if not preset:
+        raise NotFoundError("Model preset not found")
+
+    preset.preset_type = _canonicalize_stored_preset_type(
+        preset.preset_type,
+        preset.provider,
+        preset.model_name,
+    )
+    return preset
+
+
+async def create_model_preset(
+    db: AsyncSession,
+    *,
+    body: ModelPresetCreate,
+    admin_id: uuid.UUID,
+    ip_address: str | None = None,
+) -> ModelPreset:
+    preset = ModelPreset(
+        user_id=None,
+        name=body.name,
+        provider=body.provider,
+        base_url=body.base_url,
+        encrypted_key=encrypt_api_key(body.api_key),
+        key_hint=make_key_hint(body.api_key),
+        model_name=body.model_name,
+        preset_type=_resolve_request_preset_type(body.preset_type),
+    )
+    db.add(preset)
+    await db.flush()
+
+    await _audit(
+        db,
+        admin_id=admin_id,
+        action="model_preset.create",
+        target_type="model_preset",
+        target_id=preset.id,
+        detail={
+            "name": preset.name,
+            "provider": preset.provider,
+            "model_name": preset.model_name,
+            "preset_type": preset.preset_type,
+        },
+        ip_address=ip_address,
+    )
+
+    await db.commit()
+    await db.refresh(preset)
+    preset.preset_type = _canonicalize_stored_preset_type(
+        preset.preset_type,
+        preset.provider,
+        preset.model_name,
+    )
+    return preset
+
+
+async def update_model_preset(
+    db: AsyncSession,
+    *,
+    preset_id: uuid.UUID,
+    body: ModelPresetUpdate,
+    admin_id: uuid.UUID,
+    ip_address: str | None = None,
+) -> ModelPreset:
+    preset = await get_model_preset(db, preset_id)
+    changes: dict[str, dict[str, str | None] | dict[str, bool]] = {}
+
+    if body.name is not None and body.name != preset.name:
+        changes["name"] = {"from": preset.name, "to": body.name}
+        preset.name = body.name
+
+    if body.provider is not None and body.provider != preset.provider:
+        changes["provider"] = {"from": preset.provider, "to": body.provider}
+        preset.provider = body.provider
+
+    if body.base_url is not None and body.base_url != preset.base_url:
+        changes["base_url"] = {"from": preset.base_url, "to": body.base_url}
+        preset.base_url = body.base_url
+
+    if body.api_key is not None:
+        preset.encrypted_key = encrypt_api_key(body.api_key)
+        preset.key_hint = make_key_hint(body.api_key)
+        changes["api_key"] = {"updated": True}
+
+    if body.model_name is not None and body.model_name != preset.model_name:
+        changes["model_name"] = {"from": preset.model_name, "to": body.model_name}
+        preset.model_name = body.model_name
+
+    if body.preset_type is not None:
+        canonical_type = _resolve_request_preset_type(body.preset_type)
+        if canonical_type != preset.preset_type:
+            changes["preset_type"] = {"from": preset.preset_type, "to": canonical_type}
+            preset.preset_type = canonical_type
+
+    await _audit(
+        db,
+        admin_id=admin_id,
+        action="model_preset.update",
+        target_type="model_preset",
+        target_id=preset.id,
+        detail=changes,
+        ip_address=ip_address,
+    )
+
+    await db.commit()
+    await db.refresh(preset)
+    preset.preset_type = _canonicalize_stored_preset_type(
+        preset.preset_type,
+        preset.provider,
+        preset.model_name,
+    )
+    return preset
+
+
+async def delete_model_preset(
+    db: AsyncSession,
+    *,
+    preset_id: uuid.UUID,
+    admin_id: uuid.UUID,
+    ip_address: str | None = None,
+) -> None:
+    preset = await get_model_preset(db, preset_id)
+
+    await _audit(
+        db,
+        admin_id=admin_id,
+        action="model_preset.delete",
+        target_type="model_preset",
+        target_id=preset_id,
+        detail={
+            "name": preset.name,
+            "provider": preset.provider,
+            "model_name": preset.model_name,
+        },
+        ip_address=ip_address,
+    )
+
+    await db.delete(preset)
     await db.commit()
 
 

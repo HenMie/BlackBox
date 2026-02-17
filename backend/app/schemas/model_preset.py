@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 from app.schemas.base import TimestampedResponse
 
@@ -27,6 +26,7 @@ class ModelPresetUpdate(BaseModel):
 
 
 class ModelPresetResponse(TimestampedResponse):
+    user_id: uuid.UUID | None = Field(default=None, exclude=True, repr=False)
     name: str
     provider: str
     base_url: str | None
@@ -34,6 +34,11 @@ class ModelPresetResponse(TimestampedResponse):
     model_name: str
     preset_type: str
     is_valid: bool
+
+    @computed_field
+    @property
+    def is_global(self) -> bool:
+        return self.user_id is None
 
 
 class ModelPresetDecryptResponse(BaseModel):

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
+import { Eye, EyeOff } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -19,15 +20,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Eye, EyeOff } from "lucide-react";
 import {
-  type ModelPreset,
-  type ModelPresetCreate,
-  type ModelPresetUpdate,
-  createModelPreset,
-  updateModelPreset,
-  decryptPresetKey,
-} from "@/hooks/use-model-presets";
+  createAdminModelPreset,
+  decryptAdminPresetKey,
+  updateAdminModelPreset,
+  type AdminModelPresetCreate,
+  type AdminModelPresetUpdate,
+} from "@/hooks/use-admin-model-presets";
+import { type ModelPreset } from "@/hooks/use-model-presets";
 
 const PROVIDERS = [
   { key: "openai", label: "OpenAI" },
@@ -77,7 +77,7 @@ export function ModelPresetDialog({
   preset,
   onSaved,
 }: ModelPresetDialogProps) {
-  const t = useTranslations("modelPresets");
+  const t = useTranslations("admin.modelPresets");
   const tc = useTranslations("common");
 
   const [name, setName] = useState("");
@@ -93,37 +93,37 @@ export function ModelPresetDialog({
   const [decrypted, setDecrypted] = useState(false);
 
   useEffect(() => {
-    if (open) {
-      const p = preset?.provider ?? "";
-      const currentModel = preset?.model_name ?? "";
-      const models = PROVIDER_MODELS[p] ?? [];
-      const isCustom =
-        !!currentModel && models.length > 0 && !models.includes(currentModel);
-
-      setName(preset?.name ?? "");
-      setProvider(p);
-      setBaseUrl(preset?.base_url ?? "");
-      setApiKey("");
-      setModelName(currentModel);
-      setIsCustomModel(isCustom);
-      setPresetType(preset?.preset_type ?? "text");
-      setShowKey(false);
-      setError("");
-      setDecrypted(false);
+    if (!open) {
+      return;
     }
+
+    const providerKey = preset?.provider ?? "";
+    const currentModel = preset?.model_name ?? "";
+    const models = PROVIDER_MODELS[providerKey] ?? [];
+    const isCustom =
+      !!currentModel && models.length > 0 && !models.includes(currentModel);
+
+    setName(preset?.name ?? "");
+    setProvider(providerKey);
+    setBaseUrl(preset?.base_url ?? "");
+    setApiKey("");
+    setModelName(currentModel);
+    setIsCustomModel(isCustom);
+    setPresetType(preset?.preset_type ?? "text");
+    setShowKey(false);
+    setError("");
+    setDecrypted(false);
   }, [open, preset]);
 
-  function handleProviderChange(newProvider: string) {
-    setProvider(newProvider);
+  function handleProviderChange(nextProvider: string) {
+    setProvider(nextProvider);
 
-    // Auto-fill base URL if current value is empty or matches a known default
     const knownDefaults = new Set(Object.values(PROVIDER_DEFAULT_URLS));
     if (!baseUrl || knownDefaults.has(baseUrl)) {
-      setBaseUrl(PROVIDER_DEFAULT_URLS[newProvider] ?? "");
+      setBaseUrl(PROVIDER_DEFAULT_URLS[nextProvider] ?? "");
     }
 
-    // Reset model to first predefined model for the new provider
-    const models = PROVIDER_MODELS[newProvider] ?? [];
+    const models = PROVIDER_MODELS[nextProvider] ?? [];
     if (models.length > 0) {
       setModelName(models[0]);
       setIsCustomModel(false);
@@ -137,44 +137,78 @@ export function ModelPresetDialog({
     if (value === CUSTOM_MODEL_VALUE) {
       setIsCustomModel(true);
       setModelName("");
-    } else {
-      setIsCustomModel(false);
-      setModelName(value);
+      return;
     }
-  }
 
-  function handleOpenChange(next: boolean) {
-    onOpenChange(next);
+    setIsCustomModel(false);
+    setModelName(value);
   }
 
   async function handleDecrypt() {
-    if (!preset) return;
+    if (!preset) {
+      return;
+    }
+
     try {
-      const result = await decryptPresetKey(preset.id);
+      const result = await decryptAdminPresetKey(preset.id);
       setApiKey(result.api_key);
       setShowKey(true);
       setDecrypted(true);
     } catch {
-      // ignore
+      setError(t("decryptFailed"));
     }
   }
 
   async function handleSave() {
-    if (!name || !provider || !modelName) return;
+    const nextName = name.trim();
+    const nextProvider = provider.trim();
+    const nextModelName = modelName.trim();
+    const nextApiKey = apiKey.trim();
+
+    if (!nextName || !nextProvider || !nextModelName) {
+      return;
+    }
+
     setError("");
     setSaving(true);
+
     try {
       if (preset) {
-        const body: ModelPresetUpdate = { name, provider, model_name: modelName, preset_type: presetType };
-        if (baseUrl.trim()) body.base_url = baseUrl.trim();
-        if (apiKey) body.api_key = apiKey;
-        await updateModelPreset(preset.id, body);
+        const body: AdminModelPresetUpdate = {
+          name: nextName,
+          provider: nextProvider,
+          model_name: nextModelName,
+          preset_type: presetType,
+        };
+
+        if (baseUrl.trim()) {
+          body.base_url = baseUrl.trim();
+        }
+        if (nextApiKey) {
+          body.api_key = nextApiKey;
+        }
+
+        await updateAdminModelPreset(preset.id, body);
       } else {
-        if (!apiKey) return;
-        const body: ModelPresetCreate = { name, provider, api_key: apiKey, model_name: modelName, preset_type: presetType };
-        if (baseUrl.trim()) body.base_url = baseUrl.trim();
-        await createModelPreset(body);
+        if (!nextApiKey) {
+          return;
+        }
+
+        const body: AdminModelPresetCreate = {
+          name: nextName,
+          provider: nextProvider,
+          api_key: nextApiKey,
+          model_name: nextModelName,
+          preset_type: presetType,
+        };
+
+        if (baseUrl.trim()) {
+          body.base_url = baseUrl.trim();
+        }
+
+        await createAdminModelPreset(body);
       }
+
       onSaved();
       onOpenChange(false);
     } catch {
@@ -185,12 +219,17 @@ export function ModelPresetDialog({
   }
 
   const isEdit = !!preset;
-  const canSave = name && provider && modelName && (isEdit || apiKey);
+  const canSave = !!(
+    name.trim() &&
+    provider.trim() &&
+    modelName.trim() &&
+    (isEdit || apiKey.trim())
+  );
   const providerModels = PROVIDER_MODELS[provider] ?? [];
   const defaultUrl = PROVIDER_DEFAULT_URLS[provider] ?? "";
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("edit") : t("add")}</DialogTitle>
@@ -209,9 +248,9 @@ export function ModelPresetDialog({
                 <SelectValue placeholder={tc("select")} />
               </SelectTrigger>
               <SelectContent>
-                {PROVIDERS.map((p) => (
-                  <SelectItem key={p.key} value={p.key}>
-                    {p.label}
+                {PROVIDERS.map((providerOption) => (
+                  <SelectItem key={providerOption.key} value={providerOption.key}>
+                    {providerOption.label}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -234,14 +273,18 @@ export function ModelPresetDialog({
                 type={showKey ? "text" : "password"}
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
-                placeholder={isEdit && !decrypted ? (preset.key_hint ?? "") : "sk-..."}
+                placeholder={isEdit && !decrypted ? (preset?.key_hint ?? "") : "sk-..."}
                 className="flex-1"
               />
               <Button
                 type="button"
                 variant="ghost"
                 size="icon"
-                onClick={isEdit && !decrypted ? handleDecrypt : () => setShowKey(!showKey)}
+                onClick={
+                  isEdit && !decrypted
+                    ? handleDecrypt
+                    : () => setShowKey((prev) => !prev)
+                }
                 title={showKey ? t("hideKey") : t("showKey")}
               >
                 {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -260,14 +303,12 @@ export function ModelPresetDialog({
                   <SelectValue placeholder={tc("select")} />
                 </SelectTrigger>
                 <SelectContent>
-                  {providerModels.map((m) => (
-                    <SelectItem key={m} value={m}>
-                      {m}
+                  {providerModels.map((model) => (
+                    <SelectItem key={model} value={model}>
+                      {model}
                     </SelectItem>
                   ))}
-                  <SelectItem value={CUSTOM_MODEL_VALUE}>
-                    {t("customModel")}
-                  </SelectItem>
+                  <SelectItem value={CUSTOM_MODEL_VALUE}>{t("customModel")}</SelectItem>
                 </SelectContent>
               </Select>
             )}
@@ -287,9 +328,9 @@ export function ModelPresetDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {PRESET_TYPES.map((pt) => (
-                  <SelectItem key={pt.key} value={pt.key}>
-                    {t(pt.labelKey)}
+                {PRESET_TYPES.map((presetTypeOption) => (
+                  <SelectItem key={presetTypeOption.key} value={presetTypeOption.key}>
+                    {t(presetTypeOption.labelKey)}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -24,23 +24,6 @@ export interface NormalizedModelPreset extends ModelPreset {
   preset_type: CanonicalPresetType;
 }
 
-export interface ModelPresetCreate {
-  name: string;
-  provider: string;
-  base_url?: string;
-  api_key: string;
-  model_name: string;
-  preset_type?: string;
-}
-
-export interface ModelPresetUpdate {
-  name?: string;
-  provider?: string;
-  base_url?: string;
-  api_key?: string;
-  model_name?: string;
-  preset_type?: string;
-}
 
 const EMBEDDING_ALIASES = new Set(["embed", "embeddings"]);
 const IMAGE_ALIASES = new Set([
@@ -143,30 +126,6 @@ export function useModelPresets() {
 }
 
 // --- API functions ---
-
-export async function createModelPreset(body: ModelPresetCreate) {
-  return api<ModelPreset>("/v1/model-presets", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
-}
-
-export async function updateModelPreset(id: string, body: ModelPresetUpdate) {
-  return api<ModelPreset>(`/v1/model-presets/${id}`, {
-    method: "PATCH",
-    body: JSON.stringify(body),
-  });
-}
-
-export async function deleteModelPreset(id: string) {
-  return api(`/v1/model-presets/${id}`, { method: "DELETE" });
-}
-
-export async function decryptPresetKey(id: string) {
-  return api<{ id: string; api_key: string }>(`/v1/model-presets/${id}/decrypt`, {
-    method: "POST",
-  });
-}
 
 export async function validatePreset(id: string) {
   return api<{ id: string; is_valid: boolean; message: string }>(

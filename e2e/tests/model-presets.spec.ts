@@ -1,289 +1,194 @@
-import { test, expect } from "../fixtures/auth.fixture";
+import type { APIRequestContext } from '@playwright/test';
+import { test, expect } from '../fixtures/auth.fixture';
 
-const API_BASE = "/api/v1/model-presets";
+const USER_API_BASE = '/api/v1/model-presets';
+const ADMIN_API_BASE = '/api/v1/admin/model-presets';
+const DUMMY_PRESET_ID = '00000000-0000-0000-0000-000000000000';
 
-test.describe("Model Presets", () => {
-  test("should list model presets", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
+type PresetPayload = {
+  id: string;
+  name: string;
+  provider: string;
+  model_name: string;
+  key_hint: string | null;
+  is_global: boolean;
+};
 
-    const resp = await authenticatedPage.request.get(API_BASE, { headers });
+function authHeaders(token: string): Record<string, string> {
+  return { Authorization: 'Bearer ' + token };
+}
 
-    expect(resp.ok()).toBeTruthy();
-    const presets = (await resp.json()) as Array<{
-      id: string;
-      name: string;
-      provider: string;
-    }>;
-    expect(Array.isArray(presets)).toBeTruthy();
-    // The fixture creates at least one preset
-    expect(presets.length).toBeGreaterThanOrEqual(1);
+async function createAdminPreset(
+  request: APIRequestContext,
+  adminToken: string,
+  suffix: string,
+): Promise<{ preset: PresetPayload; apiKey: string }> {
+  const apiKey = 'sk-e2e-admin-' + suffix;
+  const response = await request.post(ADMIN_API_BASE, {
+    headers: authHeaders(adminToken),
+    data: {
+      name: 'E2E Admin Preset ' + suffix,
+      provider: 'openai',
+      api_key: apiKey,
+      model_name: 'gpt-4o-mini',
+      base_url: 'https://api.openai.com/v1',
+      preset_type: 'text',
+    },
   });
 
-  test("should create a model preset", async ({
+  expect(response.status()).toBe(201);
+  const preset = (await response.json()) as PresetPayload;
+  return { preset, apiKey };
+}
+
+test.describe('Model Presets - 管理员 CRUD + 用户只读', () => {
+  test('管理员可以完成 model preset 的 CRUD', async ({
     authenticatedPage,
-    authToken,
+    adminToken,
   }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-    const presetName = `E2E Test Preset ${Date.now()}`;
-
-    const resp = await authenticatedPage.request.post(API_BASE, {
-      headers,
-      data: {
-        name: presetName,
-        provider: "openai",
-        api_key: "sk-test-fake-key-for-e2e",
-        model_name: "gpt-4",
-      },
-    });
-
-    expect(resp.status()).toBe(201);
-    const body = (await resp.json()) as {
-      id: string;
-      name: string;
-      provider: string;
-      model_name: string;
-      key_hint: string;
-    };
-    expect(body.id).toBeTruthy();
-    expect(body.name).toBe(presetName);
-    expect(body.provider).toBe("openai");
-    expect(body.model_name).toBe("gpt-4");
-    // key_hint should mask the API key
-    expect(body.key_hint).toBeTruthy();
-    expect(body.key_hint).not.toBe("sk-test-fake-key-for-e2e");
-  });
-
-  test("should get a single model preset", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-
-    // Create a preset
-    const createResp = await authenticatedPage.request.post(API_BASE, {
-      headers,
-      data: {
-        name: `E2E Get Preset ${Date.now()}`,
-        provider: "openai",
-        api_key: "sk-test-get-preset-key",
-        model_name: "gpt-4o",
-      },
-    });
-    expect(createResp.status()).toBe(201);
-    const created = (await createResp.json()) as { id: string };
-
-    // Get the preset
-    const getResp = await authenticatedPage.request.get(
-      `${API_BASE}/${created.id}`,
-      { headers },
+    const suffix = String(Date.now());
+    const created = await createAdminPreset(
+      authenticatedPage.request,
+      adminToken,
+      suffix,
     );
-    expect(getResp.ok()).toBeTruthy();
-    const preset = (await getResp.json()) as {
-      id: string;
-      name: string;
-      provider: string;
-      model_name: string;
-    };
-    expect(preset.id).toBe(created.id);
-    expect(preset.provider).toBe("openai");
-    expect(preset.model_name).toBe("gpt-4o");
-  });
 
-  test("should update model preset", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
+    expect(created.preset.id).toBeTruthy();
+    expect(created.preset.is_global).toBe(true);
 
-    // Create a preset to update
-    const createResp = await authenticatedPage.request.post(API_BASE, {
-      headers,
-      data: {
-        name: `E2E Update Preset ${Date.now()}`,
-        provider: "openai",
-        api_key: "sk-test-update-preset-key",
-        model_name: "gpt-4",
-      },
+    const adminGet = await authenticatedPage.request.get(
+      ADMIN_API_BASE + '/' + created.preset.id,
+      { headers: authHeaders(adminToken) },
+    );
+    expect(adminGet.status()).toBe(200);
+
+    const adminList = await authenticatedPage.request.get(ADMIN_API_BASE, {
+      headers: authHeaders(adminToken),
     });
-    expect(createResp.status()).toBe(201);
-    const created = (await createResp.json()) as {
-      id: string;
-      name: string;
-    };
+    expect(adminList.status()).toBe(200);
+    const listBody = (await adminList.json()) as PresetPayload[];
+    expect(listBody.some((item) => item.id === created.preset.id)).toBe(true);
 
-    // Update the preset name
-    const updatedName = "Updated E2E Preset";
-    const patchResp = await authenticatedPage.request.patch(
-      `${API_BASE}/${created.id}`,
+    const updatedName = 'Updated Admin Preset ' + suffix;
+    const adminPatch = await authenticatedPage.request.patch(
+      ADMIN_API_BASE + '/' + created.preset.id,
       {
-        headers,
+        headers: authHeaders(adminToken),
         data: { name: updatedName },
       },
     );
-    expect(patchResp.ok()).toBeTruthy();
-    const updated = (await patchResp.json()) as {
-      id: string;
-      name: string;
-    };
+    expect(adminPatch.status()).toBe(200);
+    const updated = (await adminPatch.json()) as PresetPayload;
     expect(updated.name).toBe(updatedName);
-  });
 
-  test("should decrypt preset key", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-    const testApiKey = "sk-test-decrypt-key-12345678";
-
-    // Create a preset with a known key
-    const createResp = await authenticatedPage.request.post(API_BASE, {
-      headers,
-      data: {
-        name: `E2E Decrypt Preset ${Date.now()}`,
-        provider: "openai",
-        api_key: testApiKey,
-        model_name: "gpt-4",
-      },
-    });
-    expect(createResp.status()).toBe(201);
-    const created = (await createResp.json()) as { id: string };
-
-    // Decrypt the key
     const decryptResp = await authenticatedPage.request.post(
-      `${API_BASE}/${created.id}/decrypt`,
-      { headers },
+      ADMIN_API_BASE + '/' + created.preset.id + '/decrypt',
+      { headers: authHeaders(adminToken) },
     );
-    expect(decryptResp.ok()).toBeTruthy();
-    const decrypted = (await decryptResp.json()) as {
-      id: string;
-      api_key: string;
-    };
-    expect(decrypted.id).toBe(created.id);
-    expect(decrypted.api_key).toBe(testApiKey);
-  });
+    expect(decryptResp.status()).toBe(200);
+    const decrypted = (await decryptResp.json()) as { id: string; api_key: string };
+    expect(decrypted.id).toBe(created.preset.id);
+    expect(decrypted.api_key).toBe(created.apiKey);
 
-  test("should delete model preset", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-
-    // Create a preset to delete (not referenced by anything)
-    const createResp = await authenticatedPage.request.post(API_BASE, {
-      headers,
-      data: {
-        name: `E2E Delete Preset ${Date.now()}`,
-        provider: "openai",
-        api_key: "sk-test-delete-preset-key",
-        model_name: "gpt-4",
-      },
-    });
-    expect(createResp.status()).toBe(201);
-    const created = (await createResp.json()) as { id: string };
-
-    // Delete the preset
     const deleteResp = await authenticatedPage.request.delete(
-      `${API_BASE}/${created.id}`,
-      { headers },
+      ADMIN_API_BASE + '/' + created.preset.id,
+      { headers: authHeaders(adminToken) },
     );
     expect(deleteResp.status()).toBe(204);
 
-    // Verify it returns 404
-    const getResp = await authenticatedPage.request.get(
-      `${API_BASE}/${created.id}`,
-      { headers },
+    const getAfterDelete = await authenticatedPage.request.get(
+      ADMIN_API_BASE + '/' + created.preset.id,
+      { headers: authHeaders(adminToken) },
     );
-    expect(getResp.status()).toBe(404);
+    expect(getAfterDelete.status()).toBe(404);
   });
 
-  test("should fail to delete preset referenced by prompt template", async ({
+  test('普通用户只读接口可用（list/get/validate）', async ({
     authenticatedPage,
     authToken,
+    adminToken,
   }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
+    const suffix = String(Date.now()) + '-readonly';
+    const created = await createAdminPreset(
+      authenticatedPage.request,
+      adminToken,
+      suffix,
+    );
 
-    // Create a preset
-    const presetResp = await authenticatedPage.request.post(API_BASE, {
-      headers,
-      data: {
-        name: `E2E Referenced Preset ${Date.now()}`,
-        provider: "openai",
-        api_key: "sk-test-referenced-preset-key",
-        model_name: "gpt-4",
-      },
-    });
-    expect(presetResp.status()).toBe(201);
-    const preset = (await presetResp.json()) as { id: string };
+    try {
+      const userList = await authenticatedPage.request.get(USER_API_BASE, {
+        headers: authHeaders(authToken),
+      });
+      expect(userList.status()).toBe(200);
+      const presets = (await userList.json()) as PresetPayload[];
+      expect(presets.some((item) => item.id === created.preset.id)).toBe(true);
 
-    // Create a prompt template that references this preset
-    const tplResp = await authenticatedPage.request.post(
-      "/api/v1/prompts/templates",
-      {
-        headers,
-        data: {
-          name: `E2E Binding Template ${Date.now()}`,
-          scope: "chat",
-          model_preset_id: preset.id,
+      const userGet = await authenticatedPage.request.get(
+        USER_API_BASE + '/' + created.preset.id,
+        { headers: authHeaders(authToken) },
+      );
+      expect(userGet.status()).toBe(200);
+      const detail = (await userGet.json()) as PresetPayload;
+      expect(detail.id).toBe(created.preset.id);
+      expect(detail.is_global).toBe(true);
+
+      const validateResp = await authenticatedPage.request.post(
+        USER_API_BASE + '/' + created.preset.id + '/validate',
+        { headers: authHeaders(authToken) },
+      );
+      expect(validateResp.status()).toBe(200);
+      const validation = (await validateResp.json()) as {
+        id: string;
+        is_valid: boolean;
+        message: string;
+      };
+      expect(validation.id).toBe(created.preset.id);
+      expect(typeof validation.is_valid).toBe('boolean');
+      expect(typeof validation.message).toBe('string');
+    } finally {
+      await authenticatedPage.request.delete(
+        ADMIN_API_BASE + '/' + created.preset.id,
+        {
+          headers: authHeaders(adminToken),
         },
-      },
-    );
-    expect(tplResp.status()).toBe(201);
-
-    // Try to delete the preset -- should fail with 409
-    const deleteResp = await authenticatedPage.request.delete(
-      `${API_BASE}/${preset.id}`,
-      { headers },
-    );
-    expect(deleteResp.status()).toBe(409);
-
-    const errorBody = (await deleteResp.json()) as { detail: string };
-    expect(errorBody.detail).toContain("referenced");
+      );
+    }
   });
 
-  test("should update preset API key", async ({
-    authenticatedPage,
-    authToken,
-  }) => {
-    const headers = { Authorization: `Bearer ${authToken}` };
-    const originalKey = "sk-test-original-key-abcdef";
-    const newKey = "sk-test-new-key-ghijkl-12345";
+  test('普通用户写接口不可用', async ({ authenticatedPage, authToken }) => {
+    const headers = authHeaders(authToken);
 
-    // Create a preset
-    const createResp = await authenticatedPage.request.post(API_BASE, {
+    const createResp = await authenticatedPage.request.post(USER_API_BASE, {
       headers,
       data: {
-        name: `E2E Key Update Preset ${Date.now()}`,
-        provider: "openai",
-        api_key: originalKey,
-        model_name: "gpt-4",
+        name: 'Should Fail',
+        provider: 'openai',
+        api_key: 'sk-fail',
+        model_name: 'gpt-4o-mini',
       },
     });
-    expect(createResp.status()).toBe(201);
-    const created = (await createResp.json()) as { id: string };
+    expect(createResp.status()).toBe(405);
 
-    // Update the API key
     const patchResp = await authenticatedPage.request.patch(
-      `${API_BASE}/${created.id}`,
+      USER_API_BASE + '/' + DUMMY_PRESET_ID,
       {
         headers,
-        data: { api_key: newKey },
+        data: { name: 'Nope' },
       },
     );
-    expect(patchResp.ok()).toBeTruthy();
-    const updated = (await patchResp.json()) as { key_hint: string };
-    // key_hint should reflect the new key (first 4 + last 4 chars)
-    expect(updated.key_hint).toContain("sk-t");
+    expect(patchResp.status()).toBe(405);
 
-    // Verify via decrypt that the key was updated
-    const decryptResp = await authenticatedPage.request.post(
-      `${API_BASE}/${created.id}/decrypt`,
+    const deleteResp = await authenticatedPage.request.delete(
+      USER_API_BASE + '/' + DUMMY_PRESET_ID,
       { headers },
     );
-    expect(decryptResp.ok()).toBeTruthy();
-    const decrypted = (await decryptResp.json()) as { api_key: string };
-    expect(decrypted.api_key).toBe(newKey);
+    expect(deleteResp.status()).toBe(405);
+
+    const decryptResp = await authenticatedPage.request.post(
+      USER_API_BASE + '/' + DUMMY_PRESET_ID + '/decrypt',
+      { headers },
+    );
+    expect(decryptResp.status()).toBe(404);
   });
 });
+
