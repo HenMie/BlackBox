@@ -205,10 +205,10 @@ class TestLoadMemoryContext:
 
     @pytest.mark.asyncio
     async def test_visibility_off_skips_table(self):
-        """When visibility config has trigger_mode='off' for a table, that table is skipped."""
+        """When visibility config has visible=False for a table, that table is skipped."""
         vis_config = MagicMock()
         vis_config.table_name = "characters"
-        vis_config.trigger_mode = "off"
+        vis_config.visible = False
 
         db = AsyncMock()
         call_count = 0
@@ -218,7 +218,7 @@ class TestLoadMemoryContext:
             call_count += 1
             result = MagicMock()
             if call_count == 1:
-                # visibility config - characters is "off"
+                # visibility config - characters is invisible
                 scalars_mock = MagicMock()
                 scalars_mock.all.return_value = [vis_config]
                 result.scalars.return_value = scalars_mock
@@ -242,7 +242,7 @@ class TestLoadMemoryContext:
             tables_hint=["characters"],
         )
 
-        # characters should be empty because visibility is "off"
+        # characters should be empty because visibility is False
         assert ctx.characters == []
         # Only 3 queries: visibility + world_anchor + mental_state (no vector search for characters)
         assert call_count == 3

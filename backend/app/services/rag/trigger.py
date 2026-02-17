@@ -76,16 +76,15 @@ async def _load_visibility_map(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
-) -> dict[str, str]:
-    """Load trigger_mode map for visible tables."""
+) -> dict[str, bool]:
+    """Load table visibility map for all configured tables."""
     vis_result = await db.execute(
         select(MemoryVisibilityConfig).where(
             MemoryVisibilityConfig.user_id == user_id,
             MemoryVisibilityConfig.character_id == character_id,
-            MemoryVisibilityConfig.visible == True,  # noqa: E712
         )
     )
-    return {vc.table_name: vc.trigger_mode for vc in vis_result.scalars().all()}
+    return {vc.table_name: vc.visible for vc in vis_result.scalars().all()}
 
 
 async def _vector_search_table(
@@ -152,7 +151,7 @@ async def load_memory_context(
     """Load memory tables using vector search for multi-row tables.
 
     Single-row tables (world_anchor, mental_state) are loaded fully
-    when trigger_mode == "on" (default).
+    when visible is true (default).
 
     Multi-row tables (characters, events, tasks) use vector search
     driven by query_vector and tables_hint from LLM query rewriter.
@@ -165,8 +164,8 @@ async def load_memory_context(
     # Load visibility config
     vis_map = await _load_visibility_map(db, user_id, character_id)
 
-    # 1. world_anchor (default: on)
-    if vis_map.get("world_anchor", "on") == "on":
+    # 1. world_anchor (default: visible)
+    if vis_map.get("world_anchor", True):
         wa_result = await db.execute(
             select(MemoryWorldAnchor).where(
                 MemoryWorldAnchor.user_id == user_id,
@@ -178,8 +177,8 @@ async def load_memory_context(
             ctx.world_anchor = wa.content
             ctx.world_anchor_life_track = wa.recent_life_track
 
-    # 2. mental_state (default: on)
-    if vis_map.get("mental_state", "on") == "on":
+    # 2. mental_state (default: visible)
+    if vis_map.get("mental_state", True):
         ms_result = await db.execute(
             select(MemoryMentalState).where(
                 MemoryMentalState.user_id == user_id,
@@ -194,21 +193,21 @@ async def load_memory_context(
     if query_vector is not None:
         searchable = set(tables_hint or [])
 
-        if "characters" in searchable and vis_map.get("characters", "on") == "on":
+        if "characters" in searchable and vis_map.get("characters", True):
             results = await _vector_search_table(
                 db, MemoryCharacter, user_id, character_id,
                 query_vector, top_k, max_distance,
             )
             ctx.characters = [_character_to_dict(c) for c in results]
 
-        if "events" in searchable and vis_map.get("events", "on") == "on":
+        if "events" in searchable and vis_map.get("events", True):
             results = await _vector_search_table(
                 db, MemoryEvent, user_id, character_id,
                 query_vector, top_k, max_distance,
             )
             ctx.events = [_event_to_dict(e) for e in results]
 
-        if "tasks" in searchable and vis_map.get("tasks", "on") == "on":
+        if "tasks" in searchable and vis_map.get("tasks", True):
             results = await _vector_search_table(
                 db, MemoryTask, user_id, character_id,
                 query_vector, top_k, max_distance,

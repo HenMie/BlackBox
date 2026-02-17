@@ -478,7 +478,7 @@ async def get_visibility_config(
             MemoryVisibilityConfig.user_id == user.id,
             MemoryVisibilityConfig.character_id == character_id,
         )
-        .order_by(MemoryVisibilityConfig.display_order)
+        .order_by(MemoryVisibilityConfig.table_name)
     )
     return result.scalars().all()
 
@@ -508,9 +508,8 @@ async def update_visibility_config(
         )
         db.add(config)
 
-    update_data = body.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(config, key, value)
+    if body.visible is not None:
+        config.visible = body.visible
 
     await db.commit()
     await db.refresh(config)

@@ -47,8 +47,6 @@ export interface VisibilityConfig {
   id: string;
   table_name: string;
   visible: boolean;
-  display_order: number;
-  trigger_mode: string;
 }
 
 export type MemoryTableKey = string;
@@ -231,7 +229,7 @@ export function useMemoryVisibility(characterId: string | null) {
 
   const updateVisibility = useCallback(async (
     tblName: string,
-    data: { visible?: boolean; display_order?: number; trigger_mode?: string }
+    data: { visible?: boolean }
   ) => {
     if (!characterId) return;
     await api(`/v1/memory/visibility/${characterId}/${tblName}`, {

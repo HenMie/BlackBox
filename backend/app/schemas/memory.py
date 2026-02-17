@@ -72,14 +72,10 @@ class VisibilityConfigResponse(OrmBase):
     id: uuid.UUID
     table_name: str
     visible: bool
-    display_order: int
-    trigger_mode: str
 
 
 class VisibilityConfigUpdate(BaseModel):
     visible: bool | None = None
-    display_order: int | None = None
-    trigger_mode: str | None = Field(None, pattern=r"^(on|off)$")
 
 
 class MemoryToggleUpdate(BaseModel):
