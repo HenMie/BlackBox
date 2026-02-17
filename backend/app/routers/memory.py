@@ -685,6 +685,13 @@ async def cancel_rebuild(
             detail="Job not found or not cancellable",
         )
 
+    # Validate character_id matches the job's target character
+    if (job.payload or {}).get("character_id") != str(character_id):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Job not found or not cancellable",
+        )
+
     job.status = JobStatus.CANCELLED
     if discard:
         payload = dict(job.payload or {})

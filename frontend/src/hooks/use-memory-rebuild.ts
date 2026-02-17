@@ -122,7 +122,10 @@ export function useMemoryRebuild(characterId: string | null) {
       await api(url, { method: "POST" });
       stopPolling();
       setIsRebuilding(false);
-      setActiveJob((prev) => prev ? { ...prev, status: "cancelled" } : null);
+      setActiveJob((prev) => prev
+        ? { ...prev, status: "cancelled", result: discard ? { discarded: true } : prev.result }
+        : null
+      );
     } catch {
       setError("Failed to cancel rebuild");
     }

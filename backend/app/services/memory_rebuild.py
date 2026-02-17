@@ -281,13 +281,28 @@ async def rebuild_table_fill(
 
     # Check cancellation after clearing
     if await _check_cancelled(db, job_id):
-        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "cancelled": True}
+        return {
+            "tables_deleted": tables_deleted,
+            "instructions_count": 0,
+            "instructions_applied": 0,
+            "instructions_failed": 0,
+            "batches_total": 0,
+            "batches_processed": 0,
+            "cancelled": True,
+        }
 
     # 3. Load all messages sorted by time
     conv_messages = await _load_all_messages(db, user_id, character_id)
     if not conv_messages:
         logger.info("No messages found for character %s, skipping table fill rebuild", character_id)
-        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "batches_total": 0, "batches_processed": 0}
+        return {
+            "tables_deleted": tables_deleted,
+            "instructions_count": 0,
+            "instructions_applied": 0,
+            "instructions_failed": 0,
+            "batches_total": 0,
+            "batches_processed": 0,
+        }
 
     # Flatten and sort all messages by created_at
     all_messages: list[Message] = []
@@ -299,7 +314,14 @@ async def rebuild_table_fill(
         all_messages = all_messages[start_from:]
 
     if not all_messages:
-        return {"tables_deleted": tables_deleted, "instructions_applied": 0, "batches_total": 0, "batches_processed": 0}
+        return {
+            "tables_deleted": tables_deleted,
+            "instructions_count": 0,
+            "instructions_applied": 0,
+            "instructions_failed": 0,
+            "batches_total": 0,
+            "batches_processed": 0,
+        }
 
     # 4. Calculate batches
     N = len(all_messages)
@@ -553,6 +575,17 @@ async def memory_rebuild_task(
             job_result = await db.execute(select(AsyncJob).where(AsyncJob.id == jid))
             job = job_result.scalar_one_or_none()
             if job:
+                if job.status == JobStatus.CANCELLED:
+                    # User cancelled between last batch and completion; honour cancel
+                    if (job.payload or {}).get("cancel_discard"):
+                        await delete_all_character_memory(db, uid, cid)
+                        await db.commit()
+                        result["discarded"] = True
+                    result["cancelled"] = True
+                    job.result = result
+                    await db.commit()
+                    logger.info("Rebuild job %s was cancelled during final phase", jid)
+                    return result
                 job.status = JobStatus.COMPLETED
                 job.result = result
                 await db.commit()
