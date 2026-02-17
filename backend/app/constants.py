@@ -39,7 +39,6 @@ class PromptScope(StrEnum):
 class TaskType(StrEnum):
     MAIN_CHAT = "main_chat"
     EMBEDDING = "embedding"
-    MEMORY_ANALYSIS = "memory_analysis"
     MEMORY_QUERY = "memory_query"
     MEMORY_RERANK = "memory_rerank"
     IMAGE_GENERATION = "image_generation"
@@ -51,6 +50,7 @@ class PresetType(StrEnum):
     TEXT = "text"
     EMBEDDING = "embedding"
     IMAGE_GENERATION = "image_generation"
+    RERANK = "rerank"
 
 
 class LLMProvider(StrEnum):

@@ -33,8 +33,6 @@ export function TokenLedgerTable({ entries, loading, page, pageSize, onPageChang
         return tTask("main_chat");
       case "embedding":
         return tTask("embedding");
-      case "memory_analysis":
-        return tTask("memory_analysis");
       case "image_generation":
         return tTask("image_generation");
       case "vision":

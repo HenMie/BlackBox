@@ -18,7 +18,7 @@ export interface ModelPreset {
   updated_at: string;
 }
 
-export type CanonicalPresetType = "text" | "embedding" | "image_generation";
+export type CanonicalPresetType = "text" | "embedding" | "image_generation" | "rerank";
 
 export interface NormalizedModelPreset extends ModelPreset {
   preset_type: CanonicalPresetType;
@@ -64,7 +64,7 @@ const IMAGE_MODEL_HINTS = [
 
 export function normalizePresetType(raw: string, provider?: string, modelName?: string): CanonicalPresetType {
   const normalized = (raw || "").trim().toLowerCase().replaceAll("-", "_");
-  if (normalized === "embedding" || normalized === "image_generation") {
+  if (normalized === "embedding" || normalized === "image_generation" || normalized === "rerank") {
     return normalized;
   }
   if (EMBEDDING_ALIASES.has(normalized)) {

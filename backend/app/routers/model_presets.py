@@ -41,6 +41,11 @@ TEXT_TYPE_ALIASES = {
     "main_chat",
     "text",
 }
+RERANK_TYPE_ALIASES = {
+    "rerank",
+    "reranker",
+    "memory_rerank",
+}
 IMAGE_MODEL_HINTS = (
     "dall-e",
     "dalle",
@@ -63,6 +68,8 @@ def _canonicalize_type_label(raw: str | None) -> str | None:
         return PresetType.IMAGE_GENERATION
     if normalized in TEXT_TYPE_ALIASES:
         return PresetType.TEXT
+    if normalized in RERANK_TYPE_ALIASES:
+        return PresetType.RERANK
     return None
 
 

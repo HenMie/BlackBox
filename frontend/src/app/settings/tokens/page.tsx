@@ -25,7 +25,6 @@ const PAGE_SIZE = 50;
 const TASK_TYPES = [
   "main_chat",
   "embedding",
-  "memory_analysis",
   "image_generation",
   "vision",
 ] as const;

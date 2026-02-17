@@ -167,18 +167,6 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
-    await patchJSON(
-      `${baseURL}/api/v1/settings/models/memory_analysis`,
-      {
-        provider: "gemini",
-        model: CHAT_MODEL,
-        config: {
-          base_url: AXON_BASE_URL,
-        },
-      },
-      authHeaders,
-    );
-
     const preset = await postJSON<{ id: string }>(
       `${baseURL}/api/v1/model-presets`,
       {

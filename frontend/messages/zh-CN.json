@@ -582,6 +582,7 @@
     "typeText": "文本",
     "typeEmbedding": "嵌入",
     "typeImageGeneration": "生图",
+    "typeRerank": "重排",
     "customModel": "自定义模型",
     "customModelPlaceholder": "输入自定义模型名称"
   },
@@ -676,7 +677,6 @@
     "taskTypes": {
       "main_chat": "主聊天",
       "embedding": "嵌入",
-      "memory_analysis": "记忆分析",
       "memory_query": "记忆查询",
       "memory_rerank": "记忆重排",
       "image_generation": "图像生成",

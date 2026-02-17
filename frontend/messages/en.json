@@ -582,6 +582,7 @@
     "typeText": "Text",
     "typeEmbedding": "Embedding",
     "typeImageGeneration": "Image Gen",
+    "typeRerank": "Rerank",
     "customModel": "Custom Model",
     "customModelPlaceholder": "Enter custom model name"
   },
@@ -676,7 +677,6 @@
     "taskTypes": {
       "main_chat": "Main Chat",
       "embedding": "Embedding",
-      "memory_analysis": "Memory Analysis",
       "memory_query": "Memory Query",
       "memory_rerank": "Memory Rerank",
       "image_generation": "Image Generation",

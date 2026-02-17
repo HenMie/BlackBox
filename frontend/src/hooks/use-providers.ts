@@ -60,7 +60,6 @@ export function useCredentials() {
 export const TASK_TYPES = [
   { key: "main_chat", label: "Main Chat" },
   { key: "embedding", label: "Embedding" },
-  { key: "memory_analysis", label: "Memory Analysis" },
   { key: "image_generation", label: "Image Generation" },
 ] as const;
 
