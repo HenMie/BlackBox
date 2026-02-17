@@ -45,6 +45,4 @@ class Sticker(IDMixin, CreatedAtMixin, Base):
         UUID(as_uuid=True), ForeignKey("media_assets.id", ondelete="CASCADE"),
         nullable=False,
     )
-    label: Mapped[str] = mapped_column(String(100), nullable=False)
-    trigger_keywords: Mapped[str | None] = mapped_column(String(500))
-    emotion_tags: Mapped[str | None] = mapped_column(String(500))
+    tags: Mapped[str] = mapped_column(String(1000), nullable=False, server_default="")

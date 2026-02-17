@@ -314,8 +314,7 @@ async def send_message(
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sticker not found")
         sticker_meta = {
             "sticker_id": str(sticker.id),
-            "sticker_label": sticker.label,
-            "sticker_emotions": sticker.emotion_tags,
+            "sticker_tags": sticker.tags,
         }
         sticker_media_asset_id = sticker.media_asset_id
 

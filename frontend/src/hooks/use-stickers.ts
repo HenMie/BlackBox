@@ -17,9 +17,7 @@ export interface Sticker {
   id: string;
   pack_id: string;
   media_asset_id: string;
-  label: string;
-  trigger_keywords: string | null;
-  emotion_tags: string | null;
+  tags: string;
   created_at: string;
 }
 
@@ -118,15 +116,13 @@ export function useStickerPackDetail(packId: string | null) {
   }, [refresh]);
 
   const addSticker = useCallback(
-    async (mediaAssetId: string, label: string, triggerKeywords?: string, emotionTags?: string) => {
+    async (mediaAssetId: string, tags: string) => {
       if (!packId) return null;
       const sticker = await api<Sticker>(`/v1/stickers/packs/${packId}/stickers`, {
         method: "POST",
         body: JSON.stringify({
           media_asset_id: mediaAssetId,
-          label,
-          trigger_keywords: triggerKeywords || null,
-          emotion_tags: emotionTags || null,
+          tags,
         }),
       });
       setPack((prev) =>

@@ -386,6 +386,22 @@ def _extract_upload_files(tar: tarfile.TarFile, uploads_dir: Path):
                 target.write_bytes(f.read())
 
 
+def _migrate_old_sticker_rows(rows: list[dict]) -> list[dict]:
+    """Convert old sticker format (label/trigger_keywords/emotion_tags) to new tags format."""
+    for row in rows:
+        if "label" in row and "tags" not in row:
+            parts = list(filter(None, [
+                row.pop("label", None),
+                row.pop("trigger_keywords", None),
+                row.pop("emotion_tags", None),
+            ]))
+            row["tags"] = ", ".join(parts) or ""
+        # Remove old keys even if tags already exists
+        for old_key in ("label", "trigger_keywords", "emotion_tags"):
+            row.pop(old_key, None)
+    return rows
+
+
 async def _wipe_and_import(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -404,6 +420,8 @@ async def _wipe_and_import(
     for model, table_name in _IMPORT_ORDER:
         rows = backup_data.get(table_name, [])
         if rows:
+            if model is Sticker:
+                rows = _migrate_old_sticker_rows(rows)
             await _import_table_data(db, model, rows)
     await db.commit()
 

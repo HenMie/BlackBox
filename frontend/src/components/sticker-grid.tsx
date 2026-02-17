@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { Plus, Trash2, Package, Pencil } from "lucide-react";
+import { useLocale } from "next-intl";
+import { Plus, Trash2, Package, Pencil, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,6 +22,8 @@ import {
   useStickerPackDetail,
 } from "@/hooks/use-stickers";
 import { getMediaUrl, type MediaAsset } from "@/hooks/use-media";
+import { api } from "@/lib/api";
+import { toast } from "sonner";
 
 export function StickerGrid() {
   const t = useTranslations("stickers");
@@ -158,12 +161,12 @@ export function StickerGrid() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={getMediaUrl(sticker.media_asset_id)}
-                      alt={sticker.label}
+                      alt={sticker.tags}
                       className="aspect-square w-full object-contain"
                       loading="lazy"
                     />
                     <p className="truncate text-center text-xs text-muted-foreground">
-                      {sticker.label}
+                      {sticker.tags.split(",")[0]?.trim() || sticker.tags}
                     </p>
                     <Button
                       variant="destructive"
@@ -246,33 +249,48 @@ export interface AddStickerDialogProps {
   onOpenChange: (open: boolean) => void;
   onAdd: (
     mediaAssetId: string,
-    label: string,
-    triggerKeywords?: string,
-    emotionTags?: string
+    tags: string
   ) => Promise<unknown>;
 }
 
 export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialogProps) {
   const t = useTranslations("stickers");
+  const locale = useLocale();
   const [mediaAssetId, setMediaAssetId] = useState<string | null>(null);
-  const [label, setLabel] = useState("");
-  const [keywords, setKeywords] = useState("");
-  const [emotions, setEmotions] = useState("");
+  const [tags, setTags] = useState("");
+  const [autoTagging, setAutoTagging] = useState(false);
   const [saving, setSaving] = useState(false);
 
   function reset() {
     setMediaAssetId(null);
-    setLabel("");
-    setKeywords("");
-    setEmotions("");
+    setTags("");
+    setAutoTagging(false);
+  }
+
+  async function handleUploaded(asset: MediaAsset) {
+    setMediaAssetId(asset.id);
+    setAutoTagging(true);
+    try {
+      const res = await api<{ tags: string[] }>("/v1/stickers/auto-tag", {
+        method: "POST",
+        body: JSON.stringify({ media_asset_id: asset.id, locale }),
+      });
+      if (res.tags.length > 0) {
+        setTags(res.tags.join(", "));
+      }
+    } catch {
+      toast.error(t("autoTagFailed"));
+    } finally {
+      setAutoTagging(false);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!mediaAssetId || !label.trim()) return;
+    if (!mediaAssetId || !tags.trim()) return;
     setSaving(true);
     try {
-      await onAdd(mediaAssetId, label.trim(), keywords || undefined, emotions || undefined);
+      await onAdd(mediaAssetId, tags.trim());
       reset();
       onOpenChange(false);
     } finally {
@@ -296,44 +314,31 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
           <FileUploader
             accept="image/*"
             maxSizeMB={5}
-            onUploaded={(asset: MediaAsset) => setMediaAssetId(asset.id)}
+            onUploaded={handleUploaded}
           />
           {mediaAssetId && (
             <p className="text-xs text-muted-foreground">{t("imageUploaded")}</p>
           )}
           <div className="space-y-2">
-            <Label htmlFor="sticker-label">{t("label")}</Label>
-            <Input
-              id="sticker-label"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              required
-              maxLength={100}
-              placeholder={t("labelPlaceholder")}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="sticker-keywords">{t("triggerKeywords")}</Label>
-            <Input
-              id="sticker-keywords"
-              value={keywords}
-              onChange={(e) => setKeywords(e.target.value)}
-              maxLength={500}
-              placeholder={t("triggerKeywordsPlaceholder")}
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="sticker-emotions">{t("emotionTags")}</Label>
-            <Input
-              id="sticker-emotions"
-              value={emotions}
-              onChange={(e) => setEmotions(e.target.value)}
-              maxLength={500}
-              placeholder={t("emotionTagsPlaceholder")}
-            />
+            <Label htmlFor="sticker-tags">{t("label")}</Label>
+            {autoTagging ? (
+              <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" />
+                {t("autoTagging")}
+              </div>
+            ) : (
+              <Input
+                id="sticker-tags"
+                value={tags}
+                onChange={(e) => setTags(e.target.value)}
+                required
+                maxLength={1000}
+                placeholder={t("labelPlaceholder")}
+              />
+            )}
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={saving || !mediaAssetId || !label.trim()}>
+            <Button type="submit" disabled={saving || !mediaAssetId || !tags.trim() || autoTagging}>
               {saving ? t("adding") : t("add")}
             </Button>
           </DialogFooter>

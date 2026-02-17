@@ -22,17 +22,13 @@ from tests.conftest import USER_ID
 # ---------------------------------------------------------------------------
 
 def _make_sticker(
-    label: str = "Happy",
-    trigger_keywords: str | None = "happy,smile",
-    emotion_tags: str | None = "joy",
+    tags: str = "happy, smile, joy",
     sticker_id: uuid.UUID | None = None,
     media_asset_id: uuid.UUID | None = None,
 ) -> MagicMock:
     s = MagicMock()
     s.id = sticker_id or uuid.uuid4()
-    s.label = label
-    s.trigger_keywords = trigger_keywords
-    s.emotion_tags = emotion_tags
+    s.tags = tags
     s.media_asset_id = media_asset_id or uuid.uuid4()
     return s
 
@@ -42,46 +38,39 @@ def _make_sticker(
 # ---------------------------------------------------------------------------
 
 class TestComputeMatchScore:
-    def test_exact_keyword_match_returns_1(self):
-        sticker = _make_sticker(trigger_keywords="happy,smile")
+    def test_exact_tag_match_returns_1(self):
+        sticker = _make_sticker(tags="happy, smile")
         assert _compute_match_score(sticker, "happy") == 1.0
 
-    def test_exact_keyword_match_case_insensitive(self):
-        # Keywords are lowercased internally; the function takes pre-lowered keyword
-        sticker = _make_sticker(trigger_keywords="Happy,Smile")
+    def test_exact_tag_match_case_insensitive(self):
+        sticker = _make_sticker(tags="Happy, Smile")
         assert _compute_match_score(sticker, "happy") == 1.0
 
-    def test_partial_keyword_match_gives_intermediate_score(self):
-        sticker = _make_sticker(trigger_keywords="happiness")
+    def test_partial_tag_match_gives_intermediate_score(self):
+        sticker = _make_sticker(tags="unhappy")
         score = _compute_match_score(sticker, "happy")
         assert 0.5 < score < 1.0
 
-    def test_label_exact_match_gives_high_score(self):
-        sticker = _make_sticker(label="Sad", trigger_keywords=None)
-        score = _compute_match_score(sticker, "sad")
-        assert score == 0.9
-
-    def test_label_partial_match(self):
-        sticker = _make_sticker(label="Sadness", trigger_keywords=None)
-        score = _compute_match_score(sticker, "sad")
-        assert 0.3 < score < 0.9
-
     def test_no_match_returns_zero(self):
-        sticker = _make_sticker(label="Happy", trigger_keywords="happy,smile")
+        sticker = _make_sticker(tags="happy, smile")
         score = _compute_match_score(sticker, "angry")
         assert score == 0.0
 
+    def test_empty_tags_returns_zero(self):
+        sticker = _make_sticker(tags="")
+        score = _compute_match_score(sticker, "happy")
+        assert score == 0.0
+
     def test_empty_keyword_gives_low_score(self):
-        sticker = _make_sticker(trigger_keywords="happy")
+        sticker = _make_sticker(tags="happy")
         score = _compute_match_score(sticker, "")
-        # Empty string is "in" every string, so substring match fires
-        # with overlap 0/N = 0, giving 0.5 + 0.4*0 = 0.5
         assert score == 0.5
 
-    def test_no_trigger_keywords_still_checks_label(self):
-        sticker = _make_sticker(label="Wink", trigger_keywords=None)
+    def test_all_tags_are_equal(self):
+        """No separate label vs keyword scoring - all tags treated equally."""
+        sticker = _make_sticker(tags="wink, blink")
         score = _compute_match_score(sticker, "wink")
-        assert score == 0.9
+        assert score == 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -91,8 +80,8 @@ class TestComputeMatchScore:
 class TestMatchStickerByKeyword:
     @pytest.mark.asyncio
     async def test_returns_best_match(self, mock_db):
-        s1 = _make_sticker(label="Happy", trigger_keywords="happy,smile")
-        s2 = _make_sticker(label="Sad", trigger_keywords="sad,cry")
+        s1 = _make_sticker(tags="happy, smile")
+        s2 = _make_sticker(tags="sad, cry")
 
         scalars_mock = MagicMock()
         scalars_mock.all.return_value = [s1, s2]
@@ -105,7 +94,7 @@ class TestMatchStickerByKeyword:
 
     @pytest.mark.asyncio
     async def test_returns_none_for_no_match(self, mock_db):
-        s1 = _make_sticker(label="Happy", trigger_keywords="happy")
+        s1 = _make_sticker(tags="happy")
 
         scalars_mock = MagicMock()
         scalars_mock.all.return_value = [s1]
@@ -154,7 +143,7 @@ class TestResolveStickerMarkers:
 
     @pytest.mark.asyncio
     async def test_resolves_single_marker(self, mock_db):
-        sticker = _make_sticker(label="Happy")
+        sticker = _make_sticker(tags="happy, smile")
 
         with patch("app.services.sticker.match_sticker_by_keyword", new_callable=AsyncMock) as mock_match:
             mock_match.return_value = sticker
@@ -167,8 +156,8 @@ class TestResolveStickerMarkers:
 
     @pytest.mark.asyncio
     async def test_resolves_multiple_markers(self, mock_db):
-        s1 = _make_sticker(label="Happy")
-        s2 = _make_sticker(label="Sad")
+        s1 = _make_sticker(tags="happy, smile")
+        s2 = _make_sticker(tags="sad, cry")
 
         async def _mock_match(db, uid, kw):
             if "happy" in kw.lower():
@@ -222,48 +211,51 @@ class TestStickerMarkerRegex:
 # ---------------------------------------------------------------------------
 
 class TestBuildStickerContext:
-    def test_with_emotion_tags(self):
-        sticker = _make_sticker(label="Laughing", emotion_tags="joy,amusement")
+    def test_with_tags(self):
+        sticker = _make_sticker(tags="laughing, joy, amusement")
         ctx = build_sticker_context(sticker)
-        assert "Laughing" in ctx
-        assert "joy,amusement" in ctx
+        assert "laughing, joy, amusement" in ctx
         assert ctx.startswith("[User sent sticker:")
 
-    def test_without_emotion_tags(self):
-        sticker = _make_sticker(label="Thumbs Up", emotion_tags=None)
+    def test_empty_tags(self):
+        sticker = _make_sticker(tags="")
         ctx = build_sticker_context(sticker)
-        assert "Thumbs Up" in ctx
-        assert "emotion" not in ctx
+        assert ctx == "[User sent sticker: ]"
 
     def test_context_enclosed_in_brackets(self):
-        sticker = _make_sticker(label="X", emotion_tags=None)
+        sticker = _make_sticker(tags="test")
         ctx = build_sticker_context(sticker)
         assert ctx.startswith("[")
         assert ctx.endswith("]")
 
 
 class TestBuildStickerContextFromMeta:
-    def test_basic(self):
+    def test_new_format_with_sticker_tags(self):
+        meta = {"sticker_tags": "heart, love, affection"}
+        ctx = build_sticker_context_from_meta(meta)
+        assert "heart, love, affection" in ctx
+        assert ctx == "[User sent sticker: heart, love, affection]"
+
+    def test_legacy_format_with_sticker_label(self):
         meta = {"sticker_label": "Heart", "sticker_emotions": "love"}
         ctx = build_sticker_context_from_meta(meta)
         assert "Heart" in ctx
         assert "love" in ctx
 
-    def test_no_emotions(self):
+    def test_legacy_format_no_emotions(self):
         meta = {"sticker_label": "Wave"}
         ctx = build_sticker_context_from_meta(meta)
         assert "Wave" in ctx
         assert "emotion" not in ctx
 
-    def test_empty_emotions(self):
-        meta = {"sticker_label": "Wave", "sticker_emotions": ""}
+    def test_new_format_takes_priority_over_legacy(self):
+        meta = {"sticker_tags": "new_tag", "sticker_label": "old_label"}
         ctx = build_sticker_context_from_meta(meta)
-        assert "Wave" in ctx
-        # Empty string is falsy, so emotions should not appear
-        assert "emotion" not in ctx
+        assert "new_tag" in ctx
+        assert "old_label" not in ctx
 
     def test_enclosed_in_brackets(self):
-        meta = {"sticker_label": "X"}
+        meta = {"sticker_tags": "test"}
         ctx = build_sticker_context_from_meta(meta)
         assert ctx.startswith("[")
         assert ctx.endswith("]")

@@ -27,27 +27,29 @@ class StickerPackWithStickers(StickerPackResponse):
 
 class StickerCreate(BaseModel):
     media_asset_id: uuid.UUID
-    label: str = Field(..., min_length=1, max_length=100)
-    trigger_keywords: str | None = Field(None, max_length=500)
-    emotion_tags: str | None = Field(None, max_length=500)
+    tags: str = Field(..., min_length=1, max_length=1000)
 
 
 class StickerUpdate(BaseModel):
-    label: str | None = Field(None, min_length=1, max_length=100)
-    trigger_keywords: str | None = Field(None, max_length=500)
-    emotion_tags: str | None = Field(None, max_length=500)
+    tags: str | None = Field(None, min_length=1, max_length=1000)
 
 
 class StickerResponse(CreatedOnlyResponse):
     pack_id: uuid.UUID
     media_asset_id: uuid.UUID
-    label: str
-    trigger_keywords: str | None
-    emotion_tags: str | None
+    tags: str
 
 
 class StickerMatchResult(BaseModel):
     sticker_id: uuid.UUID
     media_asset_id: uuid.UUID
-    label: str
+    tags: str
     score: float
+
+
+class AutoTagRequest(BaseModel):
+    media_asset_id: uuid.UUID
+    locale: str = Field("zh-CN", pattern=r"^(zh-CN|en)$")
+
+class AutoTagResponse(BaseModel):
+    tags: list[str]

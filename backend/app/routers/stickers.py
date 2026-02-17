@@ -10,6 +10,8 @@ from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
 from app.shortcuts import get_or_404
 from app.schemas.sticker import (
+    AutoTagRequest,
+    AutoTagResponse,
     StickerCreate,
     StickerMatchResult,
     StickerPackCreate,
@@ -19,7 +21,7 @@ from app.schemas.sticker import (
     StickerResponse,
     StickerUpdate,
 )
-from app.services.sticker import match_sticker_by_keyword
+from app.services.sticker import auto_tag_sticker, match_sticker_by_keyword
 
 router = APIRouter(prefix="/api/v1/stickers", tags=["stickers"])
 STICKER_MAX_SIZE_MB = 5
@@ -131,9 +133,7 @@ async def add_sticker(
     sticker = Sticker(
         pack_id=pack.id,
         media_asset_id=body.media_asset_id,
-        label=body.label,
-        trigger_keywords=body.trigger_keywords,
-        emotion_tags=body.emotion_tags,
+        tags=body.tags,
     )
     db.add(sticker)
     await db.commit()
@@ -167,6 +167,32 @@ async def delete_sticker(
     await db.commit()
 
 
+# ── Auto-Tag ──────────────────────────────────────────────────────
+
+@router.post("/auto-tag", response_model=AutoTagResponse)
+async def auto_tag(
+    body: AutoTagRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Generate tags for a sticker image using Vision LLM."""
+    # Verify media asset exists and belongs to user
+    asset_result = await db.execute(
+        select(MediaAsset).where(
+            MediaAsset.id == body.media_asset_id,
+            MediaAsset.user_id == user.id,
+        )
+    )
+    asset = asset_result.scalar_one_or_none()
+    if not asset:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media asset not found")
+    if not asset.mime_type.startswith("image/"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Media asset is not an image")
+
+    tags = await auto_tag_sticker(db, user.id, asset, body.locale)
+    return AutoTagResponse(tags=tags)
+
+
 # ── Search / Match ─────────────────────────────────────────────────
 
 @router.get("/search", response_model=list[StickerResponse])
@@ -175,7 +201,7 @@ async def search_stickers(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Search stickers by label or trigger_keywords (case-insensitive substring)."""
+    """Search stickers by tags (case-insensitive substring)."""
     escaped = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     pattern = f"%{escaped}%"
     result = await db.execute(
@@ -183,9 +209,9 @@ async def search_stickers(
         .join(StickerPack, Sticker.pack_id == StickerPack.id)
         .where(
             StickerPack.user_id == user.id,
-            (Sticker.label.ilike(pattern)) | (Sticker.trigger_keywords.ilike(pattern)),
+            Sticker.tags.ilike(pattern),
         )
-        .order_by(Sticker.label)
+        .order_by(Sticker.created_at)
         .limit(50)
     )
     return result.scalars().all()
@@ -201,12 +227,12 @@ async def match_sticker(
     sticker = await match_sticker_by_keyword(db, user.id, keyword)
     if not sticker:
         return None
-    from app.services.sticker import _compute_match_score
+    from app.services.sticker import compute_match_score
     return StickerMatchResult(
         sticker_id=sticker.id,
         media_asset_id=sticker.media_asset_id,
-        label=sticker.label,
-        score=_compute_match_score(sticker, keyword.strip().lower()),
+        tags=sticker.tags,
+        score=compute_match_score(sticker, keyword.strip().lower()),
     )
 
 

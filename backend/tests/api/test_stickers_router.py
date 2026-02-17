@@ -2,7 +2,7 @@
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -36,9 +36,7 @@ def _make_sticker(**overrides) -> Sticker:
         id=STICKER_ID,
         pack_id=PACK_ID,
         media_asset_id=MEDIA_ASSET_ID,
-        label="happy",
-        trigger_keywords="smile,grin",
-        emotion_tags="joy",
+        tags="happy, smile, grin, joy",
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )
     defaults.update(overrides)
@@ -171,7 +169,7 @@ async def test_search_stickers(client, mock_db):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
-    assert data[0]["label"] == "happy"
+    assert data[0]["tags"] == "happy, smile, grin, joy"
 
 
 @pytest.mark.asyncio
@@ -188,8 +186,47 @@ async def test_add_sticker_rejects_large_media(client, mock_db):
 
     resp = await client.post(f"/api/v1/stickers/packs/{PACK_ID}/stickers", json={
         "media_asset_id": str(MEDIA_ASSET_ID),
-        "label": "big sticker",
+        "tags": "big, sticker",
     })
 
     assert resp.status_code == 413
     assert "5MB" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_auto_tag_sticker(client, mock_db):
+    """POST /api/v1/stickers/auto-tag returns AI-generated tags."""
+    asset = _make_media_asset(mime_type="image/png")
+
+    result_asset = MagicMock()
+    result_asset.scalar_one_or_none = MagicMock(return_value=asset)
+    mock_db.execute = AsyncMock(return_value=result_asset)
+
+    with patch("app.routers.stickers.auto_tag_sticker", new_callable=AsyncMock) as mock_auto:
+        mock_auto.return_value = ["happy", "cat", "cute"]
+        resp = await client.post("/api/v1/stickers/auto-tag", json={
+            "media_asset_id": str(MEDIA_ASSET_ID),
+            "locale": "zh-CN",
+        })
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["tags"] == ["happy", "cat", "cute"]
+
+
+@pytest.mark.asyncio
+async def test_auto_tag_rejects_non_image(client, mock_db):
+    """POST /api/v1/stickers/auto-tag returns 400 for non-image media."""
+    asset = _make_media_asset(mime_type="video/mp4")
+
+    result_asset = MagicMock()
+    result_asset.scalar_one_or_none = MagicMock(return_value=asset)
+    mock_db.execute = AsyncMock(return_value=result_asset)
+
+    resp = await client.post("/api/v1/stickers/auto-tag", json={
+        "media_asset_id": str(MEDIA_ASSET_ID),
+        "locale": "en",
+    })
+
+    assert resp.status_code == 400
+    assert "not an image" in resp.json()["detail"]

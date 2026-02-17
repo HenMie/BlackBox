@@ -79,9 +79,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
 
   async function handleQuickUpload(
     mediaAssetId: string,
-    label: string,
-    keywords?: string,
-    emotions?: string
+    tags: string
   ) {
     let packId = activePack;
     if (!packId && packs.length === 0) {
@@ -90,7 +88,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
       setActivePack(packId);
     }
     if (packId) {
-      await addSticker(mediaAssetId, label, keywords, emotions);
+      await addSticker(mediaAssetId, tags);
     }
   }
 
@@ -152,13 +150,13 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
                   <button
                     key={sticker.id}
                     onClick={() => handleSelect(sticker)}
-                    title={sticker.label}
+                    title={sticker.tags}
                     className="group relative aspect-square overflow-hidden rounded-md transition-colors hover:bg-muted"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={getMediaUrl(sticker.media_asset_id)}
-                      alt={sticker.label}
+                      alt={sticker.tags}
                       className="size-full object-contain p-1"
                       loading="lazy"
                     />
