@@ -105,7 +105,7 @@ async def resolve_sticker_markers(
 
 def build_sticker_context(sticker: Sticker) -> str:
     """Build context description for a sticker sent by the user."""
-    return f"[User sent sticker: {sticker.tags or 'unknown'}]"
+    return f"[User sent sticker: {sticker.tags if sticker.tags is not None else 'unknown'}]"
 
 
 def build_sticker_context_from_meta(meta: dict) -> str:
