@@ -12,7 +12,7 @@ from app.services.prompt_variables import (
 
 class TestVariableDefinitions:
     def test_total_count(self):
-        assert len(VARIABLE_DEFINITIONS) == 15
+        assert len(VARIABLE_DEFINITIONS) == 16
 
     def test_all_have_required_fields(self):
         for v in VARIABLE_DEFINITIONS:
@@ -63,10 +63,18 @@ class TestVariableDefinitions:
         assert p.max_value == 100
 
 
+    def test_current_input_scope_is_chat_only(self):
+        current_input = next(
+            v for v in VARIABLE_DEFINITIONS
+            if v.namespace == "chat" and v.key == "current_input"
+        )
+        assert current_input.scopes == ("chat",)
+
+
 class TestGetVariableDefinitions:
     def test_no_scope_returns_all(self):
         result = get_variable_definitions()
-        assert len(result) == 15
+        assert len(result) == 16
 
     def test_chat_scope(self):
         result = get_variable_definitions("chat")
@@ -104,3 +112,4 @@ class TestGetVariableDefinitions:
         assert "memory.summary" in keys
         assert "rag.context" in keys
         assert "chat.recent_messages" in keys
+        assert "chat.current_input" in keys

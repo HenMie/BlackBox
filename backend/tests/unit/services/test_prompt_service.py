@@ -13,6 +13,7 @@ from app.services.prompt import (
     collect_template_params,
     get_int_param,
     RenderedBlock,
+    rendered_blocks_to_messages,
     rendered_blocks_to_text,
     _parse_params,
 )
@@ -234,6 +235,48 @@ class TestRenderedBlocksToText:
     def test_no_system_blocks(self):
         blocks = [RenderedBlock(uuid.uuid4(), "user", "A", "text", 0)]
         assert rendered_blocks_to_text(blocks) == ""
+
+
+class TestRenderedBlocksToMessages:
+    def test_sorts_by_order_and_keeps_supported_roles(self):
+        blocks = [
+            RenderedBlock(uuid.uuid4(), "assistant", "A", "reply", 3),
+            RenderedBlock(uuid.uuid4(), "user", "U", "hello", 2),
+            RenderedBlock(uuid.uuid4(), "system", "S", "persona", 1),
+        ]
+
+        messages = rendered_blocks_to_messages(blocks)
+
+        assert [(m.role, m.content) for m in messages] == [
+            ("system", "persona"),
+            ("user", "hello"),
+            ("assistant", "reply"),
+        ]
+
+    def test_filters_unsupported_roles_and_empty_content(self):
+        blocks = [
+            RenderedBlock(uuid.uuid4(), "system", "S", "ok", 0),
+            RenderedBlock(uuid.uuid4(), "tool", "T", "should drop", 1),
+            RenderedBlock(uuid.uuid4(), "user", "U", "   ", 2),
+            RenderedBlock(uuid.uuid4(), "assistant", "A", "  answer  ", 3),
+        ]
+
+        messages = rendered_blocks_to_messages(blocks)
+
+        assert [(m.role, m.content) for m in messages] == [
+            ("system", "ok"),
+            ("assistant", "answer"),
+        ]
+
+    def test_normalizes_role_casing(self):
+        blocks = [
+            RenderedBlock(uuid.uuid4(), " User ", "U", "hi", 0),
+        ]
+
+        messages = rendered_blocks_to_messages(blocks)
+
+        assert len(messages) == 1
+        assert messages[0].role == "user"
 
 
 # ---------------------------------------------------------------------------

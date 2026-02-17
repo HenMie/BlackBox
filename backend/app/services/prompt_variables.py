@@ -80,6 +80,7 @@ VARIABLE_DEFINITIONS: list[VariableDefinition] = [
             ParameterDefinition("count", "int", "10", "variables.params.count", 1, 100),
         ),
     ),
+    VariableDefinition("chat", "current_input", "variables.chat.currentInput", ("chat",)),
     VariableDefinition("chat", "recent_summary", "variables.chat.recentSummary", ("diary", "moment")),
 ]
 
@@ -105,6 +106,7 @@ async def build_variable_context(
     memory_text: str | None = None,
     rag_text: str | None = None,
     recent_messages_text: str | None = None,
+    current_input_text: str | None = None,
 ) -> dict[str, dict[str, str]]:
     """Build the full variable context dict for template resolution.
 
@@ -153,6 +155,8 @@ async def build_variable_context(
 
     # --- chat namespace ---
     chat_ctx: dict[str, str] = {}
+    if current_input_text is not None:
+        chat_ctx["current_input"] = current_input_text
     if recent_messages_text:
         chat_ctx["recent_messages"] = recent_messages_text
         chat_ctx["recent_summary"] = recent_messages_text

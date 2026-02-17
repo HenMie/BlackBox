@@ -27,6 +27,7 @@ const SECTION_ICONS: Record<string, React.ReactNode> = {
   memory: <Brain className="h-3.5 w-3.5" />,
   rag: <Search className="h-3.5 w-3.5" />,
   chat_history: <MessageSquare className="h-3.5 w-3.5" />,
+  template_messages: <MessageSquare className="h-3.5 w-3.5" />,
 };
 
 const SECTION_COLORS: Record<string, string> = {
@@ -34,6 +35,7 @@ const SECTION_COLORS: Record<string, string> = {
   memory: "bg-purple-500/15 text-purple-400 border-purple-500/30",
   rag: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
   chat_history: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+  template_messages: "bg-amber-500/15 text-amber-400 border-amber-500/30",
 };
 
 const ROLE_COLORS: Record<string, string> = {
@@ -214,6 +216,7 @@ function SectionRow({
     memory: "memory",
     rag: "rag",
     chat_history: "chatHistory",
+    template_messages: "templateMessages",
   };
   const label = t(sectionLabelMap[sectionKey] || sectionKey);
   const icon = SECTION_ICONS[sectionKey];

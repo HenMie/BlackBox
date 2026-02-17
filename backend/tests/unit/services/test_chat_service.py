@@ -224,6 +224,21 @@ def _make_scalars_result(values):
     return result
 
 
+def _make_prompt_block(*, role: str, content: str, order_no: int = 0, enabled: bool = True, title: str = "Block"):
+    block = MagicMock()
+    block.id = uuid.uuid4()
+    block.role = role
+    block.title = title
+    block.content = content
+    block.enabled = enabled
+    block.order_no = order_no
+    return block
+
+
+async def _fake_load_user_profile_context(*args, **kwargs):
+    return {"username": "Tester", "persona": "", "signature": "", "birthday": ""}
+
+
 @pytest.mark.asyncio
 async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_write(monkeypatch, mock_db):
     """Recall/write continue while memory_trigger and memory_update are hidden."""
@@ -277,7 +292,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
         return {}
 
     async def _fake_load_bound_template_blocks(*args, **kwargs):
-        return []
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
 
     async def _fake_resolve_sticker_markers(db, user_id, content):
         return content, []
@@ -309,6 +324,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
     monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
     monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
 
@@ -401,7 +417,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
         return {}
 
     async def _fake_load_bound_template_blocks(*args, **kwargs):
-        return []
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
 
     async def _fake_resolve_sticker_markers(db, user_id, content):
         return content, []
@@ -454,6 +470,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
 
     monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
     monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
 
@@ -486,3 +503,261 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
         "tasks",
     }
     assert memory_trigger_payload["vector_hit_count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_uses_template_messages_without_history_injection(monkeypatch, mock_db):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    older_user = make_message(id=uuid.uuid4(), role="user", content="old user message")
+    older_assistant = make_message(id=uuid.uuid4(), role="assistant", content="old assistant reply")
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="current question",
+    )
+
+    captured: dict[str, list[LLMMessage]] = {}
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(messages, **kwargs):
+            captured["messages"] = messages
+            yield "ok"
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [
+            _make_prompt_block(role="system", content="persona", order_no=0),
+            _make_prompt_block(role="user", content="{{chat.current_input}}", order_no=1),
+        ]
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.persona = "persona"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([older_user, older_assistant, parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    assert "messages" in captured
+    sent_messages = captured["messages"]
+    assert [(m.role, m.content) for m in sent_messages] == [
+        ("system", "persona"),
+        ("user", "current question"),
+    ]
+    assert all("old user message" not in m.content for m in sent_messages)
+    assert all("old assistant reply" not in m.content for m in sent_messages)
+
+    prompt_inspect = next(data for event, data in events if event == "prompt_inspect")
+    section_keys = [section["key"] for section in prompt_inspect["sections"]]
+    assert "template_messages" in section_keys
+    assert "chat_history" not in section_keys
+    assert prompt_inspect["messages"][1]["content"] == "current question"
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_errors_when_template_has_no_user_message(monkeypatch, mock_db):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, role="user", content="hello")
+
+    stream_called = False
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            nonlocal stream_called
+            stream_called = True
+            yield "should-not-run"
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [
+            _make_prompt_block(role="system", content="only system", order_no=0),
+        ]
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.persona = "persona"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    event_names = [name for name, _ in events]
+    assert event_names == ["message_start", "error", "done"]
+    assert stream_called is False
+
+    error_payload = next(data for event, data in events if event == "error")
+    assert "at least one non-empty user message" in error_payload["error"]
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_injects_sticker_context_into_chat_current_input(monkeypatch, mock_db):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="good morning",
+        metadata_={"sticker_label": "Happy", "sticker_emotions": "joy"},
+    )
+
+    captured: dict[str, list[LLMMessage]] = {}
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(messages, **kwargs):
+            captured["messages"] = messages
+            yield "ok"
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [
+            _make_prompt_block(role="user", content="{{chat.current_input}}", order_no=0),
+        ]
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.persona = "persona"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    async for _ in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        pass
+
+    assert "messages" in captured
+    assert len(captured["messages"]) == 1
+    user_message = captured["messages"][0]
+    assert user_message.role == "user"
+    assert "[User sent sticker: Happy" in user_message.content
+    assert "joy" in user_message.content
+    assert "good morning" in user_message.content

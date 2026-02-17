@@ -50,5 +50,6 @@ class PromptBlock(IDMixin, TimestampMixin, Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     order_no: Mapped[int] = mapped_column(Integer, default=0)
+    priority: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     template: Mapped["PromptTemplate"] = relationship("PromptTemplate", back_populates="blocks")

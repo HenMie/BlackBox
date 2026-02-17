@@ -1,10 +1,12 @@
 """Prompt template & block CRUD + preview API."""
 from __future__ import annotations
 
+import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select, or_, func
+from sqlalchemy.exc import IntegrityError, ProgrammingError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
@@ -43,6 +45,7 @@ from app.services.prompt_defaults import (
 from app.services.prompt_variables import get_variable_definitions
 
 router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -380,9 +383,31 @@ async def create_block(
         content=body.content,
         enabled=body.enabled,
         order_no=body.order_no,
+        priority=0,
     )
     db.add(block)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid block payload",
+        )
+    except ProgrammingError:
+        await db.rollback()
+        logger.exception("Failed to create prompt block because schema is out of date")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database schema is outdated, please run migrations",
+        )
+    except SQLAlchemyError:
+        await db.rollback()
+        logger.exception("Failed to create prompt block")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Failed to create block",
+        )
     await db.refresh(block)
     return block
 

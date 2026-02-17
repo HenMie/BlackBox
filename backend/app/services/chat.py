@@ -17,10 +17,10 @@ from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
     assemble_prompt,
     collect_template_params,
-    extract_variables,
     get_int_param,
     load_bound_template_blocks,
     load_template_config,
+    rendered_blocks_to_messages,
     rendered_blocks_to_text,
 )
 from app.services.rag.embedding import embed_text
@@ -75,6 +75,16 @@ def build_llm_messages(
         if content:
             llm_messages.append(LLMMessage(role=msg.role, content=content))
     return llm_messages
+
+
+def _build_current_user_input(message: Message) -> str:
+    """Build the current user input text for template variable injection."""
+    content = message.content or ""
+    meta = message.metadata_ or {}
+    if meta.get("sticker_tags") or meta.get("sticker_label"):
+        ctx = build_sticker_context_from_meta(meta)
+        content = f"{ctx}\n{content}" if content else ctx
+    return content.strip()
 
 
 async def stream_chat_response(
@@ -345,61 +355,51 @@ async def stream_chat_response(
                 }, ensure_ascii=False), "id": str(event_seq)}
 
         # Build context and assemble prompt with all variable data
-        system_prompt: str | None = None
-        if blocks:
-            now = datetime.now(timezone.utc)
-            context: dict[str, dict[str, str]] = {
-                "system": {
-                    "date": now.strftime("%Y-%m-%d"),
-                    "time": now.strftime("%H:%M"),
-                    "timezone": "UTC",
-                    "character_name": character.name if character else "",
-                    "character_persona": character.persona if character else "",
-                },
-                "api": {
-                    "model": adapter.model,
-                    "provider": adapter.provider,
-                },
-                "user": await load_user_profile_context(db, user_id, conversation.character_id),
-            }
-            # Inject memory/RAG into context for variable resolution
-            if structured_memory_text:
-                context["memory"] = {"summary": structured_memory_text}
-            if rag_context_text:
-                context["rag"] = {"context": rag_context_text}
-
-            # Build chat.recent_messages context from conversation history
-            if history:
-                tail = history[-recent_msg_count:]
-                lines = []
-                for msg in tail:
-                    role_tag = msg.role
-                    lines.append(f"[{role_tag}] {msg.content or ''}")
-                context["chat"] = {"recent_messages": "\n".join(lines)}
-
-            rendered = assemble_prompt(blocks, context=context)
-            system_prompt = rendered_blocks_to_text(rendered)
-
-            # Fallback: append raw memory for templates without memory/rag variables
-            template_vars = extract_variables(
-                "\n".join(b.content for b in blocks if b.enabled)
+        if not blocks:
+            raise ValueError(
+                "Chat template is not configured. Please bind a chat template with at least one user block."
             )
-            uses_memory_or_rag = any(
-                ns in ("memory", "rag") for ns, _ in template_vars
+
+        current_user_input = _build_current_user_input(parent_message)
+
+        now = datetime.now(timezone.utc)
+        context: dict[str, dict[str, str]] = {
+            "system": {
+                "date": now.strftime("%Y-%m-%d"),
+                "time": now.strftime("%H:%M"),
+                "timezone": "UTC",
+                "character_name": character.name if character else "",
+                "character_persona": character.persona if character else "",
+            },
+            "api": {
+                "model": adapter.model,
+                "provider": adapter.provider,
+            },
+            "user": await load_user_profile_context(db, user_id, conversation.character_id),
+        }
+        if structured_memory_text:
+            context["memory"] = {"summary": structured_memory_text}
+        if rag_context_text:
+            context["rag"] = {"context": rag_context_text}
+
+        chat_context = {"current_input": current_user_input}
+        if history:
+            tail = history[-recent_msg_count:]
+            lines = []
+            for msg in tail:
+                role_tag = msg.role
+                lines.append(f"[{role_tag}] {msg.content or ''}")
+            chat_context["recent_messages"] = "\n".join(lines)
+        context["chat"] = chat_context
+
+        rendered = assemble_prompt(blocks, context=context)
+        llm_messages = rendered_blocks_to_messages(rendered)
+        system_prompt = rendered_blocks_to_text(rendered)
+
+        if not any(m.role == "user" and m.content.strip() for m in llm_messages):
+            raise ValueError(
+                "Chat template must render at least one non-empty user message. Add {{chat.current_input}} to a user block."
             )
-            if memory_sections and not uses_memory_or_rag:
-                memory_block = "\n\n".join(memory_sections)
-                if system_prompt:
-                    system_prompt = f"{system_prompt}\n\n--- Memory Context ---\n{memory_block}"
-                else:
-                    system_prompt = f"--- Memory Context ---\n{memory_block}"
-
-        # No template but has memory — inject as raw text
-        elif memory_sections:
-            memory_block = "\n\n".join(memory_sections)
-            system_prompt = f"--- Memory Context ---\n{memory_block}"
-
-        llm_messages = build_llm_messages(history, system_prompt=system_prompt)
 
         # Build prompt inspect data for debugging / transparency (SillyTavern-style)
         def _estimate_tokens(text: str | None) -> int:
@@ -427,15 +427,15 @@ async def stream_chat_response(
                 "char_count": len(rag_context_text),
                 "token_estimate": _estimate_tokens(rag_context_text),
             })
-        # Chat history section (exclude system prompt message)
-        chat_msgs = [m for m in llm_messages if m.role != "system"]
-        chat_text = "\n".join(m.content for m in chat_msgs)
+        template_messages_text = "\n".join(
+            f"[{m.role}] {m.content}" for m in llm_messages
+        )
         inspect_sections.append({
-            "key": "chat_history",
-            "content": chat_text,
-            "char_count": len(chat_text),
-            "token_estimate": _estimate_tokens(chat_text),
-            "message_count": len(chat_msgs),
+            "key": "template_messages",
+            "content": template_messages_text,
+            "char_count": len(template_messages_text),
+            "token_estimate": _estimate_tokens(template_messages_text),
+            "message_count": len(llm_messages),
         })
 
         inspect_messages = [

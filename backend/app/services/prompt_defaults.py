@@ -45,7 +45,14 @@ def _load_default_config() -> list[dict]:
 def _compute_blocks_hash(blocks: list[dict]) -> str:
     """Compute a deterministic SHA-256 hash over the block definitions."""
     normalized = [
-        {k: b[k] for k in ("role", "title", "content", "enabled", "order_no")}
+        {
+            "role": b["role"],
+            "title": b["title"],
+            "content": b["content"],
+            "enabled": b["enabled"],
+            "order_no": b["order_no"],
+            "priority": b.get("priority", 0),
+        }
         for b in sorted(blocks, key=lambda x: x["order_no"])
     ]
     return hashlib.sha256(
@@ -109,6 +116,7 @@ async def ensure_default_prompt_templates(
                 content=block_cfg["content"],
                 enabled=block_cfg["enabled"],
                 order_no=block_cfg["order_no"],
+                priority=block_cfg.get("priority", 0),
             ))
         created = True
 
@@ -152,6 +160,7 @@ async def patch_default_template_blocks(
             "content": b.content,
             "enabled": b.enabled,
             "order_no": b.order_no,
+            "priority": b.priority,
         }
         for b in current_blocks
     ]
@@ -176,6 +185,7 @@ async def patch_default_template_blocks(
             content=block_cfg["content"],
             enabled=block_cfg["enabled"],
             order_no=block_cfg["order_no"],
+            priority=block_cfg.get("priority", 0),
         ))
 
     # Only repair blocks; preserve user-customized model config

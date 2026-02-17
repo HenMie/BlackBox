@@ -478,9 +478,13 @@ async def test_list_variables_with_scope(client):
     assert "namespaces" in data
 
     # All returned variables should include "chat" in scopes
+    all_keys = set()
     for ns in data["namespaces"]:
         for v in ns["variables"]:
             assert "chat" in v["scopes"], f"{v['full_key']} missing chat scope"
+            all_keys.add(v["full_key"])
+
+    assert "chat.current_input" in all_keys
 
 
 @pytest.mark.asyncio

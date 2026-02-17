@@ -32,6 +32,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ApiError } from "@/lib/api";
 import {
   type PromptBlock,
   type TemplateWithBlocks,
@@ -65,6 +66,8 @@ const PromptCanvas = forwardRef<
   const [saveStatuses, setSaveStatuses] = useState<Map<string, SaveStatus>>(
     new Map()
   );
+  const [addBlockError, setAddBlockError] = useState<string | null>(null);
+  const [addingBlock, setAddingBlock] = useState(false);
 
   // Debounce refs
   const pendingUpdates = useRef<Map<string, Partial<PromptBlock>>>(new Map());
@@ -76,6 +79,7 @@ const PromptCanvas = forwardRef<
   // Sync blocks when template changes externally
   useEffect(() => {
     setBlocks(template.blocks);
+    setAddBlockError(null);
   }, [template]);
 
   // --- Auto-refresh preview ---
@@ -265,6 +269,10 @@ const PromptCanvas = forwardRef<
   }
 
   async function handleAddBlock() {
+    if (addingBlock) return;
+
+    setAddingBlock(true);
+    setAddBlockError(null);
     try {
       const newBlock = await createBlock(template.id, {
         title: t("newBlockTitle"),
@@ -275,8 +283,14 @@ const PromptCanvas = forwardRef<
       setExpandedIds((prev) => new Set(prev).add(newBlock.id));
       onRefresh();
       schedulePreviewRefresh();
-    } catch {
-      // ignore
+    } catch (error) {
+      if (error instanceof ApiError && error.message.trim()) {
+        setAddBlockError(error.message);
+      } else {
+        setAddBlockError(t("saveFailed"));
+      }
+    } finally {
+      setAddingBlock(false);
     }
   }
 
@@ -363,12 +377,21 @@ const PromptCanvas = forwardRef<
               </>
             )}
             {!readOnly && (
-              <Button variant="outline" size="sm" onClick={handleAddBlock}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleAddBlock}
+                disabled={addingBlock}
+              >
                 <Plus className="size-3 mr-1" /> {t("addBlock")}
               </Button>
             )}
           </div>
         </div>
+
+        {addBlockError && (
+          <p className="text-xs text-destructive">{addBlockError}</p>
+        )}
 
         {blocks.length === 0 ? (
           readOnly ? null : <EmptyBlocksState onAdd={handleAddBlock} />

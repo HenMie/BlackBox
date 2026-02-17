@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
+from app.services.llm.base import LLMMessage
 
 
 # ---------------------------------------------------------------------------
@@ -252,6 +253,25 @@ def rendered_blocks_to_text(blocks: list[RenderedBlock]) -> str:
     """Concatenate rendered blocks into a single system prompt string."""
     parts = [b.content for b in blocks if b.role == "system"]
     return "\n\n".join(parts) if parts else ""
+
+
+def rendered_blocks_to_messages(blocks: list[RenderedBlock]) -> list[LLMMessage]:
+    """Convert rendered blocks to LLM messages in template order.
+
+    Only ``system`` / ``user`` / ``assistant`` roles are supported.
+    Empty or whitespace-only block contents are ignored.
+    """
+    valid_roles = {"system", "user", "assistant"}
+    messages: list[LLMMessage] = []
+    for block in sorted(blocks, key=lambda b: b.order_no):
+        role = (block.role or "").strip().lower()
+        if role not in valid_roles:
+            continue
+        content = (block.content or "").strip()
+        if not content:
+            continue
+        messages.append(LLMMessage(role=role, content=content))
+    return messages
 
 
 async def load_template_config(
