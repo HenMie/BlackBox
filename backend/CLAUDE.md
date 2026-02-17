@@ -14,7 +14,7 @@ BlackBox 后端模块基于 FastAPI，提供认证、会话、记忆、RAG、媒
 
 ## 入口与启动
 
-- 入口：`app/main.py` -- 注册 18 个路由 + 全局异常处理器 (`AppError`)
+- 入口：`app/main.py` -- 注册 19 个路由 + 全局异常处理器 (`AppError`)
 - 配置：`app/config.py`（`pydantic-settings`，读取 `.env`）
 - 数据库：`app/db.py`（SQLAlchemy Async，含 `IDMixin` / `TimestampMixin` / `CreatedAtMixin` / `UserScopedMixin`）
 - 认证：`app/auth.py`（JWT 编解码）+ `app/deps.py`（`get_current_user` 依赖注入，含 restoring 状态只读保护）
@@ -36,11 +36,12 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 | `app/shortcuts.py` | 通用资源查询快捷方式（`get_or_404(db, Model, id=..., user_id=...)` / `get_or_404_by(db, Model, **filters)`） |
 | `app/schemas/base.py` | Pydantic 基础 Response 模型（`OrmBase` / `TimestampedResponse` / `CreatedOnlyResponse`） |
 
-## 路由清单（当前 18 个）
+## 路由清单（当前 19 个）
 
 | 路由文件 | 前缀 | Tag |
 |---------|------|-----|
 | `routers/admin.py` | `/api/v1/admin` | `admin` |
+| `routers/admin_model_presets.py` | `/api/v1/admin/model-presets` | `admin-model-presets` |
 | `routers/auth.py` | `/api/v1/auth` | `auth` |
 | `routers/backup.py` | `/api/v1/data` | `backup` |
 | `routers/calendar.py` | `/api/v1/calendar` | `calendar` |
@@ -104,7 +105,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 | 服务文件 | 职责 |
 |----------|------|
-| `services/admin.py` | 管理面板（用户 CRUD、统计、审计日志记录） |
+| `services/admin.py` | 管理面板（用户 CRUD、模型方案 CRUD、统计、审计日志记录） |
+| `services/model_preset.py` | 模型方案共享工具函数（preset_type 规范化、推断） |
 | `services/chat.py` | 会话编排与 SSE 输出 |
 | `services/memory.py` | 记忆 CRUD 与 CAS 更新 |
 | `services/character.py` | 角色模板/方案绑定验证（`validate_template_bindings` / `validate_scheme_bindings`） |
@@ -142,8 +144,8 @@ uvicorn app.main:app --host 0.0.0.0 --port 8000
 
 - 框架：pytest（`asyncio_mode = "auto"`），覆盖率 `--cov=app`
 - 测试目录：`backend/tests/`
-- 40 个测试文件，覆盖：
-  - **API 路由测试** (18)：admin, auth, backup, calendar, characters, conversations (2 个：路由测试 + 消息分页测试), diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
+- 41 个测试文件，覆盖：
+  - **API 路由测试** (19)：admin, admin_model_presets, auth, backup, calendar, characters, conversations (2 个：路由测试 + 消息分页测试), diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
   - **单元测试 - 服务** (14)：backup, chat, crypto, diary, media, memory, moments, prompt, prompt_defaults, prompt_variables, sticker, table_fill_coat, table_fill_default_scheme, token_usage
   - **单元测试 - RAG** (4)：chunker, compressor, scorer, trigger
   - **LLM 测试** (2)：gateway, openai_adapter
@@ -175,11 +177,11 @@ backend/
 │   ├── redis.py             # Redis 连接
 │   ├── taskiq_broker.py     # TaskIQ broker
 │   ├── models/ (18)         # SQLAlchemy ORM 模型
-│   ├── routers/ (18)        # API 路由
+│   ├── routers/ (19)        # API 路由
 │   ├── schemas/ (20)        # Pydantic 请求/响应模型
-│   └── services/ (33)       # 业务逻辑 (20 root + 6 LLM + 7 RAG)
+│   └── services/ (34)       # 业务逻辑 (21 root + 6 LLM + 7 RAG)
 ├── alembic/versions/        # 数据库迁移（1 个合并迁移）
-├── tests/ (40)              # pytest 测试
+├── tests/ (41)              # pytest 测试
 ├── requirements.txt
 ├── requirements-test.txt
 ├── pyproject.toml

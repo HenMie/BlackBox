@@ -40,6 +40,7 @@ npm run start
 | `/admin` | `src/app/admin/page.tsx` | 管理面板（统计概览、审计日志） |
 | `/admin/logs` | `src/app/admin/logs/page.tsx` | 审计日志详情（分页、筛选） |
 | `/admin/users` | `src/app/admin/users/page.tsx` | 用户管理（CRUD、状态切换） |
+| `/admin/model-presets` | `src/app/admin/model-presets/page.tsx` | 模型方案管理（管理员 CRUD） |
 | `/social` | `src/app/social/page.tsx` | 社交页（日记/动态） |
 | `/settings` | `src/app/settings/page.tsx` | 设置总览 |
 | `/settings/prompts` | `src/app/settings/prompts/page.tsx` | 提示词设置 |
@@ -65,12 +66,13 @@ npm run start
   - 语言：`zh-CN`（默认）、`en`
 - PWA：`public/manifest.json`、`public/sw.js`、`src/components/sw-registrar.tsx`
 
-## Hooks（24 个）
+## Hooks（25 个）
 
 | Hook 文件 | 职责 |
 |-----------|------|
 | `use-admin.ts` | 管理面板（统计、审计日志、用户管理） |
 | `use-admin-guard.ts` | 管理员权限守卫 |
+| `use-admin-model-presets.ts` | 管理员模型方案 CRUD |
 | `use-auth-guard.ts` | 认证守卫 |
 | `use-auto-fill-config.ts` | 自动表格填充配置 |
 | `use-auto-table-fill.ts` | 自动表格填充触发 |
@@ -80,7 +82,7 @@ npm run start
 | `use-diary.ts` | 日记数据 |
 | `use-media.ts` | 媒体上传/列表 |
 | `use-memory.ts` | 记忆表 CRUD |
-| `use-model-presets.ts` | 模型预设管理 |
+| `use-model-presets.ts` | 模型预设只读访问与验证 |
 | `use-moments.ts` | 动态 feed |
 | `use-prompt-schemes.ts` | 提示词方案 |
 | `use-prompt-variables.ts` | 提示词变量定义与预览 |
@@ -162,7 +164,7 @@ make test-frontend
 ```text
 frontend/
 ├── src/
-│   ├── app/          # 13 页面路由
+│   ├── app/          # 14 页面路由
 │   ├── components/   # 63 业务组件 + 22 UI 组件
 │   ├── hooks/        # 24 数据 hooks
 │   ├── stores/       # Zustand store

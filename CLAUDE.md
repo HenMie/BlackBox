@@ -24,18 +24,18 @@ graph TD
     A --> D["e2e"]
     A --> E["scripts"]
 
-    B --> B1["app/routers (18)"]
+    B --> B1["app/routers (19)"]
     B --> B2["app/models (18)"]
     B --> B3["app/schemas (20)"]
-    B --> B4["app/services (33)"]
+    B --> B4["app/services (34)"]
     B --> B5["app/services/llm (6)"]
     B --> B6["app/services/rag (7)"]
     B --> B7["alembic (1 consolidated migration)"]
-    B --> B8["tests (40 test files)"]
+    B --> B8["tests (41 test files)"]
 
-    C --> C1["src/app (13 pages)"]
+    C --> C1["src/app (14 pages)"]
     C --> C2["src/components (63+22 files)"]
-    C --> C3["src/hooks (24 files)"]
+    C --> C3["src/hooks (25 files)"]
     C --> C4["src/stores"]
     C --> C5["src/lib (5 files)"]
     C --> C6["src/i18n"]
@@ -55,7 +55,7 @@ graph TD
 
 | Module | Path | Language | Description |
 |--------|------|----------|-------------|
-| backend | `backend/` | Python | FastAPI REST API server with 18 router modules, admin panel, user profiles, LLM gateway with ModelPreset, RAG pipeline, memory system, table schemes, prompt variables, image gen, social, calendar, backup |
+| backend | `backend/` | Python | FastAPI REST API server with 19 router modules, admin panel, user profiles, LLM gateway with ModelPreset, RAG pipeline, memory system, table schemes, prompt variables, image gen, social, calendar, backup |
 | frontend | `frontend/` | TypeScript | Next.js 16 App Router SPA with auth, chat, admin panel, user profiles, social (diary+moments), settings, calendar, i18n (zh-CN/en) |
 | e2e | `e2e/` | TypeScript | Playwright E2E test suite with 15 spec files, 6 Page Objects, auth fixture, 133+ test cases across 15 modules |
 | scripts | `scripts/` | PowerShell | Windows one-click dev environment orchestrator (Start/Stop/Status) |
@@ -143,7 +143,7 @@ docker compose up --build -d
 
 - Framework: pytest with `asyncio_mode = "auto"`, coverage via `--cov=app`
 - Test structure: `backend/tests/` with subdirectories `api/`, `unit/services/`, `unit/rag/`, `llm/`
-- 40 test files covering: 18 API router tests, 14 service unit tests, 4 RAG unit tests, 2 LLM tests, 1 settings test, 1 auth utils test
+- 41 test files covering: 19 API router tests, 14 service unit tests, 4 RAG unit tests, 2 LLM tests, 1 settings test, 1 auth utils test
 - Run: `cd backend && python -m pytest` or `make test-backend`
 
 ### Frontend (Vitest)
@@ -168,6 +168,7 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 |--------|--------|----------------|
 | Auth | `/auth` | register, login, refresh |
 | Admin | `/admin` | dashboard stats, user CRUD (create/update/disable/delete), audit logs with pagination |
+| Admin Model Presets | `/admin/model-presets` | global model preset CRUD (admin-only), validate, decrypt |
 | Calendar | `/calendar` | month view, anniversaries CRUD, festival preferences |
 | Characters | `/characters` | CRUD, memory toggles, template/scheme bindings |
 | Conversations | `/conversations` | CRUD, messages (SSE streaming, cursor pagination), branches, regenerate, edit, batch delete |
@@ -176,7 +177,7 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 | Stickers | `/stickers` | packs CRUD, stickers CRUD, search, keyword match |
 | Providers | `/providers/credentials` | CRUD, validate API keys |
 | Model Config | `/settings/models` | per-task-type model assignment |
-| Model Presets | `/model-presets` | CRUD for reusable model+key configurations |
+| Model Presets | `/model-presets` | read-only access to global model presets, validate (no writeback) |
 | Prompts | `/prompts` | templates CRUD, blocks CRUD, reorder, render preview |
 | Prompt Schemes | `/prompt-schemes` | prompt scheme CRUD (chat/diary/moment scopes) |
 | Diary | `/diary` | get by date, list by range, dates calendar, generate |
@@ -200,7 +201,7 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 - Generic resource retrieval via `app/shortcuts.py` (`get_or_404`, `get_or_404_by`)
 - Alembic for migrations (consolidated into single `0001_initial.py`)
 - Services layer separates business logic from routers
-- Router files map 1:1 to API domains (18 routers currently)
+- Router files map 1:1 to API domains (19 routers currently)
 - TaskIQ for async background tasks (memory writeback, image gen, backup)
 - Default prompt templates managed via JSON config with auto-create/self-heal pattern (`services/prompt_defaults.py`)
 - Table fill temperature unified via `DEFAULT_SCHEME_TEMPERATURE` constant in `services/table_fill.py`
@@ -214,7 +215,7 @@ All API routes prefixed with `/api/v1/`. Authentication via `Authorization: Bear
 - Next.js App Router (`src/app/` directories)
 - Client components (`"use client"`) for interactive pages
 - Zustand for global state (chat store)
-- Custom hooks (`use-*.ts`) for API data fetching (24 hooks)
+- Custom hooks (`use-*.ts`) for API data fetching (25 hooks)
 - shadcn/ui + Radix UI primitives for components
 - `api()` wrapper with automatic token refresh (`src/lib/api.ts`)
 - Login/register error resolution via typed error keys (`src/lib/login-error.ts`)
