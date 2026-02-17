@@ -41,6 +41,7 @@ class Message(IDMixin, CreatedAtMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     metadata_: Mapped[dict | None] = mapped_column("metadata", JSONB)
+    thinking: Mapped[str | None] = mapped_column(Text)
 
 
 class MessageMedia(IDMixin, CreatedAtMixin, Base):
