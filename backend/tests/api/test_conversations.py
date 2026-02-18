@@ -71,6 +71,26 @@ async def test_list_messages_returns_page_format(client, mock_db):
     assert isinstance(data["messages"], list)
 
 
+@pytest.mark.asyncio
+async def test_list_messages_includes_thinking_field(client, mock_db):
+    """Assistant thinking field is serialized in MessagePage responses."""
+    conv = make_conversation()
+    msg = make_message(
+        id=uuid.uuid4(),
+        role="assistant",
+        content="final answer",
+    )
+    msg.thinking = "internal chain"
+    _mock_execute_for_messages(mock_db, conv, [msg])
+
+    resp = await client.get(f"/api/v1/conversations/{CONV_ID}/messages")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["messages"]) == 1
+    assert data["messages"][0]["thinking"] == "internal chain"
+
+
 # --------------------------------------------------------------------------- #
 # 2. Default limit (<50 messages)
 # --------------------------------------------------------------------------- #

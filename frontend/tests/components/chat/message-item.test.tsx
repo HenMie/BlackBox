@@ -2,24 +2,37 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MessageItem } from "@/components/chat/message-item";
-import type { Message } from "@/stores/chat-store";
+import type { Message, MemoryRecallStep } from "@/stores/chat-store";
 
-// Mock framer-motion (MessageSlideIn uses motion.div)
 vi.mock("@/components/motion", () => ({
   MessageSlideIn: ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   ),
 }));
 
-// Mock BranchNavigator (loaded lazily from chat store)
 vi.mock("@/components/chat/branch-navigator", () => ({
   BranchNavigator: () => <div data-testid="branch-navigator" />,
 }));
 
-// Mock ContentBlock to capture props
 vi.mock("@/components/chat/content-block", () => ({
   ContentBlock: ({ content, isStreaming }: { content: string; isStreaming?: boolean }) => (
     <div data-testid="content-block" data-streaming={isStreaming ?? false}>{content}</div>
+  ),
+}));
+
+vi.mock("@/components/chat/thinking-block", () => ({
+  ThinkingBlock: ({ thinking, isStreaming }: { thinking: string; isStreaming?: boolean }) => (
+    <div data-testid="thinking-block" data-streaming={isStreaming ? "true" : "false"}>
+      {thinking}
+    </div>
+  ),
+}));
+
+vi.mock("@/components/chat/memory-recall-progress", () => ({
+  MemoryRecallProgress: ({ steps, isComplete }: { steps: MemoryRecallStep[]; isComplete: boolean }) => (
+    <div data-testid="memory-recall-progress" data-complete={isComplete ? "true" : "false"}>
+      {steps.map((step) => step.step).join(",")}
+    </div>
   ),
 }));
 
@@ -43,29 +56,22 @@ function makeMessage(overrides: Partial<Message> = {}): Message {
 describe("MessageItem", () => {
   it("renders user message with correct alignment", () => {
     const msg = makeMessage({ role: "user", content: "Hi from user" });
-    render(
-      <MessageItem message={msg} conversationId="conv-1" />,
-    );
+    render(<MessageItem message={msg} conversationId="conv-1" />);
 
-    // User avatar shows "U"
     expect(screen.getByText("U")).toBeInTheDocument();
-    // Content is rendered
     expect(screen.getByText("Hi from user")).toBeInTheDocument();
-    // The outer flex container should have flex-row-reverse for user messages
+
     const group = screen.getByText("U").closest(".group");
     expect(group?.className).toContain("flex-row-reverse");
   });
 
   it("renders assistant message differently", () => {
     const msg = makeMessage({ role: "assistant", content: "Hi from AI" });
-    render(
-      <MessageItem message={msg} conversationId="conv-1" />,
-    );
+    render(<MessageItem message={msg} conversationId="conv-1" />);
 
-    // Assistant avatar shows "AI"
     expect(screen.getByText("AI")).toBeInTheDocument();
     expect(screen.getByText("Hi from AI")).toBeInTheDocument();
-    // The outer flex container should have flex-row (not reversed) for assistant
+
     const group = screen.getByText("AI").closest(".group");
     expect(group?.className).toContain("flex-row");
     expect(group?.className).not.toContain("flex-row-reverse");
@@ -91,7 +97,6 @@ describe("MessageItem", () => {
     const onRegenerate = vi.fn();
     const onDelete = vi.fn();
 
-    // For user messages: copy + edit + delete are shown (regenerate only for assistant)
     const userMsg = makeMessage({ role: "user", content: "test" });
     const { unmount } = render(
       <MessageItem
@@ -102,16 +107,12 @@ describe("MessageItem", () => {
       />,
     );
 
-    // Copy button always present (title = t("copy") => "copy")
     expect(screen.getByTitle("copy")).toBeInTheDocument();
-    // Edit button for user messages
     expect(screen.getByTitle("edit")).toBeInTheDocument();
-    // Delete button
     expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
 
     unmount();
 
-    // For assistant messages: copy + edit + regenerate + delete
     const aiMsg = makeMessage({ role: "assistant", content: "response" });
     render(
       <MessageItem
@@ -142,17 +143,58 @@ describe("MessageItem", () => {
       />,
     );
 
-    // Click the edit button
     await user.click(screen.getByTitle("edit"));
 
-    // A textarea should now be visible with the original content
     const textarea = screen.getByRole("textbox");
     expect(textarea).toBeInTheDocument();
     expect(textarea).toHaveValue("original text");
 
-    // There should be save and cancel buttons
-    // t("save") => "save", tc("cancel") => "cancel"
     expect(screen.getByText("save")).toBeInTheDocument();
     expect(screen.getByText("cancel")).toBeInTheDocument();
+  });
+
+  it("renders ThinkingBlock when assistant message has thinking", () => {
+    const msg = makeMessage({
+      role: "assistant",
+      content: "Final answer",
+      thinking: "Step-by-step thinking",
+    });
+
+    render(<MessageItem message={msg} conversationId="conv-1" />);
+
+    const thinking = screen.getByTestId("thinking-block");
+    expect(thinking).toHaveTextContent("Step-by-step thinking");
+    expect(thinking).toHaveAttribute("data-streaming", "false");
+  });
+
+  it("re-renders recall progress when recall props change", () => {
+    const msg = makeMessage({ role: "assistant", content: "Answer" });
+    const { rerender } = render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        showRecall={false}
+      />,
+    );
+
+    expect(screen.queryByTestId("memory-recall-progress")).not.toBeInTheDocument();
+
+    rerender(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        showRecall={true}
+        recallSteps={[
+          {
+            step: "embedding",
+            status: "running",
+            timestamp: "2026-01-01T00:00:00Z",
+          },
+        ]}
+        recallComplete={false}
+      />,
+    );
+
+    expect(screen.getByTestId("memory-recall-progress")).toHaveTextContent("embedding");
   });
 });

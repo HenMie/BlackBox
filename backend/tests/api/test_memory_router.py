@@ -209,6 +209,52 @@ async def test_list_table_fill_schemes_with_locale(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_writeback_status_new_path(client, mock_db, monkeypatch):
+    """GET /api/v1/memory/writeback-status/{message_id} returns Redis progress."""
+    redis_mock = AsyncMock()
+    redis_mock.get = AsyncMock(return_value='{"step":"chunking","status":"running","detail":{"chunk_count":2}}')
+    monkeypatch.setattr("app.redis.redis_client", redis_mock)
+
+    resp = await client.get("/api/v1/memory/writeback-status/msg-1")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "step": "chunking",
+        "status": "running",
+        "detail": {"chunk_count": 2},
+    }
+    redis_mock.get.assert_awaited_once_with(f"memory_writeback:{USER_ID}:msg-1")
+
+
+@pytest.mark.asyncio
+async def test_get_writeback_status_compat_path(client, mock_db, monkeypatch):
+    """Deprecated character-scoped endpoint stays compatible."""
+    redis_mock = AsyncMock()
+    redis_mock.get = AsyncMock(return_value='{"step":"done","status":"completed","detail":{"chunks_stored":4}}')
+    monkeypatch.setattr("app.redis.redis_client", redis_mock)
+
+    resp = await client.get(f"/api/v1/memory/{CHAR_ID}/writeback-status/msg-2")
+
+    assert resp.status_code == 200
+    assert resp.json()["step"] == "done"
+    assert resp.json()["status"] == "completed"
+    redis_mock.get.assert_awaited_once_with(f"memory_writeback:{USER_ID}:msg-2")
+
+
+@pytest.mark.asyncio
+async def test_get_writeback_status_redis_failure_returns_404(client, mock_db, monkeypatch):
+    """Redis failures are downgraded to 404 for polling fallback behavior."""
+    redis_mock = AsyncMock()
+    redis_mock.get = AsyncMock(side_effect=RuntimeError("redis unavailable"))
+    monkeypatch.setattr("app.redis.redis_client", redis_mock)
+
+    resp = await client.get("/api/v1/memory/writeback-status/msg-err")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "No writeback status found"
+
+
+@pytest.mark.asyncio
 async def test_duplicate_table_fill_scheme(client, mock_db):
     """POST /api/v1/memory/table-fill/schemes/{id}/duplicate returns duplicated scheme."""
     with patch("app.routers.memory.duplicate_table_fill_scheme", new_callable=AsyncMock) as mock_duplicate:

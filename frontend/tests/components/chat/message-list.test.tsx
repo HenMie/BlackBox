@@ -1,28 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MessageList } from "@/components/chat/message-list";
-import type { Message, ImageJobState } from "@/stores/chat-store";
+import type { Message, ImageJobState, MemoryStatus } from "@/stores/chat-store";
 
-// Mock framer-motion (used by MessageItem -> MessageSlideIn)
-vi.mock("@/components/motion", () => ({
-  MessageSlideIn: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
-
-// Mock ContentBlock
-vi.mock("@/components/chat/content-block", () => ({
-  ContentBlock: ({ content }: { content: string }) => (
-    <div data-testid="content-block">{content}</div>
-  ),
-}));
-
-// Mock BranchNavigator
-vi.mock("@/components/chat/branch-navigator", () => ({
-  BranchNavigator: () => null,
-}));
-
-// Mock @tanstack/react-virtual to avoid layout issues in jsdom
 vi.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 80,
@@ -38,11 +18,39 @@ vi.mock("@tanstack/react-virtual", () => ({
   }),
 }));
 
-// Store mock state
+vi.mock("@/components/chat/message-item", () => ({
+  MessageItem: ({
+    message,
+    showRecall,
+    recallSteps,
+    recallComplete,
+  }: {
+    message: Message;
+    showRecall?: boolean;
+    recallSteps?: Array<{ step: string }>;
+    recallComplete?: boolean;
+  }) => (
+    <div
+      data-testid={`message-item-${message.id}`}
+      data-show-recall={showRecall ? "true" : "false"}
+      data-recall-complete={recallComplete ? "true" : "false"}
+    >
+      <span>{message.content}</span>
+      {showRecall && (
+        <div data-testid={`recall-progress-${message.id}`}>
+          {(recallSteps ?? []).map((step) => step.step).join(",")}
+        </div>
+      )}
+    </div>
+  ),
+}));
+
 let mockMessages: Message[] = [];
 let mockStreamingMessageId: string | null = null;
-let mockStreamingContent: string | undefined = undefined;
+let mockStreamingContent: string | undefined;
+let mockStreamingThinking = "";
 let mockImageJobs: Record<string, ImageJobState> = {};
+let mockMemoryStatus: MemoryStatus = { updatedAt: null };
 
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
@@ -52,17 +60,16 @@ vi.mock("@/stores/chat-store", () => ({
       streamingContent: mockStreamingContent,
       regenerateMessage: vi.fn(),
       editMessage: vi.fn(),
-      deleteMessage: vi.fn(),
       deleteMessagesFrom: vi.fn(),
       imageJobs: mockImageJobs,
       promptInspectData: {},
-      conversations: [{ id: "conv-1", character_id: "char-1" }],
-      pendingTableEdits: {},
-      clearPendingTableEdits: vi.fn(),
+      memoryStatus: mockMemoryStatus,
+      streamingThinking: mockStreamingThinking,
       error: null,
       loadOlderMessages: vi.fn(),
       hasOlderMessages: false,
       loadingOlder: false,
+      conversations: [{ id: "conv-1", character_id: "char-1" }],
     }),
 }));
 
@@ -87,14 +94,14 @@ describe("MessageList", () => {
     mockMessages = [];
     mockStreamingMessageId = null;
     mockStreamingContent = undefined;
+    mockStreamingThinking = "";
     mockImageJobs = {};
+    mockMemoryStatus = { updatedAt: null };
   });
 
   it("shows empty state when no messages", () => {
-    mockMessages = [];
     render(<MessageList conversationId="conv-1" />);
 
-    // The empty state shows t("startNewChat") => "startNewChat"
     expect(screen.getByText("startNewChat")).toBeInTheDocument();
   });
 
@@ -106,8 +113,63 @@ describe("MessageList", () => {
 
     render(<MessageList conversationId="conv-1" />);
 
-    // Both messages should be rendered via ContentBlock mock
     expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(screen.getByText("Hi there")).toBeInTheDocument();
+  });
+
+  it("mounts recall progress inside the matching assistant message item", () => {
+    mockMessages = [
+      makeMessage("msg-1", "user", "Question"),
+      makeMessage("msg-2", "assistant", "Answer A"),
+      makeMessage("msg-3", "assistant", "Answer B"),
+    ];
+    mockMemoryStatus = {
+      updatedAt: "2026-01-01T00:00:01Z",
+      recall: {
+        message_id: "msg-2",
+        steps: [
+          {
+            step: "embedding",
+            status: "running",
+            detail: {},
+            timestamp: "2026-01-01T00:00:00Z",
+          },
+        ],
+        current_step: "embedding",
+        is_complete: false,
+      },
+    };
+
+    render(<MessageList conversationId="conv-1" recallVisible={true} />);
+
+    expect(screen.getByTestId("recall-progress-msg-2")).toHaveTextContent("embedding");
+    expect(screen.queryByTestId("recall-progress-msg-3")).not.toBeInTheDocument();
+  });
+
+  it("does not mount recall progress when recallVisible is false", () => {
+    mockMessages = [
+      makeMessage("msg-1", "user", "Question"),
+      makeMessage("msg-2", "assistant", "Answer"),
+    ];
+    mockMemoryStatus = {
+      updatedAt: "2026-01-01T00:00:01Z",
+      recall: {
+        message_id: "msg-2",
+        steps: [
+          {
+            step: "structured_retrieval",
+            status: "running",
+            detail: {},
+            timestamp: "2026-01-01T00:00:00Z",
+          },
+        ],
+        current_step: "structured_retrieval",
+        is_complete: false,
+      },
+    };
+
+    render(<MessageList conversationId="conv-1" recallVisible={false} />);
+
+    expect(screen.queryByTestId("recall-progress-msg-2")).not.toBeInTheDocument();
   });
 });

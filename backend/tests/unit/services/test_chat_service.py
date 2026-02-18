@@ -506,6 +506,186 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
 
 
 @pytest.mark.asyncio
+async def test_stream_chat_response_emits_memory_recall_progress_error_status(monkeypatch, mock_db):
+    """Recall progress emits error statuses when non-fatal steps fail."""
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="recall")
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield "hello"
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = True
+    character.memory_write_visible_in_chat = False
+    character.memory_rerank_method = "disabled"
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    async def _raise_rewrite(*args, **kwargs):
+        raise RuntimeError("rewrite failed")
+
+    async def _raise_embed(*args, **kwargs):
+        raise RuntimeError("embed failed")
+
+    async def _raise_memory_context(*args, **kwargs):
+        raise RuntimeError("memory context failed")
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module, "rewrite_query", _raise_rewrite)
+    monkeypatch.setattr(chat_module, "load_memory_context", _raise_memory_context)
+
+    import app.services.rag.embedding as embedding_module
+
+    monkeypatch.setattr(embedding_module, "embed_texts", _raise_embed)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        if payload["event"] == "memory_recall_progress":
+            events.append(json.loads(payload["data"]))
+
+    by_step = {event["step"]: event for event in events}
+    assert by_step["query_rewrite"]["status"] == "error"
+    assert by_step["embedding"]["status"] == "error"
+    assert by_step["structured_retrieval"]["status"] == "error"
+    assert by_step["done"]["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(monkeypatch, mock_db):
+    """When thinking is enabled, SSE emits thinking_chunk and message stores thinking text."""
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="think")
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream_with_thinking(*args, **kwargs):
+            yield ("thinking", "step 1")
+            yield ("content", "final")
+
+        async def _stream(*args, **kwargs):
+            raise AssertionError("stream() should not be used when thinking is enabled")
+
+        adapter.stream_with_thinking = _stream_with_thinking
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {"enable_thinking": True}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.persona = "persona"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    thinking_events = [data for name, data in events if name == "thinking_chunk"]
+    assert len(thinking_events) == 1
+    assert thinking_events[0]["content"] == "step 1"
+
+    assistant_messages = [
+        call.args[0]
+        for call in mock_db.add.call_args_list
+        if isinstance(call.args[0], chat_module.Message) and getattr(call.args[0], "role", None) == "assistant"
+    ]
+    assert assistant_messages
+    assistant_msg = assistant_messages[0]
+    assert assistant_msg.content == "final"
+    assert assistant_msg.thinking == "step 1"
+
+
+@pytest.mark.asyncio
 async def test_stream_chat_response_uses_template_messages_without_history_injection(monkeypatch, mock_db):
     from app.services import chat as chat_module
 
