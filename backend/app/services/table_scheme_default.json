@@ -277,12 +277,6 @@
         "name": "刻骨金句",
         "description": "摘录最能触动人心的原话。限制100字以内。需标明谁说的，格式：名字：XXX。",
         "examples": []
-      },
-      {
-        "key": "index_code",
-        "name": "编码索引",
-        "description": "唯一编码索引，格式为 SUXXXX，XXXX从1开始递增",
-        "examples": ["SU1", "SU10086"]
       }
     ],
     "rules": {
