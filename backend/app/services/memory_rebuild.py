@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-import math
 import uuid
 from collections import defaultdict
 
@@ -94,6 +93,32 @@ async def _check_cancelled(db: AsyncSession, job_id: uuid.UUID) -> bool:
     )
     status = result.scalar_one_or_none()
     return status == JobStatus.CANCELLED
+
+
+def _build_table_fill_batches(
+    total_messages: int,
+    window: int,
+    step: int,
+) -> list[tuple[int, int]]:
+    """Build batch slices that mimic real auto-fill trigger cadence.
+
+    Auto-fill triggers every ``step`` messages (``update_frequency`` rounds).
+    Before enough history exists to fill ``window``, warm-up batches still run
+    against the available prefix (e.g. (0, 2), (0, 4), ...).
+    """
+    if total_messages <= 0:
+        return []
+
+    trigger_count = total_messages // step
+    if trigger_count <= 0:
+        return []
+
+    batches: list[tuple[int, int]] = []
+    for trigger_idx in range(1, trigger_count + 1):
+        end = trigger_idx * step
+        start = max(0, end - window)
+        batches.append((start, end))
+    return batches
 
 
 # ---------------------------------------------------------------------------
@@ -323,17 +348,9 @@ async def rebuild_table_fill(
             "batches_processed": 0,
         }
 
-    # 4. Calculate batches
+    # 4. Calculate batches using the same cadence as auto_fill_if_due.
     N = len(all_messages)
-    if N <= window:
-        batches = [(0, N)]
-    else:
-        batches = []
-        for i in range(0, N - window + step, step):
-            end = min(i + window, N)
-            start = max(0, end - window)
-            if not batches or batches[-1] != (start, end):
-                batches.append((start, end))
+    batches = _build_table_fill_batches(N, window, step)
 
     total_batches = len(batches)
     applied_count = 0
@@ -494,12 +511,7 @@ async def get_rebuild_estimate(
     step = max(2, update_frequency * 2)
 
     msg_count = msg_count_result.scalar() or 0
-    if msg_count == 0:
-        table_fill_batches = 0
-    elif msg_count <= window:
-        table_fill_batches = 1
-    else:
-        table_fill_batches = math.ceil((msg_count - window) / step) + 1
+    table_fill_batches = len(_build_table_fill_batches(msg_count, window, step))
 
     return {
         "conversation_count": conv_count_result.scalar() or 0,

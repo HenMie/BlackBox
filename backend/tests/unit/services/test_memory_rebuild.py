@@ -8,6 +8,7 @@ import pytest
 from app.constants import JobStatus
 from app.services.memory_rebuild import (
     get_rebuild_estimate,
+    _build_table_fill_batches,
     _load_all_messages,
     _check_cancelled,
     _update_progress,
@@ -44,8 +45,32 @@ class TestGetRebuildEstimate:
         assert result["message_count"] == 42
         assert result["context_depth"] == 3
         assert result["update_frequency"] == 1
-        assert result["table_fill_batches"] > 0
+        assert result["table_fill_batches"] == 21
         assert mock_db.execute.await_count == 3
+
+
+class TestBuildTableFillBatches:
+    def test_includes_warmup_prefix_batches(self):
+        """Warm-up batches should include (0,2) and (0,4) before full window fills."""
+        batches = _build_table_fill_batches(total_messages=16, window=6, step=2)
+
+        assert batches == [
+            (0, 2),
+            (0, 4),
+            (0, 6),
+            (2, 8),
+            (4, 10),
+            (6, 12),
+            (8, 14),
+            (10, 16),
+        ]
+
+    def test_ignores_tail_below_trigger_threshold(self):
+        """If remaining tail is smaller than step, no extra trigger should be added."""
+        batches = _build_table_fill_batches(total_messages=15, window=6, step=2)
+
+        assert batches[-1] == (8, 14)
+        assert len(batches) == 7
 
 
 # ---------------------------------------------------------------------------
@@ -271,11 +296,8 @@ class TestBatchedRebuildTableFill:
 
     @pytest.mark.asyncio
     async def test_batch_calculation_rounds_conversion(self, mock_db):
-        """Given 20 messages, context_depth=3 (window=6), update_frequency=1 (step=2),
-        verify batch count = ceil((20-6)/2) + 1 = 8 and LLM called 8 times."""
-        import math
-
-        messages = self._make_messages(20)
+        """Given 16 messages, verify warm-up batches and final count match real trigger cadence."""
+        messages = self._make_messages(16)
         config = self._make_config(context_depth=3, update_frequency=1)
         fill_resp = self._mock_fill_response(1)
         apply_res = self._mock_apply_result(applied=1)
@@ -325,16 +347,25 @@ class TestBatchedRebuildTableFill:
             job_id = uuid.uuid4()
             result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
 
-        expected_batches = math.ceil((20 - 6) / 2) + 1  # 8
+        expected_batches = 8
         assert result["batches_total"] == expected_batches
         assert result["batches_processed"] == expected_batches
         assert mock_gen.await_count == expected_batches
         assert mock_apply.await_count == expected_batches
 
+        observed_ranges = []
+        for call in mock_gen.await_args_list:
+            batch = call.kwargs["messages_override"]
+            start_idx = int(batch[0]["content"].split("-")[1])
+            end_idx = int(batch[-1]["content"].split("-")[1]) + 1
+            observed_ranges.append((start_idx, end_idx))
+
+        assert observed_ranges[:2] == [(0, 2), (0, 4)]
+        assert observed_ranges[-1] == (10, 16)
+
     @pytest.mark.asyncio
-    async def test_single_batch_when_few_messages(self, mock_db):
-        """Given 4 messages, context_depth=3 (window=6), messages < window,
-        verify exactly 1 batch and 1 LLM call."""
+    async def test_warmup_batches_when_few_messages(self, mock_db):
+        """Given 4 messages, warm-up should trigger (0,2) and (0,4)."""
         messages = self._make_messages(4)
         config = self._make_config(context_depth=3, update_frequency=1)
         fill_resp = self._mock_fill_response(0)
@@ -383,9 +414,9 @@ class TestBatchedRebuildTableFill:
             job_id = uuid.uuid4()
             result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id)
 
-        assert result["batches_total"] == 1
-        assert result["batches_processed"] == 1
-        assert mock_gen.await_count == 1
+        assert result["batches_total"] == 2
+        assert result["batches_processed"] == 2
+        assert mock_gen.await_count == 2
 
     @pytest.mark.asyncio
     async def test_zero_messages_early_return(self, mock_db):
@@ -554,8 +585,6 @@ class TestBatchedRebuildTableFill:
     async def test_start_from_with_batching(self, mock_db):
         """Verify start_from=10 slices messages before batch calculation,
         so batch count is based on remaining messages."""
-        import math
-
         messages = self._make_messages(20)
         config = self._make_config(context_depth=3, update_frequency=1)
         fill_resp = self._mock_fill_response(0)
@@ -604,13 +633,8 @@ class TestBatchedRebuildTableFill:
             # start_from=10 means only 10 messages remain (index 10..19)
             result = await rebuild_table_fill(mock_db, USER_ID, CHAR_ID, job_id, start_from=10)
 
-        # 10 remaining messages, window=6, step=2
-        # ceil((10-6)/2) + 1 = 3
-        remaining = 10
-        window = 6
-        step = 2
-        expected = math.ceil((remaining - window) / step) + 1  # 3
-        assert result["batches_total"] == expected
+        # 10 remaining messages trigger at 2,4,6,8,10 => 5 batches
+        assert result["batches_total"] == 5
 
     @pytest.mark.asyncio
     async def test_division_by_zero_guard(self, mock_db):
