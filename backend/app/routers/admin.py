@@ -67,7 +67,6 @@ async def create_user(
         email=body.email,
         password=body.password,
         username=body.username,
-        display_name=body.display_name,
         role=body.role,
         admin_id=user.id,
         ip_address=_client_ip(request),
@@ -90,7 +89,6 @@ async def update_user(
         role=body.role,
         status=body.status,
         username=body.username,
-        display_name=body.display_name,
     )
 
 

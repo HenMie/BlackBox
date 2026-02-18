@@ -111,14 +111,14 @@ export const handlers = [
     HttpResponse.json({
       access_token: "mock-access-token",
       refresh_token: "mock-refresh-token",
-      user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", display_name: "Test" },
+      user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", username: "test-user" },
     })
   ),
   http.post(`${API}/v1/auth/register`, () =>
     HttpResponse.json({
       access_token: "mock-access-token",
       refresh_token: "mock-refresh-token",
-      user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", display_name: "Test" },
+      user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", username: "test-user" },
     })
   ),
   http.post(`${API}/v1/auth/refresh`, () =>

@@ -99,7 +99,6 @@ async def create_user(
     email: str,
     password: str,
     username: str,
-    display_name: str | None = None,
     role: str = "user",
     admin_id: uuid.UUID,
     ip_address: str | None = None,
@@ -108,7 +107,6 @@ async def create_user(
         email=email.lower(),
         password_hash=hash_password(password),
         username=username,
-        display_name=display_name,
         role=role,
     )
     db.add(user)
@@ -141,7 +139,6 @@ async def update_user(
     role: str | None = None,
     status: str | None = None,
     username: str | None = None,
-    display_name: str | None = None,
 ) -> User:
     user = await get_user_detail(db, user_id)
     changes: dict = {}
@@ -172,8 +169,6 @@ async def update_user(
 
     if username is not None:
         user.username = username
-    if display_name is not None:
-        user.display_name = display_name
 
     if changes:
         action = "user.role_change" if "role" in changes else "user.status_change"

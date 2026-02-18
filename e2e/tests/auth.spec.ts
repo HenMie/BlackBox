@@ -8,7 +8,7 @@ function uniqueEmail(prefix = "e2e-auth"): string {
 }
 
 const TEST_PASSWORD = "TestPassword123!";
-const TEST_DISPLAY_NAME = "E2E Auth Tester";
+const TEST_USERNAME = "e2e-auth-tester";
 
 // ────────────────────────────────────────────────────────────────
 // 1.1 Register Flow
@@ -20,7 +20,7 @@ test.describe("Register Flow", () => {
     await registerPage.goto();
 
     const email = uniqueEmail("e2e-reg");
-    await registerPage.register(email, TEST_PASSWORD, TEST_DISPLAY_NAME);
+    await registerPage.register(email, TEST_PASSWORD, TEST_USERNAME);
 
     // Should redirect to home after successful registration
     await page.waitForURL("/", { timeout: 10_000 });
@@ -80,13 +80,13 @@ test.describe("Register Flow", () => {
 
     // First registration
     await registerPage.goto();
-    await registerPage.register(email, TEST_PASSWORD, TEST_DISPLAY_NAME);
+    await registerPage.register(email, TEST_PASSWORD, TEST_USERNAME);
     await page.waitForURL("/", { timeout: 10_000 });
 
     // Clear tokens and go back to register with the same email
     await page.evaluate(() => localStorage.clear());
     await registerPage.goto();
-    await registerPage.register(email, TEST_PASSWORD, "Duplicate User");
+    await registerPage.register(email, TEST_PASSWORD, "duplicate-user");
 
     // Should stay on register page and show an error alert
     await expect(page).toHaveURL(/\/auth\/register/, { timeout: 10_000 });
@@ -129,7 +129,7 @@ test.describe("Login Flow", () => {
     // Step 1: Register to create the account
     const registerPage = new RegisterPage(page);
     await registerPage.goto();
-    await registerPage.register(email, TEST_PASSWORD, TEST_DISPLAY_NAME);
+    await registerPage.register(email, TEST_PASSWORD, TEST_USERNAME);
     await page.waitForURL("/", { timeout: 10_000 });
 
     // Step 2: Clear tokens to simulate logged-out state
@@ -158,7 +158,7 @@ test.describe("Login Flow", () => {
     // Register the account first
     const registerPage = new RegisterPage(page);
     await registerPage.goto();
-    await registerPage.register(email, TEST_PASSWORD, TEST_DISPLAY_NAME);
+    await registerPage.register(email, TEST_PASSWORD, TEST_USERNAME);
     await page.waitForURL("/", { timeout: 10_000 });
 
     // Clear tokens and attempt login with wrong password
@@ -288,7 +288,6 @@ test.describe("Auth Guard", () => {
         email,
         password: TEST_PASSWORD,
         username: email.split("@")[0],
-        display_name: "Refresh Token Tester",
       },
     });
     expect(registerResponse.ok()).toBeTruthy();

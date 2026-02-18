@@ -26,7 +26,6 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -46,7 +45,6 @@ export default function RegisterPage() {
           email,
           password,
           username,
-          display_name: displayName || undefined,
         }),
         skipAuth: true,
       });
@@ -106,17 +104,6 @@ export default function RegisterPage() {
               onChange={(e) => setUsername(e.target.value)}
               required
               maxLength={100}
-              className="h-11 rounded-xl"
-            />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="displayName" className="text-sm font-medium">{t("displayName")}</Label>
-            <Input
-              id="displayName"
-              type="text"
-              placeholder={t("optional")}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
               className="h-11 rounded-xl"
             />
           </div>

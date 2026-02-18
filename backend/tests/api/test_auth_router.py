@@ -63,7 +63,6 @@ def _make_user_for_login(**overrides) -> User:
         email="test@example.com",
         password_hash=hash_password("correct-password"),
         username="TestUser",
-        display_name="Test User",
         timezone="UTC",
         status="active",
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -94,7 +93,6 @@ async def test_register_success(auth_client, mock_db_auth):
         "email": "new@example.com",
         "password": "strongpassword123",
         "username": "NewUser",
-        "display_name": "New User",
     })
 
     assert resp.status_code == 201

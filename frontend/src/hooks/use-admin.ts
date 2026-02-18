@@ -9,7 +9,6 @@ export interface AdminUser {
   id: string;
   email: string;
   username: string;
-  display_name: string | null;
   role: string;
   status: string;
   timezone: string;
@@ -135,7 +134,6 @@ export async function adminCreateUser(body: {
   email: string;
   password: string;
   username: string;
-  display_name?: string;
   role?: string;
 }): Promise<AdminUser> {
   return (await api<AdminUser>("/v1/admin/users", {
@@ -146,7 +144,7 @@ export async function adminCreateUser(body: {
 
 export async function adminUpdateUser(
   userId: string,
-  body: { role?: string; status?: string; username?: string; display_name?: string },
+  body: { role?: string; status?: string; username?: string },
 ): Promise<AdminUser> {
   return (await api<AdminUser>(`/v1/admin/users/${userId}`, {
     method: "PATCH",

@@ -113,7 +113,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
 
     const auth = await postJSON<{ access_token: string; refresh_token: string }>(
       baseURL + '/api/v1/auth/register',
-      { email, password, username, display_name: 'E2E Real Tester' },
+      { email, password, username },
     );
 
     const tokens: Tokens = {

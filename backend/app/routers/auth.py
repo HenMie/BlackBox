@@ -37,7 +37,6 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         email=body.email.lower(),
         password_hash=hash_password(body.password),
         username=body.username,
-        display_name=body.display_name,
     )
     db.add(user)
     try:

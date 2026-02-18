@@ -97,7 +97,7 @@ def mock_user():
     user.id = USER_ID
     user.email = "test@example.com"
     user.password_hash = "$2b$12$fakehashfortest"
-    user.display_name = "Test User"
+    user.username = "TestUser"
     user.timezone = "UTC"
     user.status = "active"
     user.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)

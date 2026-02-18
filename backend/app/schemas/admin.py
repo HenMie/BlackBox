@@ -31,7 +31,6 @@ class AdminUserCreate(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8)
     username: str = Field(..., min_length=1, max_length=100)
-    display_name: str | None = None
     role: str = "user"
 
 
@@ -39,7 +38,6 @@ class AdminUserUpdate(BaseModel):
     role: str | None = None
     status: str | None = None
     username: str | None = Field(None, min_length=1, max_length=100)
-    display_name: str | None = None
 
 
 # ── Response Bodies ───────────────────────────────────────────────
@@ -49,7 +47,6 @@ class AdminUserResponse(OrmBase):
     id: uuid.UUID
     email: str
     username: str
-    display_name: str | None
     role: str
     status: str
     timezone: str
