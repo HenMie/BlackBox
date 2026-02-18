@@ -215,7 +215,10 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
       {character && <SchemeModelWarning character={character} />}
 
       {/* Messages */}
-      <MessageList conversationId={conversationId} />
+      <MessageList
+        conversationId={conversationId}
+        recallVisible={character?.memory_recall_visible_in_chat ?? true}
+      />
 
       {/* Chat Input */}
       <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} onMemoryOpen={onMemoryOpen} />
@@ -246,7 +249,10 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
       {character && <SchemeModelWarning character={character} />}
 
       {/* Messages */}
-      <MessageList conversationId={conversationId} />
+      <MessageList
+        conversationId={conversationId}
+        recallVisible={character?.memory_recall_visible_in_chat ?? true}
+      />
 
       {/* Chat Input */}
       <ChatInput onSend={sendMessage} disabled={sending} characterId={conv?.character_id} onMemoryOpen={onMemoryOpen} />

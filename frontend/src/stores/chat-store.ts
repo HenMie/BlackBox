@@ -39,6 +39,7 @@ export interface Message {
   is_active: boolean;
   is_deleted: boolean;
   metadata: Record<string, unknown> | null;
+  thinking?: string | null;
   media: MediaAttachment[];
   created_at: string;
 }
@@ -91,8 +92,19 @@ export interface PromptInspectData {
   total_token_estimate: number;
 }
 
+export interface MemoryRecallStep {
+  step: string;
+  status: "running" | "completed" | "skipped" | "error";
+  detail?: Record<string, unknown>;
+  timestamp: string;
+}
+
 export interface MemoryRecallStatus {
   message_id?: string;
+  steps: MemoryRecallStep[];
+  current_step?: string;
+  is_complete: boolean;
+  // legacy fields preserved
   loaded_tables?: string[];
   vector_hit_count?: number;
   tables_loaded?: boolean;
@@ -117,6 +129,21 @@ let _memoryVersion = 0;
 let pendingChunks = "";
 let rafId: number | null = null;
 
+const SSE_SAFETY_TIMEOUT_MS = 240_000;
+
+// Thinking chunk batching: same RAF pattern as content chunks
+let pendingThinkingChunks = "";
+let thinkingRafId: number | null = null;
+
+function flushThinkingChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
+  if (pendingThinkingChunks) {
+    const chunks = pendingThinkingChunks;
+    pendingThinkingChunks = "";
+    set((s) => ({ streamingThinking: s.streamingThinking + chunks }));
+  }
+  thinkingRafId = null;
+}
+
 function flushChunks(set: (fn: Partial<ChatState> | ((s: ChatState) => Partial<ChatState>)) => void) {
   if (pendingChunks) {
     const chunks = pendingChunks;
@@ -134,6 +161,12 @@ function cancelAndFlush(set: (fn: Partial<ChatState> | ((s: ChatState) => Partia
     pendingChunks = "";
     set((s) => ({ streamingContent: s.streamingContent + chunks }));
   }
+  if (thinkingRafId) { cancelAnimationFrame(thinkingRafId); thinkingRafId = null; }
+  if (pendingThinkingChunks) {
+    const chunks = pendingThinkingChunks;
+    pendingThinkingChunks = "";
+    set((s) => ({ streamingThinking: s.streamingThinking + chunks }));
+  }
 }
 
 interface ChatState {
@@ -145,6 +178,7 @@ interface ChatState {
   messages: Message[];
   streamingMessageId: string | null;
   streamingContent: string;
+  streamingThinking: string;
 
   // 生图任务状态
   imageJobs: Record<string, ImageJobState>;
@@ -201,11 +235,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   messages: [],
   streamingMessageId: null,
   streamingContent: "",
+  streamingThinking: "",
   imageJobs: {},
   pendingTableEdits: {},
   promptInspectData: {},
   lastTokenUsage: null,
-  memoryStatus: { updatedAt: null },
+  memoryStatus: { recall: { steps: [], is_complete: false }, updatedAt: null },
   memoryVersion: 0,
   branchCache: {},
   loading: false,
@@ -248,9 +283,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
       messages: [],
       streamingMessageId: null,
       streamingContent: "",
+      streamingThinking: "",
       imageJobs: {},
       promptInspectData: {},
-      memoryStatus: { updatedAt: null },
+      memoryStatus: { recall: { steps: [], is_complete: false }, updatedAt: null },
       branchCache: {},
       error: null,
       hasOlderMessages: false,
@@ -368,6 +404,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       sending: true,
       error: null,
       streamingContent: "",
+      streamingThinking: "",
       lastEventId: null,
     }));
 
@@ -400,22 +437,22 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     set({ abortController: controller });
 
-    // Safety timeout: force-reset if sending stays true for >120s
+    // Safety timeout: force-reset if sending stays true for >240s
     safetyTimer = setTimeout(() => {
       if (get().sending) {
-        console.warn("[chat-store] SSE stream timeout after 120s, force-resetting");
+        console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
         set({ sending: false, streamingMessageId: null });
         get().reloadLatestMessages(convId);
       }
-    }, 120_000);
+    }, SSE_SAFETY_TIMEOUT_MS);
   },
 
   regenerateMessage: async (messageId) => {
     const convId = get().currentConversationId;
     if (!convId) return;
 
-    set({ sending: true, error: null, streamingContent: "" });
+    set({ sending: true, error: null, streamingContent: "", streamingThinking: "" });
 
     let safetyTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -438,15 +475,15 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     set({ abortController: controller });
 
-    // Safety timeout: force-reset if sending stays true for >120s
+    // Safety timeout: force-reset if sending stays true for >240s
     safetyTimer = setTimeout(() => {
       if (get().sending) {
-        console.warn("[chat-store] SSE stream timeout after 120s, force-resetting");
+        console.warn("[chat-store] SSE stream timeout after 240s, force-resetting");
         get().stopStreaming();
         set({ sending: false, streamingMessageId: null });
         get().reloadLatestMessages(convId);
       }
-    }, 120_000);
+    }, SSE_SAFETY_TIMEOUT_MS);
   },
 
   editMessage: async (messageId, content) => {
@@ -527,6 +564,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
     // Cancel RAF and discard unflushed chunks (user intentionally stopped)
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     pendingChunks = "";
+    if (thinkingRafId) { cancelAnimationFrame(thinkingRafId); thinkingRafId = null; }
+    pendingThinkingChunks = "";
     const controller = get().abortController;
     if (controller) {
       controller.abort();
@@ -557,7 +596,15 @@ function handleSSEEvent(
   switch (event.event) {
     case "message_start": {
       const msgId = event.data.message_id as string;
-      set({ streamingMessageId: msgId, streamingContent: "" });
+      set({
+        streamingMessageId: msgId,
+        streamingContent: "",
+        streamingThinking: "",
+        memoryStatus: {
+          recall: { steps: [], is_complete: false },
+          updatedAt: null,
+        },
+      });
       break;
     }
     case "content_chunk": {
@@ -566,6 +613,45 @@ function handleSSEEvent(
       if (!rafId) {
         rafId = requestAnimationFrame(() => flushChunks(set));
       }
+      break;
+    }
+    case "thinking_chunk": {
+      const chunk = event.data.content as string;
+      pendingThinkingChunks += chunk;
+      if (!thinkingRafId) {
+        thinkingRafId = requestAnimationFrame(() => flushThinkingChunks(set));
+      }
+      break;
+    }
+    case "memory_recall_progress": {
+      const step = event.data.step as string;
+      const stepStatus = event.data.status as MemoryRecallStep["status"];
+      const detail = event.data.detail as Record<string, unknown> | undefined;
+      const msgId = event.data.message_id as string | undefined;
+      const isDone = step === "done";
+
+      set((s) => {
+        const prevSteps = s.memoryStatus.recall?.steps ?? [];
+        const newStep: MemoryRecallStep = {
+          step,
+          status: stepStatus,
+          detail,
+          timestamp: new Date().toISOString(),
+        };
+        return {
+          memoryStatus: {
+            ...s.memoryStatus,
+            recall: {
+              ...s.memoryStatus.recall,
+              message_id: msgId ?? s.memoryStatus.recall?.message_id,
+              steps: [...prevSteps, newStep],
+              current_step: isDone ? undefined : step,
+              is_complete: isDone,
+            },
+            updatedAt: new Date().toISOString(),
+          },
+        };
+      });
       break;
     }
     case "memory_trigger": {
@@ -583,6 +669,9 @@ function handleSSEEvent(
         memoryStatus: {
           ...s.memoryStatus,
           recall: {
+            ...s.memoryStatus.recall,
+            steps: s.memoryStatus.recall?.steps ?? [],
+            is_complete: s.memoryStatus.recall?.is_complete ?? false,
             message_id:
               typeof event.data.message_id === "string"
                 ? event.data.message_id
@@ -702,6 +791,7 @@ function handleSSEEvent(
           regen_group_id: null,
           role: "assistant",
           content: state.streamingContent,
+          thinking: state.streamingThinking || null,
           is_active: true,
           is_deleted: false,
           metadata: null,
@@ -712,6 +802,7 @@ function handleSSEEvent(
           messages: [...s.messages, finalMsg],
           streamingMessageId: null,
           streamingContent: "",
+          streamingThinking: "",
         }));
       }
       break;

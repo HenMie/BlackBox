@@ -14,12 +14,14 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
+import { MarkdownRenderer } from "@/components/chat/markdown-renderer";
 import type { PromptInspectData } from "@/stores/chat-store";
 
 interface PromptInspectorProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   data: PromptInspectData | null;
+  thinking?: string | null;
 }
 
 const SECTION_ICONS: Record<string, React.ReactNode> = {
@@ -44,8 +46,9 @@ const ROLE_COLORS: Record<string, string> = {
   assistant: "bg-violet-500/20 text-violet-300",
 };
 
-export function PromptInspector({ open, onOpenChange, data }: PromptInspectorProps) {
+export function PromptInspector({ open, onOpenChange, data, thinking }: PromptInspectorProps) {
   const t = useTranslations("chat.promptInspector");
+  const ct = useTranslations("chat");
   const [copied, setCopied] = useState(false);
 
   function handleCopyAll() {
@@ -90,6 +93,12 @@ export function PromptInspector({ open, onOpenChange, data }: PromptInspectorPro
             <TabsList className="mx-5 mt-3">
               <TabsTrigger value="overview">{t("overview")}</TabsTrigger>
               <TabsTrigger value="raw">{t("rawPrompt")}</TabsTrigger>
+              {thinking && (
+                <TabsTrigger value="thinking">
+                  <Brain className="h-3 w-3 mr-1" />
+                  {ct("thinkingTab")}
+                </TabsTrigger>
+              )}
             </TabsList>
 
             <TabsContent value="overview" className="flex-1 min-h-0 mt-0">
@@ -182,6 +191,18 @@ export function PromptInspector({ open, onOpenChange, data }: PromptInspectorPro
                 </div>
               </ScrollArea>
             </TabsContent>
+
+            {thinking && (
+              <TabsContent value="thinking" className="flex-1 min-h-0 mt-0">
+                <ScrollArea className="h-[calc(85vh-140px)]">
+                  <div className="px-5 py-4">
+                    <div className="text-xs leading-relaxed rounded-lg bg-primary/5 border border-primary/10 p-4 max-h-[70vh] overflow-auto">
+                      <MarkdownRenderer content={thinking} />
+                    </div>
+                  </div>
+                </ScrollArea>
+              </TabsContent>
+            )}
           </Tabs>
         )}
       </DialogContent>

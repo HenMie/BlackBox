@@ -11,9 +11,10 @@ import { Button } from "@/components/ui/button";
 
 interface MessageListProps {
   conversationId: string;
+  recallVisible?: boolean;
 }
 
-export function MessageList({ conversationId }: MessageListProps) {
+export function MessageList({ conversationId, recallVisible = true }: MessageListProps) {
   const messages = useChatStore((s) => s.messages);
   const streamingMessageId = useChatStore((s) => s.streamingMessageId);
   const streamingContent = useChatStore((s) => s.streamingContent);
@@ -22,6 +23,8 @@ export function MessageList({ conversationId }: MessageListProps) {
   const deleteMessagesFrom = useChatStore((s) => s.deleteMessagesFrom);
   const imageJobs = useChatStore((s) => s.imageJobs);
   const promptInspectData = useChatStore((s) => s.promptInspectData);
+  const memoryStatus = useChatStore((s) => s.memoryStatus);
+  const streamingThinking = useChatStore((s) => s.streamingThinking);
   const error = useChatStore((s) => s.error);
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages);
   const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
@@ -256,6 +259,15 @@ export function MessageList({ conversationId }: MessageListProps) {
           {virtualizer.getVirtualItems().map((virtualItem) => {
             const msg = displayMessages[virtualItem.index];
             const isStreaming = msg.id === streamingMessageId;
+            const recallSteps =
+              recallVisible && memoryStatus?.recall?.message_id === msg.id
+                ? (memoryStatus.recall.steps ?? [])
+                : undefined;
+            const recallComplete =
+              recallVisible && memoryStatus?.recall?.message_id === msg.id
+                ? memoryStatus.recall.is_complete
+                : false;
+            const showRecall = Boolean(recallSteps && recallSteps.length > 0);
 
             // 仅提取该消息相关的 imageJobs（大多数消息为 undefined）
             const imageEntries = msg.content?.includes('[generating_image:')
@@ -284,6 +296,7 @@ export function MessageList({ conversationId }: MessageListProps) {
                   isNew={newMessageIds.has(msg.id)}
                   isStreaming={isStreaming}
                   streamingContent={isStreaming ? streamingContent : undefined}
+                  streamingThinking={isStreaming ? streamingThinking : undefined}
                   conversationId={conversationId}
                   imageJobs={msgImageJobs}
                   promptInspectData={promptInspectData[msg.id] ?? null}
@@ -294,6 +307,9 @@ export function MessageList({ conversationId }: MessageListProps) {
                   isSelected={selectedIds.has(msg.id)}
                   onToggleSelect={handleToggleSelect}
                   characterId={currentCharacterId}
+                  showRecall={showRecall}
+                  recallSteps={recallSteps}
+                  recallComplete={recallComplete}
                 />
               </div>
             );

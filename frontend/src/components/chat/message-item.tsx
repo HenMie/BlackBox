@@ -11,8 +11,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { motion } from "framer-motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
+import { ThinkingBlock } from "./thinking-block";
+import { MemoryRecallProgress } from "./memory-recall-progress";
 import { useChatStore } from "@/stores/chat-store";
-import type { Message, ImageJobState, PromptInspectData } from "@/stores/chat-store";
+import type { Message, ImageJobState, PromptInspectData, MemoryRecallStep } from "@/stores/chat-store";
 
 const PromptInspector = dynamic(
   () => import("./prompt-inspector").then(m => ({ default: m.PromptInspector })),
@@ -24,6 +26,7 @@ interface MessageItemProps {
   isNew?: boolean;
   isStreaming?: boolean;
   streamingContent?: string;
+  streamingThinking?: string;
   conversationId: string;
   imageJobs?: Record<string, ImageJobState>;
   promptInspectData?: PromptInspectData | null;
@@ -34,6 +37,9 @@ interface MessageItemProps {
   isSelected?: boolean;
   onToggleSelect?: (messageId: string) => void;
   characterId?: string;
+  showRecall?: boolean;
+  recallSteps?: MemoryRecallStep[];
+  recallComplete?: boolean;
 }
 
 function ConditionalSlideIn({
@@ -62,6 +68,7 @@ export const MessageItem = memo(function MessageItem({
   isNew,
   isStreaming,
   streamingContent,
+  streamingThinking,
   conversationId,
   imageJobs,
   promptInspectData,
@@ -72,6 +79,9 @@ export const MessageItem = memo(function MessageItem({
   isSelected,
   onToggleSelect,
   characterId,
+  showRecall,
+  recallSteps,
+  recallComplete,
 }: MessageItemProps) {
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
@@ -152,6 +162,21 @@ export const MessageItem = memo(function MessageItem({
             conversationId={conversationId}
             parentId={message.parent_id}
             currentMessageId={message.id}
+          />
+        )}
+
+        {showRecall && recallSteps && !isUser && (
+          <MemoryRecallProgress
+            steps={recallSteps}
+            isComplete={Boolean(recallComplete)}
+          />
+        )}
+
+        {/* Thinking block */}
+        {(message.thinking || (isStreaming && streamingThinking)) && (
+          <ThinkingBlock
+            thinking={isStreaming ? (streamingThinking ?? "") : (message.thinking ?? "")}
+            isStreaming={isStreaming}
           />
         )}
 
@@ -267,6 +292,7 @@ export const MessageItem = memo(function MessageItem({
         open={showPromptInspector}
         onOpenChange={setShowPromptInspector}
         data={promptInspectData ?? null}
+        thinking={message.thinking}
       />
     )}
     </ConditionalSlideIn>
@@ -280,14 +306,19 @@ export const MessageItem = memo(function MessageItem({
     prev.message.created_at === next.message.created_at &&
     prev.message.media === next.message.media &&
     prev.message.metadata === next.message.metadata &&
+    prev.message.thinking === next.message.thinking &&
     prev.isStreaming === next.isStreaming &&
     prev.streamingContent === next.streamingContent &&
+    prev.streamingThinking === next.streamingThinking &&
     prev.isNew === next.isNew &&
     prev.selectMode === next.selectMode &&
     prev.isSelected === next.isSelected &&
     prev.imageJobs === next.imageJobs &&
     prev.promptInspectData === next.promptInspectData &&
     prev.conversationId === next.conversationId &&
-    prev.characterId === next.characterId
+    prev.characterId === next.characterId &&
+    prev.showRecall === next.showRecall &&
+    prev.recallComplete === next.recallComplete &&
+    prev.recallSteps === next.recallSteps
   );
 });
