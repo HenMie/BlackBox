@@ -134,6 +134,55 @@ class GeminiAdapter(LLMAdapter):
                             if text := part.get("text"):
                                 yield text
 
+    async def stream_with_thinking(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[tuple[str, str]]:
+        contents, system_instruction = self._build_contents(messages)
+        gen_config: dict = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+            "topP": top_p,
+        }
+        if thinking:
+            gen_config["thinkingConfig"] = {"thinkingBudget": max_tokens}
+        payload: dict = {
+            "contents": contents,
+            "generationConfig": gen_config,
+        }
+        if system_instruction:
+            payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+
+        url = f"{self.base_url}/{self.model}:streamGenerateContent?alt=sse&key={self.api_key}"
+        async with httpx.AsyncClient(timeout=120) as client:
+            async with client.stream("POST", url, json=payload) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    try:
+                        chunk = json.loads(line[6:])
+                    except json.JSONDecodeError:
+                        continue
+                    candidates = chunk.get("candidates", [])
+                    if candidates:
+                        parts = candidates[0].get("content", {}).get("parts", [])
+                        for part in parts:
+                            text = part.get("text")
+                            if not text:
+                                continue
+                            if part.get("thought") is True:
+                                yield ("thinking", text)
+                            else:
+                                yield ("content", text)
+
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         embed_model = kwargs.get("embedding_model", "text-embedding-004")
         url = f"{self.base_url}/{embed_model}:embedContent?key={self.api_key}"

@@ -187,3 +187,45 @@ class TestStream:
             collected.append(chunk)
 
         assert collected == ["ok"]
+
+
+# ── stream_with_thinking ─────────────────────────────────────────────
+
+
+class TestStreamWithThinking:
+    @pytest.mark.asyncio
+    @patch("app.services.llm.openai_adapter.httpx.AsyncClient")
+    async def test_reasoning_content_yields_thinking(self, MockAsyncClient):
+        """Verify delta.reasoning_content yields ('thinking', ...)."""
+        adapter = OpenAIAdapter(api_key="test-key", model="o1")
+        sse_lines = [
+            'data: {"choices": [{"delta": {"reasoning_content": "Reasoning step 1"}}]}',
+            'data: {"choices": [{"delta": {"content": "Final answer"}}]}',
+            'data: [DONE]',
+        ]
+
+        async def _aiter_lines():
+            for line in sse_lines:
+                yield line
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think hard")]
+        chunks = []
+        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((chunk_type, text))
+
+        assert chunks == [
+            ("thinking", "Reasoning step 1"),
+            ("content", "Final answer"),
+        ]

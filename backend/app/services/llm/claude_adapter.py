@@ -156,6 +156,56 @@ class ClaudeAdapter(LLMAdapter):
                         if delta.get("type") == "text_delta":
                             yield delta["text"]
 
+    async def stream_with_thinking(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[tuple[str, str]]:
+        converted, system = self._build_messages(messages)
+        if thinking:
+            temperature = 1.0
+        payload: dict = {
+            "model": self.model,
+            "messages": converted,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "top_p": top_p,
+            "stream": True,
+        }
+        if thinking:
+            payload["thinking"] = {"type": "enabled", "budget_tokens": max_tokens}
+        if system:
+            payload["system"] = system
+
+        async with httpx.AsyncClient(timeout=120) as client:
+            async with client.stream(
+                "POST",
+                f"{self.base_url}/v1/messages",
+                headers=self._headers(),
+                json=payload,
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.startswith("data: "):
+                        continue
+                    try:
+                        event = json.loads(line[6:])
+                    except json.JSONDecodeError:
+                        continue
+                    if event["type"] == "content_block_delta":
+                        delta = event.get("delta", {})
+                        delta_type = delta.get("type", "")
+                        if delta_type == "thinking_delta":
+                            yield ("thinking", delta.get("thinking", ""))
+                        elif delta_type == "text_delta":
+                            yield ("content", delta.get("text", ""))
+
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         raise NotImplementedError("Claude does not provide an embedding API")
 

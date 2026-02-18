@@ -133,6 +133,53 @@ class OpenAIAdapter(LLMAdapter):
                     if content := delta.get("content"):
                         yield content
 
+    async def stream_with_thinking(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[tuple[str, str]]:
+        payload = {
+            "model": self.model,
+            "messages": self._build_messages(messages),
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "top_p": top_p,
+            "stream": True,
+            **kwargs,
+        }
+        if reasoning_effort is not None:
+            payload["reasoning_effort"] = reasoning_effort
+        async with httpx.AsyncClient(timeout=120) as client:
+            async with client.stream(
+                "POST",
+                f"{self.base_url}/chat/completions",
+                headers=self._headers(),
+                json=payload,
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    line = line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].lstrip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    delta = chunk["choices"][0].get("delta", {})
+                    if reasoning := delta.get("reasoning_content"):
+                        yield ("thinking", reasoning)
+                    if content := delta.get("content"):
+                        yield ("content", content)
+
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         payload = {
             "model": kwargs.get("embedding_model", self.model),

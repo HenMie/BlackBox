@@ -81,6 +81,33 @@ class LLMAdapter(abc.ABC):
     ) -> AsyncIterator[str]:
         ...
 
+    async def stream_with_thinking(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[tuple[str, str]]:
+        """Stream with thinking support. Yields (chunk_type, text) tuples.
+
+        chunk_type is "thinking" or "content".
+        Default implementation wraps stream() — all chunks are "content".
+        """
+        async for chunk in self.stream(
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            **kwargs,
+        ):
+            yield ("content", chunk)
+
     @abc.abstractmethod
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         ...
