@@ -134,3 +134,9 @@ class MemoryRebuildStatusResponse(BaseModel):
     error: str | None = None
     created_at: datetime
     updated_at: datetime | None = None
+
+
+class WritebackStatusResponse(BaseModel):
+    step: str
+    status: str
+    detail: dict = Field(default_factory=dict)

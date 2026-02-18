@@ -56,6 +56,7 @@ class MessageResponse(CreatedOnlyResponse):
     content: str | None
     is_active: bool
     is_deleted: bool
+    thinking: str | None = None
     metadata: dict | None = None
     media: list[MediaAttachment] = []
 

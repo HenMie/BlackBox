@@ -38,6 +38,8 @@ router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 
 logger = logging.getLogger(__name__)
 
+STREAM_SEND_TIMEOUT_SECONDS = 240
+
 
 # ---- helpers ----
 
@@ -80,7 +82,7 @@ def _streaming_response(generator):
         generator,
         ping=15,
         headers={"X-Accel-Buffering": "no"},
-        send_timeout=30,
+        send_timeout=STREAM_SEND_TIMEOUT_SECONDS,
     )
 
 
@@ -116,6 +118,7 @@ async def _enrich_messages(db: AsyncSession, messages: list) -> list[MessageResp
             content=m.content,
             is_active=m.is_active,
             is_deleted=m.is_deleted,
+            thinking=m.thinking,
             metadata=m.metadata_,
             media=media_map.get(m.id, []),
             created_at=m.created_at,
@@ -540,3 +543,5 @@ async def delete_messages_from(
         except Exception:
             logger.exception("Memory cleanup failed for batch-deleted messages in conversation %s", conversation_id)
     return BatchDeleteResult(deleted_count=result.rowcount)
+
+

@@ -189,16 +189,22 @@ async def stream_chat_response(
         loaded_tables: list[str] = []
         vector_hit_count = 0
         vector_status = "ready"
+        mem_ctx = None
+        retrieved: list = []
+        chunk_context_summaries: list[dict] = []
+        recent_summaries: list[dict] = []
         if recall_enabled and character:
             user_text = parent_message.content or ""
 
             # Step 1: LLM query rewriting
+            query_rewrite_status = "completed"
             try:
                 recent_ctx = [m.content for m in history[-6:] if m.content]
                 rewritten = await rewrite_query(
                     db, user_id, conversation.character_id,
                     user_text, recent_ctx,
                 )
+                query_rewrite_detail = {"queries_count": len(rewritten.queries)}
             except Exception as e:
                 logger.warning("Query rewrite failed (non-fatal): %s", e)
                 from app.services.rag.query_rewriter import RewrittenQuery, SEARCHABLE_TABLES
@@ -206,9 +212,25 @@ async def stream_chat_response(
                     queries=[user_text],
                     tables_hint=list(SEARCHABLE_TABLES),
                 )
+                query_rewrite_status = "error"
+                query_rewrite_detail = {
+                    "queries_count": len(rewritten.queries),
+                    "error": type(e).__name__,
+                }
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "query_rewrite",
+                "status": query_rewrite_status,
+                "detail": query_rewrite_detail,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 2: Embed rewritten queries (average all for M1 fix)
             query_vector = None
+            embedding_status = "skipped"
+            embedding_error = None
+            vector_dim = 0
             try:
                 if rewritten.queries:
                     from app.services.rag.embedding import embed_texts
@@ -219,6 +241,7 @@ async def stream_chat_response(
                     if vectors:
                         # Average all query vectors for unified search
                         dim = len(vectors[0])
+                        vector_dim = dim
                         avg = [0.0] * dim
                         for v in vectors:
                             for i in range(dim):
@@ -228,14 +251,34 @@ async def stream_chat_response(
                     query_vector = await embed_text(
                         db, user_id, conversation.character_id, user_text,
                     )
+                if query_vector is not None:
+                    vector_dim = len(query_vector)
+                    embedding_status = "completed"
             except ValueError as e:
                 logger.warning("Embedding skipped (no model configured): %s", e)
                 vector_status = "no_embedding_model"
+                embedding_error = type(e).__name__
             except Exception as e:
                 logger.warning("Embedding failed (non-fatal): %s", e)
                 vector_status = "error"
+                embedding_status = "error"
+                embedding_error = type(e).__name__
+
+            embedding_detail = {"vector_status": vector_status, "vector_dim": vector_dim}
+            if embedding_error:
+                embedding_detail["error"] = embedding_error
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "embedding",
+                "status": embedding_status,
+                "detail": embedding_detail,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 3: Structured memory via vector search
+            structured_status = "completed"
+            structured_detail = {"loaded_tables": loaded_tables}
             try:
                 mem_ctx = await load_memory_context(
                     db, user_id, conversation.character_id, user_text,
@@ -258,11 +301,26 @@ async def stream_chat_response(
                     loaded_tables.append("characters")
                 if mem_ctx.events:
                     loaded_tables.append("events")
+                structured_detail = {"loaded_tables": loaded_tables}
             except Exception as e:
                 logger.warning("Memory context load failed (non-fatal): %s", e)
+                structured_status = "error"
+                structured_detail = {
+                    "loaded_tables": loaded_tables,
+                    "error": type(e).__name__,
+                }
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "structured_retrieval",
+                "status": structured_status,
+                "detail": structured_detail,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 4: Chat vector retrieval (reuse query_vector)
-            retrieved = []
+            vector_retrieval_status = "skipped"
+            vector_retrieval_detail = {"hit_count": vector_hit_count, "vector_status": vector_status}
             if query_vector is not None and vector_status == "ready":
                 try:
                     retrieved = await retrieve(
@@ -274,12 +332,32 @@ async def stream_chat_response(
                     if rag_text:
                         rag_context_text = f"[Related Memories]\n{rag_text}"
                         memory_sections.append(rag_context_text)
+                    vector_retrieval_status = "completed" if vector_hit_count > 0 else "skipped"
+                    vector_retrieval_detail = {
+                        "hit_count": vector_hit_count,
+                        "vector_status": vector_status,
+                    }
                 except Exception as e:
                     logger.warning("RAG retrieval failed (non-fatal): %s", e)
                     vector_status = "error"
+                    vector_retrieval_status = "error"
+                    vector_retrieval_detail = {
+                        "hit_count": vector_hit_count,
+                        "vector_status": vector_status,
+                        "error": type(e).__name__,
+                    }
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "vector_retrieval",
+                "status": vector_retrieval_status,
+                "detail": vector_retrieval_detail,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 4.5: Load contextual summaries for vector-hit chunks
-            chunk_context_summaries = []
+            chunk_context_status = "skipped"
+            chunk_context_detail = {"summary_count": 0}
             if retrieved and recall_cfg["chunk_context_enabled"]:
                 try:
                     chunk_context_summaries = await load_summaries_for_vector_hits(
@@ -290,8 +368,23 @@ async def stream_chat_response(
                         if ctx_lines:
                             chunk_ctx_text = "[Chunk Context]\n" + "\n".join(ctx_lines)
                             memory_sections.append(chunk_ctx_text)
+                    chunk_context_status = "completed" if chunk_context_summaries else "skipped"
+                    chunk_context_detail = {"summary_count": len(chunk_context_summaries)}
                 except Exception as e:
                     logger.warning("Chunk context summary loading failed (non-fatal): %s", e)
+                    chunk_context_status = "error"
+                    chunk_context_detail = {
+                        "summary_count": len(chunk_context_summaries),
+                        "error": type(e).__name__,
+                    }
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "chunk_context",
+                "status": chunk_context_status,
+                "detail": chunk_context_detail,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 5: Load recent summaries for context extension
             try:
@@ -312,6 +405,8 @@ async def stream_chat_response(
 
             # Step 6: Optional reranking (per-character config)
             rerank_method = getattr(character, "memory_rerank_method", "disabled")
+            rerank_status = "skipped"
+            rerank_detail = {"method": rerank_method}
             if rerank_method != "disabled" and (mem_ctx or retrieved):
                 try:
                     from app.services.rag.reranker import (
@@ -339,8 +434,25 @@ async def stream_chat_response(
                                 summary_lines = [s["summary"] for s in recent_summaries if s.get("summary")]
                                 if summary_lines:
                                     memory_sections.append("[Chat History Summary]\n" + "\n".join(summary_lines))
+                        rerank_status = "completed"
+                        rerank_detail = {"method": rerank_method, "candidate_count": len(ranked_candidates)}
+                    else:
+                        rerank_detail = {"method": rerank_method, "candidate_count": 0}
                 except Exception as e:
                     logger.warning("Reranking failed (non-fatal): %s", e)
+                    rerank_status = "error"
+                    rerank_detail = {
+                        "method": rerank_method,
+                        "error": type(e).__name__,
+                    }
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "rerank",
+                "status": rerank_status,
+                "detail": rerank_detail,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
             if recall_visible_in_chat:
                 event_seq += 1
@@ -353,6 +465,14 @@ async def stream_chat_response(
                     "vector_status": vector_status,
                     "query_rewritten": bool(rewritten.queries),
                 }, ensure_ascii=False), "id": str(event_seq)}
+
+            event_seq += 1
+            yield {"event": "memory_recall_progress", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "step": "done",
+                "status": "completed",
+                "detail": {"total_tables": len(loaded_tables), "total_vectors": vector_hit_count},
+            }, ensure_ascii=False), "id": str(event_seq)}
 
         # Build context and assemble prompt with all variable data
         if not blocks:
@@ -492,22 +612,45 @@ async def stream_chat_response(
             **prompt_inspect_data,
         }, ensure_ascii=False), "id": str(event_seq)}
 
-        async for chunk in adapter.stream(
-            llm_messages,
+        # Thinking-aware streaming: use stream_with_thinking() when thinking is enabled
+        collected_thinking: list[str] = []
+        enable_thinking = tmpl_config.get("enable_thinking", False)
+        stream_kwargs = dict(
             temperature=tmpl_config.get("temperature", 0.7),
             max_tokens=tmpl_config.get("max_tokens", 4096),
             top_p=tmpl_config.get("top_p", 1.0),
             reasoning_effort=tmpl_config.get("reasoning_effort"),
-            thinking=tmpl_config.get("enable_thinking", False),
-        ):
-            collected_content.append(chunk)
-            event_seq += 1
-            yield {"event": "content_chunk", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "content": chunk,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            thinking=enable_thinking,
+        )
+
+        if enable_thinking:
+            async for chunk_type, text in adapter.stream_with_thinking(llm_messages, **stream_kwargs):
+                if chunk_type == "thinking":
+                    collected_thinking.append(text)
+                    event_seq += 1
+                    yield {"event": "thinking_chunk", "data": json.dumps({
+                        "message_id": str(assistant_msg.id),
+                        "content": text,
+                    }, ensure_ascii=False), "id": str(event_seq)}
+                else:
+                    collected_content.append(text)
+                    event_seq += 1
+                    yield {"event": "content_chunk", "data": json.dumps({
+                        "message_id": str(assistant_msg.id),
+                        "content": text,
+                    }, ensure_ascii=False), "id": str(event_seq)}
+        else:
+            async for chunk in adapter.stream(llm_messages, **stream_kwargs):
+                collected_content.append(chunk)
+                event_seq += 1
+                yield {"event": "content_chunk", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "content": chunk,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
         assistant_msg.content = "".join(collected_content)
+        if collected_thinking:
+            assistant_msg.thinking = "".join(collected_thinking)
 
         # Resolve [sticker:keyword] markers in AI output (12.2)
         cleaned_text, matched_stickers = await resolve_sticker_markers(

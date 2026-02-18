@@ -24,6 +24,7 @@ from app.schemas.memory import (
     VectorRecordResponse,
     VisibilityConfigResponse,
     VisibilityConfigUpdate,
+    WritebackStatusResponse,
 )
 from app.schemas.table_fill import (
     AutoFillConfigResponse,
@@ -699,6 +700,52 @@ async def cancel_rebuild(
     await db.commit()
 
     return {"ok": True, "discard": discard}
+
+
+# --- Writeback Status ---
+
+
+@router.get(
+    "/writeback-status/{message_id}",
+    response_model=WritebackStatusResponse,
+)
+async def get_writeback_status(
+    message_id: str,
+    user: User = Depends(get_current_user),
+):
+    """Poll writeback task progress from Redis."""
+    import json as _json
+    from app.redis import redis_client
+
+    key = f"memory_writeback:{user.id}:{message_id}"
+    try:
+        raw = await redis_client.get(key)
+    except Exception as e:
+        logger.warning("Writeback status read failed for %s: %s", key, e)
+        raise HTTPException(status_code=404, detail="No writeback status found") from e
+    if not raw:
+        raise HTTPException(status_code=404, detail="No writeback status found")
+    try:
+        data = _json.loads(raw)
+        return WritebackStatusResponse(**data)
+    except Exception as e:
+        logger.warning("Writeback status parse failed for %s: %s", key, e)
+        raise HTTPException(status_code=404, detail="No writeback status found") from e
+
+
+@router.get(
+    "/{character_id}/writeback-status/{message_id}",
+    response_model=WritebackStatusResponse,
+    deprecated=True,
+)
+async def get_writeback_status_with_character(
+    character_id: uuid.UUID,
+    message_id: str,
+    user: User = Depends(get_current_user),
+):
+    """Backward-compatible writeback status endpoint."""
+    _ = character_id
+    return await get_writeback_status(message_id, user)
 
 
 # --- Generic table CRUD (must come after /visibility/ and /rebuild/ routes) ---
