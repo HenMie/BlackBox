@@ -50,6 +50,7 @@ dev-setup: ## First-time project setup
 	cd frontend && npm install
 	@echo "[4/5] Setting up environment files..."
 	@if [ ! -f .env ]; then cp .env.dev .env && echo "  Copied .env.dev -> .env"; else echo "  .env already exists, skipping"; fi
+	@if [ ! -f .env.local ] && [ -f .env.local.example ]; then cp .env.local.example .env.local && echo "  Copied .env.local.example -> .env.local"; else echo "  .env.local already exists or no template, skipping"; fi
 	@if [ ! -f backend/.env ]; then cp .env.dev backend/.env && echo "  Copied .env.dev -> backend/.env"; else echo "  backend/.env already exists, skipping"; fi
 	@echo "[5/5] Creating storage directory..."
 	@mkdir -p storage

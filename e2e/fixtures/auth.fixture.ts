@@ -1,7 +1,7 @@
 import { test as base, expect, type Page } from '@playwright/test';
 
-const AXON_BASE_URL = 'https://axonhub.nr0.top';
-const AXON_API_KEY = 'ah-6f4c56525eae5899b0b29a21fccf9d88a9890d82654e674142e1a5a77cdd6061';
+const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || '').trim();
+const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || '').trim();
 const CHAT_MODEL = 'gemini-3-flash-preview';
 const EMBEDDING_MODEL = 'Qwen3-Embedding-8B';
 const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
@@ -98,6 +98,14 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
   if (bootstrapPromise) return bootstrapPromise;
 
   bootstrapPromise = (async () => {
+    if (!LLM_BASE_URL) {
+      throw new Error('Missing E2E_LLM_BASE_URL (or LLM_BASE_URL)');
+    }
+
+    if (!LLM_API_KEY) {
+      throw new Error('Missing E2E_LLM_API_KEY (or LLM_API_KEY)');
+    }
+
     const suffix = String(Date.now()) + '-' + String(Math.floor(Math.random() * 1_000_000));
     const email = 'e2e-real-' + suffix + '@test.com';
     const password = 'TestPassword123!';
@@ -121,7 +129,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       baseURL + '/api/v1/providers/credentials',
       {
         provider: 'gemini',
-        api_key: AXON_API_KEY,
+        api_key: LLM_API_KEY,
       },
       authHeaders,
     );
@@ -132,7 +140,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
         provider: 'gemini',
         model: CHAT_MODEL,
         config: {
-          base_url: AXON_BASE_URL,
+          base_url: LLM_BASE_URL,
         },
       },
       authHeaders,
@@ -144,7 +152,7 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
         provider: 'gemini',
         model: EMBEDDING_MODEL,
         config: {
-          base_url: AXON_BASE_URL,
+          base_url: LLM_BASE_URL,
         },
       },
       authHeaders,
@@ -158,9 +166,9 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
           {
             name: 'E2E Gemini Preset ' + suffix,
             provider: 'gemini',
-            api_key: AXON_API_KEY,
+            api_key: LLM_API_KEY,
             model_name: CHAT_MODEL,
-            base_url: AXON_BASE_URL,
+            base_url: LLM_BASE_URL,
           },
           adminHeaders,
         );

@@ -6,11 +6,15 @@ import { SocialPage } from "../pages/social.page";
 import { SettingsPage } from "../pages/settings.page";
 
 // ── Constants ────────────────────────────────────────────────────────
-const AXON_BASE_URL = "https://axonhub.nr0.top";
-const AXON_API_KEY =
-  "ah-6f4c56525eae5899b0b29a21fccf9d88a9890d82654e674142e1a5a77cdd6061";
+const LLM_BASE_URL = (process.env.E2E_LLM_BASE_URL || process.env.LLM_BASE_URL || "").trim();
+const LLM_API_KEY = (process.env.E2E_LLM_API_KEY || process.env.LLM_API_KEY || "").trim();
 const NOVELAI_API_KEY =
-  "pst-L66JbRnWbik1KECZKXQ9UeXXVQUCypURHMACuqI2tLFlXqi71bbQZQr0c1NHooIN";
+  (process.env.E2E_NOVELAI_API_KEY || process.env.NOVELAI_API_KEY || "").trim();
+const MISSING_LLM_KEY_REASON = "Missing E2E_LLM_API_KEY (or LLM_API_KEY)";
+const MISSING_LLM_BASE_URL_REASON =
+  "Missing E2E_LLM_BASE_URL (or LLM_BASE_URL)";
+const MISSING_NOVELAI_KEY_REASON =
+  "Missing E2E_NOVELAI_API_KEY (or NOVELAI_API_KEY)";
 const CHAT_MODEL = "gemini-3-flash-preview";
 const EMBEDDING_MODEL = "Qwen3-Embedding-8B";
 
@@ -103,6 +107,9 @@ let exportJobId: string;
 // FULL-FLOW SEQUENTIAL E2E TEST
 // =====================================================================
 test.describe.serial("Full-Flow Simulation", () => {
+  test.skip(!LLM_API_KEY, MISSING_LLM_KEY_REASON);
+  test.skip(!LLM_BASE_URL, MISSING_LLM_BASE_URL_REASON);
+
   // ── Phase 1: Authentication ──────────────────────────────────────
 
   test("should register a new account via UI", async ({ page }) => {
@@ -190,7 +197,7 @@ test.describe.serial("Full-Flow Simulation", () => {
         ...apiHeaders(accessToken),
         "Content-Type": "application/json",
       },
-      data: { provider: "gemini", api_key: AXON_API_KEY },
+      data: { provider: "gemini", api_key: LLM_API_KEY },
     });
     expect(resp.status()).toBe(201);
     const body = await resp.json();
@@ -200,6 +207,8 @@ test.describe.serial("Full-Flow Simulation", () => {
   });
 
   test("should add NovelAI provider credential", async ({ page }) => {
+    test.skip(!NOVELAI_API_KEY, MISSING_NOVELAI_KEY_REASON);
+
     const resp = await page.request.post("/api/v1/providers/credentials", {
       headers: {
         ...apiHeaders(accessToken),
@@ -222,7 +231,7 @@ test.describe.serial("Full-Flow Simulation", () => {
       data: {
         provider: "gemini",
         model: CHAT_MODEL,
-        config: { base_url: AXON_BASE_URL },
+        config: { base_url: LLM_BASE_URL },
       },
     });
     expect(resp.ok()).toBeTruthy();
@@ -239,7 +248,7 @@ test.describe.serial("Full-Flow Simulation", () => {
       data: {
         provider: "gemini",
         model: EMBEDDING_MODEL,
-        config: { base_url: AXON_BASE_URL },
+        config: { base_url: LLM_BASE_URL },
       },
     });
     expect(resp.ok()).toBeTruthy();
@@ -274,9 +283,9 @@ test.describe.serial("Full-Flow Simulation", () => {
       data: {
         name: `E2E Preset ${suffix}`,
         provider: "gemini",
-        api_key: AXON_API_KEY,
+        api_key: LLM_API_KEY,
         model_name: CHAT_MODEL,
-        base_url: AXON_BASE_URL,
+        base_url: LLM_BASE_URL,
       },
     });
     expect(presetResp.status()).toBe(201);

@@ -98,6 +98,31 @@ npm run dev
 
 Frontend runs at http://localhost:3000 and proxies `/api/*` to the backend.
 
+### Environment File Strategy (Development)
+
+Use a two-layer source of truth for local development:
+
+- `.env.dev` — committed team template (non-sensitive defaults)
+- `.env.local` — local-only overrides for sensitive values (gitignored)
+
+Runtime `.env` is a generated working copy from `.env.dev` (used by backend/dev scripts).
+Do not put provider URLs/keys in committed files. Keep them in `.env.local` or machine env vars.
+
+Recommended setup:
+
+```bash
+cp .env.dev .env
+cp .env.local.example .env.local
+```
+
+For E2E image-generation flow, set these in `.env.local`:
+
+- `E2E_LLM_BASE_URL`
+- `E2E_LLM_API_KEY`
+- `E2E_NOVELAI_API_KEY`
+
+`e2e/playwright.config.ts` auto-loads `.env.local` and only fills missing `process.env` keys.
+
 ### Windows Dev Scripts
 
 For Windows users, use the PowerShell orchestrator directly:
