@@ -616,6 +616,66 @@ async def start_rebuild(
     )
 
 
+@router.get("/rebuild/{character_id}/active", response_model=MemoryRebuildStatusResponse | None)
+async def get_active_rebuild_job(
+    character_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the latest rebuild job for this character (active or recently finished)."""
+    from app.models.token_usage import AsyncJob
+    from sqlalchemy import text as _text
+
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+
+    result = await db.execute(
+        select(AsyncJob)
+        .where(
+            AsyncJob.job_type == "memory_rebuild",
+            AsyncJob.user_id == user.id,
+            _text("payload->>'character_id' = :cid").bindparams(cid=str(character_id)),
+        )
+        .order_by(AsyncJob.created_at.desc())
+        .limit(1)
+    )
+    job = result.scalar_one_or_none()
+    if not job:
+        return None
+
+    payload = job.payload or {}
+    progress = None
+    result_data = None
+    if job.status == JobStatus.RUNNING and isinstance(job.result, dict) and "stage" in job.result:
+        progress = job.result
+    elif job.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED):
+        result_data = job.result if isinstance(job.result, dict) else None
+
+    safe_error: str | None = None
+    if job.error_message:
+        err_lower = (job.error_message or "").lower()
+        if "connection" in err_lower or "timeout" in err_lower or "unreachable" in err_lower:
+            safe_error = "Embedding service connection failed. Please check your model preset configuration and try again."
+        elif "no model configured" in err_lower:
+            safe_error = "No embedding model configured. Please set up an embedding model in settings."
+        elif "api key" in err_lower or "401" in err_lower or "403" in err_lower:
+            safe_error = "Embedding API authentication failed. Please check your API key."
+        elif "rate limit" in err_lower or "429" in err_lower:
+            safe_error = "Embedding API rate limit exceeded. Please wait a moment and try again."
+        else:
+            safe_error = "Memory rebuild failed. Please try again or contact support."
+
+    return MemoryRebuildStatusResponse(
+        job_id=job.id,
+        status=job.status,
+        mode=payload.get("mode", "unknown"),
+        progress=progress,
+        result=result_data,
+        error=safe_error,
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
 @router.get("/rebuild/{character_id}/status/{job_id}", response_model=MemoryRebuildStatusResponse)
 async def get_rebuild_status(
     character_id: uuid.UUID,
@@ -644,10 +704,20 @@ async def get_rebuild_status(
     elif job.status in (JobStatus.COMPLETED, JobStatus.CANCELLED, JobStatus.FAILED):
         result_data = job.result if isinstance(job.result, dict) else None
 
-    # Sanitize error message - don't leak internal details to client
+    # Categorize error message - provide useful info without leaking internals
     safe_error: str | None = None
     if job.error_message:
-        safe_error = "Memory rebuild failed. Please try again or contact support."
+        err_lower = (job.error_message or "").lower()
+        if "connection" in err_lower or "timeout" in err_lower or "unreachable" in err_lower:
+            safe_error = "Embedding service connection failed. Please check your model preset configuration and try again."
+        elif "no model configured" in err_lower:
+            safe_error = "No embedding model configured. Please set up an embedding model in settings."
+        elif "api key" in err_lower or "401" in err_lower or "403" in err_lower:
+            safe_error = "Embedding API authentication failed. Please check your API key."
+        elif "rate limit" in err_lower or "429" in err_lower:
+            safe_error = "Embedding API rate limit exceeded. Please wait a moment and try again."
+        else:
+            safe_error = "Memory rebuild failed. Please try again or contact support."
 
     return MemoryRebuildStatusResponse(
         job_id=job.id,

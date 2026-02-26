@@ -89,6 +89,25 @@ export function useMemoryRebuild(characterId: string | null) {
     }
   }, [characterId]);
 
+  const fetchActiveJob = useCallback(async () => {
+    if (!characterId) return;
+    try {
+      const data = await api<RebuildJob | null>(
+        `/v1/memory/rebuild/${characterId}/active`
+      );
+      if (data && data.job_id) {
+        setActiveJob(data);
+        jobIdRef.current = data.job_id;
+        if (!TERMINAL_STATUSES.includes(data.status)) {
+          setIsRebuilding(true);
+          startPolling();
+        }
+      }
+    } catch {
+      // No active job or endpoint error — proceed silently
+    }
+  }, [characterId, startPolling]);
+
   const startRebuild = useCallback(async (mode: "vectors" | "table_fill" | "all", startFrom?: number) => {
     if (!characterId) return;
     setError(null);
@@ -131,7 +150,7 @@ export function useMemoryRebuild(characterId: string | null) {
     }
   }, [characterId, stopPolling]);
 
-  // Fetch estimate when characterId changes
+  // Fetch estimate and check for active job when characterId changes
   useEffect(() => {
     setEstimate(null);
     setActiveJob(null);
@@ -140,7 +159,8 @@ export function useMemoryRebuild(characterId: string | null) {
     jobIdRef.current = null;
     stopPolling();
     fetchEstimate();
-  }, [characterId, fetchEstimate, stopPolling]);
+    fetchActiveJob();
+  }, [characterId, fetchEstimate, fetchActiveJob, stopPolling]);
 
   // Cleanup on unmount
   useEffect(() => {
