@@ -465,9 +465,10 @@
     "autoFillEnabled": "启用自动更新",
     "autoFillEnabledDesc": "聊天时自动分析对话并更新记忆表",
     "updateFrequency": "更新频率",
-    "updateFrequencyDesc": "每隔多少条消息自动更新一次",
-    "updateFrequencyMessages": "每 {count} 条消息",
+    "updateFrequencyDesc": "每隔多少轮对话自动更新一次",
+    "updateFrequencyMessages": "每 {count} 轮",
     "tableSettings": "表格设置",
+    "chatSummariesRequiredHint": "摘要表为系统关键表，自动更新模式下必须启用。",
     "saveAutoFillConfig": "保存配置",
     "saveAutoFillConfigError": "保存配置失败",
     "fillNewGeneration": "重新生成",
@@ -879,7 +880,6 @@
       "user": "用户信息",
       "api": "API / 模型",
       "memory": "记忆上下文",
-      "rag": "RAG 检索",
       "chat": "聊天上下文"
     },
     "system": {
@@ -900,10 +900,8 @@
       "provider": "当前提供商"
     },
     "memory": {
-      "summary": "结构化记忆摘要"
-    },
-    "rag": {
-      "context": "RAG 检索上下文"
+      "structuredHits": "命中的结构化记忆",
+      "chatHits": "命中的聊天原文与上下文摘要"
     },
     "chat": {
       "recentMessages": "最近聊天消息",

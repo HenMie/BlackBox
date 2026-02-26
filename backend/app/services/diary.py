@@ -135,10 +135,10 @@ async def generate_diary_content(
     # Load diary-scope template blocks
     blocks = await load_bound_template_blocks(db, user_id, character_id, scope="diary")
 
-    # Extract template variable parameters (e.g. max_tokens for memory.summary)
+    # Extract template variable parameters (e.g. max_tokens for memory.structured_hits)
     tmpl_params = collect_template_params(blocks) if blocks else {}
     memory_token_budget = get_int_param(
-        tmpl_params, "memory.summary", "max_tokens", 3000, min_val=1,
+        tmpl_params, "memory.structured_hits", "max_tokens", 3000, min_val=1,
     )
     recent_msg_count = get_int_param(
         tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
@@ -159,7 +159,7 @@ async def generate_diary_content(
                 "character_name": character.name if character else "",
                 "character_persona": character.persona if character else "",
             },
-            "memory": {"summary": memory_text},
+            "memory": {"structured_hits": memory_text},
             "user": await load_user_profile_context(db, user_id, character_id),
         }
 

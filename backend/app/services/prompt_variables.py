@@ -66,13 +66,12 @@ VARIABLE_DEFINITIONS: list[VariableDefinition] = [
     VariableDefinition("api", "provider", "variables.api.provider", ("chat",)),
     # --- memory ---
     VariableDefinition(
-        "memory", "summary", "variables.memory.summary", ("chat", "diary", "moment"),
+        "memory", "structured_hits", "variables.memory.structuredHits", ("chat", "diary", "moment"),
         parameters=(
             ParameterDefinition("max_tokens", "int", "2000", "variables.params.maxTokens", None, None),
         ),
     ),
-    # --- rag ---
-    VariableDefinition("rag", "context", "variables.rag.context", ("chat",)),
+    VariableDefinition("memory", "chat_hits", "variables.memory.chatHits", ("chat",)),
     # --- chat ---
     VariableDefinition(
         "chat", "recent_messages", "variables.chat.recentMessages", ("chat", "diary", "moment"),
@@ -103,15 +102,15 @@ async def build_variable_context(
     scope: str,
     *,
     adapter: object | None = None,
-    memory_text: str | None = None,
-    rag_text: str | None = None,
+    structured_hits_text: str | None = None,
+    chat_hits_text: str | None = None,
     recent_messages_text: str | None = None,
     current_input_text: str | None = None,
 ) -> dict[str, dict[str, str]]:
     """Build the full variable context dict for template resolution.
 
     Callers (chat.py, diary.py) are responsible for loading heavy data
-    (memory, RAG) and passing it in via keyword arguments. This function
+    (structured/chat memory hits) and passing it in via keyword arguments. This function
     assembles the context dict without changing data loading order.
     """
     from app.services.user_profile import load_user_profile_context
@@ -146,12 +145,13 @@ async def build_variable_context(
         }
 
     # --- memory namespace ---
-    if memory_text:
-        context["memory"] = {"summary": memory_text}
-
-    # --- rag namespace ---
-    if rag_text:
-        context["rag"] = {"context": rag_text}
+    memory_ctx: dict[str, str] = {}
+    if structured_hits_text:
+        memory_ctx["structured_hits"] = structured_hits_text
+    if chat_hits_text:
+        memory_ctx["chat_hits"] = chat_hits_text
+    if memory_ctx:
+        context["memory"] = memory_ctx
 
     # --- chat namespace ---
     chat_ctx: dict[str, str] = {}

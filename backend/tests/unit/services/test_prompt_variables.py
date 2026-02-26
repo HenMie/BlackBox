@@ -28,21 +28,21 @@ class TestVariableDefinitions:
 
     def test_namespaces_present(self):
         namespaces = {v.namespace for v in VARIABLE_DEFINITIONS}
-        assert namespaces == {"system", "user", "api", "memory", "rag", "chat"}
+        assert namespaces == {"system", "user", "api", "memory", "chat"}
 
     def test_parameterized_variables_exist(self):
         with_params = [v for v in VARIABLE_DEFINITIONS if v.parameters]
         assert len(with_params) == 2
         keys = {f"{v.namespace}.{v.key}" for v in with_params}
-        assert keys == {"memory.summary", "chat.recent_messages"}
+        assert keys == {"memory.structured_hits", "chat.recent_messages"}
 
     def test_parameter_definitions(self):
-        memory_summary = next(
+        memory_structured_hits = next(
             v for v in VARIABLE_DEFINITIONS
-            if v.namespace == "memory" and v.key == "summary"
+            if v.namespace == "memory" and v.key == "structured_hits"
         )
-        assert len(memory_summary.parameters) == 1
-        p = memory_summary.parameters[0]
+        assert len(memory_structured_hits.parameters) == 1
+        p = memory_structured_hits.parameters[0]
         assert p.name == "max_tokens"
         assert p.type == "int"
         assert p.default == "2000"
@@ -109,7 +109,7 @@ class TestGetVariableDefinitions:
         assert "system.character_name" in keys
         assert "user.username" in keys
         assert "api.model" in keys
-        assert "memory.summary" in keys
-        assert "rag.context" in keys
+        assert "memory.structured_hits" in keys
+        assert "memory.chat_hits" in keys
         assert "chat.recent_messages" in keys
         assert "chat.current_input" in keys

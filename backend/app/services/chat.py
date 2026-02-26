@@ -181,11 +181,11 @@ async def stream_chat_response(
             tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
         )
 
-        # RAG memory retrieval — load BEFORE template rendering
-        # so {{memory.summary}} and {{rag.context}} variables can be resolved
-        memory_sections: list[str] = []
-        structured_memory_text = ""
-        rag_context_text = ""
+        # Memory retrieval — load BEFORE template rendering
+        # so {{memory.structured_hits}} and {{memory.chat_hits}} variables can be resolved
+        structured_hits_text = ""
+        chat_hits_text = ""
+        chat_hit_sections: list[str] = []
         loaded_tables: list[str] = []
         vector_hit_count = 0
         vector_status = "ready"
@@ -218,13 +218,14 @@ async def stream_chat_response(
                     "error": type(e).__name__,
                 }
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "query_rewrite",
-                "status": query_rewrite_status,
-                "detail": query_rewrite_detail,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "query_rewrite",
+                    "status": query_rewrite_status,
+                    "detail": query_rewrite_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 2: Embed rewritten queries (average all for M1 fix)
             query_vector = None
@@ -268,13 +269,14 @@ async def stream_chat_response(
             if embedding_error:
                 embedding_detail["error"] = embedding_error
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "embedding",
-                "status": embedding_status,
-                "detail": embedding_detail,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "embedding",
+                    "status": embedding_status,
+                    "detail": embedding_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 3: Structured memory via vector search
             structured_status = "completed"
@@ -289,8 +291,7 @@ async def stream_chat_response(
                 )
                 structured_text = mem_ctx.to_prompt_text()
                 if structured_text:
-                    structured_memory_text = structured_text
-                    memory_sections.append(structured_text)
+                    structured_hits_text = structured_text
                 if mem_ctx.world_anchor is not None:
                     loaded_tables.append("world_anchor")
                 if mem_ctx.mental_state is not None:
@@ -310,13 +311,14 @@ async def stream_chat_response(
                     "error": type(e).__name__,
                 }
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "structured_retrieval",
-                "status": structured_status,
-                "detail": structured_detail,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "structured_retrieval",
+                    "status": structured_status,
+                    "detail": structured_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 4: Chat vector retrieval (reuse query_vector)
             vector_retrieval_status = "skipped"
@@ -325,13 +327,14 @@ async def stream_chat_response(
                 try:
                     retrieved = await retrieve(
                         db, user_id, conversation.character_id,
-                        query_vector, top_k=recall_cfg["vector_top_k"],
+                        query_vector,
+                        top_k=recall_cfg["vector_top_k"],
+                        max_distance=recall_cfg["vector_max_distance"],
                     )
                     vector_hit_count = len(retrieved)
                     rag_text = format_retrieved_context(retrieved)
                     if rag_text:
-                        rag_context_text = f"[Related Memories]\n{rag_text}"
-                        memory_sections.append(rag_context_text)
+                        chat_hit_sections.append(f"[Related Memories]\n{rag_text}")
                     vector_retrieval_status = "completed" if vector_hit_count > 0 else "skipped"
                     vector_retrieval_detail = {
                         "hit_count": vector_hit_count,
@@ -347,13 +350,14 @@ async def stream_chat_response(
                         "error": type(e).__name__,
                     }
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "vector_retrieval",
-                "status": vector_retrieval_status,
-                "detail": vector_retrieval_detail,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "vector_retrieval",
+                    "status": vector_retrieval_status,
+                    "detail": vector_retrieval_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 4.5: Load contextual summaries for vector-hit chunks
             chunk_context_status = "skipped"
@@ -367,7 +371,7 @@ async def stream_chat_response(
                         ctx_lines = [s["summary"] for s in chunk_context_summaries if s.get("summary")]
                         if ctx_lines:
                             chunk_ctx_text = "[Chunk Context]\n" + "\n".join(ctx_lines)
-                            memory_sections.append(chunk_ctx_text)
+                            chat_hit_sections.append(chunk_ctx_text)
                     chunk_context_status = "completed" if chunk_context_summaries else "skipped"
                     chunk_context_detail = {"summary_count": len(chunk_context_summaries)}
                 except Exception as e:
@@ -378,13 +382,14 @@ async def stream_chat_response(
                         "error": type(e).__name__,
                     }
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "chunk_context",
-                "status": chunk_context_status,
-                "detail": chunk_context_detail,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "chunk_context",
+                    "status": chunk_context_status,
+                    "detail": chunk_context_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
 
             # Step 5: Load recent summaries for context extension
             try:
@@ -399,7 +404,7 @@ async def stream_chat_response(
                     summary_lines = [s["summary"] for s in recent_summaries if s.get("summary")]
                     if summary_lines:
                         summary_text = "[Chat History Summary]\n" + "\n".join(summary_lines)
-                        memory_sections.append(summary_text)
+                        chat_hit_sections.append(summary_text)
             except Exception as e:
                 logger.warning("Summary loading failed (non-fatal): %s", e)
 
@@ -425,15 +430,7 @@ async def stream_chat_response(
                         mem_ctx = rebuild_memory_context_from_ranked(ranked, mem_ctx)
                         reranked_text = mem_ctx.to_prompt_text()
                         if reranked_text:
-                            structured_memory_text = reranked_text
-                            # Rebuild memory_sections with reranked content
-                            memory_sections = [reranked_text]
-                            if rag_context_text:
-                                memory_sections.append(rag_context_text)
-                            if recent_summaries:
-                                summary_lines = [s["summary"] for s in recent_summaries if s.get("summary")]
-                                if summary_lines:
-                                    memory_sections.append("[Chat History Summary]\n" + "\n".join(summary_lines))
+                            structured_hits_text = reranked_text
                         rerank_status = "completed"
                         rerank_detail = {"method": rerank_method, "candidate_count": len(ranked_candidates)}
                     else:
@@ -446,15 +443,17 @@ async def stream_chat_response(
                         "error": type(e).__name__,
                     }
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "rerank",
-                "status": rerank_status,
-                "detail": rerank_detail,
-            }, ensure_ascii=False), "id": str(event_seq)}
+            chat_hits_text = "\n\n".join(chat_hit_sections)
 
             if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "rerank",
+                    "status": rerank_status,
+                    "detail": rerank_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
+
                 event_seq += 1
                 yield {"event": "memory_trigger", "data": json.dumps({
                     "message_id": str(assistant_msg.id),
@@ -466,13 +465,13 @@ async def stream_chat_response(
                     "query_rewritten": bool(rewritten.queries),
                 }, ensure_ascii=False), "id": str(event_seq)}
 
-            event_seq += 1
-            yield {"event": "memory_recall_progress", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
-                "step": "done",
-                "status": "completed",
-                "detail": {"total_tables": len(loaded_tables), "total_vectors": vector_hit_count},
-            }, ensure_ascii=False), "id": str(event_seq)}
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "done",
+                    "status": "completed",
+                    "detail": {"total_tables": len(loaded_tables), "total_vectors": vector_hit_count},
+                }, ensure_ascii=False), "id": str(event_seq)}
 
         # Build context and assemble prompt with all variable data
         if not blocks:
@@ -497,10 +496,13 @@ async def stream_chat_response(
             },
             "user": await load_user_profile_context(db, user_id, conversation.character_id),
         }
-        if structured_memory_text:
-            context["memory"] = {"summary": structured_memory_text}
-        if rag_context_text:
-            context["rag"] = {"context": rag_context_text}
+        memory_context: dict[str, str] = {}
+        if structured_hits_text:
+            memory_context["structured_hits"] = structured_hits_text
+        if chat_hits_text:
+            memory_context["chat_hits"] = chat_hits_text
+        if memory_context:
+            context["memory"] = memory_context
 
         chat_context = {"current_input": current_user_input}
         if history:
@@ -533,19 +535,19 @@ async def stream_chat_response(
                 "char_count": len(system_prompt),
                 "token_estimate": _estimate_tokens(system_prompt),
             })
-        if structured_memory_text:
+        if structured_hits_text:
             inspect_sections.append({
-                "key": "memory",
-                "content": structured_memory_text,
-                "char_count": len(structured_memory_text),
-                "token_estimate": _estimate_tokens(structured_memory_text),
+                "key": "memory_structured_hits",
+                "content": structured_hits_text,
+                "char_count": len(structured_hits_text),
+                "token_estimate": _estimate_tokens(structured_hits_text),
             })
-        if rag_context_text:
+        if chat_hits_text:
             inspect_sections.append({
-                "key": "rag",
-                "content": rag_context_text,
-                "char_count": len(rag_context_text),
-                "token_estimate": _estimate_tokens(rag_context_text),
+                "key": "memory_chat_hits",
+                "content": chat_hits_text,
+                "char_count": len(chat_hits_text),
+                "token_estimate": _estimate_tokens(chat_hits_text),
             })
         template_messages_text = "\n".join(
             f"[{m.role}] {m.content}" for m in llm_messages

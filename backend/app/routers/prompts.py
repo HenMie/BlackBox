@@ -527,7 +527,6 @@ _NS_DESCRIPTION_KEYS: dict[str, str] = {
     "user": "variables.ns.user",
     "api": "variables.ns.api",
     "memory": "variables.ns.memory",
-    "rag": "variables.ns.rag",
     "chat": "variables.ns.chat",
 }
 

@@ -465,9 +465,10 @@
     "autoFillEnabled": "Enable Auto Update",
     "autoFillEnabledDesc": "Automatically analyze conversations and update memory tables during chat",
     "updateFrequency": "Update Frequency",
-    "updateFrequencyDesc": "How many messages between each auto-update",
-    "updateFrequencyMessages": "Every {count} messages",
+    "updateFrequencyDesc": "How many rounds between each auto-update",
+    "updateFrequencyMessages": "Every {count} rounds",
     "tableSettings": "Table Settings",
+    "chatSummariesRequiredHint": "Chat summaries are required and cannot be disabled in auto-fill mode.",
     "saveAutoFillConfig": "Save Config",
     "saveAutoFillConfigError": "Failed to save config",
     "fillNewGeneration": "Regenerate",
@@ -879,7 +880,6 @@
       "user": "User Info",
       "api": "API / Model",
       "memory": "Memory Context",
-      "rag": "RAG Retrieval",
       "chat": "Chat Context"
     },
     "system": {
@@ -900,10 +900,8 @@
       "provider": "Current provider"
     },
     "memory": {
-      "summary": "Structured memory summary"
-    },
-    "rag": {
-      "context": "RAG retrieval context"
+      "structuredHits": "Matched structured memories",
+      "chatHits": "Matched chat excerpts with surrounding summaries"
     },
     "chat": {
       "recentMessages": "Recent chat messages",

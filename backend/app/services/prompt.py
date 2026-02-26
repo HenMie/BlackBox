@@ -18,8 +18,14 @@ from app.services.llm.base import LLMMessage
 # Variable resolver (9.3)
 # ---------------------------------------------------------------------------
 
-# Supported namespaces: system, api, memory, rag, chat, user, custom
+# Supported namespaces: system, api, memory, chat, user, custom
 _VAR_PATTERN = re.compile(r"\{\{(\w+)\.(\w+)(?:\(([^)]*)\))?\}\}")
+
+# Immediate-removal variables: fail fast with replacement guidance
+_DEPRECATED_VARIABLE_REPLACEMENTS: dict[str, str] = {
+    "memory.summary": "memory.structured_hits",
+    "rag.context": "memory.chat_hits",
+}
 
 
 def _parse_params(params_str: str | None) -> dict[str, str]:
@@ -46,6 +52,14 @@ def resolve_variables(text: str, context: dict[str, dict[str, str]]) -> str:
     def _replace(match: re.Match) -> str:
         namespace = match.group(1)
         key = match.group(2)
+        full_key = f"{namespace}.{key}"
+        if full_key in _DEPRECATED_VARIABLE_REPLACEMENTS:
+            replacement = _DEPRECATED_VARIABLE_REPLACEMENTS[full_key]
+            raise ValueError(
+                f"Deprecated template variable '{{{{{full_key}}}}}' is no longer supported. "
+                f"Use '{{{{{replacement}}}}}' instead."
+            )
+
         ns = context.get(namespace)
         if ns is None:
             return match.group(0)

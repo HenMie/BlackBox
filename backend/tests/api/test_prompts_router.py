@@ -509,18 +509,18 @@ async def test_list_variables_parameterized(client):
     assert resp.status_code == 200
     data = resp.json()
 
-    # Find memory.summary which has parameters
-    memory_summary = None
+    # Find memory.structured_hits which has parameters
+    memory_structured_hits = None
     for ns in data["namespaces"]:
         for v in ns["variables"]:
-            if v["full_key"] == "memory.summary":
-                memory_summary = v
+            if v["full_key"] == "memory.structured_hits":
+                memory_structured_hits = v
                 break
 
-    assert memory_summary is not None
-    assert memory_summary["parameters"] is not None
-    assert len(memory_summary["parameters"]) == 1
-    p = memory_summary["parameters"][0]
+    assert memory_structured_hits is not None
+    assert memory_structured_hits["parameters"] is not None
+    assert len(memory_structured_hits["parameters"]) == 1
+    p = memory_structured_hits["parameters"][0]
     assert p["name"] == "max_tokens"
     assert p["type"] == "int"
     assert p["default"] == "2000"

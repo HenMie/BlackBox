@@ -506,6 +506,122 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
 
 
 @pytest.mark.asyncio
+async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypatch, mock_db):
+    """Vector retrieval should honor per-character recall config."""
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember")
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield "ok"
+
+        adapter.stream = _stream
+        return adapter
+
+    class _MemCtx:
+        world_anchor = None
+        mental_state = None
+        characters = []
+        chat_summaries = []
+        events = []
+        tasks = []
+
+        def to_prompt_text(self):
+            return ""
+
+    async def _fake_load_memory_context(*args, **kwargs):
+        return _MemCtx()
+
+    retrieve_kwargs: dict = {}
+
+    async def _fake_retrieve(*args, **kwargs):
+        retrieve_kwargs.update(kwargs)
+        return []
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    async def _fake_load_recent_summaries(*args, **kwargs):
+        return []
+
+    from app.services.rag.query_rewriter import RewrittenQuery
+
+    async def _fake_rewrite_query(*args, **kwargs):
+        return RewrittenQuery(queries=["remember"], tables_hint=["characters", "events", "tasks"])
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+    character.memory_rerank_method = "disabled"
+    character.memory_recall_config = {
+        "vector_top_k": 7,
+        "vector_max_distance": 0.123,
+        "structured_top_k": 4,
+    }
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_memory_context", _fake_load_memory_context)
+    monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
+    monkeypatch.setattr(chat_module, "rewrite_query", _fake_rewrite_query)
+    monkeypatch.setattr(chat_module, "load_recent_summaries", _fake_load_recent_summaries)
+
+    import app.services.rag.embedding as embedding_module
+
+    async def _fake_embed_texts(*args, **kwargs):
+        return [[0.1]]
+
+    monkeypatch.setattr(embedding_module, "embed_texts", _fake_embed_texts)
+
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    async for _ in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        pass
+
+    assert retrieve_kwargs["top_k"] == 7
+    assert retrieve_kwargs["max_distance"] == 0.123
+
+
+@pytest.mark.asyncio
 async def test_stream_chat_response_emits_memory_recall_progress_error_status(monkeypatch, mock_db):
     """Recall progress emits error statuses when non-fatal steps fail."""
     from app.services import chat as chat_module
