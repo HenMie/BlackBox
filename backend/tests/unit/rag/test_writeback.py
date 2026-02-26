@@ -55,7 +55,6 @@ async def test_memory_writeback_progress_uses_assistant_message_id(monkeypatch):
     monkeypatch.setattr(writeback_module, "_set_progress", _capture_progress)
     monkeypatch.setattr(writeback_module, "chunk_by_turns", lambda msgs: [_Chunk("hello", [user_msg_id, assistant_msg_id])])
     monkeypatch.setattr(writeback_module, "embed_texts", AsyncMock(return_value=[[0.1, 0.2]]))
-    monkeypatch.setattr(writeback_module, "score_importance", lambda text: 0.8)
     monkeypatch.setattr(writeback_module, "run_compression", AsyncMock(return_value={"ok": True}))
 
     async def _auto_fill(*args, **kwargs):

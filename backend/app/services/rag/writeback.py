@@ -12,7 +12,6 @@ from app.models.conversation import Message
 from app.models.vector import ChatMemoryVector
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
-from app.services.rag.scorer import score_importance
 from app.services.rag.compressor import run_compression
 from app.taskiq_broker import broker
 
@@ -156,7 +155,6 @@ async def memory_writeback_task(
         await _set_progress(user_id, progress_msg_id, "storing", "running")
         stored = 0
         for chunk, vector in zip(chunks, vectors):
-            importance = score_importance(chunk.text)
             # Extract source message IDs from chunk metadata
             chunk_source_ids = chunk.metadata.get("message_ids")
             record = ChatMemoryVector(
@@ -165,7 +163,6 @@ async def memory_writeback_task(
                 content=chunk.text,
                 embedding=vector,
                 source_type="chat",
-                importance=importance,
                 chunk_metadata=chunk.metadata_json(),
                 source_message_ids=chunk_source_ids,
             )

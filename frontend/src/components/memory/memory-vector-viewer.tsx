@@ -27,20 +27,6 @@ interface MemoryVectorViewerProps {
   characterId: string;
 }
 
-// ── Helpers ───────────────────────────────────────────────
-
-function getImportanceColor(importance: number): string {
-  if (importance >= 0.66) return "bg-emerald-500";
-  if (importance >= 0.33) return "bg-amber-400";
-  return "bg-muted-foreground/40";
-}
-
-function getImportanceLabel(importance: number, t: (key: string) => string): string {
-  if (importance >= 0.66) return t("vectorsImportanceHigh");
-  if (importance >= 0.33) return t("vectorsImportanceMedium");
-  return t("vectorsImportanceLow");
-}
-
 // ── Sub-components ────────────────────────────────────────
 
 function RelativeTimeLabel({ dateStr }: { dateStr: string }) {
@@ -75,25 +61,6 @@ function VectorCard({
           <Badge variant="outline" className="text-[10px] px-1.5 py-0">
             {record.source_type}
           </Badge>
-
-          {/* Importance indicator */}
-          <div
-            className="flex items-center gap-1.5"
-            title={getImportanceLabel(record.importance, t)}
-          >
-            <div className="h-1.5 w-16 rounded-full bg-muted overflow-hidden">
-              <div
-                className={cn(
-                  "h-full rounded-full transition-all",
-                  getImportanceColor(record.importance),
-                )}
-                style={{ width: `${Math.round(record.importance * 100)}%` }}
-              />
-            </div>
-            <span className="text-[10px] text-muted-foreground">
-              {Math.round(record.importance * 100)}%
-            </span>
-          </div>
 
           <span className="flex-1" />
 
@@ -134,7 +101,6 @@ function VectorSkeleton() {
             <Skeleton className="h-4 w-3/4" />
             <div className="flex items-center gap-2">
               <Skeleton className="h-4 w-12 rounded-full" />
-              <Skeleton className="h-1.5 w-16 rounded-full" />
               <Skeleton className="h-3 w-16" />
             </div>
           </div>

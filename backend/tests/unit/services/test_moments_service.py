@@ -202,7 +202,6 @@ class TestVectorizeMoment:
 
         with (
             patch("app.services.moments.embed_texts", new_callable=AsyncMock, return_value=[[0.1, 0.2]]),
-            patch("app.services.moments.score_importance", return_value=0.7),
         ):
             stored = await vectorize_moment(mock_db, USER_ID, CHAR_ID, content, moment_id)
 
@@ -212,20 +211,6 @@ class TestVectorizeMoment:
         assert f"[moment:{moment_id}]" in added_obj.content
 
     @pytest.mark.asyncio
-    async def test_importance_floor_at_05(self, mock_db):
-        """Moment vectors should have importance >= 0.5."""
-        moment_id = uuid.uuid4()
-
-        with (
-            patch("app.services.moments.embed_texts", new_callable=AsyncMock, return_value=[[0.1]]),
-            patch("app.services.moments.score_importance", return_value=0.2),
-        ):
-            await vectorize_moment(mock_db, USER_ID, CHAR_ID, "text", moment_id)
-
-        added_obj = mock_db.add.call_args[0][0]
-        assert added_obj.importance >= 0.5
-
-    @pytest.mark.asyncio
     async def test_empty_content(self, mock_db):
         """Empty content still results in a single chunk (empty string).
 
@@ -233,7 +218,6 @@ class TestVectorizeMoment:
         """
         with (
             patch("app.services.moments.embed_texts", new_callable=AsyncMock, return_value=[[0.0]]),
-            patch("app.services.moments.score_importance", return_value=0.5),
         ):
             result = await vectorize_moment(mock_db, USER_ID, CHAR_ID, "", uuid.uuid4())
         assert result == 1  # [""] is one chunk

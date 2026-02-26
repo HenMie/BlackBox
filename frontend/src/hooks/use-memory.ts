@@ -165,7 +165,6 @@ export interface VectorRecord {
   id: string;
   content: string;
   source_type: string;
-  importance: number;
   chunk_metadata: string | null;
   created_at: string;
 }

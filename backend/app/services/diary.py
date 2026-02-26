@@ -31,7 +31,6 @@ from app.services.prompt import (
 )
 from app.services.rag.embedding import embed_texts
 from app.services.user_profile import load_user_profile_context
-from app.services.rag.scorer import score_importance
 from app.services.rag.trigger import load_memory_context
 from app.taskiq_broker import broker
 
@@ -234,14 +233,12 @@ async def vectorize_diary(
 
     stored = 0
     for chunk_text, vector in zip(chunks, vectors):
-        importance = max(score_importance(chunk_text), 0.6)  # diary entries have higher base importance
         record = ChatMemoryVector(
             user_id=user_id,
             character_id=character_id,
             content=f"[diary:{entry_date}] {chunk_text}",
             embedding=vector,
             source_type="diary",
-            importance=importance,
         )
         db.add(record)
         stored += 1

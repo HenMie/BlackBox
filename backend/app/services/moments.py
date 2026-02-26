@@ -22,7 +22,6 @@ from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import load_template_config
 from app.services.rag.embedding import embed_texts
-from app.services.rag.scorer import score_importance
 from app.services.rag.trigger import load_memory_context
 from app.taskiq_broker import broker
 
@@ -94,14 +93,12 @@ async def vectorize_moment(
 
     stored = 0
     for chunk_text, vector in zip(chunks, vectors):
-        importance = max(score_importance(chunk_text), 0.5)
         record = ChatMemoryVector(
             user_id=user_id,
             character_id=character_id,
             content=f"[moment:{moment_id}] {chunk_text}",
             embedding=vector,
             source_type="moment",
-            importance=importance,
         )
         db.add(record)
         stored += 1

@@ -128,7 +128,6 @@ class TestVectorizeDiary:
 
         with (
             patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=mock_vectors),
-            patch("app.services.diary.score_importance", return_value=0.7),
         ):
             stored = await vectorize_diary(mock_db, USER_ID, CHAR_ID, content, target)
 
@@ -151,7 +150,6 @@ class TestVectorizeDiary:
 
         with (
             patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=mock_vectors),
-            patch("app.services.diary.score_importance", return_value=0.5),
         ):
             stored = await vectorize_diary(mock_db, USER_ID, CHAR_ID, content, date(2026, 2, 9))
 
@@ -167,39 +165,10 @@ class TestVectorizeDiary:
         """
         with (
             patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=[[0.0]]),
-            patch("app.services.diary.score_importance", return_value=0.6),
         ):
             stored = await vectorize_diary(mock_db, USER_ID, CHAR_ID, "", date(2026, 2, 9))
         # '' becomes [""] -> 1 chunk (empty string still gets embedded)
         assert stored == 1
-
-    @pytest.mark.asyncio
-    async def test_importance_has_minimum_floor(self, mock_db):
-        """Diary entries should have importance >= 0.6 (floor)."""
-        content = "A diary entry."
-
-        with (
-            patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=[[0.1, 0.2]]),
-            patch("app.services.diary.score_importance", return_value=0.3),  # Below 0.6 floor
-        ):
-            stored = await vectorize_diary(mock_db, USER_ID, CHAR_ID, content, date(2026, 2, 9))
-
-        added_obj = mock_db.add.call_args[0][0]
-        assert added_obj.importance >= 0.6  # max(0.3, 0.6) = 0.6
-
-    @pytest.mark.asyncio
-    async def test_high_importance_preserved(self, mock_db):
-        """When score_importance returns > 0.6, it should be used as-is."""
-        content = "An emotional diary entry."
-
-        with (
-            patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=[[0.1]]),
-            patch("app.services.diary.score_importance", return_value=0.95),
-        ):
-            await vectorize_diary(mock_db, USER_ID, CHAR_ID, content, date(2026, 2, 9))
-
-        added_obj = mock_db.add.call_args[0][0]
-        assert added_obj.importance == 0.95
 
     @pytest.mark.asyncio
     async def test_vector_user_and_character_id(self, mock_db):
@@ -208,7 +177,6 @@ class TestVectorizeDiary:
 
         with (
             patch("app.services.diary.embed_texts", new_callable=AsyncMock, return_value=[[0.1]]),
-            patch("app.services.diary.score_importance", return_value=0.7),
         ):
             await vectorize_diary(mock_db, USER_ID, CHAR_ID, content, date(2026, 2, 9))
 

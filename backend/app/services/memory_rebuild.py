@@ -17,7 +17,6 @@ from app.services.memory import clear_character_vectors, delete_all_character_me
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.compressor import run_compression
 from app.services.rag.embedding import embed_texts
-from app.services.rag.scorer import score_importance
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
@@ -209,9 +208,8 @@ async def rebuild_vectors(
             batch_vectors = await embed_texts(db, user_id, character_id, batch)
             vectors.extend(batch_vectors)
 
-        # Score importance and store vectors
+        # Store vectors
         for chunk, vector in zip(chunks, vectors):
-            importance = score_importance(chunk.text)
             chunk_source_ids = chunk.metadata.get("message_ids")
             record = ChatMemoryVector(
                 user_id=user_id,
@@ -219,7 +217,6 @@ async def rebuild_vectors(
                 content=chunk.text,
                 embedding=vector,
                 source_type="chat",
-                importance=importance,
                 chunk_metadata=chunk.metadata_json(),
                 source_message_ids=chunk_source_ids,
             )
