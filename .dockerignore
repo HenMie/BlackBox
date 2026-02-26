@@ -12,6 +12,8 @@
 .env
 .env.*
 !.env.example
+!.env.dev
+!.env.dev.example
 
 # Documentation & specs
 openspec/
@@ -40,6 +42,5 @@ backend/.env
 frontend/node_modules
 frontend/.next
 frontend/tests/
-frontend/.env.local
 frontend/vitest.config.ts
 frontend/eslint.config.mjs

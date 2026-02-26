@@ -49,8 +49,7 @@ dev-setup: ## First-time project setup
 	@echo "[3/5] Installing Node.js dependencies..."
 	cd frontend && npm install
 	@echo "[4/5] Setting up environment files..."
-	@if [ ! -f .env ]; then cp .env.dev .env && echo "  Copied .env.dev -> .env"; else echo "  .env already exists, skipping"; fi
-	@if [ ! -f .env.local ] && [ -f .env.local.example ]; then cp .env.local.example .env.local && echo "  Copied .env.local.example -> .env.local"; else echo "  .env.local already exists or no template, skipping"; fi
+	@if [ ! -f .env.dev ] && [ -f .env.dev.example ]; then cp .env.dev.example .env.dev && echo "  Copied .env.dev.example -> .env.dev"; else echo "  .env.dev already exists or no template, skipping"; fi
 	@if [ ! -f backend/.env ]; then cp .env.dev backend/.env && echo "  Copied .env.dev -> backend/.env"; else echo "  backend/.env already exists, skipping"; fi
 	@echo "[5/5] Creating storage directory..."
 	@mkdir -p storage
@@ -77,20 +76,20 @@ dev-migrate: ## Run Alembic migrations (waits for Postgres)
 		echo "  Postgres not ready, retrying ($$i/10)..."; \
 		sleep 2; \
 	done
-	@cp .env backend/.env && echo "Synced .env -> backend/.env"
+	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m alembic upgrade head
 	@echo "Migrations complete."
 
 # ─── Application Servers ───
 dev-backend: ## Start backend with hot-reload
-	@cp .env backend/.env && echo "Synced .env -> backend/.env"
+	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
 dev-frontend: ## Start frontend with hot-reload
 	cd frontend && npm run dev
 
 dev-worker: ## Start TaskIQ worker for async tasks
-	@cp .env backend/.env && echo "Synced .env -> backend/.env"
+	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m taskiq worker app.taskiq_broker:broker
 
 # ─── Full Stack ───
@@ -101,7 +100,7 @@ dev: dev-infra ## Start full dev stack
 		echo "  Waiting for Postgres ($$i/10)..."; \
 		sleep 2; \
 	done
-	@cp .env backend/.env && echo "Synced .env -> backend/.env"
+	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
 	@echo "Running migrations..."
 	@cd backend && $(CURDIR)/$(VENV_PY) -m alembic upgrade head
 	@echo "Starting backend and frontend..."

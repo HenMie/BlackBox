@@ -18,8 +18,8 @@ $script:RootDirNormalized = [System.IO.Path]::GetFullPath($script:RootDir).TrimE
 $script:BackendDir = Join-Path $script:RootDir "backend"
 $script:FrontendDir = Join-Path $script:RootDir "frontend"
 $script:ComposeFile = Join-Path $script:RootDir "docker-compose.dev.yml"
-$script:RootEnvFile = Join-Path $script:RootDir ".env"
-$script:RootEnvTemplate = Join-Path $script:RootDir ".env.dev"
+$script:DevEnvFile = Join-Path $script:RootDir ".env.dev"
+$script:DevEnvTemplate = Join-Path $script:RootDir ".env.dev.example"
 $script:BackendEnvFile = Join-Path $script:BackendDir ".env"
 $script:PythonExe = Join-Path $script:BackendDir ".venv\Scripts\python.exe"
 $script:RunDir = Join-Path $script:RootDir ".zcf\run"
@@ -205,16 +205,16 @@ function Ensure-DockerEngineReady {
 }
 
 function Ensure-EnvironmentFiles {
-  if (-not (Test-Path -Path $script:RootEnvFile)) {
-    if (-not (Test-Path -Path $script:RootEnvTemplate)) {
-      throw "Missing env template: $script:RootEnvTemplate"
+  if (-not (Test-Path -Path $script:DevEnvFile)) {
+    if (-not (Test-Path -Path $script:DevEnvTemplate)) {
+      throw "Missing dev env template: $script:DevEnvTemplate"
     }
-    Copy-Item -Path $script:RootEnvTemplate -Destination $script:RootEnvFile -Force
-    Write-Host "[Info] Created .env from .env.dev"
+    Copy-Item -Path $script:DevEnvTemplate -Destination $script:DevEnvFile -Force
+    Write-Host "[Info] Created .env.dev from .env.dev.example"
   }
 
-  Copy-Item -Path $script:RootEnvFile -Destination $script:BackendEnvFile -Force
-  Write-Host "[Info] Synced .env -> backend/.env"
+  Copy-Item -Path $script:DevEnvFile -Destination $script:BackendEnvFile -Force
+  Write-Host "[Info] Synced .env.dev -> backend/.env"
 }
 
 function Install-Dependencies {
@@ -454,9 +454,9 @@ function Rebuild-DevEnvironment {
   Remove-DirectoryWithRetry -Path $nodeModulesDir -Label "frontend node_modules" -IgnoreFailure | Out-Null
 
   Write-Step "Recreating environment files..."
-  if (Test-Path -Path $script:RootEnvTemplate) {
-    Copy-Item -Path $script:RootEnvTemplate -Destination $script:RootEnvFile -Force
-    Write-Host "[Info] Reset .env from .env.dev"
+  if (Test-Path -Path $script:DevEnvTemplate) {
+    Copy-Item -Path $script:DevEnvTemplate -Destination $script:DevEnvFile -Force
+    Write-Host "[Info] Reset .env.dev from .env.dev.example"
   }
   Ensure-EnvironmentFiles
 
@@ -1135,9 +1135,9 @@ function Invoke-Doctor {
       Probe = { if (Test-Path -Path (Join-Path $script:FrontendDir "package.json")) { return $true }; return $null }
     },
     [PSCustomObject]@{
-      Name = "root_env"
-      Label = ".env"
-      Probe = { if (Test-Path -Path $script:RootEnvFile) { return $true }; return $null }
+      Name = "dev_env"
+      Label = ".env.dev"
+      Probe = { if (Test-Path -Path $script:DevEnvFile) { return $true }; return $null }
     },
     [PSCustomObject]@{
       Name = "backend_env"
@@ -1163,17 +1163,17 @@ function Invoke-Doctor {
     }
   }
 
-  if (-not (Test-Path -Path $script:RootEnvFile) -and (Test-Path -Path $script:RootEnvTemplate)) {
-    Write-Host "[Hint] Missing .env. You can run Rebuild or copy .env.dev -> .env"
+  if (-not (Test-Path -Path $script:DevEnvFile) -and (Test-Path -Path $script:DevEnvTemplate)) {
+    Write-Host "[Hint] Missing .env.dev. You can run Rebuild or copy .env.dev.example -> .env.dev"
   }
 
-  if (Test-Path -Path $script:RootEnvFile) {
-    $rootEnvRaw = Get-Content -Path $script:RootEnvFile -Raw -ErrorAction SilentlyContinue
-    if ([string]::IsNullOrWhiteSpace($rootEnvRaw)) {
-      Write-Host "[Warn] .env is empty."
-      [void]$issues.Add("root_env_empty")
-    } elseif ($rootEnvRaw -notmatch "(?m)^\s*ENCRYPTION_KEY\s*=") {
-      Write-Host "[Warn] ENCRYPTION_KEY not found in .env"
+  if (Test-Path -Path $script:DevEnvFile) {
+    $devEnvRaw = Get-Content -Path $script:DevEnvFile -Raw -ErrorAction SilentlyContinue
+    if ([string]::IsNullOrWhiteSpace($devEnvRaw)) {
+      Write-Host "[Warn] .env.dev is empty."
+      [void]$issues.Add("dev_env_empty")
+    } elseif ($devEnvRaw -notmatch "(?m)^\s*ENCRYPTION_KEY\s*=") {
+      Write-Host "[Warn] ENCRYPTION_KEY not found in .env.dev"
       [void]$issues.Add("encryption_key_missing")
     }
   }

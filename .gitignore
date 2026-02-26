@@ -10,7 +10,7 @@ venv/
 .env.*
 !.env.example
 !.env.dev
-!.env.local.example
+!.env.dev.example
 
 # Build
 .next/

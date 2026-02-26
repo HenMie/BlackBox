@@ -98,30 +98,32 @@ npm run dev
 
 Frontend runs at http://localhost:3000 and proxies `/api/*` to the backend.
 
-### Environment File Strategy (Development)
+### Environment File Strategy
 
-Use a two-layer source of truth for local development:
+Only two runtime environment files are used:
 
-- `.env.dev` — committed team template (non-sensitive defaults)
-- `.env.local` — local-only overrides for sensitive values (gitignored)
+- `.env` — production environment file
+- `.env.dev` — development/test environment file
 
-Runtime `.env` is a generated working copy from `.env.dev` (used by backend/dev scripts).
-Do not put provider URLs/keys in committed files. Keep them in `.env.local` or machine env vars.
+Each runtime file has its own committed template:
+
+- `.env.example` → production template
+- `.env.dev.example` → development/test template
 
 Recommended setup:
 
 ```bash
-cp .env.dev .env
-cp .env.local.example .env.local
+cp .env.example .env
+cp .env.dev.example .env.dev
 ```
 
-For E2E image-generation flow, set these in `.env.local`:
+For E2E image-generation flow, set these in `.env.dev`:
 
 - `E2E_LLM_BASE_URL`
 - `E2E_LLM_API_KEY`
 - `E2E_NOVELAI_API_KEY`
 
-`e2e/playwright.config.ts` auto-loads `.env.local` and only fills missing `process.env` keys.
+`e2e/playwright.config.ts` auto-loads `.env.dev` and only fills missing `process.env` keys.
 
 ### Windows Dev Scripts
 
@@ -251,6 +253,7 @@ blackbox/
 ├── docker-compose.yml        # Production deployment
 ├── docker-compose.dev.yml    # Development (infra only)
 ├── .env.example              # Environment template
+├── .env.dev.example          # Development/test env template
 └── openspec/                 # Design specifications
 ```
 

@@ -3,7 +3,7 @@ import fs from "fs";
 import path from "path";
 
 function loadLocalEnv() {
-  const envPath = path.resolve(__dirname, "..", ".env.local");
+  const envPath = path.resolve(__dirname, "..", ".env.dev");
   if (!fs.existsSync(envPath)) return;
 
   const lines = fs.readFileSync(envPath, "utf8").split(/\r?\n/);
