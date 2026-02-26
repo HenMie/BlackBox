@@ -44,6 +44,7 @@ export default function Home() {
   const sending = useChatStore((s) => s.sending);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
+  const setMemoryVisibility = useChatStore((s) => s.setMemoryVisibility);
   const { characters, refresh: refreshCharacters } = useCharacters();
 
   // Derive characterId for auto-fill hook (hooks must be called before early returns)
@@ -70,10 +71,22 @@ export default function Home() {
     }
   }, []);
 
-  if (!authed) return null;
-
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
+
+  useEffect(() => {
+    setMemoryVisibility({
+      recallVisible: currentChar?.memory_recall_visible_in_chat ?? true,
+      writeVisible: currentChar?.memory_write_visible_in_chat ?? true,
+    });
+  }, [
+    currentChar?.id,
+    currentChar?.memory_recall_visible_in_chat,
+    currentChar?.memory_write_visible_in_chat,
+    setMemoryVisibility,
+  ]);
+
+  if (!authed) return null;
 
   const handleSelectConversation = () => {
     setMobileShowChat(true);
@@ -205,10 +218,7 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
       {/* Memory HUD */}
       {conv && <MemoryHUD characterId={conv.character_id} />}
       {character && (
-        <MemoryStatusStrip
-          recallVisible={character.memory_recall_visible_in_chat}
-          writeVisible={character.memory_write_visible_in_chat}
-        />
+        <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} />
       )}
 
       {/* Scheme model preset warning */}
@@ -233,10 +243,7 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
       {conv && <MemoryHUD characterId={conv.character_id} />}
       <div className="flex items-center justify-between px-3 py-0.5 shrink-0">
         {character && (
-          <MemoryStatusStrip
-            recallVisible={character.memory_recall_visible_in_chat}
-            writeVisible={character.memory_write_visible_in_chat}
-          />
+          <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} />
         )}
         <TokenDisplay
           provider={lastTokenUsage?.provider}

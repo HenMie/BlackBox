@@ -7,6 +7,7 @@ import Link from "next/link";
 import type { Character } from "@/hooks/use-characters";
 import { usePromptSchemes, type PromptScheme } from "@/hooks/use-prompt-schemes";
 import { useTemplates } from "@/hooks/use-prompts";
+import { useModelProfiles } from "@/hooks/use-providers";
 
 interface SchemeModelWarningProps {
   character: Character;
@@ -23,8 +24,12 @@ export function SchemeModelWarning({ character }: SchemeModelWarningProps) {
   const t = useTranslations("chat");
   const { schemes, loading: schemesLoading } = usePromptSchemes();
   const { templates, loading: templatesLoading } = useTemplates();
+  const { profiles, loading: profilesLoading } = useModelProfiles();
 
-  const loaded = !schemesLoading && !templatesLoading;
+  const loaded = !schemesLoading && !templatesLoading && !profilesLoading;
+  const hasMainChatFallback = profiles.some(
+    (profile) => profile.task_type === "main_chat" && Boolean(profile.provider) && Boolean(profile.model),
+  );
 
   // Build list of missing-model scope labels.
   // A scheme is considered "missing model" only when neither the scheme
@@ -44,6 +49,7 @@ export function SchemeModelWarning({ character }: SchemeModelWarningProps) {
         const tmpl = templateMap.get(scheme.template_id);
         if (tmpl?.model_preset_id) return true;
       }
+      if (hasMainChatFallback) return true;
       return false;
     }
 
@@ -60,7 +66,7 @@ export function SchemeModelWarning({ character }: SchemeModelWarningProps) {
         missing.push(t("schemeWarningMoment"));
     }
     return missing;
-  }, [loaded, schemes, templates, character, t]);
+  }, [loaded, schemes, templates, hasMainChatFallback, character, t]);
 
   if (missingScopes.length === 0) return null;
 

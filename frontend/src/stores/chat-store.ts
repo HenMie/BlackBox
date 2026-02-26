@@ -121,6 +121,11 @@ export interface MemoryStatus {
   updatedAt: string | null;
 }
 
+export interface MemoryVisibility {
+  recallVisible: boolean;
+  writeVisible: boolean;
+}
+
 // Monotonic counter incremented after auto-fill writes.
 // Components that display memory data can use this as a refresh trigger.
 let _memoryVersion = 0;
@@ -194,6 +199,7 @@ interface ChatState {
 
   // Memory recall/write status
   memoryStatus: MemoryStatus;
+  memoryVisibility: MemoryVisibility;
   memoryVersion: number;
 
   // Branch cache
@@ -224,6 +230,7 @@ interface ChatState {
   switchBranch: (conversationId: string, messageId: string) => Promise<void>;
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   stopStreaming: () => void;
+  setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
   clearPendingTableEdits: (messageId: string) => void;
   loadOlderMessages: () => Promise<void>;
   reloadLatestMessages: (conversationId: string) => Promise<void>;
@@ -241,6 +248,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   promptInspectData: {},
   lastTokenUsage: null,
   memoryStatus: { recall: { steps: [], is_complete: false }, updatedAt: null },
+  memoryVisibility: { recallVisible: true, writeVisible: true },
   memoryVersion: 0,
   branchCache: {},
   loading: false,
@@ -573,6 +581,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
+  setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => {
+    set((s) => {
+      const nextVisibility: MemoryVisibility = {
+        ...s.memoryVisibility,
+        ...visibility,
+      };
+      return {
+        memoryVisibility: nextVisibility,
+        memoryStatus: {
+          recall: nextVisibility.recallVisible
+            ? (s.memoryStatus.recall ?? { steps: [], is_complete: false })
+            : { steps: [], is_complete: false },
+          write: nextVisibility.writeVisible ? s.memoryStatus.write : undefined,
+          updatedAt: s.memoryStatus.updatedAt,
+        },
+      };
+    });
+  },
+
   clearPendingTableEdits: (messageId: string) => {
     set((s) => {
       const next = { ...s.pendingTableEdits };
@@ -624,6 +651,9 @@ function handleSSEEvent(
       break;
     }
     case "memory_recall_progress": {
+      if (!get().memoryVisibility.recallVisible) {
+        break;
+      }
       const step = event.data.step as string;
       const stepStatus = event.data.status as MemoryRecallStep["status"];
       const detail = event.data.detail as Record<string, unknown> | undefined;
@@ -655,6 +685,9 @@ function handleSSEEvent(
       break;
     }
     case "memory_trigger": {
+      if (!get().memoryVisibility.recallVisible) {
+        break;
+      }
       const loadedTables = toStringArray(event.data.loaded_tables);
       const vectorHitCount =
         typeof event.data.vector_hit_count === "number"
@@ -686,6 +719,9 @@ function handleSSEEvent(
       break;
     }
     case "memory_update": {
+      if (!get().memoryVisibility.writeVisible) {
+        break;
+      }
       set((s) => ({
         memoryStatus: {
           ...s.memoryStatus,

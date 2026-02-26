@@ -4,7 +4,6 @@ import { useChatStore } from "@/stores/chat-store";
 import { MemoryWriteProgress } from "@/components/chat/memory-write-progress";
 
 interface MemoryStatusStripProps {
-  recallVisible?: boolean;
   writeVisible?: boolean;
 }
 
