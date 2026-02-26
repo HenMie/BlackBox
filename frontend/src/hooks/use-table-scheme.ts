@@ -18,6 +18,7 @@ export interface TableSchemeColumnDef {
   name: string;
   description: string;
   examples: string[];
+  typed_field?: string;
 }
 
 export interface TableSchemeRuleDef {

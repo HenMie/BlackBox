@@ -453,11 +453,16 @@ const TYPED_FIELD_KEYS = new Set([
   "title", "status", "summary", "source_date", "event_date", "recent_life_track",
 ]);
 
-function getRecordValue(record: MemoryFormProps["record"], key: string): string {
-  // 1) Check top-level typed field
+function getRecordValue(record: MemoryFormProps["record"], key: string, typedField?: string): string {
+  // 1) Check top-level typed field (direct key match)
   const topLevel = record?.[key as keyof NonNullable<typeof record>];
   if (typeof topLevel === "string" && topLevel) return topLevel;
-  // 2) Fall back to record.content
+  // 2) Check mapped typed_field (e.g. deep_record -> summary)
+  if (typedField && typedField !== key) {
+    const mapped = record?.[typedField as keyof NonNullable<typeof record>];
+    if (typeof mapped === "string" && mapped) return mapped;
+  }
+  // 3) Fall back to record.content
   const contentVal = (record?.content as Record<string, unknown> | null | undefined)?.[key];
   if (typeof contentVal === "string") return contentVal;
   return "";
@@ -482,7 +487,7 @@ function GenericForm({
   const [values, setValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const col of columns) {
-      init[col.key] = getRecordValue(record, col.key);
+      init[col.key] = getRecordValue(record, col.key, col.typed_field);
     }
     return init;
   });
@@ -491,7 +496,7 @@ function GenericForm({
   useEffect(() => {
     const init: Record<string, string> = {};
     for (const col of columns) {
-      init[col.key] = getRecordValue(record, col.key);
+      init[col.key] = getRecordValue(record, col.key, col.typed_field);
     }
     setValues(init);
   }, [record, columns]);
@@ -500,9 +505,10 @@ function GenericForm({
     e.preventDefault();
     // Wrap all values in content; also promote known typed fields to top-level
     const data: Record<string, unknown> = { content: { ...values } };
-    for (const key of Object.keys(values)) {
-      if (TYPED_FIELD_KEYS.has(key) && values[key]) {
-        data[key] = values[key];
+    for (const col of columns) {
+      const tf = col.typed_field ?? col.key;
+      if (TYPED_FIELD_KEYS.has(tf) && values[col.key]) {
+        data[tf] = values[col.key];
       }
     }
     onSave(data);
