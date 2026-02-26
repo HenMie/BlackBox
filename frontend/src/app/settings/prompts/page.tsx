@@ -25,7 +25,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ArrowLeft, FileText } from "lucide-react";
-import Link from "next/link";
+import {
+  safeFromHref,
+  resolvePromptBackAction,
+} from "./navigation-utils";
 import {
   useTemplates,
   useTemplate,
@@ -44,26 +47,28 @@ import PromptCanvas, {
 
 const SCOPES = ["chat", "diary", "moment"] as const;
 
-function safeFromHref(raw: string | null): string {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return "/settings";
-  try {
-    const url = new URL(raw, location.origin);
-    if (url.origin !== location.origin) return "/settings";
-    return url.pathname + url.search;
-  } catch {
-    return "/settings";
-  }
-}
-
 function BackLink() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const href = safeFromHref(searchParams.get("from"));
+
+  const handleBack = useCallback(() => {
+    const action = resolvePromptBackAction(
+      typeof window !== "undefined" ? window.history.length : 0,
+    );
+
+    if (action === "back") {
+      router.back();
+      return;
+    }
+
+    router.replace(href);
+  }, [router, href]);
+
   return (
-    <Link href={href}>
-      <Button variant="ghost" size="icon" className="h-8 w-8">
-        <ArrowLeft className="h-4 w-4" />
-      </Button>
-    </Link>
+    <Button variant="ghost" size="icon" className="h-8 w-8" onClick={handleBack}>
+      <ArrowLeft className="h-4 w-4" />
+    </Button>
   );
 }
 
