@@ -9,7 +9,6 @@ venv/
 .env
 .env.*
 !.env.example
-!.env.dev
 !.env.dev.example
 
 # Build
