@@ -122,7 +122,7 @@ class AutoFillConfigResponse(TimestampedResponse):
 
 
 class AutoFillConfigUpsert(BaseModel):
-    enabled: bool = False
+    enabled: bool = True
     scheme_id: uuid.UUID | None = None
     table_scheme_id: uuid.UUID | None = None
     context_depth: int = Field(3, ge=1, le=200)

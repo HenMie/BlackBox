@@ -67,6 +67,7 @@ async def test_create_character(client, mock_db):
     # Verify AutoFillConfig was created with default schemes
     mock_upsert.assert_awaited_once()
     call_kwargs = mock_upsert.call_args.kwargs
+    assert call_kwargs["enabled"] is True
     assert call_kwargs["scheme_id"] == mock_fill_scheme.id
     assert call_kwargs["table_scheme_id"] == mock_table_scheme.id
 

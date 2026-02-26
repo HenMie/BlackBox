@@ -219,26 +219,6 @@ async def memory_writeback_task(
             auto_fill_detail["error"] = "auto_fill_failed"
         await _set_progress(user_id, progress_msg_id, "auto_filling", auto_fill_status, auto_fill_detail)
 
-        # Generate chat summary if enough turns have passed
-        await _set_progress(user_id, progress_msg_id, "summarizing", "running")
-        summary_result = None
-        summary_status = "skipped"
-        try:
-            from app.services.rag.summarizer import generate_summary_if_due
-
-            summary_result = await generate_summary_if_due(
-                db, uid, cid, conv_id, message_ids,
-            )
-            summary_status = "completed" if summary_result else "skipped"
-        except Exception as e:
-            logger.warning("Summary generation failed (non-fatal): %s", e)
-            summary_status = "error"
-            has_error = True
-        summary_detail = {"updated": bool(summary_result)}
-        if summary_status == "error":
-            summary_detail["error"] = "summary_failed"
-        await _set_progress(user_id, progress_msg_id, "summarizing", summary_status, summary_detail)
-
         done_status = "error" if has_error else "completed"
         await _finish_progress(
             user_id,
@@ -252,5 +232,4 @@ async def memory_writeback_task(
             "chunks_stored": stored,
             "compression": compression_result,
             "auto_fill": fill_result,
-            "summary": summary_result,
         }

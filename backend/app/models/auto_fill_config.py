@@ -35,7 +35,7 @@ class AutoFillConfig(IDMixin, TimestampMixin, Base):
         nullable=False,
         index=True,
     )
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     scheme_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("table_fill_schemes.id", ondelete="SET NULL"),

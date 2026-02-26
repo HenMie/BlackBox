@@ -65,6 +65,24 @@ const TABLE_DISPLAY_ORDER: Record<string, number> = {
   chat_summaries: 5,
 };
 
+const REQUIRED_AUTOFILL_TABLE = "chat_summaries";
+
+function ensureRequiredTableConfig(
+  tableConfigs: Record<string, TableAutoFillConfig> | null | undefined,
+): Record<string, TableAutoFillConfig> {
+  const normalized = { ...(tableConfigs ?? {}) };
+  const current = normalized[REQUIRED_AUTOFILL_TABLE] ?? {
+    enabled: true,
+    context_depth: null,
+    update_frequency: null,
+  };
+  normalized[REQUIRED_AUTOFILL_TABLE] = {
+    ...current,
+    enabled: true,
+  };
+  return normalized;
+}
+
 const OP_STYLES: Record<
   string,
   { border: string; variant: "default" | "secondary" | "outline" | "destructive" }
@@ -132,7 +150,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
   const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
 
-  const [enabled, setEnabled] = useState(false);
+  const [enabled, setEnabled] = useState(true);
   const [schemeId, setSchemeId] = useState<string | null>(null);
   const [tableSchemeId, setTableSchemeId] = useState<string | null>(null);
   const [contextDepth, setContextDepth] = useState(3);
@@ -169,7 +187,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       setTableSchemeId(config.table_scheme_id);
       setContextDepth(config.context_depth);
       setUpdateFrequency(config.update_frequency);
-      setTableConfigs(config.table_configs);
+      setTableConfigs(ensureRequiredTableConfig(config.table_configs));
       setDirty(false);
     }
   }, [config]);
@@ -193,7 +211,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       table_scheme_id: tableSchemeId,
       context_depth: contextDepth,
       update_frequency: updateFrequency,
-      table_configs: tableConfigs,
+      table_configs: ensureRequiredTableConfig(tableConfigs),
     };
     try {
       await save(body);
@@ -204,6 +222,9 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   }
 
   function toggleTableEnabled(key: string) {
+    if (key === REQUIRED_AUTOFILL_TABLE) {
+      return;
+    }
     setTableConfigs((prev) => {
       const current = prev[key] ?? { enabled: true, context_depth: null, update_frequency: null };
       return { ...prev, [key]: { ...current, enabled: !current.enabled } };
@@ -212,6 +233,9 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   }
 
   function isTableEnabled(key: string) {
+    if (key === REQUIRED_AUTOFILL_TABLE) {
+      return true;
+    }
     return tableConfigs[key]?.enabled !== false;
   }
 
@@ -369,15 +393,30 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
             const tEnabled = isTableEnabled(table.key);
             const tConfig = tableConfigs[table.key];
+            const isRequiredTable = table.key === REQUIRED_AUTOFILL_TABLE;
             return (
               <div key={table.key} className="rounded-md border px-3 py-2 space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <Icon className="h-4 w-4 text-muted-foreground" />
                     <span className="text-sm">{table.displayName}</span>
+                    {isRequiredTable && <Lock className="h-3.5 w-3.5 text-muted-foreground" />}
                   </div>
-                  <Switch checked={tEnabled} onCheckedChange={() => toggleTableEnabled(table.key)} className="scale-75 cursor-pointer" />
+                  <Switch
+                    checked={tEnabled}
+                    disabled={isRequiredTable}
+                    onCheckedChange={() => toggleTableEnabled(table.key)}
+                    className={cn(
+                      "scale-75",
+                      isRequiredTable ? "cursor-not-allowed opacity-70" : "cursor-pointer",
+                    )}
+                  />
                 </div>
+                {isRequiredTable && (
+                  <p className="pl-6.5 text-[10px] text-muted-foreground">
+                    {t("chatSummariesRequiredHint")}
+                  </p>
+                )}
                 {tEnabled && (
                   <div className="flex items-center gap-3 pl-6.5">
                     <div className="flex items-center gap-1.5">

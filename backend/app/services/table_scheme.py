@@ -22,16 +22,32 @@ def _load_default_tables() -> dict:
 
 
 async def ensure_default_scheme(db: AsyncSession, user_id: uuid.UUID) -> TableScheme:
-    """Ensure the system default table scheme exists for the user. Idempotent."""
+    """Ensure a single system default table scheme exists for the user."""
     result = await db.execute(
-        select(TableScheme).where(
+        select(TableScheme)
+        .where(
             TableScheme.user_id == user_id,
             TableScheme.is_system == True,
         )
+        .order_by(TableScheme.created_at, TableScheme.id)
     )
-    scheme = result.scalar_one_or_none()
-    if scheme:
-        return scheme
+    system_schemes = list(result.scalars().all())
+
+    if system_schemes:
+        primary = system_schemes[0]
+        if len(system_schemes) > 1:
+            for duplicate in system_schemes[1:]:
+                duplicate.is_system = False
+            await db.commit()
+            await db.refresh(primary)
+            logger.warning(
+                "Detected %s system table schemes for user %s; kept %s and demoted %s duplicates",
+                len(system_schemes),
+                user_id,
+                primary.id,
+                len(system_schemes) - 1,
+            )
+        return primary
 
     scheme = TableScheme(
         user_id=user_id,

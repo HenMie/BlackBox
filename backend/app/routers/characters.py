@@ -69,6 +69,7 @@ async def create_character(
         table_scheme = await ensure_default_scheme(db, user.id)
         await upsert_auto_fill_config(
             db, user.id, character.id,
+            enabled=True,
             scheme_id=fill_scheme.id,
             table_scheme_id=table_scheme.id,
         )

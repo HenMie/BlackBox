@@ -61,11 +61,7 @@ async def test_memory_writeback_progress_uses_assistant_message_id(monkeypatch):
     async def _auto_fill(*args, **kwargs):
         return None
 
-    async def _summary(*args, **kwargs):
-        return None
-
     monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", _auto_fill)
-    monkeypatch.setattr("app.services.rag.summarizer.generate_summary_if_due", _summary)
 
     result_data = await writeback_module.memory_writeback_task(
         user_id=str(USER_ID),
@@ -75,8 +71,10 @@ async def test_memory_writeback_progress_uses_assistant_message_id(monkeypatch):
     )
 
     assert result_data["status"] == "ok"
+    assert "summary" not in result_data
     assert progress_calls
     assert all(message_id == assistant_msg_id for message_id, _, _ in progress_calls)
+    assert all(step != "summarizing" for _, step, _ in progress_calls)
 
 
 @pytest.mark.asyncio

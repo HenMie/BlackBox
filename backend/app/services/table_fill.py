@@ -1439,6 +1439,115 @@ def _extract_typed_fields(table_name: str, data: dict) -> dict:
     return typed
 
 
+_CHAT_SUMMARY_REQUIRED_FIELDS = (
+    "conversation_id",
+    "message_id_start",
+    "message_id_end",
+    "turn_start",
+    "turn_end",
+)
+
+
+def _normalize_chat_summaries_config(table_configs: dict | None) -> dict | None:
+    """Ensure chat_summaries table stays enabled in auto-fill config."""
+    if table_configs is None:
+        return None
+    normalized = dict(table_configs)
+    raw_chat_cfg = normalized.get("chat_summaries")
+    chat_cfg = raw_chat_cfg if isinstance(raw_chat_cfg, dict) else {}
+    normalized["chat_summaries"] = {**chat_cfg, "enabled": True}
+    return normalized
+
+
+def _merge_chat_summary_metadata(typed_fields: dict, metadata: dict) -> dict:
+    """Inject system-generated chat summary metadata.
+
+    Conversation/message/turn range fields are always sourced from messages,
+    while source_date only falls back to message time when missing.
+    """
+    if not metadata:
+        return typed_fields
+
+    merged = dict(typed_fields)
+    for field in _CHAT_SUMMARY_REQUIRED_FIELDS:
+        value = metadata.get(field)
+        if value is not None:
+            merged[field] = value
+
+    if not merged.get("source_date") and metadata.get("source_date") is not None:
+        merged["source_date"] = metadata["source_date"]
+
+    return merged
+
+
+async def _build_chat_summary_metadata(
+    db: AsyncSession,
+    source_message_ids: list[str] | None,
+) -> dict:
+    """Build metadata for chat_summaries rows from source messages."""
+    if not source_message_ids:
+        return {}
+
+    parsed_ids: list[uuid.UUID] = []
+    for mid in source_message_ids:
+        try:
+            parsed_ids.append(uuid.UUID(str(mid)))
+        except (ValueError, TypeError):
+            continue
+
+    if not parsed_ids:
+        return {}
+
+    msg_result = await db.execute(
+        select(Message)
+        .where(
+            Message.id.in_(parsed_ids),
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .order_by(Message.created_at)
+    )
+    messages = list(msg_result.scalars().all())
+    if not messages:
+        return {}
+
+    conversation_id = messages[0].conversation_id
+    same_conversation_messages = [m for m in messages if m.conversation_id == conversation_id]
+    if not same_conversation_messages:
+        return {}
+
+    first_msg = same_conversation_messages[0]
+    last_msg = same_conversation_messages[-1]
+
+    first_pos_result = await db.execute(
+        select(func.count(Message.id)).where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+            Message.created_at <= first_msg.created_at,
+        )
+    )
+    last_pos_result = await db.execute(
+        select(func.count(Message.id)).where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+            Message.created_at <= last_msg.created_at,
+        )
+    )
+
+    first_pos = int(first_pos_result.scalar() or 0)
+    last_pos = int(last_pos_result.scalar() or 0)
+    turn_start = (first_pos + 1) // 2 if first_pos > 0 else None
+    turn_end = (last_pos + 1) // 2 if last_pos > 0 else None
+
+    return {
+        "conversation_id": conversation_id,
+        "message_id_start": first_msg.id,
+        "message_id_end": last_msg.id,
+        "turn_start": turn_start,
+        "turn_end": turn_end,
+        "source_date": last_msg.created_at,
+    }
+
+
 async def apply_fill_instructions(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -1453,6 +1562,7 @@ async def apply_fill_instructions(
     subsequent instructions can still proceed.
     """
     results: list[InstructionResult] = []
+    chat_summary_metadata = await _build_chat_summary_metadata(db, source_message_ids)
 
     for i, inst in enumerate(instructions):
         try:
@@ -1466,6 +1576,8 @@ async def apply_fill_instructions(
                     typed_fields = _extract_typed_fields(table_name, data)
                 else:
                     typed_fields = {}
+                if table_name == "chat_summaries":
+                    typed_fields = _merge_chat_summary_metadata(typed_fields, chat_summary_metadata)
                 record = await create_record(
                     db, model_cls, user_id, character_id,
                     content, table_name, typed_fields=typed_fields,
@@ -1493,6 +1605,8 @@ async def apply_fill_instructions(
                     typed_fields = _extract_typed_fields(table_name, data)
                 else:
                     typed_fields = {}
+                if table_name == "chat_summaries":
+                    typed_fields = _merge_chat_summary_metadata(typed_fields, chat_summary_metadata)
                 # Merge new content into existing to preserve unchanged fields
                 existing = await get_record(db, model_cls, inst.record_id, user_id)
                 if existing and existing.content:
@@ -1576,7 +1690,7 @@ async def upsert_auto_fill_config(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     *,
-    enabled: bool = False,
+    enabled: bool = True,
     scheme_id: uuid.UUID | None = None,
     table_scheme_id: uuid.UUID | None = None,
     context_depth: int = 3,
@@ -1591,7 +1705,7 @@ async def upsert_auto_fill_config(
         "update_frequency": update_frequency,
     }
     if table_configs is not None:
-        values["table_configs"] = table_configs
+        values["table_configs"] = _normalize_chat_summaries_config(table_configs)
 
     stmt = pg_insert(AutoFillConfig).values(
         user_id=user_id,
@@ -1650,6 +1764,13 @@ async def auto_fill_if_due(
     config = await get_auto_fill_config(db, user_id, character_id)
     if not config or not config.enabled or not config.scheme_id:
         return None
+
+    # Keep chat_summaries writable: this table is required for summary recall.
+    current_table_configs = config.table_configs or {}
+    normalized_table_configs = _normalize_chat_summaries_config(current_table_configs)
+    if normalized_table_configs is not None and normalized_table_configs != current_table_configs:
+        config.table_configs = normalized_table_configs
+        await db.commit()
 
     # Count messages since last fill (using config.updated_at as the marker)
     msg_count = await _count_messages_since(db, conversation_id, config.updated_at)
