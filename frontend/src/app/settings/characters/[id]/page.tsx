@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
+import { ChatImportSection } from "@/components/chat-import-section";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import {
   Select,
@@ -480,6 +481,9 @@ export default function CharacterEditPage() {
                       </p>
                     )}
                   </div>
+
+                  {/* Chat Import */}
+                  <ChatImportSection characterId={characterId} />
 
                   {/* Delete */}
                   <Separator />

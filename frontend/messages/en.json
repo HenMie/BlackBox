@@ -330,7 +330,17 @@
     "goToSettings": "Go to Settings",
     "userProfile": "Bind User Profile",
     "userProfileDesc": "Select the persona for this character. Uses default if unset.",
-    "noProfileBinding": "Use default profile"
+    "noProfileBinding": "Use default profile",
+    "chatImport": "Import Chat History",
+    "chatImportDesc": "Import chat history from other platforms into this character's conversations",
+    "importFormat": "Import Format",
+    "importTarget": "Target Conversation",
+    "importNewConversation": "Create New Conversation",
+    "importSelectFile": "Select File",
+    "importUploading": "Importing...",
+    "importSuccess": "Successfully imported {count} messages, skipped {skipped}",
+    "importFailed": "Import failed",
+    "importNoConversations": "No conversations yet, a new one will be created"
   },
   "memory": {
     "editor": "Memory Editor",

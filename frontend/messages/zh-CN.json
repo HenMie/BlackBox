@@ -330,7 +330,17 @@
     "goToSettings": "前往设置",
     "userProfile": "绑定用户人设",
     "userProfileDesc": "选择此角色使用的人设方案，不选则使用默认人设",
-    "noProfileBinding": "使用默认人设"
+    "noProfileBinding": "使用默认人设",
+    "chatImport": "聊天记录导入",
+    "chatImportDesc": "从其他平台导入聊天记录到此角色的对话中",
+    "importFormat": "导入格式",
+    "importTarget": "目标对话",
+    "importNewConversation": "创建新对话",
+    "importSelectFile": "选择文件",
+    "importUploading": "导入中...",
+    "importSuccess": "成功导入 {count} 条消息，跳过 {skipped} 条",
+    "importFailed": "导入失败",
+    "importNoConversations": "当前无对话，将自动创建新对话"
   },
   "memory": {
     "editor": "记忆编辑器",

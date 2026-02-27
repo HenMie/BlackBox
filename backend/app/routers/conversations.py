@@ -149,6 +149,7 @@ async def create_conversation(
 @router.get("", response_model=list[ConversationResponse])
 async def list_conversations(
     status_filter: str = ConversationStatus.ACTIVE,
+    character_id: uuid.UUID | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -157,6 +158,8 @@ async def list_conversations(
         .where(Conversation.user_id == user.id)
         .order_by(Conversation.updated_at.desc())
     )
+    if character_id is not None:
+        query = query.where(Conversation.character_id == character_id)
     if status_filter in (ConversationStatus.ACTIVE, ConversationStatus.ARCHIVED):
         query = query.where(Conversation.status == status_filter)
     result = await db.execute(query)
