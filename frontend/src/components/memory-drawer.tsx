@@ -1053,48 +1053,51 @@ function PaginationBar({
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
   return (
-    <div className="flex items-center justify-between pt-3 border-t mt-3">
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span>{t("totalRecords", { count: total })}</span>
+    <div className="flex items-center justify-between gap-2 pt-3 border-t mt-3 flex-wrap">
+      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span className="shrink-0">{t("totalRecords", { count: total })}</span>
         <Select
           value={String(pageSize)}
           onValueChange={(v) => onPageSizeChange(Number(v))}
         >
-          <SelectTrigger className="h-7 w-[70px] text-xs">
+          <SelectTrigger className="h-7 w-14 text-xs px-2">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             {PAGE_SIZE_OPTIONS.map((size) => (
               <SelectItem key={size} value={String(size)}>
-                {size}{t("perPage")}
+                {size}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        <span className="shrink-0">{t("perPage")}</span>
       </div>
-      <div className="flex items-center gap-1">
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-7 w-7 cursor-pointer"
-          disabled={currentPage <= 0}
-          onClick={() => onPageChange(currentPage - 1)}
-        >
-          <ChevronLeft className="h-3.5 w-3.5" />
-        </Button>
-        <span className="text-xs text-muted-foreground px-2">
-          {currentPage + 1} / {totalPages}
-        </span>
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-7 w-7 cursor-pointer"
-          disabled={currentPage >= totalPages - 1}
-          onClick={() => onPageChange(currentPage + 1)}
-        >
-          <ChevronRight className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      {totalPages > 1 && (
+        <div className="flex items-center gap-1">
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-7 w-7 cursor-pointer"
+            disabled={currentPage <= 0}
+            onClick={() => onPageChange(currentPage - 1)}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" />
+          </Button>
+          <span className="text-xs text-muted-foreground px-1.5">
+            {currentPage + 1} / {totalPages}
+          </span>
+          <Button
+            variant="outline"
+            size="icon"
+            className="h-7 w-7 cursor-pointer"
+            disabled={currentPage >= totalPages - 1}
+            onClick={() => onPageChange(currentPage + 1)}
+          >
+            <ChevronRight className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
