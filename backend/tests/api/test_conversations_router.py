@@ -58,17 +58,26 @@ async def test_list_conversations(client, mock_db):
     msg_result = MagicMock()
     msg_result.all = MagicMock(return_value=[msg_row])
 
-    mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result])
+    # Third execute: message count query -> .all() returns Row-like tuples
+    count_row = MagicMock()
+    count_row.conversation_id = convs[0].id
+    count_row.cnt = 3
+    count_result = MagicMock()
+    count_result.all = MagicMock(return_value=[count_row])
+
+    mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result, count_result])
 
     resp = await client.get("/api/v1/conversations")
 
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 2
-    # First conv has a last message preview
-    assert data[0]["last_message_content"] == "Hello from last message"
-    # Second conv has no message
-    assert data[1]["last_message_content"] is None
+    data_by_id = {item["id"]: item for item in data}
+
+    assert data_by_id[str(convs[0].id)]["last_message_content"] == "Hello from last message"
+    assert data_by_id[str(convs[1].id)]["last_message_content"] is None
+    assert data_by_id[str(convs[0].id)]["message_count"] == 3
+    assert data_by_id[str(convs[1].id)]["message_count"] == 0
 
 
 @pytest.mark.asyncio
