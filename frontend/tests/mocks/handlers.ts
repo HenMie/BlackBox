@@ -149,7 +149,12 @@ export const handlers = [
 
   // Memory
   http.get(`${API}/v1/memory/:table/:characterId`, () =>
-    HttpResponse.json([{ id: "mem-1", content: { key: "val" }, version: 1 }])
+    HttpResponse.json({
+      items: [{ id: "mem-1", content: { key: "val" }, version: 1 }],
+      total: 1,
+      limit: 9999,
+      offset: 0,
+    })
   ),
 
   // Media

@@ -2,7 +2,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, or_, select, update, text
+from sqlalchemy import delete, func, or_, select, update, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.memory import (
@@ -143,19 +143,32 @@ def is_builtin_table(table_name: str) -> bool:
 async def list_records(
     db: AsyncSession, model_cls, user_id: uuid.UUID, character_id: uuid.UUID,
     table_name: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
 ):
-    stmt = (
-        select(model_cls)
-        .where(model_cls.user_id == user_id, model_cls.character_id == character_id)
+    base = select(model_cls).where(
+        model_cls.user_id == user_id, model_cls.character_id == character_id
     )
     if model_cls is MemoryGeneric:
         if not table_name:
             logger.warning("list_records called for MemoryGeneric without table_name, returning empty")
-            return []
-        stmt = stmt.where(MemoryGeneric.table_name == table_name)
-    stmt = stmt.order_by(model_cls.created_at)
+            return [] if limit is None else ([], 0)
+        base = base.where(MemoryGeneric.table_name == table_name)
+
+    # Unpaginated path (backward-compatible)
+    if limit is None:
+        stmt = base.order_by(model_cls.created_at)
+        result = await db.execute(stmt)
+        return result.scalars().all()
+
+    # Count total
+    count_stmt = select(func.count()).select_from(base.subquery())
+    total = (await db.execute(count_stmt)).scalar() or 0
+
+    # Fetch page
+    stmt = base.order_by(model_cls.created_at).offset(offset).limit(limit)
     result = await db.execute(stmt)
-    return result.scalars().all()
+    return result.scalars().all(), total
 
 
 async def get_record(

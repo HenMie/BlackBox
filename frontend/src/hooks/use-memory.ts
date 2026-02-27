@@ -3,11 +3,14 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 
-// Module-level concurrent request deduplication
-const inflight = new Map<string, Promise<any[]>>();
+// When no pagination is requested, fetch all records in one shot.
+const UNPAGINATED_LIMIT = 9999;
 
-function deduped<T>(key: string, fetcher: () => Promise<T[]>): Promise<T[]> {
-  if (inflight.has(key)) return inflight.get(key)! as Promise<T[]>;
+// Module-level concurrent request deduplication
+const inflight = new Map<string, Promise<any>>();
+
+function deduped<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
+  if (inflight.has(key)) return inflight.get(key)! as Promise<T>;
   const p = fetcher().finally(() => inflight.delete(key));
   inflight.set(key, p);
   return p;
@@ -34,6 +37,13 @@ export interface MemoryRecord {
   recent_life_track?: string;
 }
 
+interface PaginatedMemoryResponse {
+  items: MemoryRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface AuditLogRecord {
   id: string;
   table_name: string;
@@ -51,8 +61,14 @@ export interface VisibilityConfig {
 
 export type MemoryTableKey = string;
 
-export function useMemoryTable(tableName: string, characterId: string | null, refreshKey?: number) {
+export function useMemoryTable(
+  tableName: string,
+  characterId: string | null,
+  refreshKey?: number,
+  pagination?: { limit: number; offset: number },
+) {
   const [records, setRecords] = useState<MemoryRecord[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
   const lastRefreshKey = useRef<number | undefined>(undefined);
 
@@ -60,17 +76,32 @@ export function useMemoryTable(tableName: string, characterId: string | null, re
     if (!characterId) return;
     setLoading(true);
     try {
-      const key = `${tableName}:${characterId}`;
-      const data = await deduped(key, () =>
-        api<MemoryRecord[]>(`/v1/memory/${tableName}/${characterId}`)
-      );
-      setRecords(data);
+      if (pagination) {
+        const key = `${tableName}:${characterId}:${pagination.limit}:${pagination.offset}`;
+        const data = await deduped(key, () =>
+          api<PaginatedMemoryResponse>(
+            `/v1/memory/${tableName}/${characterId}?limit=${pagination.limit}&offset=${pagination.offset}`
+          )
+        );
+        setRecords(data.items);
+        setTotal(data.total);
+      } else {
+        const key = `${tableName}:${characterId}`;
+        const data = await deduped(key, () =>
+          api<PaginatedMemoryResponse>(
+            `/v1/memory/${tableName}/${characterId}?limit=${UNPAGINATED_LIMIT}&offset=0`
+          )
+        );
+        setRecords(data.items);
+        setTotal(data.total);
+      }
     } catch {
       setRecords([]);
+      setTotal(0);
     } finally {
       setLoading(false);
     }
-  }, [tableName, characterId]);
+  }, [tableName, characterId, pagination?.limit, pagination?.offset]);
 
   useEffect(() => {
     // Only re-fetch when refreshKey actually changes (skip duplicate triggers)
@@ -103,7 +134,7 @@ export function useMemoryTable(tableName: string, characterId: string | null, re
     await refresh();
   }, [tableName, refresh]);
 
-  return { records, loading, refresh, create, update, remove };
+  return { records, total, loading, refresh, create, update, remove };
 }
 
 export function useMemorySearch(tableName: string, characterId: string | null, keyword: string) {

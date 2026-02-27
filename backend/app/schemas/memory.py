@@ -31,6 +31,13 @@ class MemoryRecordResponse(OrmBase):
     turn_end: int | None = None
 
 
+class MemoryPaginatedResponse(BaseModel):
+    items: list[MemoryRecordResponse]
+    total: int
+    limit: int
+    offset: int
+
+
 class MemoryRecordCreate(BaseModel):
     content: dict = Field(default_factory=dict)
     name: str | None = None

@@ -1,7 +1,7 @@
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sse_starlette import EventSourceResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,7 +16,9 @@ from app.shortcuts import get_or_404
 from app.schemas.memory import (
     AuditLogResponse,
     MemoryAICASUpdate,
+    MemoryPaginatedResponse,
     MemoryRecordCreate,
+    MemoryRecordResponse,
     MemoryRecordUpdate,
     MemoryRebuildEstimate,
     MemoryRebuildJobResponse,
@@ -890,7 +892,7 @@ async def stream_writeback_progress(
 # --- Generic table CRUD (must come after /visibility/ and /rebuild/ routes) ---
 
 
-@router.get("/{table_name}/{character_id}/search")
+@router.get("/{table_name}/{character_id}/search", response_model=list[MemoryRecordResponse])
 async def search_memory_records(
     table_name: str,
     character_id: uuid.UUID,
@@ -905,19 +907,24 @@ async def search_memory_records(
     return records
 
 
-@router.get("/{table_name}/{character_id}")
+@router.get("/{table_name}/{character_id}", response_model=MemoryPaginatedResponse)
 async def list_memory_records(
     table_name: str,
     character_id: uuid.UUID,
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     model_cls = _validate_table(table_name)
-    records = await list_records(db, model_cls, user.id, character_id, table_name=table_name)
-    return records
+    records, total = await list_records(
+        db, model_cls, user.id, character_id,
+        table_name=table_name, limit=limit, offset=offset,
+    )
+    return MemoryPaginatedResponse(items=records, total=total, limit=limit, offset=offset)
 
 
-@router.post("/{table_name}/{character_id}", status_code=status.HTTP_201_CREATED)
+@router.post("/{table_name}/{character_id}", status_code=status.HTTP_201_CREATED, response_model=MemoryRecordResponse)
 async def create_memory_record(
     table_name: str,
     character_id: uuid.UUID,
@@ -934,7 +941,7 @@ async def create_memory_record(
     return record
 
 
-@router.patch("/{table_name}/{record_id}")
+@router.patch("/{table_name}/{record_id}", response_model=MemoryRecordResponse)
 async def update_memory_record(
     table_name: str,
     record_id: uuid.UUID,
@@ -953,7 +960,7 @@ async def update_memory_record(
     return record
 
 
-@router.post("/{table_name}/{record_id}/ai-update")
+@router.post("/{table_name}/{record_id}/ai-update", response_model=MemoryRecordResponse)
 async def ai_cas_update(
     table_name: str,
     record_id: uuid.UUID,

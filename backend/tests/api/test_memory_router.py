@@ -10,26 +10,32 @@ from tests.conftest import USER_ID, CHAR_ID
 
 @pytest.mark.asyncio
 async def test_list_memory_records(client, mock_db):
-    """GET /api/v1/memory/{table}/{character_id} returns records."""
+    """GET /api/v1/memory/{table}/{character_id} returns paginated records."""
     with patch("app.routers.memory.list_records", new_callable=AsyncMock) as mock_list:
-        mock_list.return_value = []
+        mock_list.return_value = ([], 0)
 
         resp = await client.get(f"/api/v1/memory/world_anchor/{CHAR_ID}")
 
         assert resp.status_code == 200
-        assert resp.json() == []
+        data = resp.json()
+        assert data["items"] == []
+        assert data["total"] == 0
+        assert data["limit"] == 20
+        assert data["offset"] == 0
 
 
 @pytest.mark.asyncio
 async def test_list_memory_records_custom_table(client, mock_db):
     """GET /api/v1/memory/{custom_table}/{character_id} returns 200 (uses MemoryGeneric)."""
     with patch("app.routers.memory.list_records", new_callable=AsyncMock) as mock_list:
-        mock_list.return_value = []
+        mock_list.return_value = ([], 0)
 
         resp = await client.get(f"/api/v1/memory/custom_table/{CHAR_ID}")
 
         assert resp.status_code == 200
-        assert resp.json() == []
+        data = resp.json()
+        assert data["items"] == []
+        assert data["total"] == 0
 
 
 @pytest.mark.asyncio
@@ -45,6 +51,20 @@ async def test_create_memory_record(client, mock_db):
     mock_record.version = 1
     mock_record.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     mock_record.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    # Typed fields must be explicitly None so Pydantic doesn't see MagicMock
+    mock_record.name = None
+    mock_record.relationship = None
+    mock_record.description = None
+    mock_record.recent_dynamics = None
+    mock_record.title = None
+    mock_record.status = None
+    mock_record.summary = None
+    mock_record.source_date = None
+    mock_record.event_date = None
+    mock_record.recent_life_track = None
+    mock_record.conversation_id = None
+    mock_record.turn_start = None
+    mock_record.turn_end = None
 
     with patch("app.routers.memory.create_record", new_callable=AsyncMock) as mock_create:
         mock_create.return_value = mock_record

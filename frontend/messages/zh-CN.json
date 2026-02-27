@@ -395,6 +395,8 @@
     "editRecord": "编辑记录",
     "newRecordTitle": "新建记录",
     "deleteConfirm": "确认删除此记录？",
+    "totalRecords": "共 {count} 条",
+    "perPage": "条/页",
     "visible": "可见",
     "saveVisibility": "保存可见性",
     "changePatch": "变更内容",
@@ -641,6 +643,32 @@
     "lastMessage": "暂无消息",
     "newChat": "新对话",
     "searchPlaceholder": "搜索角色..."
+  },
+  "conversations": {
+    "management": {
+      "title": "对话管理",
+      "newConversation": "新建对话",
+      "noConversations": "暂无对话",
+      "noConversationsDesc": "点击上方按钮开始新的对话",
+      "rename": "重命名",
+      "archive": "归档",
+      "unarchive": "取消归档",
+      "delete": "删除对话",
+      "deleteConfirm": "确定删除这个对话吗？所有消息将被永久删除，此操作不可撤销。",
+      "active": "活跃",
+      "archived": "已归档",
+      "messages": "{count} 条消息",
+      "deleteSuccess": "对话已删除",
+      "deleteFailed": "删除失败",
+      "renameFailed": "重命名失败",
+      "archiveSuccess": "已归档",
+      "unarchiveSuccess": "已取消归档"
+    },
+    "switcher": {
+      "newConversation": "开始新对话",
+      "archived": "已归档",
+      "noConversations": "暂无其他对话"
+    }
   },
   "modelPresets": {
     "title": "模型方案",

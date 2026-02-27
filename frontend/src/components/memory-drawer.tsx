@@ -27,6 +27,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -36,6 +43,7 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
+  ChevronLeft,
   Globe,
   Brain,
   Users,
@@ -553,6 +561,8 @@ function GenericForm({
 
 // ── Table Editor ──────────────────────────────────────────
 
+const PAGE_SIZE_OPTIONS = [20, 30, 50, 100] as const;
+
 function MemoryTableEditor({
   tableName,
   characterId,
@@ -564,8 +574,29 @@ function MemoryTableEditor({
   singleRow: boolean;
   columns?: TableSchemeColumnDef[];
 }) {
-  const { records, loading, create, update, remove } = useMemoryTable(tableName, characterId);
+  const [pageSize, setPageSize] = useState(20);
+  const [currentPage, setCurrentPage] = useState(0);
+
+  // Reset page when table changes
+  useEffect(() => {
+    setCurrentPage(0);
+  }, [tableName]);
+
+  const pagination = useMemo(
+    () => singleRow ? undefined : { limit: pageSize, offset: currentPage * pageSize },
+    [singleRow, pageSize, currentPage],
+  );
+  const { records, total, loading, create, update, remove } = useMemoryTable(
+    tableName, characterId, undefined, pagination,
+  );
   const tc = useTranslations("common");
+
+  // Auto-decrement page when last record on a page is deleted
+  useEffect(() => {
+    if (!loading && records.length === 0 && currentPage > 0) {
+      setCurrentPage((p) => p - 1);
+    }
+  }, [loading, records.length, currentPage]);
 
   if (loading) {
     return (
@@ -590,11 +621,19 @@ function MemoryTableEditor({
   return (
     <MultiRowEditor
       records={records}
+      total={total}
       tableName={tableName}
       columns={columns}
       onCreate={create}
       onUpdate={update}
       onRemove={remove}
+      pageSize={pageSize}
+      currentPage={currentPage}
+      onPageChange={setCurrentPage}
+      onPageSizeChange={(size) => {
+        setPageSize(size);
+        setCurrentPage(0);
+      }}
     />
   );
 }
@@ -659,18 +698,28 @@ function SingleRowEditor({
 
 function MultiRowEditor({
   records,
+  total,
   tableName,
   columns,
   onCreate,
   onUpdate,
   onRemove,
+  pageSize,
+  currentPage,
+  onPageChange,
+  onPageSizeChange,
 }: {
   records: MemoryRecord[];
+  total: number;
   tableName: string;
   columns?: TableSchemeColumnDef[];
   onCreate: (data: Record<string, unknown>) => Promise<void>;
   onUpdate: (recordId: string, data: Record<string, unknown>) => Promise<void>;
   onRemove: (recordId: string) => Promise<void>;
+  pageSize: number;
+  currentPage: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -831,6 +880,17 @@ function MultiRowEditor({
         ) : null}
       </div>
 
+      {/* Pagination */}
+      {total > 0 && (
+        <PaginationBar
+          total={total}
+          pageSize={pageSize}
+          currentPage={currentPage}
+          onPageChange={onPageChange}
+          onPageSizeChange={onPageSizeChange}
+        />
+      )}
+
       {/* Delete confirmation */}
       <AlertDialog open={!!pendingDeleteId} onOpenChange={(open) => { if (!open) setPendingDeleteId(null); }}>
         <AlertDialogContent>
@@ -971,5 +1031,70 @@ function StatusBadge({ status, onStatusChange }: { status: string; onStatusChang
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+// ── Pagination Bar ────────────────────────────────────────
+
+function PaginationBar({
+  total,
+  pageSize,
+  currentPage,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  total: number;
+  pageSize: number;
+  currentPage: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
+}) {
+  const t = useTranslations("memory");
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  return (
+    <div className="flex items-center justify-between pt-3 border-t mt-3">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <span>{t("totalRecords", { count: total })}</span>
+        <Select
+          value={String(pageSize)}
+          onValueChange={(v) => onPageSizeChange(Number(v))}
+        >
+          <SelectTrigger className="h-7 w-[70px] text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PAGE_SIZE_OPTIONS.map((size) => (
+              <SelectItem key={size} value={String(size)}>
+                {size}{t("perPage")}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex items-center gap-1">
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-7 w-7 cursor-pointer"
+          disabled={currentPage <= 0}
+          onClick={() => onPageChange(currentPage - 1)}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </Button>
+        <span className="text-xs text-muted-foreground px-2">
+          {currentPage + 1} / {totalPages}
+        </span>
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-7 w-7 cursor-pointer"
+          disabled={currentPage >= totalPages - 1}
+          onClick={() => onPageChange(currentPage + 1)}
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Button>
+      </div>
+    </div>
   );
 }

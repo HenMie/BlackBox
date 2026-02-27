@@ -395,6 +395,8 @@
     "editRecord": "Edit Record",
     "newRecordTitle": "New Record",
     "deleteConfirm": "Confirm delete this record?",
+    "totalRecords": "{count} total",
+    "perPage": "/page",
     "visible": "Visible",
     "saveVisibility": "Save Visibility",
     "changePatch": "Change Details",
@@ -641,6 +643,32 @@
     "lastMessage": "No messages yet",
     "newChat": "New Chat",
     "searchPlaceholder": "Search characters..."
+  },
+  "conversations": {
+    "management": {
+      "title": "Conversations",
+      "newConversation": "New Conversation",
+      "noConversations": "No conversations yet",
+      "noConversationsDesc": "Click the button above to start a new conversation",
+      "rename": "Rename",
+      "archive": "Archive",
+      "unarchive": "Unarchive",
+      "delete": "Delete Conversation",
+      "deleteConfirm": "Delete this conversation? All messages will be permanently deleted. This cannot be undone.",
+      "active": "Active",
+      "archived": "Archived",
+      "messages": "{count} messages",
+      "deleteSuccess": "Conversation deleted",
+      "deleteFailed": "Delete failed",
+      "renameFailed": "Rename failed",
+      "archiveSuccess": "Archived",
+      "unarchiveSuccess": "Unarchived"
+    },
+    "switcher": {
+      "newConversation": "Start new conversation",
+      "archived": "Archived",
+      "noConversations": "No other conversations"
+    }
   },
   "modelPresets": {
     "title": "Model Presets",
