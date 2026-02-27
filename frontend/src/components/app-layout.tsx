@@ -48,6 +48,8 @@ interface AppLayoutProps {
   mobileShowChat?: boolean;
   /** Hide bottom tab bar on mobile (e.g., in chat view) */
   hideBottomNav?: boolean;
+  /** Extra content rendered in the mobile chat header (e.g., conversation switcher) */
+  mobileHeaderExtra?: React.ReactNode;
 }
 
 export function AppLayout({
@@ -59,6 +61,7 @@ export function AppLayout({
   mobileAvatar,
   mobileShowChat,
   hideBottomNav,
+  mobileHeaderExtra,
 }: AppLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -131,6 +134,7 @@ export function AppLayout({
             {mobileTitle && (
               <span className="text-sm font-semibold truncate">{mobileTitle}</span>
             )}
+            {mobileHeaderExtra}
           </div>
         )}
 

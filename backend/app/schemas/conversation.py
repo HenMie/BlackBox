@@ -25,6 +25,7 @@ class ConversationResponse(TimestampedResponse):
     title: str | None
     status: str
     last_message_content: str | None = None
+    message_count: int = 0
 
 
 # --- Messages ---

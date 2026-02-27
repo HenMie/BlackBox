@@ -17,6 +17,7 @@ export interface Conversation {
   title: string | null;
   status: string;
   last_message_content: string | null;
+  message_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -230,6 +231,9 @@ interface ChatState {
   switchBranch: (conversationId: string, messageId: string) => Promise<void>;
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   stopStreaming: () => void;
+  deleteConversation: (id: string) => Promise<void>;
+  updateConversation: (id: string, data: { title?: string; status?: string }) => Promise<void>;
+  loadConversationsByCharacter: (characterId: string) => Promise<Conversation[]>;
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
   clearPendingTableEdits: (messageId: string) => void;
   loadOlderMessages: () => Promise<void>;
@@ -606,6 +610,44 @@ export const useChatStore = create<ChatState>((set, get) => ({
       delete next[messageId];
       return { pendingTableEdits: next };
     });
+  },
+
+  deleteConversation: async (id) => {
+    await api(`/v1/conversations/${id}`, { method: "DELETE" });
+    set((s) => {
+      const wasCurrent = s.currentConversationId === id;
+      return {
+        conversations: s.conversations.filter((c) => c.id !== id),
+        currentConversationId: wasCurrent ? null : s.currentConversationId,
+        ...(wasCurrent
+          ? {
+              messages: [],
+              branchCache: {},
+              streamingContent: "",
+              streamingThinking: "",
+            }
+          : {}),
+      };
+    });
+  },
+
+  updateConversation: async (id, data) => {
+    const updated = await api<Conversation>(`/v1/conversations/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    });
+    set((s) => ({
+      conversations: s.conversations.map((c) =>
+        c.id === id ? { ...c, ...updated } : c
+      ),
+    }));
+  },
+
+  loadConversationsByCharacter: async (characterId) => {
+    const data = await api<Conversation[]>(
+      `/v1/conversations?character_id=${characterId}&status_filter=all`
+    );
+    return data;
   },
 }));
 

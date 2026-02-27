@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { ChatImportSection } from "@/components/chat-import-section";
+import { ConversationManagementCard } from "@/components/conversation-management-card";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import {
   Select,
@@ -459,6 +460,12 @@ export default function CharacterEditPage() {
                       </Select>
                     </CardContent>
                   </Card>
+
+                  {/* Conversation Management */}
+                  <ConversationManagementCard
+                    characterId={characterId}
+                    characterName={name || character.name}
+                  />
 
                   {/* Save */}
                   <div className="flex flex-col items-center gap-2 pb-4">

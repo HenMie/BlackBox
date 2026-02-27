@@ -662,12 +662,19 @@
       "deleteFailed": "删除失败",
       "renameFailed": "重命名失败",
       "archiveSuccess": "已归档",
-      "unarchiveSuccess": "已取消归档"
+      "unarchiveSuccess": "已取消归档",
+      "switchTitle": "切换对话",
+      "switchConfirm": "确定要切换到这个对话吗？",
+      "switchAction": "切换"
     },
     "switcher": {
       "newConversation": "开始新对话",
       "archived": "已归档",
-      "noConversations": "暂无其他对话"
+      "noConversations": "暂无其他对话",
+      "msgUnit": "条",
+      "switchTitle": "切换对话",
+      "switchConfirm": "确定要切换到这个对话吗？当前对话内容不会丢失。",
+      "switchAction": "切换"
     }
   },
   "modelPresets": {

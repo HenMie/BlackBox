@@ -7,6 +7,7 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
+import { ConversationSwitcher } from "@/components/chat/conversation-switcher";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { TokenDisplay } from "@/components/token-display";
@@ -115,6 +116,15 @@ export default function Home() {
           : undefined
       }
       hideBottomNav={mobileShowChat}
+      mobileHeaderExtra={
+        mobileShowChat && currentConv && currentChar ? (
+          <ConversationSwitcher
+            characterId={currentChar.id}
+            characterName={currentChar.name}
+            currentConversationId={currentConv.id}
+          />
+        ) : undefined
+      }
     >
       {/* Mobile: chat view (contact list is rendered via AppLayout leftPanel) */}
       <MobileSwipeContainer show={mobileShowChat} onSwipeBack={handleMobileBack}>
@@ -197,15 +207,17 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
           )}
           <div>
             <h2 className="text-sm font-semibold">
-              {character?.name || conv?.title || t("newChat")}
+              {character?.name || t("newChat")}
             </h2>
-            {conv?.title && character?.name && conv.title !== character.name && (
-              <p className="text-xs text-muted-foreground truncate max-w-[200px]">
-                {conv.title}
-              </p>
-            )}
           </div>
         </Link>
+        {conv && character && (
+          <ConversationSwitcher
+            characterId={character.id}
+            characterName={character.name}
+            currentConversationId={conv.id}
+          />
+        )}
         <div className="flex items-center gap-1">
           <TokenDisplay
             provider={lastTokenUsage?.provider}

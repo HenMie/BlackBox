@@ -662,12 +662,19 @@
       "deleteFailed": "Delete failed",
       "renameFailed": "Rename failed",
       "archiveSuccess": "Archived",
-      "unarchiveSuccess": "Unarchived"
+      "unarchiveSuccess": "Unarchived",
+      "switchTitle": "Switch Conversation",
+      "switchConfirm": "Switch to this conversation?",
+      "switchAction": "Switch"
     },
     "switcher": {
       "newConversation": "Start new conversation",
       "archived": "Archived",
-      "noConversations": "No other conversations"
+      "noConversations": "No other conversations",
+      "msgUnit": "msg",
+      "switchTitle": "Switch Conversation",
+      "switchConfirm": "Switch to this conversation? Your current conversation is saved.",
+      "switchAction": "Switch"
     }
   },
   "modelPresets": {

@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sse_starlette import EventSourceResponse
-from sqlalchemy import select, update, desc
+from sqlalchemy import select, update, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import ConversationStatus, MessageRole
@@ -189,6 +189,23 @@ async def list_conversations(
         if content:
             preview_map[row.conversation_id] = content[:100]
 
+    # Batch count messages per conversation
+    count_subq = (
+        select(
+            Message.conversation_id,
+            func.count(Message.id).label("cnt"),
+        )
+        .where(
+            Message.conversation_id.in_(conv_ids),
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .group_by(Message.conversation_id)
+    )
+    count_result = await db.execute(count_subq)
+    count_map: dict[uuid.UUID, int] = {
+        row.conversation_id: row.cnt for row in count_result.all()
+    }
+
     return [
         ConversationResponse(
             id=c.id,
@@ -196,6 +213,7 @@ async def list_conversations(
             title=c.title,
             status=c.status,
             last_message_content=preview_map.get(c.id),
+            message_count=count_map.get(c.id, 0),
             created_at=c.created_at,
             updated_at=c.updated_at,
         )
@@ -209,7 +227,14 @@ async def get_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    count = await _get_message_count(db, conv.id)
+    return ConversationResponse(
+        id=conv.id, character_id=conv.character_id,
+        title=conv.title, status=conv.status,
+        message_count=count,
+        created_at=conv.created_at, updated_at=conv.updated_at,
+    )
 
 
 @router.patch("/{conversation_id}", response_model=ConversationResponse)
@@ -225,7 +250,55 @@ async def update_conversation(
         setattr(conv, key, value)
     await db.commit()
     await db.refresh(conv)
-    return conv
+    count = await _get_message_count(db, conv.id)
+    return ConversationResponse(
+        id=conv.id, character_id=conv.character_id,
+        title=conv.title, status=conv.status,
+        message_count=count,
+        created_at=conv.created_at, updated_at=conv.updated_at,
+    )
+
+
+@router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_conversation(
+    conversation_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    # Collect non-deleted message IDs for memory cleanup before CASCADE
+    msg_result = await db.execute(
+        select(Message.id).where(
+            Message.conversation_id == conv.id,
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+    msg_ids = [row[0] for row in msg_result.all()]
+    character_id = conv.character_id
+    user_id = user.id
+    # Delete conversation first (messages cascade via FK)
+    await db.delete(conv)
+    await db.commit()
+    # Best-effort memory cleanup after successful deletion
+    if msg_ids:
+        try:
+            await delete_vectors_by_message_ids(db, user_id, msg_ids)
+            await cleanup_table_memory_by_message_ids(
+                db, user_id, character_id, msg_ids,
+            )
+        except Exception:
+            logger.exception("Memory cleanup failed for conversation %s", conversation_id)
+
+
+async def _get_message_count(db: AsyncSession, conversation_id: uuid.UUID) -> int:
+    """Return non-deleted message count for a single conversation."""
+    result = await db.execute(
+        select(func.count(Message.id)).where(
+            Message.conversation_id == conversation_id,
+            Message.is_deleted == False,  # noqa: E712
+        )
+    )
+    return result.scalar() or 0
 
 
 # ==== 7.1 List messages ====
