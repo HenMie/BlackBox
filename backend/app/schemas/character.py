@@ -12,6 +12,8 @@ class MemoryRecallConfig(BaseModel):
     structured_top_k: int = Field(10, ge=1, le=50, description="Top-K for structured table vector search")
     vector_max_distance: float = Field(0.85, ge=0.1, le=1.0, description="Cosine distance threshold")
     chunk_context_enabled: bool = Field(True, description="Load summaries for vector-hit chunks")
+    summary_skip_turns: int = Field(5, ge=0, le=100, description="Number of recent turns to skip when loading summaries (these turns are already in full-text context)")
+    summary_load_turns: int = Field(20, ge=1, le=200, description="Number of turns of compressed summaries to load beyond the skipped range")
 
 
 MEMORY_RECALL_CONFIG_DEFAULTS = MemoryRecallConfig().model_dump()

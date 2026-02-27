@@ -19,6 +19,8 @@ interface RecallConfig {
   structured_top_k: number;
   vector_max_distance: number;
   chunk_context_enabled: boolean;
+  summary_skip_turns: number;
+  summary_load_turns: number;
 }
 
 const DEFAULTS: RecallConfig = {
@@ -26,12 +28,16 @@ const DEFAULTS: RecallConfig = {
   structured_top_k: 10,
   vector_max_distance: 0.85,
   chunk_context_enabled: true,
+  summary_skip_turns: 5,
+  summary_load_turns: 20,
 };
 
 const CONSTRAINTS = {
   vector_top_k: { min: 1, max: 50 },
   structured_top_k: { min: 1, max: 50 },
   vector_max_distance: { min: 0.1, max: 1.0, step: 0.05 },
+  summary_skip_turns: { min: 0, max: 100 },
+  summary_load_turns: { min: 1, max: 200 },
 } as const;
 
 export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
@@ -55,6 +61,8 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
           structured_top_k: typeof rc.structured_top_k === "number" ? rc.structured_top_k : DEFAULTS.structured_top_k,
           vector_max_distance: typeof rc.vector_max_distance === "number" ? rc.vector_max_distance : DEFAULTS.vector_max_distance,
           chunk_context_enabled: typeof rc.chunk_context_enabled === "boolean" ? rc.chunk_context_enabled : DEFAULTS.chunk_context_enabled,
+          summary_skip_turns: typeof rc.summary_skip_turns === "number" ? rc.summary_skip_turns : DEFAULTS.summary_skip_turns,
+          summary_load_turns: typeof rc.summary_load_turns === "number" ? rc.summary_load_turns : DEFAULTS.summary_load_turns,
         });
       } else {
         setConfig({ ...DEFAULTS });
@@ -141,6 +149,21 @@ export function MemoryRecallConfig({ characterId }: MemoryRecallConfigProps) {
             onCheckedChange={(checked: boolean) => updateField("chunk_context_enabled", checked)}
           />
         </div>
+
+        <NumberField
+          label={t("recallSummarySkipTurns")}
+          description={t("recallSummarySkipTurnsDesc")}
+          value={config.summary_skip_turns}
+          onChange={(v) => updateField("summary_skip_turns", v)}
+          {...CONSTRAINTS.summary_skip_turns}
+        />
+        <NumberField
+          label={t("recallSummaryLoadTurns")}
+          description={t("recallSummaryLoadTurnsDesc")}
+          value={config.summary_load_turns}
+          onChange={(v) => updateField("summary_load_turns", v)}
+          {...CONSTRAINTS.summary_load_turns}
+        />
       </div>
 
       <div className="flex items-center gap-2 pt-1">

@@ -396,8 +396,8 @@ async def stream_chat_response(
                 recent_summaries = await load_recent_summaries(
                     db, user_id, conversation.character_id,
                     conversation.id,
-                    skip_turns=recent_msg_count,
-                    load_turns=20,
+                    skip_turns=max(recall_cfg["summary_skip_turns"], recent_msg_count),
+                    load_turns=recall_cfg["summary_load_turns"],
                 )
                 if recent_summaries:
                     loaded_tables.append("chat_summaries")
