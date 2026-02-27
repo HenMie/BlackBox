@@ -911,7 +911,7 @@ async def search_memory_records(
 async def list_memory_records(
     table_name: str,
     character_id: uuid.UUID,
-    limit: int = Query(20, ge=1, le=100),
+    limit: int = Query(20, ge=1, le=9999),
     offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
