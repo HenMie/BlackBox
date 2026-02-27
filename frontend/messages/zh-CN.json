@@ -262,6 +262,8 @@
     "writeStepSummarizing": "生成摘要",
     "writeStepDone": "完成",
     "writeInProgress": "记忆写入中...",
+    "writeEnqueued": "等待写入...",
+    "writeConnectionError": "连接中断，无法获取写入进度",
     "writeComplete": "写入完成",
     "writeTimeout": "写入仍在进行中，稍后刷新查看结果",
     "thinkingInProgress": "思考中...",
@@ -273,7 +275,6 @@
     "loadedTables": "已加载",
     "vectorHits": "个向量命中",
     "memoryWriteStatus": "记忆写入状态",
-    "writeEnqueued": "写入已入队",
     "writeAutoFilled": "已自动填表",
     "writeUnknown": "未知状态"
   },
@@ -553,6 +554,10 @@
     "recallVectorMaxDistanceDesc": "向量检索的距离阈值，越小越严格",
     "recallChunkContextEnabled": "向量命中附带摘要",
     "recallChunkContextEnabledDesc": "向量检索命中时，自动附加该时段的对话摘要作为上下文",
+    "recallSummarySkipTurns": "摘要跳过轮数",
+    "recallSummarySkipTurnsDesc": "跳过最近 N 轮的摘要（这些轮次已作为原文包含在上下文中）",
+    "recallSummaryLoadTurns": "摘要加载轮数",
+    "recallSummaryLoadTurnsDesc": "在跳过范围之外，加载多少轮的压缩摘要作为历史上下文",
     "recallSaved": "召回参数已保存",
     "recallSaveFailed": "保存失败",
     "recallResetDefaults": "恢复默认"

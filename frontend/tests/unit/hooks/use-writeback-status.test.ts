@@ -2,115 +2,192 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { useWritebackStatus } from "@/hooks/use-writeback-status";
 
-const { apiMock } = vi.hoisted(() => ({
-  apiMock: vi.fn(),
+// --- mock subscribeSSE -------------------------------------------------------
+let capturedOptions: {
+  onEvent: (event: { event: string; data: Record<string, unknown> }) => void;
+  onError: () => void;
+  onClose: () => void;
+} | null = null;
+
+const abortMock = vi.fn();
+const fakeController = { abort: abortMock } as unknown as AbortController;
+
+const { subscribeSSEMock } = vi.hoisted(() => ({
+  subscribeSSEMock: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  api: apiMock,
+vi.mock("@/lib/sse", () => ({
+  subscribeSSE: subscribeSSEMock,
 }));
 
-async function advance(ms: number) {
-  await act(async () => {
-    vi.advanceTimersByTime(ms);
-    await Promise.resolve();
+// Helper: emit an SSE event through the captured handler
+function emitEvent(step: string, status: string, detail: Record<string, unknown> = {}) {
+  capturedOptions?.onEvent({
+    event: "writeback_progress",
+    data: { step, status, detail },
   });
 }
 
 describe("useWritebackStatus", () => {
   beforeEach(() => {
-    apiMock.mockReset();
-    vi.useFakeTimers();
+    capturedOptions = null;
+    abortMock.mockReset();
+    subscribeSSEMock.mockReset();
+    subscribeSSEMock.mockImplementation(
+      async (_path: string, opts: typeof capturedOptions) => {
+        capturedOptions = opts;
+        return fakeController;
+      },
+    );
   });
 
   afterEach(() => {
-    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it("polls the normalized writeback endpoint and stops when done", async () => {
-    apiMock
-      .mockResolvedValueOnce({ step: "embedding", status: "running", detail: {} })
-      .mockResolvedValueOnce({ step: "done", status: "completed", detail: {} });
-
+  it("subscribes to the SSE endpoint and processes events", async () => {
     const { result } = renderHook(() =>
       useWritebackStatus({ messageId: "msg-1", enabled: true }),
     );
 
-    await advance(2000);
+    // Let the async subscribeSSE promise resolve
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
-    expect(apiMock).toHaveBeenCalledWith("/v1/memory/writeback-status/msg-1");
+    expect(subscribeSSEMock).toHaveBeenCalledWith(
+      "/v1/memory/writeback-progress/msg-1",
+      expect.objectContaining({
+        onEvent: expect.any(Function),
+        onError: expect.any(Function),
+        onClose: expect.any(Function),
+      }),
+    );
+
+    // Emit first step
+    await act(async () => {
+      emitEvent("embedding", "running");
+    });
+
+    expect(result.current.steps).toHaveLength(1);
     expect(result.current.currentStep?.step).toBe("embedding");
     expect(result.current.isDone).toBe(false);
 
-    await advance(2000);
+    // Emit second step
+    await act(async () => {
+      emitEvent("storing", "running");
+    });
+
+    expect(result.current.steps).toHaveLength(2);
+    expect(result.current.currentStep?.step).toBe("storing");
+
+    // Complete
+    await act(async () => {
+      emitEvent("done", "completed");
+    });
 
     expect(result.current.isDone).toBe(true);
+    expect(result.current.steps).toHaveLength(3);
+  });
+
+  it("deduplicates steps by step name", async () => {
+    const { result } = renderHook(() =>
+      useWritebackStatus({ messageId: "msg-2", enabled: true }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      emitEvent("embedding", "running");
+    });
+
+    expect(result.current.steps).toHaveLength(1);
+    expect(result.current.steps[0].status).toBe("running");
+
+    // Same step name, updated status -> should replace, not append
+    await act(async () => {
+      emitEvent("embedding", "completed");
+    });
+
+    expect(result.current.steps).toHaveLength(1);
+    expect(result.current.steps[0].status).toBe("completed");
   });
 
   it("resets state when messageId changes", async () => {
-    apiMock.mockResolvedValue({ step: "chunking", status: "running", detail: {} });
-
     const { result, rerender } = renderHook(
       ({ messageId, enabled }: { messageId: string | null; enabled: boolean }) =>
         useWritebackStatus({ messageId, enabled }),
-      {
-        initialProps: { messageId: "msg-1", enabled: true },
-      },
+      { initialProps: { messageId: "msg-1", enabled: true } },
     );
 
-    await advance(2000);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
-    expect(result.current.pollCount).toBe(1);
-    expect(result.current.currentStep?.step).toBe("chunking");
+    await act(async () => {
+      emitEvent("chunking", "running");
+    });
 
+    expect(result.current.steps).toHaveLength(1);
+
+    // Change messageId → state resets
     rerender({ messageId: "msg-2", enabled: true });
 
-    expect(result.current.pollCount).toBe(0);
+    expect(result.current.steps).toHaveLength(0);
     expect(result.current.currentStep).toBeNull();
     expect(result.current.isDone).toBe(false);
-
-    await advance(2000);
-
-    expect(apiMock).toHaveBeenLastCalledWith("/v1/memory/writeback-status/msg-2");
+    expect(result.current.hasError).toBe(false);
   });
 
-  it("uses 2s interval for first 10 polls, then backs off to 5s", async () => {
-    apiMock.mockRejectedValue(new Error("not ready"));
-
+  it("sets hasError on error status", async () => {
     const { result } = renderHook(() =>
-      useWritebackStatus({ messageId: "msg-backoff", enabled: true }),
+      useWritebackStatus({ messageId: "msg-err", enabled: true }),
     );
 
-    for (let i = 0; i < 10; i += 1) {
-      await advance(2000);
-    }
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
-    expect(result.current.pollCount).toBe(10);
-    expect(apiMock).toHaveBeenCalledTimes(10);
+    await act(async () => {
+      emitEvent("embedding", "error");
+    });
 
-    await advance(2000);
-    expect(apiMock).toHaveBeenCalledTimes(10);
-
-    await advance(3000);
-    expect(apiMock).toHaveBeenCalledTimes(11);
+    expect(result.current.hasError).toBe(true);
   });
 
-  it("stops after 30 polls and reports timeout", async () => {
-    apiMock.mockRejectedValue(new Error("still pending"));
-
+  it("sets hasError when SSE connection fails", async () => {
     const { result } = renderHook(() =>
-      useWritebackStatus({ messageId: "msg-timeout", enabled: true }),
+      useWritebackStatus({ messageId: "msg-fail", enabled: true }),
     );
 
-    for (let i = 0; i < 30; i += 1) {
-      await advance(i < 10 ? 2000 : 5000);
-    }
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
 
-    expect(result.current.pollCount).toBe(30);
-    expect(result.current.isTimeout).toBe(true);
-    expect(apiMock).toHaveBeenCalledTimes(30);
+    await act(async () => {
+      capturedOptions?.onError();
+    });
 
-    await advance(5000);
-    expect(apiMock).toHaveBeenCalledTimes(30);
+    expect(result.current.hasError).toBe(true);
+  });
+
+  it("does not subscribe when disabled", async () => {
+    renderHook(() =>
+      useWritebackStatus({ messageId: "msg-disabled", enabled: false }),
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(subscribeSSEMock).not.toHaveBeenCalled();
   });
 });

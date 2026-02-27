@@ -23,50 +23,49 @@ describe("MemoryWriteProgress", () => {
   beforeEach(() => {
     useWritebackStatusMock.mockReset();
     useWritebackStatusMock.mockReturnValue({
+      steps: [],
       currentStep: null,
       isDone: false,
-      isTimeout: false,
-      pollCount: 0,
+      hasError: false,
     });
   });
 
-  it("renders step progress when writeback is enqueued", () => {
-    useWritebackStatusMock.mockReturnValue({
-      currentStep: { step: "embedding", status: "running", detail: {} },
-      isDone: false,
-      isTimeout: false,
-      pollCount: 1,
-    });
-
+  it("renders enqueued state when enabled but no steps yet", () => {
     render(<MemoryWriteProgress messageId="assistant-msg-1" enabled={true} />);
 
     expect(useWritebackStatusMock).toHaveBeenCalledWith({
       messageId: "assistant-msg-1",
       enabled: true,
     });
-    expect(screen.getByText("writeInProgress")).toBeInTheDocument();
-    expect(screen.getByText("writeStepEmbedding")).toBeInTheDocument();
+    expect(screen.getByText("writeEnqueued")).toBeInTheDocument();
   });
 
-  it("renders timeout state after polling ceiling", () => {
+  it("renders step progress when writeback steps arrive", () => {
     useWritebackStatusMock.mockReturnValue({
-      currentStep: { step: "storing", status: "running", detail: {} },
+      steps: [
+        { step: "embedding", status: "running", detail: {} },
+      ],
+      currentStep: { step: "embedding", status: "running", detail: {} },
       isDone: false,
-      isTimeout: true,
-      pollCount: 30,
+      hasError: false,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-2" enabled={true} />);
 
-    expect(screen.getByText("writeTimeout")).toBeInTheDocument();
+    expect(screen.getByText("writeInProgress")).toBeInTheDocument();
+    expect(screen.getByText("writeStepEmbedding")).toBeInTheDocument();
   });
 
   it("renders completion state when done", () => {
     useWritebackStatusMock.mockReturnValue({
+      steps: [
+        { step: "embedding", status: "completed", detail: {} },
+        { step: "storing", status: "completed", detail: {} },
+        { step: "done", status: "completed", detail: {} },
+      ],
       currentStep: { step: "done", status: "completed", detail: {} },
       isDone: true,
-      isTimeout: false,
-      pollCount: 2,
+      hasError: false,
     });
 
     render(<MemoryWriteProgress messageId="assistant-msg-3" enabled={true} />);

@@ -118,3 +118,96 @@ export async function connectSSE(
 
   return controller;
 }
+
+/**
+ * Subscribe to a GET-based SSE endpoint with auth.
+ * Used for endpoints like writeback progress where the server pushes events.
+ */
+export async function subscribeSSE(
+  path: string,
+  options: SSEClientOptions,
+): Promise<AbortController> {
+  const controller = new AbortController();
+
+  const buildHeaders = (): Record<string, string> => {
+    const h: Record<string, string> = {
+      Accept: "text/event-stream",
+    };
+    const t = getAccessToken();
+    if (t) h["Authorization"] = `Bearer ${t}`;
+    return h;
+  };
+
+  try {
+    let res = await fetch(`${API_BASE}${path}`, {
+      method: "GET",
+      headers: buildHeaders(),
+      signal: controller.signal,
+    });
+
+    if (res.status === 401) {
+      const status = await refreshTokens();
+      if (status === "success") {
+        res = await fetch(`${API_BASE}${path}`, {
+          method: "GET",
+          headers: buildHeaders(),
+          signal: controller.signal,
+        });
+      } else {
+        clearTokens();
+      }
+    }
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ detail: "SSE subscribe failed" }));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error("No response body");
+
+    const decoder = new TextDecoder();
+
+    (async () => {
+      const { createParser } = await import("eventsource-parser");
+
+      const parser = createParser({
+        onEvent(event) {
+          try {
+            const parsed = JSON.parse(event.data);
+            options.onEvent({
+              event: event.event || "message",
+              data: parsed,
+              id: event.id || undefined,
+            });
+          } catch (e) {
+            console.warn("[sse] Failed to parse SSE data:", event.event, event.data, e);
+          }
+        },
+        onComment(_comment: string) {
+          // heartbeat comments, silently ignore
+        },
+      });
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parser.feed(decoder.decode(value, { stream: true }));
+        }
+        parser.feed(decoder.decode());
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          options.onError?.(err instanceof Error ? err : new Error(String(err)));
+        }
+      } finally {
+        options.onClose?.();
+      }
+    })();
+  } catch (err) {
+    options.onError?.(err instanceof Error ? err : new Error(String(err)));
+    options.onClose?.();
+  }
+
+  return controller;
+}

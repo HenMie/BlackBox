@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import json as _json
 import logging
 import uuid
@@ -21,12 +20,19 @@ logger = logging.getLogger(__name__)
 async def _set_progress(
     user_id: str, message_id: str, step: str, status: str, detail: dict | None = None,
 ) -> None:
-    """Write writeback progress to Redis. Silently fails if Redis is unavailable."""
+    """Write writeback progress to Redis key + publish to Pub/Sub channel.
+
+    The key is used as a fallback snapshot (e.g. if the SSE subscriber
+    connects after a step completes). The Pub/Sub channel drives real-time
+    SSE push so the frontend never needs to poll.
+    """
+    payload = _json.dumps({"step": step, "status": status, "detail": detail or {}})
     try:
         from app.redis import redis_client
         key = f"memory_writeback:{user_id}:{message_id}"
-        value = _json.dumps({"step": step, "status": status, "detail": detail or {}})
-        await redis_client.setex(key, 120, value)
+        await redis_client.setex(key, 120, payload)
+        channel = f"writeback_progress:{user_id}:{message_id}"
+        await redis_client.publish(channel, payload)
     except Exception:
         pass  # Non-fatal: progress tracking is best-effort
 

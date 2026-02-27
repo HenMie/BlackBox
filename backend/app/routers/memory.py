@@ -2,6 +2,7 @@ import logging
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sse_starlette import EventSourceResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -816,6 +817,74 @@ async def get_writeback_status_with_character(
     """Backward-compatible writeback status endpoint."""
     _ = character_id
     return await get_writeback_status(message_id, user)
+
+
+@router.get("/writeback-progress/{message_id}")
+async def stream_writeback_progress(
+    message_id: str,
+    user: User = Depends(get_current_user),
+):
+    """SSE stream for real-time writeback task progress.
+
+    Subscribes to a Redis Pub/Sub channel that the writeback task
+    publishes to.  The subscription is established *before* reading the
+    snapshot key so that no events are lost in the gap between the two
+    operations.  The frontend already deduplicates by step name, so a
+    replayed snapshot that also arrives via Pub/Sub is harmless.
+    """
+    import asyncio
+    import json as _json
+
+    from app.redis import redis_client
+
+    user_id = str(user.id)
+    channel = f"writeback_progress:{user_id}:{message_id}"
+    key = f"memory_writeback:{user_id}:{message_id}"
+
+    async def _event_generator():
+        # 1. Subscribe first — guarantees no events are missed
+        pubsub = redis_client.pubsub()
+        await pubsub.subscribe(channel)
+
+        try:
+            # 2. Replay latest snapshot (in case we connected late)
+            try:
+                existing = await redis_client.get(key)
+                if existing:
+                    data = _json.loads(existing)
+                    yield {"event": "writeback_progress", "data": _json.dumps(data, ensure_ascii=False)}
+                    if data.get("step") == "done":
+                        return
+            except Exception:
+                pass
+
+            # 3. Consume Pub/Sub for live updates
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + 120  # 2-min timeout
+            while loop.time() < deadline:
+                msg = await pubsub.get_message(
+                    ignore_subscribe_messages=True, timeout=2.0,
+                )
+                if msg and msg["type"] == "message":
+                    try:
+                        data = _json.loads(msg["data"])
+                    except Exception:
+                        continue
+                    yield {
+                        "event": "writeback_progress",
+                        "data": _json.dumps(data, ensure_ascii=False),
+                    }
+                    if data.get("step") == "done":
+                        return
+        finally:
+            await pubsub.unsubscribe(channel)
+            await pubsub.aclose()
+
+    return EventSourceResponse(
+        _event_generator(),
+        ping=10,
+        headers={"X-Accel-Buffering": "no"},
+    )
 
 
 # --- Generic table CRUD (must come after /visibility/ and /rebuild/ routes) ---

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { api } from "@/lib/api";
+import { subscribeSSE } from "@/lib/sse";
 
-interface WritebackStep {
+export interface WritebackStep {
   step: string;
   status: string;
   detail: Record<string, unknown>;
@@ -15,36 +15,21 @@ interface UseWritebackStatusOptions {
 }
 
 export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOptions) {
-  const [currentStep, setCurrentStep] = useState<WritebackStep | null>(null);
+  const [steps, setSteps] = useState<WritebackStep[]>([]);
   const [isDone, setIsDone] = useState(false);
-  const [pollCount, setPollCount] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [hasError, setHasError] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const previousMessageIdRef = useRef<string | null>(null);
-  const maxPolls = 30;
 
   const resetState = useCallback(() => {
-    if (timerRef.current) {
-      clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    setCurrentStep(null);
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setSteps([]);
     setIsDone(false);
-    setPollCount(0);
+    setHasError(false);
   }, []);
 
-  const poll = useCallback(async () => {
-    if (!messageId) return;
-    try {
-      const data = await api<WritebackStep>("/v1/memory/writeback-status/" + messageId);
-      setCurrentStep(data);
-      if (data.step === "done") {
-        setIsDone(true);
-      }
-    } catch {
-      // 404 or transport failure: writeback may still be queued or Redis unavailable
-    }
-  }, [messageId]);
-
+  // Reset on messageId change
   useEffect(() => {
     if (previousMessageIdRef.current !== messageId) {
       previousMessageIdRef.current = messageId;
@@ -52,42 +37,78 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
     }
   }, [messageId, resetState]);
 
+  // SSE subscription
   useEffect(() => {
-    if (!enabled) {
-      resetState();
-      return;
-    }
+    if (!enabled || !messageId || isDone) return;
 
-    if (!messageId || isDone || pollCount >= maxPolls) {
-      return;
-    }
+    let cancelled = false;
 
-    const interval = pollCount < 10 ? 2000 : 5000;
-    timerRef.current = setTimeout(async () => {
-      await poll();
-      setPollCount((count) => count + 1);
-    }, interval);
+    (async () => {
+      try {
+        const controller = await subscribeSSE(
+          `/v1/memory/writeback-progress/${messageId}`,
+          {
+            onEvent: (event) => {
+              if (cancelled) return;
+              if (event.event === "writeback_progress") {
+                const data = event.data as unknown as WritebackStep;
+                setSteps((prev) => {
+                  // Deduplicate: replace existing step or append
+                  const idx = prev.findIndex((s) => s.step === data.step);
+                  if (idx >= 0) {
+                    const next = [...prev];
+                    next[idx] = data;
+                    return next;
+                  }
+                  return [...prev, data];
+                });
+                if (data.step === "done") {
+                  setIsDone(true);
+                }
+                if (data.status === "error") {
+                  setHasError(true);
+                }
+              }
+            },
+            onError: () => {
+              // SSE connection failed — non-fatal, UI just won't show live progress
+              if (!cancelled) setHasError(true);
+            },
+            onClose: () => {
+              // Stream closed (server side done or timeout)
+            },
+          },
+        );
+        if (!cancelled) {
+          abortRef.current = controller;
+        } else {
+          controller.abort();
+        }
+      } catch {
+        // Connection setup failed
+      }
+    })();
 
     return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
+      cancelled = true;
+      abortRef.current?.abort();
+      abortRef.current = null;
     };
-  }, [enabled, messageId, isDone, pollCount, poll, resetState]);
+  }, [enabled, messageId, isDone]);
 
+  // Cleanup on unmount
   useEffect(() => {
     return () => {
-      if (timerRef.current) {
-        clearTimeout(timerRef.current);
-      }
+      abortRef.current?.abort();
     };
   }, []);
 
+  const currentStep = steps.length > 0 ? steps[steps.length - 1] : null;
+
   return {
+    steps,
     currentStep,
     isDone,
-    isTimeout: enabled && pollCount >= maxPolls && !isDone,
-    pollCount,
+    hasError,
   };
 }
