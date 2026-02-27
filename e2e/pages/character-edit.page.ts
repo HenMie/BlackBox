@@ -5,7 +5,6 @@ export class CharacterEditPage {
   readonly backButton: Locator;
   readonly breadcrumb: Locator;
   readonly nameInput: Locator;
-  readonly saveButton: Locator;
   readonly saveSuccessMessage: Locator;
   readonly saveErrorMessage: Locator;
   readonly memoryRecallToggle: Locator;
@@ -31,9 +30,6 @@ export class CharacterEditPage {
       .filter({ has: page.getByText(/^(名称|Name)$/) })
       .locator("input")
       .first();
-
-    // Save button
-    this.saveButton = page.getByRole("button", { name: /^(保存|Save)$/i }).first();
 
     // Save feedback messages
     this.saveSuccessMessage = page.locator(".text-green-600").first();
@@ -87,10 +83,6 @@ export class CharacterEditPage {
   async setName(name: string) {
     await this.nameInput.clear();
     await this.nameInput.fill(name);
-  }
-
-  async save() {
-    await this.saveButton.click();
   }
 
   async waitForSaveSuccess(timeout = 10_000) {

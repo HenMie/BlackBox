@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
@@ -30,7 +30,10 @@ import {
 } from "@/components/ui/select";
 import { type Character } from "@/hooks/use-characters";
 import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
-import { useUserProfiles, type UserProfile } from "@/hooks/use-user-profiles";
+import { useUserProfiles } from "@/hooks/use-user-profiles";
+
+const SUCCESS_MESSAGE_TIMEOUT_MS = 1500;
+const AUTO_SAVE_DEBOUNCE_MS = 600;
 
 export default function CharacterEditPage() {
   const router = useRouter();
@@ -60,6 +63,8 @@ export default function CharacterEditPage() {
   const [diaryEnabled, setDiaryEnabled] = useState(true);
   const [momentEnabled, setMomentEnabled] = useState(true);
   const [userProfileId, setUserProfileId] = useState<string | null>(null);
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const authed = useAuthGuard();
 
   const { schemes: diarySchemes } = usePromptSchemes("diary");
@@ -119,42 +124,69 @@ export default function CharacterEditPage() {
     }
   };
 
-  const handleSave = async () => {
-    if (!character) return;
+  const buildSaveBody = useCallback(() => {
+    if (!character) return {} as Record<string, unknown>;
+    const body: Record<string, unknown> = {};
+
+    if (name !== character.name) body.name = name;
+    if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
+    if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
+    if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
+    if (memoryRecallVisibleInChat !== (character.memory_recall_visible_in_chat ?? true)) {
+      body.memory_recall_visible_in_chat = memoryRecallVisibleInChat;
+    }
+    if (memoryWriteVisibleInChat !== (character.memory_write_visible_in_chat ?? true)) {
+      body.memory_write_visible_in_chat = memoryWriteVisibleInChat;
+    }
+    if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
+    if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
+    if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
+    if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
+    if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
+    if (userProfileId !== (character.user_profile_id ?? null)) body.user_profile_id = userProfileId;
+
+    return body;
+  }, [
+    character,
+    name,
+    avatarUrl,
+    memoryRecall,
+    memoryWrite,
+    memoryRecallVisibleInChat,
+    memoryWriteVisibleInChat,
+    chatSchemeId,
+    diarySchemeId,
+    momentSchemeId,
+    diaryEnabled,
+    momentEnabled,
+    userProfileId,
+  ]);
+
+  const handleSave = useCallback(async () => {
+    if (!character || !name.trim()) return;
+    const body = buildSaveBody();
+    if (Object.keys(body).length === 0) return;
+
     setSaving(true);
     setSaveMsg(null);
 
     try {
-      const body: Record<string, unknown> = {};
-
-      if (name !== character.name) body.name = name;
-      if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
-      if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
-      if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
-      if (memoryRecallVisibleInChat !== (character.memory_recall_visible_in_chat ?? true)) {
-        body.memory_recall_visible_in_chat = memoryRecallVisibleInChat;
+      // Handle memory toggles separately (different endpoint).
+      const memoryBody: Record<string, unknown> = {};
+      if (body.memory_recall_enabled !== undefined) {
+        memoryBody.memory_recall_enabled = body.memory_recall_enabled;
       }
-      if (memoryWriteVisibleInChat !== (character.memory_write_visible_in_chat ?? true)) {
-        body.memory_write_visible_in_chat = memoryWriteVisibleInChat;
+      if (body.memory_write_enabled !== undefined) {
+        memoryBody.memory_write_enabled = body.memory_write_enabled;
       }
-      if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
-      if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
-      if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
-      if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
-      if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
-      if (userProfileId !== (character.user_profile_id ?? null)) body.user_profile_id = userProfileId;
-
-      if (Object.keys(body).length === 0) {
-        setSaveMsg({ type: "success", text: t("saveSuccess") });
-        return;
+      if (body.memory_recall_visible_in_chat !== undefined) {
+        memoryBody.memory_recall_visible_in_chat = body.memory_recall_visible_in_chat;
+      }
+      if (body.memory_write_visible_in_chat !== undefined) {
+        memoryBody.memory_write_visible_in_chat = body.memory_write_visible_in_chat;
       }
 
-      // Handle memory toggles separately (different endpoint)
-      const memoryChanged =
-        body.memory_recall_enabled !== undefined ||
-        body.memory_write_enabled !== undefined ||
-        body.memory_recall_visible_in_chat !== undefined ||
-        body.memory_write_visible_in_chat !== undefined;
+      const memoryChanged = Object.keys(memoryBody).length > 0;
       const otherFields = { ...body };
       delete otherFields.memory_recall_enabled;
       delete otherFields.memory_write_enabled;
@@ -171,16 +203,11 @@ export default function CharacterEditPage() {
       if (memoryChanged) {
         await api(`/v1/characters/${characterId}/memory-toggles`, {
           method: "PATCH",
-          body: JSON.stringify({
-            memory_recall_enabled: memoryRecall,
-            memory_write_enabled: memoryWrite,
-            memory_recall_visible_in_chat: memoryRecallVisibleInChat,
-            memory_write_visible_in_chat: memoryWriteVisibleInChat,
-          }),
+          body: JSON.stringify(memoryBody),
         });
       }
 
-      await fetchCharacter();
+      setCharacter((prev) => (prev ? ({ ...prev, ...body } as Character) : prev));
       setSaveMsg({ type: "success", text: t("saveSuccess") });
     } catch {
       setSaveMsg({
@@ -190,7 +217,45 @@ export default function CharacterEditPage() {
     } finally {
       setSaving(false);
     }
-  };
+  }, [character, name, buildSaveBody, characterId, t]);
+
+  useEffect(() => {
+    if (!authed || loading || !character || saving || !name.trim()) return;
+    const body = buildSaveBody();
+    if (Object.keys(body).length === 0) return;
+
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
+      void handleSave();
+    }, AUTO_SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [authed, loading, character, saving, name, buildSaveBody, handleSave]);
+
+  useEffect(() => {
+    if (saveMsg?.type !== "success") return;
+    if (successMsgTimerRef.current) {
+      clearTimeout(successMsgTimerRef.current);
+    }
+    successMsgTimerRef.current = setTimeout(() => {
+      setSaveMsg((current) => (current?.type === "success" ? null : current));
+      successMsgTimerRef.current = null;
+    }, SUCCESS_MESSAGE_TIMEOUT_MS);
+
+    return () => {
+      if (successMsgTimerRef.current) {
+        clearTimeout(successMsgTimerRef.current);
+        successMsgTimerRef.current = null;
+      }
+    };
+  }, [saveMsg]);
 
   const handleDelete = async () => {
     setDeleting(true);
@@ -229,7 +294,7 @@ export default function CharacterEditPage() {
           </div>
 
           {/* Content */}
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 min-h-0 overflow-y-auto pb-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom)+1rem)] md:pb-0">
             <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
               {loading ? (
                 <p className="text-sm text-muted-foreground">{tc("loading")}</p>
@@ -467,16 +532,9 @@ export default function CharacterEditPage() {
                     characterName={name || character.name}
                   />
 
-                  {/* Save */}
-                  <div className="flex flex-col items-center gap-2 pb-4">
-                    <Button
-                      onClick={handleSave}
-                      disabled={saving || !name.trim()}
-                      className="w-full max-w-xs"
-                    >
-                      {saving ? "..." : tc("save")}
-                    </Button>
-                    {saveMsg && (
+                  <div className="flex flex-col items-center gap-2 pb-4 min-h-6">
+                    {saving && <p className="text-sm text-muted-foreground">{tc("loading")}</p>}
+                    {!saving && saveMsg && (
                       <p
                         className={`text-sm ${
                           saveMsg.type === "success"

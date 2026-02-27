@@ -1,13 +1,13 @@
 """Drop importance column from chat_memory_vectors
 
-Revision ID: 0020
-Revises: 0019
+Revision ID: 0020_drop_vector_importance
+Revises: 0019_autofill_default_true
 """
 
 from alembic import op
 
-revision = "0020"
-down_revision = "0019"
+revision = "0020_drop_vector_importance"
+down_revision = "0019_autofill_default_true"
 branch_labels = None
 depends_on = None
 

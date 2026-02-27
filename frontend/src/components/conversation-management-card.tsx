@@ -10,7 +10,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { EmptyState } from "@/components/empty-state";
 import {
   AlertDialog,
@@ -178,8 +177,8 @@ export function ConversationManagementCard({
               className="py-8"
             />
           ) : (
-            <ScrollArea className="max-h-80">
-              <div className="space-y-1.5">
+            <div className="max-h-80 overflow-y-auto pr-1">
+              <div className="space-y-2">
                 {[...activeConvs, ...archivedConvs].map((conv) => (
                   <ConversationItem
                     key={conv.id}
@@ -200,7 +199,7 @@ export function ConversationManagementCard({
                   />
                 ))}
               </div>
-            </ScrollArea>
+            </div>
           )}
         </CardContent>
       </Card>
@@ -299,7 +298,7 @@ function ConversationItem({
             }}
             onBlur={onRenameConfirm}
             onClick={(e) => e.stopPropagation()}
-            className="h-7 text-sm flex-1"
+            className="h-7 text-sm flex-1 min-w-0"
             autoFocus
           />
         ) : (
@@ -307,22 +306,27 @@ function ConversationItem({
             {conv.title || "—"}
           </span>
         )}
-        <Badge
-          variant={isArchived ? "outline" : "secondary"}
-          className="shrink-0 px-1.5 py-0 text-[10px]"
-        >
-          {isArchived
-            ? t("archived")
-            : t("messages", { count: conv.message_count ?? 0 })}
-        </Badge>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {formatRelativeTime(conv.updated_at)}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <Badge
+            variant={isArchived ? "outline" : "secondary"}
+            className="shrink-0 px-1.5 py-0 text-[10px]"
+          >
+            {isArchived
+              ? t("archived")
+              : t("messages", { count: conv.message_count ?? 0 })}
+          </Badge>
+          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+            {formatRelativeTime(conv.updated_at)}
+          </span>
+        </div>
       </div>
 
       {/* Row 2: Preview + actions */}
       <div className="flex items-center gap-1 mt-1.5 min-w-0">
-        <p className="truncate text-xs text-muted-foreground flex-1 min-w-0">
+        <p
+          className="text-xs text-muted-foreground flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap"
+          title={conv.last_message_content || ""}
+        >
           {conv.last_message_content || "\u00A0"}
         </p>
         <div className="flex items-center gap-0.5 shrink-0">

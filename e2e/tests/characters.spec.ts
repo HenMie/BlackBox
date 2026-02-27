@@ -97,7 +97,7 @@ test.describe("Character Edit Page", () => {
     expect(name).toMatch(/E2E Real Character/i);
   });
 
-  test("should update character name and save", async ({ authenticatedPage, testCharacterId }) => {
+  test("should update character name with auto-save", async ({ authenticatedPage, testCharacterId }) => {
     const editPage = new CharacterEditPage(authenticatedPage);
     await editPage.goto(testCharacterId);
 
@@ -105,7 +105,6 @@ test.describe("Character Edit Page", () => {
     const updatedName = `${originalName} Updated`;
 
     await editPage.setName(updatedName);
-    await editPage.save();
     await editPage.waitForSaveSuccess();
 
     // Verify the input still shows the updated name after save
@@ -114,7 +113,6 @@ test.describe("Character Edit Page", () => {
 
     // Restore original name to avoid side effects on other tests
     await editPage.setName(originalName);
-    await editPage.save();
     await editPage.waitForSaveSuccess();
   });
 
