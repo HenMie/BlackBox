@@ -112,6 +112,11 @@ class MemoryRebuildMode(StrEnum):
     ALL = "all"
 
 
+class ImportFormat(StrEnum):
+    SILLYTAVERN = "sillytavern"
+    LOBEHUB = "lobehub"
+
+
 # ---- Numeric defaults ----
 
 DEFAULT_SCHEME_TEMPERATURE: float = 0.8
