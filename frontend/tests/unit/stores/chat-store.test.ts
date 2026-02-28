@@ -382,6 +382,9 @@ describe("useChatStore", () => {
     useChatStore.setState({ currentConversationId: "conv-1" });
     await useChatStore.getState().loadMessages("conv-1");
 
+    expect(mockedApi).toHaveBeenCalledWith(
+      "/v1/conversations/conv-1/messages?limit=10",
+    );
     const state = useChatStore.getState();
     expect(state.messages).toHaveLength(1);
     expect(state.hasOlderMessages).toBe(true);

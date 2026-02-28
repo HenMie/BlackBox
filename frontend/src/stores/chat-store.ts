@@ -8,6 +8,8 @@ import type { FillInstruction } from "@/hooks/use-table-fill";
 const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
 const ERROR_LOAD_MESSAGES = "Failed to load messages";
 const ERROR_SEND_MESSAGE = "Message send failed";
+const INITIAL_MESSAGES_LIMIT = 10;
+const PAGE_MESSAGES_LIMIT = 50;
 
 // ---- 类型 ----
 
@@ -320,7 +322,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     set({ loading: true });
     try {
       const data = await api<MessagePageResponse>(
-        `/v1/conversations/${conversationId}/messages?limit=50`,
+        `/v1/conversations/${conversationId}/messages?limit=${INITIAL_MESSAGES_LIMIT}`,
       );
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => ({
@@ -348,7 +350,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 
     set({ loadingOlder: true });
     try {
-      const params = new URLSearchParams({ before: olderCursor, limit: "50" });
+      const params = new URLSearchParams({
+        before: olderCursor,
+        limit: String(PAGE_MESSAGES_LIMIT),
+      });
       const data = await api<MessagePageResponse>(
         `/v1/conversations/${currentConversationId}/messages?${params}`,
       );
@@ -369,7 +374,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   reloadLatestMessages: async (conversationId: string) => {
     try {
       const data = await api<MessagePageResponse>(
-        `/v1/conversations/${conversationId}/messages?limit=50`,
+        `/v1/conversations/${conversationId}/messages?limit=${PAGE_MESSAGES_LIMIT}`,
       );
       const extracted = extractPromptInspectFromMessages(data.messages);
       set((s) => {
