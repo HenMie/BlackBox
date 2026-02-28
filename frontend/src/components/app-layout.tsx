@@ -30,6 +30,9 @@ const TAB_ITEMS = [
 
 type TabId = (typeof TAB_ITEMS)[number]["id"];
 
+const DESKTOP_TOP_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id !== "settings");
+const DESKTOP_BOTTOM_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id === "settings");
+
 // ── AppLayout ─────────────────────────────────────────────────────
 
 interface AppLayoutProps {
@@ -63,10 +66,10 @@ export function AppLayout({
   hideBottomNav,
   mobileHeaderExtra,
 }: AppLayoutProps) {
-  const router = useRouter();
   const pathname = usePathname();
   const authed = useAuthGuard();
   const t = useTranslations("nav");
+  const tc = useTranslations("common");
   const { canInstall, promptInstall, dismiss } = usePwaInstall();
 
   if (!authed) {
@@ -80,7 +83,7 @@ export function AppLayout({
       {/* Skip-to-content link for keyboard navigation (WCAG 2.4.1) */}
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-primary focus:text-primary-foreground focus:text-sm focus:font-medium focus:shadow-lg focus:outline-none"
+        className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:top-2 focus-visible:left-2 focus-visible:px-4 focus-visible:py-2 focus-visible:rounded-lg focus-visible:bg-primary focus-visible:text-primary-foreground focus-visible:text-sm focus-visible:font-medium focus-visible:shadow-lg focus-visible:outline-none"
       >
         {t("skipToContent")}
       </a>
@@ -111,7 +114,11 @@ export function AppLayout({
       </aside>
 
       {/* ── Main Content ─────────────────────── */}
-      <main id="main-content" tabIndex={-1} className="relative z-10 flex flex-1 flex-col min-w-0 focus:outline-none">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="relative z-10 flex flex-1 flex-col min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
+      >
         {/* Mobile Header (for chat view with back button) */}
         {mobileShowBack && (
           <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-surface-header glass-sm">
@@ -120,6 +127,8 @@ export function AppLayout({
               size="icon"
               onClick={onMobileBack}
               className="h-9 w-9 shrink-0"
+              aria-label={t("backToList")}
+              title={t("backToList")}
             >
               <ChevronLeft className="size-5" />
             </Button>
@@ -171,7 +180,8 @@ export function AppLayout({
           <button
             onClick={dismiss}
             className="shrink-0 p-1 text-muted-foreground hover:text-foreground"
-            aria-label="Close"
+            aria-label={tc("close")}
+            title={tc("close")}
           >
             <X className="size-4" />
           </button>
@@ -201,9 +211,9 @@ function DesktopLeftPanelWithContent({
   return (
     <div className="flex h-full">
       {/* Vertical icon nav rail */}
-      <div className="flex flex-col items-center w-14 shrink-0 py-3 gap-1.5 border-r border-sidebar-border">
+      <div className="flex h-full flex-col items-center w-14 shrink-0 py-3 gap-1.5 border-r border-sidebar-border">
         <TooltipProvider>
-          {TAB_ITEMS.map((item) => {
+          {DESKTOP_TOP_TAB_ITEMS.map((item) => {
             const isActive = item.id === activeTab;
             return (
               <Tooltip key={item.id}>
@@ -231,6 +241,34 @@ function DesktopLeftPanelWithContent({
         </TooltipProvider>
 
         <div className="flex-1" />
+
+        <TooltipProvider>
+          {DESKTOP_BOTTOM_TAB_ITEMS.map((item) => {
+            const isActive = item.id === activeTab;
+            return (
+              <Tooltip key={item.id}>
+                <TooltipTrigger asChild>
+                  <button
+                    onClick={() => router.push(item.path)}
+                    className={cn(
+                      "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                    )}
+                    aria-label={t(item.labelKey)}
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <item.icon className="size-[18px]" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right">
+                  {t(item.labelKey)}
+                </TooltipContent>
+              </Tooltip>
+            );
+          })}
+        </TooltipProvider>
 
         {/* Admin link (visible only to admins) */}
         {getUserRole() === "admin" && (
@@ -272,9 +310,9 @@ function DesktopTabSidebar({
   const t = useTranslations("nav");
 
   return (
-    <div className="flex flex-col items-center py-3 gap-1.5">
+    <div className="flex h-full flex-col items-center py-3 gap-1.5">
       <TooltipProvider>
-        {TAB_ITEMS.map((item) => {
+        {DESKTOP_TOP_TAB_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
           return (
             <Tooltip key={item.id}>
@@ -303,6 +341,34 @@ function DesktopTabSidebar({
 
       <div className="flex-1" />
 
+      <TooltipProvider>
+        {DESKTOP_BOTTOM_TAB_ITEMS.map((item) => {
+          const isActive = item.id === activeTab;
+          return (
+            <Tooltip key={item.id}>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => router.push(item.path)}
+                  className={cn(
+                    "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
+                    isActive
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                  )}
+                  aria-label={t(item.labelKey)}
+                  aria-current={isActive ? "page" : undefined}
+                >
+                  <item.icon className="size-[18px]" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent side="right">
+                {t(item.labelKey)}
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
+      </TooltipProvider>
+
       {/* Admin link (visible only to admins) */}
       {getUserRole() === "admin" && (
         <TooltipProvider>
@@ -311,13 +377,13 @@ function DesktopTabSidebar({
               <button
                 onClick={() => router.push("/admin")}
                 className="flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
-                aria-label="Admin"
+                aria-label={t("admin" as Parameters<typeof t>[0])}
               >
                 <Shield className="size-[18px]" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">
-              Admin
+              {t("admin" as Parameters<typeof t>[0])}
             </TooltipContent>
           </Tooltip>
         </TooltipProvider>
