@@ -1,0 +1,66 @@
+"""Error logs input validation tests."""
+
+import uuid
+from datetime import datetime, timezone
+
+import pytest
+
+from app.constants import UserRole
+from app.models.user import User
+
+
+@pytest.fixture
+def admin_user() -> User:
+    user = User()
+    user.id = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+    user.email = "admin@example.com"
+    user.role = UserRole.ADMIN
+    user.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    user.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return user
+
+
+@pytest.fixture
+async def admin_client(mock_db, admin_user):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.db import get_db
+    from app.deps import get_admin_user
+    from app.main import app
+
+    async def _override_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_admin_user] = lambda: admin_user
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_admin_error_logs_rejects_invalid_start_date(admin_client):
+    """GET /admin/error-logs should return 422 for malformed datetime filter."""
+    resp = await admin_client.get(
+        "/api/v1/admin/error-logs?start_date=not-a-date"
+    )
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_error_reports_rejects_invalid_level(client, mock_db):
+    """POST /error-reports should return 422 when level is not allowed."""
+    resp = await client.post(
+        "/api/v1/error-reports",
+        json={
+            "level": "this-level-is-definitely-longer-than-twenty",
+            "message": "frontend failure",
+        },
+    )
+
+    assert resp.status_code == 422
+    mock_db.commit.assert_not_awaited()

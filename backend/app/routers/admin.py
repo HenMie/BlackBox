@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +16,15 @@ from app.schemas.admin import (
     AdminUserResponse,
     AdminUserUpdate,
 )
+from app.schemas.error_log import (
+    ErrorLogCleanupRequest,
+    ErrorLogDeleteRequest,
+    ErrorLogListResponse,
+    ErrorLogResponse,
+    ErrorLogStatsResponse,
+)
 from app.services import admin as admin_service
+from app.services import error_log as error_log_service
 
 router = APIRouter(
     prefix="/api/v1/admin",
@@ -123,3 +132,69 @@ async def list_audit_logs(
 @router.get("/stats", response_model=AdminStatsResponse)
 async def get_stats(db: AsyncSession = Depends(get_db)):
     return await admin_service.get_system_stats(db)
+
+
+# ── Error Logs ────────────────────────────────────────────────────
+
+
+@router.get("/error-logs/stats", response_model=ErrorLogStatsResponse)
+async def get_error_stats(db: AsyncSession = Depends(get_db)):
+    return await error_log_service.get_error_stats(db)
+
+
+@router.get("/error-logs", response_model=ErrorLogListResponse)
+async def list_error_logs(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    level: str | None = None,
+    source: str | None = None,
+    path: str | None = None,
+    start_date: datetime | None = Query(None),
+    end_date: datetime | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
+    items, total = await error_log_service.list_error_logs(
+        db,
+        page=page,
+        per_page=per_page,
+        level=level,
+        source=source,
+        path=path,
+        start_date=start_date,
+        end_date=end_date,
+    )
+    return ErrorLogListResponse(
+        items=items, total=total, page=page, per_page=per_page,
+    )
+
+
+@router.get("/error-logs/{error_id}", response_model=ErrorLogResponse)
+async def get_error_log(
+    error_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    from app.exceptions import NotFoundError
+
+    log = await error_log_service.get_error_log(db, error_id)
+    if not log:
+        raise NotFoundError("Error log not found")
+    return log
+
+
+@router.delete("/error-logs", status_code=200)
+async def delete_error_logs(
+    body: ErrorLogDeleteRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    count = await error_log_service.delete_error_logs(
+        db, before_date=body.before_date, ids=body.ids,
+    )
+    return {"deleted": count}
+
+
+@router.post("/error-logs/cleanup", status_code=202)
+async def cleanup_error_logs(body: ErrorLogCleanupRequest):
+    await error_log_service.cleanup_error_logs_task.kiq(
+        retention_days=body.retention_days,
+    )
+    return {"status": "cleanup_scheduled", "retention_days": body.retention_days}

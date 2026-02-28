@@ -8,7 +8,8 @@ from app.constants import UserRole
 from app.db import async_session
 from app.exceptions import AppError
 from app.models.user import User
-from app.routers import admin, admin_model_presets, auth, backup, calendar, characters, chat_import, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles
+from app.routers import admin, admin_model_presets, auth, backup, calendar, characters, chat_import, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles, error_reports
+from app.middleware import RequestContextMiddleware, request_id_var, _persist_error_inline
 from app.taskiq_broker import broker
 
 settings = get_settings()
@@ -22,6 +23,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+# RequestContextMiddleware registered AFTER CORS -> LIFO means it wraps outermost
+app.add_middleware(RequestContextMiddleware)
 
 
 @app.exception_handler(AppError)
@@ -52,6 +55,46 @@ app.include_router(prompt_schemes.router)
 app.include_router(prompts.router)
 app.include_router(token_usage.router)
 app.include_router(user_profiles.router)
+app.include_router(error_reports.router)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception):
+    """Catch-all for unhandled exceptions. Deduplicates with middleware via error_logged flag."""
+    if getattr(request.state, "error_logged", False):
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": "Internal server error",
+                "request_id": request_id_var.get(""),
+            },
+        )
+
+    import traceback as _tb
+    from app.constants import ErrorLevel, ErrorSource
+
+    req_id = request_id_var.get("")
+    await _persist_error_inline(
+        level=ErrorLevel.ERROR,
+        source=ErrorSource.BACKEND,
+        message=str(exc),
+        stack_trace=_tb.format_exc(),
+        request_id=req_id,
+        path=str(request.url.path),
+        method=request.method,
+        status_code=500,
+        user_id=None,
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
+    )
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "Internal server error",
+            "request_id": req_id,
+        },
+    )
 
 
 @app.get("/health")

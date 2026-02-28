@@ -117,6 +117,19 @@ class ImportFormat(StrEnum):
     LOBEHUB = "lobehub"
 
 
+class ErrorLevel(StrEnum):
+    DEBUG = "debug"
+    INFO = "info"
+    WARNING = "warning"
+    ERROR = "error"
+    CRITICAL = "critical"
+
+
+class ErrorSource(StrEnum):
+    BACKEND = "backend"
+    FRONTEND = "frontend"
+
+
 # ---- Numeric defaults ----
 
 DEFAULT_SCHEME_TEMPERATURE: float = 0.8

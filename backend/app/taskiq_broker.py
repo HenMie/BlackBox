@@ -14,6 +14,7 @@ def _import_tasks() -> None:
     import app.services.moments  # noqa: F401
     import app.services.backup  # noqa: F401
     import app.services.memory_rebuild  # noqa: F401
+    import app.services.error_log  # noqa: F401
 
 
 _import_tasks()
