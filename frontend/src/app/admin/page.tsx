@@ -3,11 +3,12 @@
 import { useMemo } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Users, MessageSquare, Activity, Shield, Clock, ArrowRight } from "lucide-react";
+import { Users, MessageSquare, Activity, Shield, Clock, ArrowRight, AlertTriangle } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { useAdminStats, useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
+import { useAdminErrorStats } from "@/hooks/use-admin-error-logs";
 import {
   formatAuditActionLabel,
   formatAuditTarget,
@@ -35,7 +36,9 @@ const STAT_FIELD_MAP: Record<string, string> = {
 export default function AdminDashboardPage() {
   const t = useTranslations("admin");
   const tLog = useTranslations("admin.logTable");
+  const tErr = useTranslations("admin.errorTable");
   const { data: stats, loading: statsLoading } = useAdminStats();
+  const { data: errorStats, loading: errorStatsLoading } = useAdminErrorStats();
   const actionMessages = tLog.raw("actions") as Record<string, unknown>;
   const { data: logsData, loading: logsLoading } = useAdminAuditLogs({
     page: 1,
@@ -97,6 +100,38 @@ export default function AdminDashboardPage() {
           </Card>
         ))}
       </div>
+
+      {/* Error Stats Card */}
+      <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
+        <CardContent className="p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-red-500/10 text-red-500">
+                <AlertTriangle className="size-4" />
+              </div>
+              <div>
+                {errorStatsLoading ? (
+                  <Skeleton className="h-7 w-16" />
+                ) : (
+                  <p className="text-xl font-bold tabular-nums">{errorStats?.last_24h ?? 0}</p>
+                )}
+                <p className="text-xs text-muted-foreground">{tErr("last24h")}</p>
+              </div>
+            </div>
+            <Button
+              asChild
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
+            >
+              <Link href="/admin/errors">
+                {t("errorLogs")}
+                <ArrowRight className="size-3.5" />
+              </Link>
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
         <CardHeader className="flex-row items-center justify-between gap-2 pb-3">

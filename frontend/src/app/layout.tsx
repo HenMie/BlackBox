@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ServiceWorkerRegistrar } from "@/components/sw-registrar";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { Toaster } from "sonner";
 import "./globals.css";
 
@@ -61,7 +62,9 @@ export default async function RootLayout({
         <NextIntlClientProvider messages={messages}>
           <ThemeProvider>
             <ServiceWorkerRegistrar />
-            {children}
+            <ErrorBoundary>
+              {children}
+            </ErrorBoundary>
             <Toaster richColors position="top-center" />
           </ThemeProvider>
         </NextIntlClientProvider>

@@ -120,6 +120,38 @@
       "prev": "Previous",
       "next": "Next"
     },
+    "errorLogs": "Error Logs",
+    "errorTable": {
+      "time": "Time",
+      "level": "Level",
+      "source": "Source",
+      "path": "Path",
+      "message": "Message",
+      "statusCode": "Status Code",
+      "stackTrace": "Stack Trace",
+      "userAgent": "User Agent",
+      "requestId": "Request ID",
+      "userId": "User ID",
+      "ip": "IP Address",
+      "context": "Context",
+      "noErrors": "No error logs yet",
+      "allLevels": "All Levels",
+      "allSources": "All Sources",
+      "detail": "Error Detail",
+      "cleanup": "Cleanup",
+      "cleanupConfirm": "Clean up error logs older than {days} days?",
+      "cleanupSuccess": "Cleanup task submitted",
+      "cleanupRetention": "Retention days",
+      "deleteSelected": "Delete Selected",
+      "last24h": "Errors (24h)",
+      "sourceBackend": "Backend",
+      "sourceFrontend": "Frontend",
+      "levelDebug": "Debug",
+      "levelInfo": "Info",
+      "levelWarning": "Warning",
+      "levelError": "Error",
+      "levelCritical": "Critical"
+    },
     "modelPresets": {
       "nav": "Model Presets",
       "title": "Model Preset Management",
@@ -642,7 +674,11 @@
     "noCharacters": "Create a character first",
     "lastMessage": "No messages yet",
     "newChat": "New Chat",
-    "searchPlaceholder": "Search characters..."
+    "searchPlaceholder": "Search characters or profiles...",
+    "newConversation": "New conversation",
+    "selectProfile": "Select profile",
+    "noProfile": "No profile",
+    "createProfile": "Create profile"
   },
   "conversations": {
     "management": {
@@ -669,12 +705,19 @@
     },
     "switcher": {
       "newConversation": "Start new conversation",
+      "selectProfile": "Select profile",
+      "noProfile": "No profile",
+      "createProfile": "Create profile",
       "archived": "Archived",
       "noConversations": "No other conversations",
       "msgUnit": "msg",
       "switchTitle": "Switch Conversation",
       "switchConfirm": "Switch to this conversation? Your current conversation is saved.",
-      "switchAction": "Switch"
+      "switchAction": "Switch",
+      "currentProfile": "Current profile",
+      "changeProfile": "Change profile",
+      "noProfileBound": "No profile bound",
+      "profileChanged": "Profile changed"
     }
   },
   "modelPresets": {
@@ -823,6 +866,7 @@
     "deleteConfirm": "Delete profile \"{name}\"? This cannot be undone.",
     "cannotDeleteDefault": "Cannot delete the default profile",
     "cannotDeleteLast": "Cannot delete the last profile",
+    "cannotDeleteBound": "This profile is bound to {count} conversation(s) and cannot be deleted",
     "createSuccess": "Profile created",
     "saveSuccess": "Saved",
     "deleteSuccess": "Deleted",

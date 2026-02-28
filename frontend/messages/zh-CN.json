@@ -120,6 +120,38 @@
       "prev": "上一页",
       "next": "下一页"
     },
+    "errorLogs": "错误日志",
+    "errorTable": {
+      "time": "时间",
+      "level": "级别",
+      "source": "来源",
+      "path": "路径",
+      "message": "消息",
+      "statusCode": "状态码",
+      "stackTrace": "堆栈跟踪",
+      "userAgent": "User Agent",
+      "requestId": "请求 ID",
+      "userId": "用户 ID",
+      "ip": "IP 地址",
+      "context": "上下文",
+      "noErrors": "暂无错误日志",
+      "allLevels": "全部级别",
+      "allSources": "全部来源",
+      "detail": "错误详情",
+      "cleanup": "清理日志",
+      "cleanupConfirm": "确定清理 {days} 天前的错误日志？",
+      "cleanupSuccess": "清理任务已提交",
+      "cleanupRetention": "保留天数",
+      "deleteSelected": "删除选中",
+      "last24h": "近 24 小时错误",
+      "sourceBackend": "后端",
+      "sourceFrontend": "前端",
+      "levelDebug": "调试",
+      "levelInfo": "信息",
+      "levelWarning": "警告",
+      "levelError": "错误",
+      "levelCritical": "严重"
+    },
     "modelPresets": {
       "nav": "模型方案",
       "title": "模型方案管理",
@@ -642,7 +674,11 @@
     "noCharacters": "请先创建角色",
     "lastMessage": "暂无消息",
     "newChat": "新对话",
-    "searchPlaceholder": "搜索角色..."
+    "searchPlaceholder": "搜索角色或人设...",
+    "newConversation": "新对话",
+    "selectProfile": "选择人设",
+    "noProfile": "不绑定人设",
+    "createProfile": "新建人设"
   },
   "conversations": {
     "management": {
@@ -669,12 +705,19 @@
     },
     "switcher": {
       "newConversation": "开始新对话",
+      "selectProfile": "选择人设",
+      "noProfile": "不绑定人设",
+      "createProfile": "新建人设",
       "archived": "已归档",
       "noConversations": "暂无其他对话",
       "msgUnit": "条",
       "switchTitle": "切换对话",
       "switchConfirm": "确定要切换到这个对话吗？当前对话内容不会丢失。",
-      "switchAction": "切换"
+      "switchAction": "切换",
+      "currentProfile": "当前人设",
+      "changeProfile": "切换人设",
+      "noProfileBound": "未绑定人设",
+      "profileChanged": "人设已切换"
     }
   },
   "modelPresets": {
@@ -823,6 +866,7 @@
     "deleteConfirm": "确定删除人设「{name}」吗？此操作不可撤回。",
     "cannotDeleteDefault": "无法删除默认人设",
     "cannotDeleteLast": "无法删除最后一个人设",
+    "cannotDeleteBound": "该人设已绑定 {count} 个对话，无法删除",
     "createSuccess": "人设创建成功",
     "saveSuccess": "保存成功",
     "deleteSuccess": "删除成功",

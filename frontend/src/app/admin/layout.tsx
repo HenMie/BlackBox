@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { LayoutDashboard, Users, FileText, ArrowLeft, Bot } from "lucide-react";
+import { LayoutDashboard, Users, FileText, ArrowLeft, Bot, AlertTriangle } from "lucide-react";
 import { useAdminGuard } from "@/hooks/use-admin-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ const NAV_ITEMS = [
   { id: "dashboard", path: "/admin", icon: LayoutDashboard, labelKey: "dashboard" },
   { id: "users", path: "/admin/users", icon: Users, labelKey: "users" },
   { id: "modelPresets", path: "/admin/model-presets", icon: Bot, labelKey: "modelPresets.nav" },
+  { id: "errors", path: "/admin/errors", icon: AlertTriangle, labelKey: "errorLogs" },
   { id: "logs", path: "/admin/logs", icon: FileText, labelKey: "auditLogs" },
 ] as const;
 

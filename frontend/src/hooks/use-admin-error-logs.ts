@@ -1,0 +1,135 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { api } from "@/lib/api";
+
+// ── Types ────────────────────────────────────────────────────────
+
+export interface ErrorLog {
+  id: string;
+  level: string;
+  source: string;
+  message: string;
+  stack_trace: string | null;
+  request_id: string | null;
+  path: string | null;
+  method: string | null;
+  status_code: number | null;
+  user_id: string | null;
+  ip_address: string | null;
+  user_agent: string | null;
+  context: Record<string, unknown> | null;
+  created_at: string;
+}
+
+interface ErrorLogListResponse {
+  items: ErrorLog[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+export interface ErrorLogStats {
+  total: number;
+  by_level: Record<string, number>;
+  last_24h: number;
+}
+
+// ── Hooks ────────────────────────────────────────────────────────
+
+export function useAdminErrorLogs(params: {
+  page?: number;
+  per_page?: number;
+  level?: string;
+  source?: string;
+  path?: string;
+  start_date?: string;
+  end_date?: string;
+}) {
+  const [data, setData] = useState<ErrorLogListResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const fetch = useCallback(async () => {
+    setLoading(true);
+    try {
+      const qs = new URLSearchParams();
+      if (params.page) qs.set("page", String(params.page));
+      if (params.per_page) qs.set("per_page", String(params.per_page));
+      if (params.level) qs.set("level", params.level);
+      if (params.source) qs.set("source", params.source);
+      if (params.path) qs.set("path", params.path);
+      if (params.start_date) qs.set("start_date", params.start_date);
+      if (params.end_date) qs.set("end_date", params.end_date);
+      const res = await api<ErrorLogListResponse>(`/v1/admin/error-logs?${qs}`);
+      if (res) setData(res);
+    } finally {
+      setLoading(false);
+    }
+  }, [params.page, params.per_page, params.level, params.source, params.path, params.start_date, params.end_date]);
+
+  useEffect(() => { fetch(); }, [fetch]);
+
+  return { data, loading, refetch: fetch };
+}
+
+export function useAdminErrorLogDetail(id: string | null) {
+  const [data, setData] = useState<ErrorLog | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!id) {
+      setData(null);
+      return;
+    }
+    setLoading(true);
+    (async () => {
+      try {
+        const res = await api<ErrorLog>(`/v1/admin/error-logs/${id}`);
+        if (res) setData(res);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [id]);
+
+  return { data, loading };
+}
+
+export function useAdminErrorStats() {
+  const [data, setData] = useState<ErrorLogStats | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await api<ErrorLogStats>("/v1/admin/error-logs/stats");
+        if (res) setData(res);
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, []);
+
+  return { data, loading };
+}
+
+// ── Mutations ────────────────────────────────────────────────────
+
+export async function adminDeleteErrorLogs(body: {
+  ids?: string[];
+  before_date?: string;
+}): Promise<{ deleted: number }> {
+  return (await api<{ deleted: number }>("/v1/admin/error-logs", {
+    method: "DELETE",
+    body: JSON.stringify(body),
+  }))!;
+}
+
+export async function adminCleanupErrorLogs(
+  retentionDays: number,
+): Promise<{ status: string }> {
+  return (await api<{ status: string }>("/v1/admin/error-logs/cleanup", {
+    method: "POST",
+    body: JSON.stringify({ retention_days: retentionDays }),
+  }))!;
+}

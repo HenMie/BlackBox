@@ -1,6 +1,42 @@
 import { getAccessToken, getRefreshToken, setTokens, clearTokens } from "./auth";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
+const ERROR_REPORT_PATH = "/v1/error-reports";
+
+let lastReportedError = { message: "", timestamp: 0 };
+
+async function reportError(payload: {
+  level?: string;
+  message: string;
+  stack_trace?: string;
+  path?: string;
+  context?: Record<string, unknown>;
+}) {
+  const now = Date.now();
+  if (
+    payload.message === lastReportedError.message &&
+    now - lastReportedError.timestamp < 5000
+  ) {
+    return;
+  }
+  lastReportedError = { message: payload.message, timestamp: now };
+
+  const token = getAccessToken();
+  if (!token) return;
+
+  try {
+    await fetch(`${API_BASE}${ERROR_REPORT_PATH}`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Silently swallow -- never block on report failure
+  }
+}
 
 interface FetchOptions extends RequestInit {
   skipAuth?: boolean;
@@ -99,6 +135,15 @@ export async function api<T = unknown>(
       if (text.trim()) {
         message = text.trim();
       }
+    }
+
+    if (res.status >= 500 && !path.includes(ERROR_REPORT_PATH)) {
+      reportError({
+        level: "error",
+        message: `API ${res.status}: ${message}`,
+        path: path,
+        context: { method: fetchOptions.method || "GET" },
+      }).catch(() => {});
     }
 
     throw new ApiError(res.status, message);
