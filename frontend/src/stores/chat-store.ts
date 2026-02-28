@@ -9,7 +9,7 @@ const ERROR_LOAD_CONVERSATIONS = "Failed to load conversations";
 const ERROR_LOAD_MESSAGES = "Failed to load messages";
 const ERROR_SEND_MESSAGE = "Message send failed";
 const INITIAL_MESSAGES_LIMIT = 10;
-const PAGE_MESSAGES_LIMIT = 50;
+const PAGE_MESSAGES_LIMIT = 30;
 
 // ---- 类型 ----
 

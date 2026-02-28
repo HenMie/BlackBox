@@ -438,6 +438,9 @@ describe("useChatStore", () => {
 
     await useChatStore.getState().loadOlderMessages();
 
+    expect(mockedApi).toHaveBeenCalledWith(
+      expect.stringContaining("limit=30"),
+    );
     const state = useChatStore.getState();
     expect(state.messages).toHaveLength(2);
     expect(state.messages[0].id).toBe("msg-1");
@@ -528,6 +531,9 @@ describe("useChatStore", () => {
 
     await useChatStore.getState().reloadLatestMessages("conv-1");
 
+    expect(mockedApi).toHaveBeenCalledWith(
+      "/v1/conversations/conv-1/messages?limit=30",
+    );
     const state = useChatStore.getState();
     // Should have old + recent + new (old preserved, recent+new from latest page)
     expect(state.messages).toHaveLength(3);
