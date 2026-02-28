@@ -1,23 +1,26 @@
 # BlackBox
 
-AI companion with long-term memory — a full-stack web application combining RAG-powered structured memory, multi-LLM gateway, streaming chat with branching, sticker system, prompt template engine, and social features (diary/moments).
+[English](README.en.md)
 
-## Features
+BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网关、
+结构化记忆、RAG 检索、流式聊天、贴纸系统、提示词模板、
+AI 日记和 AI 动态等能力。
 
-- **Multi-LLM Gateway** — OpenAI, DeepSeek, Gemini, Claude, NovelAI adapters with per-task routing
-- **Structured Memory** — 6-table memory system with CAS conflict resolution and audit logging
-- **RAG Pipeline** — pgvector-powered semantic retrieval with importance scoring and rolling compression
-- **Streaming Chat** — SSE-based real-time streaming with conversation branching and message regeneration
-- **Sticker System** — Custom sticker packs with AI auto-matching via `[sticker:keyword]` markers
-- **Prompt Engine** — Drag-and-drop template editor with `{{namespace.key}}` variable injection and token budget trimming
-- **AI Diary** — Scheduled diary generation from conversation context
-- **AI Moments** — Social feed with AI-generated posts, likes, and comments
-- **Image Generation** — NovelAI and Gemini image generation integrated into chat flow
-- **Token Tracking** — Per-request usage ledger with daily aggregation and history charts
+## 核心能力
 
-## Architecture
+- 多模型网关：统一接入 OpenAI、DeepSeek、Gemini、Claude、NovelAI
+- 结构化记忆：六表记忆模型，支持 CAS 冲突处理和审计日志
+- RAG 管线：基于 pgvector 的语义检索、重要度评分和滚动压缩
+- 流式聊天：SSE 实时输出，支持分支会话与消息重生成
+- 贴纸系统：自定义贴纸包，支持 `[sticker:keyword]` 自动匹配
+- 提示词引擎：拖拽模板编辑器 + `{{namespace.key}}` 变量注入
+- AI 日记与动态：从上下文自动生成日记和社交内容
+- 图像生成：NovelAI/Gemini 图像能力接入聊天流程
+- Token 统计：请求级账本、按日聚合和历史图表
 
-```
+## 架构概览
+
+```text
 ┌──────────────┐     ┌──────────────┐
 │   Frontend   │────▶│   Backend    │
 │  Next.js 16  │ API │  FastAPI     │
@@ -33,283 +36,232 @@ AI companion with long-term memory — a full-stack web application combining RA
               └────────────┘  └───────────┘
 ```
 
-| Layer | Stack |
-|-------|-------|
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zustand, shadcn/ui |
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2.0 (async), Pydantic v2 |
-| Database | PostgreSQL 16 + pgvector extension |
-| Cache | Redis 7 (token blacklist, task queue) |
-| Auth | JWT (HS256) with access/refresh token rotation |
+| 层 | 技术栈 |
+| --- | --- |
+| 前端 | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4, Zustand, shadcn/ui |
+| 后端 | Python 3.12, FastAPI, SQLAlchemy 2.0 (async), Pydantic v2 |
+| 数据库 | PostgreSQL 16 + pgvector |
+| 缓存 | Redis 7 |
+| 鉴权 | JWT (HS256) + Access/Refresh 轮换 |
 
-## Quick Start
+## 快速开始
 
-### Prerequisites
+### 先决条件
 
-- [Docker](https://docs.docker.com/get-docker/) and Docker Compose v2+
-- (For local dev) Python 3.12+, Node.js 20+
+- Docker + Docker Compose v2
+- 本地开发额外需要：Python 3.12+、Node.js 20+
 
-### Production Deployment (Docker Compose)
+### 生产部署（Docker Compose）
 
 ```bash
-# 1. Clone the repository
+# 1) 克隆仓库
 git clone <repo-url> blackbox && cd blackbox
 
-# 2. Create environment file
+# 2) 生成环境文件
 cp .env.example .env
 
-# 3. Edit .env — set at minimum:
-#    - SECRET_KEY (random 64-char string)
-#    - POSTGRES_PASSWORD (strong password)
-#    - ENCRYPTION_KEY (generate with command in .env.example)
+# 3) 编辑 .env，至少设置：
+#    SECRET_KEY（随机 64 位字符串）
+#    POSTGRES_PASSWORD（强密码）
+#    ENCRYPTION_KEY（按 .env.example 指令生成）
 
-# 4. Start all services
+# 4) 启动服务
 docker compose up -d --build
 
-# 5. Verify
-docker compose ps          # all services should be "healthy"
-curl http://localhost:8000/health   # → {"status":"ok"}
+# 5) 验证服务
+docker compose ps
+curl http://localhost:8000/health
 ```
 
-The app will be available at:
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8000
-- **API Docs**: http://localhost:8000/docs
+启动后默认地址：
 
-### Local Development
+- 前端：http://localhost:3000
+- 后端 API：http://localhost:8000
+- Swagger：http://localhost:8000/docs
+
+### 本地开发
 
 ```bash
-# 1. Start infrastructure (PostgreSQL + Redis only)
+# 1) 启动基础设施（PostgreSQL + Redis）
 docker compose -f docker-compose.dev.yml up -d
 
-# 2. Backend
+# 2) 启动后端
 cd backend
 python -m venv .venv
-.venv/Scripts/activate          # Windows
-# source .venv/bin/activate     # Linux/macOS
+# Windows
+.venv/Scripts/activate
+# Linux/macOS
+source .venv/bin/activate
 pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 
-# 3. Frontend (in another terminal)
+# 3) 启动前端（新终端）
 cd frontend
 npm install
 npm run dev
 ```
 
-Frontend runs at http://localhost:3000 and proxies `/api/*` to the backend.
+前端默认运行在 `http://localhost:3000`，并代理 `/api/*` 到后端。
 
-### Environment File Strategy
+### 环境文件策略
 
-Only two runtime environment files are used:
+运行时仅使用两份环境文件：
 
-- `.env` — production environment file
-- `.env.dev` — development/test environment file
+- `.env`：生产环境
+- `.env.dev`：开发/测试环境
 
-Each runtime file has its own committed template:
+对应模板：
 
-- `.env.example` → production template
-- `.env.dev.example` → development/test template
-
-Recommended setup:
+- `.env.example` -> `.env`
+- `.env.dev.example` -> `.env.dev`
 
 ```bash
 cp .env.example .env
 cp .env.dev.example .env.dev
 ```
 
-For E2E image-generation flow, set these in `.env.dev`:
+E2E 图像生成链路常用变量（写入 `.env.dev`）：
 
 - `E2E_LLM_BASE_URL`
 - `E2E_LLM_API_KEY`
 - `E2E_NOVELAI_API_KEY`
 
-`e2e/playwright.config.ts` auto-loads `.env.dev` and only fills missing `process.env` keys.
+### Windows 开发脚本
 
-### Windows Dev Scripts
-
-For Windows users, use the PowerShell orchestrator directly:
+推荐使用统一编排脚本：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Start
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Doctor
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Rebuild
+pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Start
 ```
 
-Recommended flow on Windows (without `make`):
+常用动作：
 
-```powershell
-# 1) Diagnose environment
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Doctor
+- `Start`：启动开发环境
+- `Stop`：停止开发环境
+- `Status`：查看运行状态
+- `Rebuild`：清理并重建
+- `Doctor`：诊断依赖、端口和 Docker 健康状态
 
-# 2) Full clean rebuild (infra + deps + migrations + backend + frontend)
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Rebuild
-```
+## 环境变量
 
-- Uses a unified PowerShell orchestrator (`scripts/dev-orchestrator.ps1`)
-- Stops existing dev processes tracked by state file and target ports (3000/8000)
-- Starts Docker infra (`postgres` + `redis`) using `docker-compose.dev.yml`
-- Waits for Postgres readiness and runs Alembic migrations
-- Starts backend/frontend and runs health checks
-- Automatically rolls back (stop + cleanup) if startup fails
+| 变量 | 默认值 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | `postgresql+asyncpg://blackbox:blackbox@postgres:5432/blackbox` | 是 | PostgreSQL 连接串 |
+| `REDIS_URL` | `redis://redis:6379/0` | 是 | Redis 连接串 |
+| `SECRET_KEY` | `change-me-in-production` | 是 | JWT 签名密钥 |
+| `POSTGRES_DB` | `blackbox` | 否 | 数据库名 |
+| `POSTGRES_USER` | `blackbox` | 否 | 数据库用户 |
+| `POSTGRES_PASSWORD` | `blackbox` | 是 | 数据库密码 |
+| `ENCRYPTION_KEY` | 空 | 是 | API Key 加密密钥（Base64 编码 32 字节） |
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | 否 | 前端构建期注入的后端地址 |
+| `BACKEND_PORT` | `8000` | 否 | 后端主机端口 |
+| `FRONTEND_PORT` | `3000` | 否 | 前端主机端口 |
+| `JWT_ACCESS_TTL_MINUTES` | `15` | 否 | Access Token 过期时间（分钟） |
+| `JWT_REFRESH_TTL_DAYS` | `7` | 否 | Refresh Token 过期时间（天） |
 
-Available actions:
-- `Start`: Start development environment
-- `Stop`: Stop development environment
-- `Status`: Show current runtime status
-- `Rebuild`: Clean rebuild and restart everything
-- `Doctor`: Diagnose prerequisites, env files, ports, and docker service health
+生成 `ENCRYPTION_KEY` 示例：
 
-Stop everything with:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Stop
-```
-
-Check runtime status with:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Status
-```
-
-Notes:
-- Ensure Docker Desktop is running
-- Ensure Node.js (`npm`) is available in PATH
-- Ensure backend venv exists at `backend/.venv/Scripts/python.exe`
-
-## Environment Variables
-
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `DATABASE_URL` | `postgresql+asyncpg://blackbox:blackbox@postgres:5432/blackbox` | Yes | PostgreSQL connection string |
-| `REDIS_URL` | `redis://redis:6379/0` | Yes | Redis connection string |
-| `SECRET_KEY` | `change-me-in-production` | **Yes** | JWT signing key (use a random 64-char string) |
-| `POSTGRES_DB` | `blackbox` | No | PostgreSQL database name |
-| `POSTGRES_USER` | `blackbox` | No | PostgreSQL user |
-| `POSTGRES_PASSWORD` | `blackbox` | **Yes** | PostgreSQL password (change in production) |
-| `STORAGE_PATH` | `/app/storage` | No | File storage root path |
-| `CORS_ORIGINS` | `["http://localhost:3000"]` | No | Allowed CORS origins (JSON array) |
-| `ENCRYPTION_KEY` | _(empty)_ | **Yes** | Base64-encoded 32-byte key for API key encryption |
-| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | No | Backend URL (baked into frontend at build time) |
-| `BACKEND_PORT` | `8000` | No | Host port for backend |
-| `FRONTEND_PORT` | `3000` | No | Host port for frontend |
-| `JWT_ACCESS_TTL_MINUTES` | `15` | No | Access token lifetime |
-| `JWT_REFRESH_TTL_DAYS` | `7` | No | Refresh token lifetime |
-
-Generate an encryption key:
 ```bash
 python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
 ```
 
-## API Overview
+## API 概览
 
-All API routes are prefixed with `/api/v1/`. Authentication uses `Authorization: Bearer <token>`.
+统一前缀：`/api/v1/`，鉴权方式：
+`Authorization: Bearer <token>`。
 
-| Domain | Prefix | Key Operations |
-|--------|--------|----------------|
-| Auth | `/auth` | register, login, refresh |
-| Characters | `/characters` | CRUD, memory toggles |
-| Conversations | `/conversations` | CRUD, messages (SSE streaming), branches, regenerate, edit |
-| Memory | `/memory` | CRUD by table type, AI CAS update, visibility config |
-| Media | `/media` | upload, list, serve, delete |
-| Stickers | `/stickers` | packs CRUD, stickers CRUD, search, keyword match |
-| Providers | `/providers/credentials` | CRUD, validate API keys |
-| Model Config | `/settings/models` | per-task-type model assignment |
-| Prompts | `/prompts` | templates CRUD, blocks CRUD, reorder, render preview |
-| Diary | `/diary` | list, get by date, generate |
-| Moments | `/moments` | feed, generate, like, comment |
-| Token Usage | `/usage/tokens` | history, summary |
-| Backup | `/data` | export, import, backup list |
+| 领域 | 路由前缀 | 主要能力 |
+| --- | --- | --- |
+| Auth | `/auth` | 注册、登录、刷新 Token |
+| Characters | `/characters` | 角色 CRUD、记忆开关 |
+| Conversations | `/conversations` | 会话 CRUD、SSE 聊天、分支、重生成、编辑 |
+| Memory | `/memory` | 记忆 CRUD、AI CAS 更新、可见性配置 |
+| Media | `/media` | 上传、列表、访问、删除 |
+| Stickers | `/stickers` | 贴纸包与贴纸管理、搜索、关键词匹配 |
+| Providers | `/providers/credentials` | 模型供应商凭据管理与校验 |
+| Model Config | `/settings/models` | 任务级模型分配 |
+| Prompts | `/prompts` | 模板与块管理、排序、渲染预览 |
+| Diary | `/diary` | 列表、按日查询、生成 |
+| Moments | `/moments` | 动态流、生成、点赞、评论 |
+| Token Usage | `/usage/tokens` | 用量历史与汇总 |
+| Backup | `/data` | 导入、导出、备份列表 |
 
-Interactive API documentation is available at `/docs` (Swagger UI) when the backend is running.
+## 项目结构
 
-## Project Structure
-
-```
+```text
 blackbox/
-├── backend/                  # Python FastAPI backend
+├── backend/                  # FastAPI 后端
 │   ├── app/
-│   │   ├── main.py           # App entry point
-│   │   ├── config.py         # Settings (pydantic-settings)
-│   │   ├── models/           # SQLAlchemy ORM models
-│   │   ├── schemas/          # Pydantic request/response schemas
-│   │   ├── routers/          # API route handlers
-│   │   ├── services/         # Business logic
-│   │   │   ├── llm/          # Multi-provider LLM adapters
-│   │   │   └── rag/          # RAG pipeline (chunker, embedding, retriever)
-│   │   └── deps.py           # FastAPI dependencies
-│   ├── alembic/              # Database migrations
-│   ├── requirements.txt
-│   └── Dockerfile
-├── frontend/                 # Next.js 16 frontend
+│   │   ├── main.py           # 应用入口
+│   │   ├── config.py         # 配置管理
+│   │   ├── models/           # SQLAlchemy ORM
+│   │   ├── schemas/          # Pydantic Schema
+│   │   ├── routers/          # API 路由
+│   │   ├── services/         # 业务逻辑
+│   │   │   ├── llm/          # 多模型适配层
+│   │   │   └── rag/          # RAG 检索链路
+│   │   └── deps.py           # 依赖注入
+│   ├── alembic/              # 数据库迁移
+│   └── requirements.txt
+├── frontend/                 # Next.js 前端
 │   ├── src/
-│   │   ├── app/              # App Router pages
-│   │   ├── components/       # React components
-│   │   ├── hooks/            # Custom data hooks
-│   │   ├── stores/           # Zustand state stores
-│   │   └── lib/              # Utilities (api, auth, sse)
-│   ├── package.json
-│   └── Dockerfile
-├── tests/                    # Integration & performance tests
-│   ├── e2e_smoke_test.py     # End-to-end smoke test
-│   └── perf_benchmark.py     # Performance benchmarks
-├── docker-compose.yml        # Production deployment
-├── docker-compose.dev.yml    # Development (infra only)
-├── .env.example              # Environment template
-├── .env.dev.example          # Development/test env template
-└── openspec/                 # Design specifications
+│   │   ├── app/              # 路由页面
+│   │   ├── components/       # UI 组件
+│   │   ├── hooks/            # 自定义 Hook
+│   │   ├── stores/           # Zustand 状态
+│   │   └── lib/              # 工具库
+│   └── package.json
+├── tests/                    # 集成与性能测试
+├── docker-compose.yml        # 生产编排
+├── docker-compose.dev.yml    # 开发基础设施
+├── .env.example              # 生产环境模板
+├── .env.dev.example          # 开发环境模板
+└── storage/                  # 运行时存储
 ```
 
-## Testing
+## 测试
 
-### End-to-End Smoke Test
-
-Validates the full integration flow: register → character → chat → memory → diary → moments.
+### 端到端冒烟测试
 
 ```bash
-# Ensure backend is running, then:
-cd backend && .venv/Scripts/activate
+cd backend
+.venv/Scripts/activate
 python ../tests/e2e_smoke_test.py --base-url http://localhost:8000
 
-# Skip LLM-dependent tests (chat, diary/moment generation):
+# 跳过依赖 LLM 的场景
 python ../tests/e2e_smoke_test.py --skip-llm
 ```
 
-### Performance Benchmark
-
-Measures API latency against SLA targets.
+### 性能基准
 
 ```bash
 python ../tests/perf_benchmark.py --base-url http://localhost:8000 --iterations 10
 
-# Skip SSE benchmarks:
+# 跳过 SSE 指标
 python ../tests/perf_benchmark.py --skip-llm
 ```
 
-| Metric | Target | Method |
-|--------|--------|--------|
-| RAG retrieval latency | < 200ms | API memory read (p95) |
-| SSE first byte | < 500ms | Streaming chat TTFB (p95) |
-| Frontend LCP | < 2s | HTTP page load + Lighthouse |
-
-## Database Migrations
-
-Migrations are managed with Alembic and run automatically on container startup.
+## 数据库迁移
 
 ```bash
-# Manual migration (development)
 cd backend
-alembic upgrade head        # Apply all pending migrations
-alembic downgrade -1        # Rollback last migration
-alembic revision -m "desc"  # Create new migration
+alembic upgrade head
+alembic downgrade -1
+alembic revision -m "desc"
 ```
 
-## LLM Provider Setup
+## LLM 供应商配置
 
-1. Navigate to **Settings** in the web UI
-2. Add your API key for a provider (OpenAI, DeepSeek, Gemini, Claude, or NovelAI)
-3. Assign models to task types (main_chat, embedding, image_generation, etc.)
-4. Start chatting
+1. 打开 Web 设置页面。
+2. 添加供应商 API Key（OpenAI / DeepSeek / Gemini / Claude / NovelAI）。
+3. 按任务类型分配模型（如 `main_chat`、`embedding`、`image_generation`）。
+4. 保存后开始对话。
 
-API keys are encrypted at rest with AES-256-GCM.
+API Key 在存储层使用 AES-256-GCM 加密。
 
-## License
+## 许可证
 
-This project is proprietary software.
+本项目为专有软件（Proprietary）。
