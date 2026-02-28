@@ -46,12 +46,18 @@ const PRESET_TYPES = [
 const PROVIDER_MODELS: Record<string, string[]> = {
   openai: ["gpt-5.3", "gpt-5.2"],
   gemini: [
+    "gemini-3.1-pro-preview",
     "gemini-3-pro-preview",
     "gemini-3-flash-preview",
     "gemini-2.5-pro",
     "gemini-2.5-flash",
   ],
-  claude: ["claude-opus-4-6", "claude-opus-4-5", "claude-sonnet-4-5-20250929"],
+  claude: [
+    "claude-opus-4-6",
+    "claude-sonnet-4-6",
+    "claude-opus-4-5",
+    "claude-sonnet-4-5-20250929",
+  ],
   novelai: ["nai-diffusion-4-5-full", "nai-diffusion-4-5-curated"],
 };
 

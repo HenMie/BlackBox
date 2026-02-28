@@ -28,8 +28,7 @@ export function ThinkingBlock({ thinking, isStreaming }: ThinkingBlockProps) {
 
   useEffect(() => {
     if (!isStreaming && thinking) {
-      const timer = setTimeout(() => setIsOpen(false), 1500);
-      return () => clearTimeout(timer);
+      setIsOpen(false);
     }
   }, [isStreaming, thinking]);
 

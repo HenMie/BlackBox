@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 import httpx
 
@@ -11,6 +11,12 @@ from app.services.llm.base import (
     LLMMessage,
     LLMResponse,
     UsageInfo,
+)
+from app.services.llm.claude_thinking import (
+    INTERLEAVED_THINKING_BETA,
+    extract_stream_chunks,
+    resolve_thinking_budget,
+    should_use_interleaved_beta,
 )
 
 _DEFAULT_BASE_URL = "https://api.anthropic.com"
@@ -30,12 +36,47 @@ class ClaudeAdapter(LLMAdapter):
     ):
         super().__init__(api_key, model, base_url or _DEFAULT_BASE_URL)
 
-    def _headers(self) -> dict[str, str]:
-        return {
+    def _headers(self, *, thinking: bool = False) -> dict[str, str]:
+        headers = {
             "x-api-key": self.api_key,
             "anthropic-version": _API_VERSION,
             "content-type": "application/json",
         }
+        if should_use_interleaved_beta(self.base_url, self.model, thinking):
+            headers["anthropic-beta"] = INTERLEAVED_THINKING_BETA
+        return headers
+
+    def _build_payload(
+        self,
+        *,
+        converted: list[dict],
+        system: str | None,
+        temperature: float,
+        max_tokens: int,
+        top_p: float,
+        reasoning_effort: str | None,
+        thinking: bool,
+        stream: bool,
+    ) -> dict[str, Any]:
+        if thinking:
+            temperature = 1.0
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": converted,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "top_p": top_p,
+        }
+        if stream:
+            payload["stream"] = True
+        if thinking:
+            payload["thinking"] = {
+                "type": "enabled",
+                "budget_tokens": resolve_thinking_budget(max_tokens, reasoning_effort),
+            }
+        if system:
+            payload["system"] = system
+        return payload
 
     def _build_messages(self, messages: list[LLMMessage]) -> tuple[list[dict], str | None]:
         """Extract system prompt and convert to Claude message format."""
@@ -79,24 +120,21 @@ class ClaudeAdapter(LLMAdapter):
         **kwargs,
     ) -> LLMResponse:
         converted, system = self._build_messages(messages)
-        if thinking:
-            temperature = 1.0
-        payload: dict = {
-            "model": self.model,
-            "messages": converted,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "top_p": top_p,
-        }
-        if thinking:
-            payload["thinking"] = {"type": "enabled", "budget_tokens": max_tokens}
-        if system:
-            payload["system"] = system
+        payload = self._build_payload(
+            converted=converted,
+            system=system,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            stream=False,
+        )
 
         async with httpx.AsyncClient(timeout=120) as client:
             resp = await client.post(
                 f"{self.base_url}/v1/messages",
-                headers=self._headers(),
+                headers=self._headers(thinking=thinking),
                 json=payload,
             )
             resp.raise_for_status()
@@ -124,26 +162,22 @@ class ClaudeAdapter(LLMAdapter):
         **kwargs,
     ) -> AsyncIterator[str]:
         converted, system = self._build_messages(messages)
-        if thinking:
-            temperature = 1.0
-        payload: dict = {
-            "model": self.model,
-            "messages": converted,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "top_p": top_p,
-            "stream": True,
-        }
-        if thinking:
-            payload["thinking"] = {"type": "enabled", "budget_tokens": max_tokens}
-        if system:
-            payload["system"] = system
+        payload = self._build_payload(
+            converted=converted,
+            system=system,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            stream=True,
+        )
 
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
                 "POST",
                 f"{self.base_url}/v1/messages",
-                headers=self._headers(),
+                headers=self._headers(thinking=thinking),
                 json=payload,
             ) as resp:
                 resp.raise_for_status()
@@ -151,10 +185,9 @@ class ClaudeAdapter(LLMAdapter):
                     if not line.startswith("data: "):
                         continue
                     event = json.loads(line[6:])
-                    if event["type"] == "content_block_delta":
-                        delta = event.get("delta", {})
-                        if delta.get("type") == "text_delta":
-                            yield delta["text"]
+                    for chunk_type, text in extract_stream_chunks(event):
+                        if chunk_type == "content":
+                            yield text
 
     async def stream_with_thinking(
         self,
@@ -168,26 +201,22 @@ class ClaudeAdapter(LLMAdapter):
         **kwargs,
     ) -> AsyncIterator[tuple[str, str]]:
         converted, system = self._build_messages(messages)
-        if thinking:
-            temperature = 1.0
-        payload: dict = {
-            "model": self.model,
-            "messages": converted,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "top_p": top_p,
-            "stream": True,
-        }
-        if thinking:
-            payload["thinking"] = {"type": "enabled", "budget_tokens": max_tokens}
-        if system:
-            payload["system"] = system
+        payload = self._build_payload(
+            converted=converted,
+            system=system,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            stream=True,
+        )
 
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
                 "POST",
                 f"{self.base_url}/v1/messages",
-                headers=self._headers(),
+                headers=self._headers(thinking=thinking),
                 json=payload,
             ) as resp:
                 resp.raise_for_status()
@@ -198,13 +227,8 @@ class ClaudeAdapter(LLMAdapter):
                         event = json.loads(line[6:])
                     except json.JSONDecodeError:
                         continue
-                    if event["type"] == "content_block_delta":
-                        delta = event.get("delta", {})
-                        delta_type = delta.get("type", "")
-                        if delta_type == "thinking_delta":
-                            yield ("thinking", delta.get("thinking", ""))
-                        elif delta_type == "text_delta":
-                            yield ("content", delta.get("text", ""))
+                    for chunk_type, text in extract_stream_chunks(event):
+                        yield (chunk_type, text)
 
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         raise NotImplementedError("Claude does not provide an embedding API")

@@ -99,6 +99,7 @@ export const MessageItem = memo(function MessageItem({
     (message.metadata?.sticker_ids as string[] | undefined)?.length
   );
   const displayContent = isStreaming ? streamingContent : message.content;
+  const thinkingIsStreaming = Boolean(isStreaming && !(streamingContent && streamingContent.length > 0));
 
   function handleCopy() {
     if (displayContent) {
@@ -176,7 +177,7 @@ export const MessageItem = memo(function MessageItem({
         {(message.thinking || (isStreaming && streamingThinking)) && (
           <ThinkingBlock
             thinking={isStreaming ? (streamingThinking ?? "") : (message.thinking ?? "")}
-            isStreaming={isStreaming}
+            isStreaming={thinkingIsStreaming}
           />
         )}
 

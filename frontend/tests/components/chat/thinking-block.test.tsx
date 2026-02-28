@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { ThinkingBlock } from "@/components/chat/thinking-block";
 
 const { markdownRendererMock } = vi.hoisted(() => ({
@@ -35,7 +35,9 @@ vi.mock("framer-motion", () => ({
 }));
 
 vi.mock("@/components/ui/collapsible", () => ({
-  Collapsible: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  Collapsible: ({ children, open }: React.PropsWithChildren<{ open?: boolean }>) => (
+    <div data-testid="collapsible-root" data-open={open ? "true" : "false"}>{children}</div>
+  ),
   CollapsibleTrigger: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
     <button {...props}>{children}</button>
   ),
@@ -76,5 +78,16 @@ describe("ThinkingBlock", () => {
   it("shows completed label when isStreaming is false", () => {
     render(<ThinkingBlock thinking="Done thinking." isStreaming={false} />);
     expect(screen.getByText("Thinking process")).toBeInTheDocument();
+  });
+
+  it("immediately auto-collapses when streaming ends", async () => {
+    const { rerender } = render(<ThinkingBlock thinking="Working..." isStreaming={true} />);
+    expect(screen.getByTestId("collapsible-root")).toHaveAttribute("data-open", "true");
+
+    rerender(<ThinkingBlock thinking="Working..." isStreaming={false} />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("collapsible-root")).toHaveAttribute("data-open", "false");
+    });
   });
 });

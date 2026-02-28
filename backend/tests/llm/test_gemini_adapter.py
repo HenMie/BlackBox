@@ -15,6 +15,21 @@ def adapter():
     return GeminiAdapter(api_key="test-key", model="gemini-2.0-flash")
 
 
+@pytest.fixture
+def adapter_gemini3():
+    return GeminiAdapter(api_key="test-key", model="gemini-3-pro-preview")
+
+
+@pytest.fixture
+def adapter_gemini3_flash():
+    return GeminiAdapter(api_key="test-key", model="gemini-3-flash-preview")
+
+
+@pytest.fixture
+def adapter_gemini31_pro():
+    return GeminiAdapter(api_key="test-key", model="gemini-3.1-pro-preview")
+
+
 def _make_sse_lines(chunks: list[dict]) -> list[str]:
     return [f"data: {json.dumps(c)}" for c in chunks]
 
@@ -119,4 +134,160 @@ class TestStreamWithThinking:
         call_args = mock_client.stream.call_args
         payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
         gen_config = payload.get("generationConfig", {})
-        assert gen_config.get("thinkingConfig") == {"thinkingBudget": 2048}
+        assert gen_config.get("thinkingConfig") == {
+            "thinkingBudget": 2048,
+            "includeThoughts": True,
+        }
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.gemini_adapter.httpx.AsyncClient")
+    async def test_reasoning_effort_maps_to_thinking_level_for_gemini3(
+        self,
+        MockAsyncClient,
+        adapter_gemini3,
+    ):
+        """Gemini 3 maps reasoning_effort to thinkingLevel in thinkingConfig."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think harder")]
+        async for _ in adapter_gemini3.stream_with_thinking(
+            messages,
+            thinking=True,
+            reasoning_effort="high",
+            max_tokens=1024,
+        ):
+            pass
+
+        call_args = mock_client.stream.call_args
+        payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
+        gen_config = payload.get("generationConfig", {})
+        assert gen_config.get("thinkingConfig") == {
+            "thinkingBudget": 1024,
+            "includeThoughts": True,
+            "thinkingLevel": "HIGH",
+        }
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.gemini_adapter.httpx.AsyncClient")
+    async def test_gemini3_pro_medium_effort_downgrades_to_high(
+        self,
+        MockAsyncClient,
+        adapter_gemini3,
+    ):
+        """Gemini 3 Pro does not support MEDIUM; fallback to HIGH."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think medium")]
+        async for _ in adapter_gemini3.stream_with_thinking(
+            messages,
+            thinking=True,
+            reasoning_effort="medium",
+        ):
+            pass
+
+        call_args = mock_client.stream.call_args
+        payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
+        gen_config = payload.get("generationConfig", {})
+        assert gen_config.get("thinkingConfig", {}).get("thinkingLevel") == "HIGH"
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.gemini_adapter.httpx.AsyncClient")
+    async def test_gemini3_flash_keeps_medium_level(
+        self,
+        MockAsyncClient,
+        adapter_gemini3_flash,
+    ):
+        """Gemini 3 Flash supports MEDIUM thinking level."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think medium")]
+        async for _ in adapter_gemini3_flash.stream_with_thinking(
+            messages,
+            thinking=True,
+            reasoning_effort="medium",
+        ):
+            pass
+
+        call_args = mock_client.stream.call_args
+        payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
+        gen_config = payload.get("generationConfig", {})
+        assert gen_config.get("thinkingConfig", {}).get("thinkingLevel") == "MEDIUM"
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.gemini_adapter.httpx.AsyncClient")
+    async def test_gemini31_pro_keeps_medium_level(
+        self,
+        MockAsyncClient,
+        adapter_gemini31_pro,
+    ):
+        """Gemini 3.1 Pro supports MEDIUM thinking level."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think medium")]
+        async for _ in adapter_gemini31_pro.stream_with_thinking(
+            messages,
+            thinking=True,
+            reasoning_effort="medium",
+        ):
+            pass
+
+        call_args = mock_client.stream.call_args
+        payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
+        gen_config = payload.get("generationConfig", {})
+        assert gen_config.get("thinkingConfig", {}).get("thinkingLevel") == "MEDIUM"

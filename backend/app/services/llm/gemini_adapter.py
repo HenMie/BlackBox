@@ -17,6 +17,11 @@ from app.services.llm.base import (
 )
 
 _GENERATE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+_REASONING_TO_THINKING_LEVEL = {
+    "low": "LOW",
+    "medium": "MEDIUM",
+    "high": "HIGH",
+}
 
 
 class GeminiAdapter(LLMAdapter):
@@ -52,6 +57,74 @@ class GeminiAdapter(LLMAdapter):
             contents.append({"role": role, "parts": parts})
         return contents, system_instruction
 
+    def _supports_thinking_level(self) -> bool:
+        """thinkingLevel is supported on Gemini 3+ models."""
+        if not self.model.startswith("gemini-"):
+            return False
+        version = self.model.removeprefix("gemini-").split("-")[0]
+        major = version.split(".")[0]
+        return major.isdigit() and int(major) >= 3
+
+    def _normalize_thinking_level(self, level: str) -> str:
+        """Normalize unsupported level combinations for specific model families."""
+        model = self.model.lower()
+        if level == "MEDIUM" and "gemini-3-pro" in model and "gemini-3.1-pro" not in model:
+            return "HIGH"
+        return level
+
+    def _build_thinking_config(
+        self,
+        *,
+        thinking: bool,
+        max_tokens: int,
+        reasoning_effort: str | None,
+        include_thoughts: bool,
+    ) -> dict | None:
+        if not thinking:
+            return None
+        config: dict = {"thinkingBudget": max_tokens}
+        if include_thoughts:
+            config["includeThoughts"] = True
+        if self._supports_thinking_level() and reasoning_effort:
+            level = _REASONING_TO_THINKING_LEVEL.get(reasoning_effort.lower())
+            if level:
+                config["thinkingLevel"] = self._normalize_thinking_level(level)
+        return config
+
+    def _build_payload(
+        self,
+        *,
+        contents: list[dict],
+        system_instruction: str | None,
+        temperature: float,
+        max_tokens: int,
+        top_p: float,
+        reasoning_effort: str | None,
+        thinking: bool,
+        include_thoughts: bool = False,
+    ) -> dict:
+        gen_config: dict = {
+            "temperature": temperature,
+            "maxOutputTokens": max_tokens,
+            "topP": top_p,
+        }
+        thinking_config = self._build_thinking_config(
+            thinking=thinking,
+            max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
+            include_thoughts=include_thoughts,
+        )
+        if thinking_config:
+            gen_config["thinkingConfig"] = thinking_config
+
+        payload: dict = {
+            "contents": contents,
+            "generationConfig": gen_config,
+        }
+        if system_instruction:
+            payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+        return payload
+
     async def generate(
         self,
         messages: list[LLMMessage],
@@ -64,19 +137,15 @@ class GeminiAdapter(LLMAdapter):
         **kwargs,
     ) -> LLMResponse:
         contents, system_instruction = self._build_contents(messages)
-        gen_config: dict = {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-            "topP": top_p,
-        }
-        if thinking:
-            gen_config["thinkingConfig"] = {"thinkingBudget": max_tokens}
-        payload: dict = {
-            "contents": contents,
-            "generationConfig": gen_config,
-        }
-        if system_instruction:
-            payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+        payload = self._build_payload(
+            contents=contents,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+        )
 
         url = f"{self.base_url}/{self.model}:generateContent?key={self.api_key}"
         async with httpx.AsyncClient(timeout=120) as client:
@@ -105,19 +174,15 @@ class GeminiAdapter(LLMAdapter):
         **kwargs,
     ) -> AsyncIterator[str]:
         contents, system_instruction = self._build_contents(messages)
-        gen_config: dict = {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-            "topP": top_p,
-        }
-        if thinking:
-            gen_config["thinkingConfig"] = {"thinkingBudget": max_tokens}
-        payload: dict = {
-            "contents": contents,
-            "generationConfig": gen_config,
-        }
-        if system_instruction:
-            payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+        payload = self._build_payload(
+            contents=contents,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+        )
 
         url = f"{self.base_url}/{self.model}:streamGenerateContent?alt=sse&key={self.api_key}"
         async with httpx.AsyncClient(timeout=120) as client:
@@ -146,19 +211,16 @@ class GeminiAdapter(LLMAdapter):
         **kwargs,
     ) -> AsyncIterator[tuple[str, str]]:
         contents, system_instruction = self._build_contents(messages)
-        gen_config: dict = {
-            "temperature": temperature,
-            "maxOutputTokens": max_tokens,
-            "topP": top_p,
-        }
-        if thinking:
-            gen_config["thinkingConfig"] = {"thinkingBudget": max_tokens}
-        payload: dict = {
-            "contents": contents,
-            "generationConfig": gen_config,
-        }
-        if system_instruction:
-            payload["systemInstruction"] = {"parts": [{"text": system_instruction}]}
+        payload = self._build_payload(
+            contents=contents,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            include_thoughts=thinking,
+        )
 
         url = f"{self.base_url}/{self.model}:streamGenerateContent?alt=sse&key={self.api_key}"
         async with httpx.AsyncClient(timeout=120) as client:
@@ -176,7 +238,7 @@ class GeminiAdapter(LLMAdapter):
                         parts = candidates[0].get("content", {}).get("parts", [])
                         for part in parts:
                             text = part.get("text")
-                            if not text:
+                            if not isinstance(text, str) or not text:
                                 continue
                             if part.get("thought") is True:
                                 yield ("thinking", text)

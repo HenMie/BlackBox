@@ -110,6 +110,7 @@ class TestGenerate:
         assert "/chat/completions" in call_args[0][0]
 
 
+
 # ── stream ───────────────────────────────────────────────────────────────
 
 

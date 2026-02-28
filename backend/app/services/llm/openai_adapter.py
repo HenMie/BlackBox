@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 import httpx
 
@@ -11,6 +11,12 @@ from app.services.llm.base import (
     LLMMessage,
     LLMResponse,
     UsageInfo,
+)
+from app.services.llm.openai_reasoning import (
+    extract_content_chunks,
+    extract_reasoning_chunks,
+    is_official_openai,
+    resolve_reasoning_effort,
 )
 
 _DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -34,6 +40,40 @@ class OpenAIAdapter(LLMAdapter):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
+
+    def _build_payload(
+        self,
+        *,
+        messages: list[LLMMessage],
+        temperature: float,
+        max_tokens: int,
+        top_p: float,
+        reasoning_effort: str | None,
+        thinking: bool,
+        stream: bool,
+        **kwargs,
+    ) -> dict:
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": self._build_messages(messages),
+            "temperature": temperature,
+            "top_p": top_p,
+            **kwargs,
+        }
+        if is_official_openai(self.base_url):
+            payload["max_completion_tokens"] = max_tokens
+        else:
+            payload["max_tokens"] = max_tokens
+        if stream:
+            payload["stream"] = True
+        resolved_effort = resolve_reasoning_effort(
+            model=self.model,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+        )
+        if resolved_effort is not None:
+            payload["reasoning_effort"] = resolved_effort
+        return payload
 
     def _build_messages(self, messages: list[LLMMessage]) -> list[dict]:
         result = []
@@ -64,16 +104,16 @@ class OpenAIAdapter(LLMAdapter):
         thinking: bool = False,
         **kwargs,
     ) -> LLMResponse:
-        payload = {
-            "model": self.model,
-            "messages": self._build_messages(messages),
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "top_p": top_p,
+        payload = self._build_payload(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            stream=False,
             **kwargs,
-        }
-        if reasoning_effort is not None:
-            payload["reasoning_effort"] = reasoning_effort
+        )
         async with httpx.AsyncClient(timeout=120) as client:
             resp = await client.post(
                 f"{self.base_url}/chat/completions",
@@ -84,9 +124,11 @@ class OpenAIAdapter(LLMAdapter):
             data = resp.json()
 
         choice = data["choices"][0]
+        delta = {"content": choice.get("message", {}).get("content")}
+        content_chunks = extract_content_chunks(delta)
         usage = self.normalize_usage(data.get("usage", {}))
         return LLMResponse(
-            content=choice["message"]["content"],
+            content="".join(content_chunks),
             usage=usage,
             finish_reason=choice.get("finish_reason"),
         )
@@ -102,59 +144,16 @@ class OpenAIAdapter(LLMAdapter):
         thinking: bool = False,
         **kwargs,
     ) -> AsyncIterator[str]:
-        payload = {
-            "model": self.model,
-            "messages": self._build_messages(messages),
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "top_p": top_p,
-            "stream": True,
+        payload = self._build_payload(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            stream=True,
             **kwargs,
-        }
-        if reasoning_effort is not None:
-            payload["reasoning_effort"] = reasoning_effort
-        async with httpx.AsyncClient(timeout=120) as client:
-            async with client.stream(
-                "POST",
-                f"{self.base_url}/chat/completions",
-                headers=self._headers(),
-                json=payload,
-            ) as resp:
-                resp.raise_for_status()
-                async for line in resp.aiter_lines():
-                    line = line.strip()
-                    if not line.startswith("data:"):
-                        continue
-                    data_str = line[5:].lstrip()
-                    if data_str == "[DONE]":
-                        break
-                    chunk = json.loads(data_str)
-                    delta = chunk["choices"][0].get("delta", {})
-                    if content := delta.get("content"):
-                        yield content
-
-    async def stream_with_thinking(
-        self,
-        messages: list[LLMMessage],
-        *,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        top_p: float = 1.0,
-        reasoning_effort: str | None = None,
-        thinking: bool = False,
-        **kwargs,
-    ) -> AsyncIterator[tuple[str, str]]:
-        payload = {
-            "model": self.model,
-            "messages": self._build_messages(messages),
-            "temperature": temperature,
-            "max_tokens": max_tokens,
-            "top_p": top_p,
-            "stream": True,
-            **kwargs,
-        }
-        if reasoning_effort is not None:
-            payload["reasoning_effort"] = reasoning_effort
+        )
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream(
                 "POST",
@@ -174,10 +173,64 @@ class OpenAIAdapter(LLMAdapter):
                         chunk = json.loads(data_str)
                     except json.JSONDecodeError:
                         continue
-                    delta = chunk["choices"][0].get("delta", {})
-                    if reasoning := delta.get("reasoning_content"):
+                    choices = chunk.get("choices", [])
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {})
+                    if not isinstance(delta, dict):
+                        continue
+                    for content in extract_content_chunks(delta):
+                        yield content
+
+    async def stream_with_thinking(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[tuple[str, str]]:
+        payload = self._build_payload(
+            messages=messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            stream=True,
+            **kwargs,
+        )
+        async with httpx.AsyncClient(timeout=120) as client:
+            async with client.stream(
+                "POST",
+                f"{self.base_url}/chat/completions",
+                headers=self._headers(),
+                json=payload,
+            ) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    line = line.strip()
+                    if not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].lstrip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = chunk.get("choices", [])
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta", {})
+                    if not isinstance(delta, dict):
+                        continue
+                    for reasoning in extract_reasoning_chunks(delta):
                         yield ("thinking", reasoning)
-                    if content := delta.get("content"):
+                    for content in extract_content_chunks(delta):
                         yield ("content", content)
 
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:

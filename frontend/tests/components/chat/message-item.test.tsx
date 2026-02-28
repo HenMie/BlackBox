@@ -92,6 +92,38 @@ describe("MessageItem", () => {
     expect(contentBlock).toHaveAttribute("data-streaming", "true");
   });
 
+  it("keeps thinking block streaming before content starts", () => {
+    const msg = makeMessage({ role: "assistant", content: "" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        isStreaming={true}
+        streamingThinking="thinking..."
+        streamingContent=""
+      />,
+    );
+
+    const thinkingBlock = screen.getByTestId("thinking-block");
+    expect(thinkingBlock).toHaveAttribute("data-streaming", "true");
+  });
+
+  it("collapses thinking block stream-state when content starts", () => {
+    const msg = makeMessage({ role: "assistant", content: "" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        isStreaming={true}
+        streamingThinking="thinking..."
+        streamingContent="final answer"
+      />,
+    );
+
+    const thinkingBlock = screen.getByTestId("thinking-block");
+    expect(thinkingBlock).toHaveAttribute("data-streaming", "false");
+  });
+
   it("shows action buttons (copy, edit, regenerate, delete)", () => {
     const onEdit = vi.fn();
     const onRegenerate = vi.fn();

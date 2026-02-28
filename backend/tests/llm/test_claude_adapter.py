@@ -15,6 +15,16 @@ def adapter():
     return ClaudeAdapter(api_key="test-key", model="claude-sonnet-4-20250514")
 
 
+@pytest.fixture
+def adapter_claude_opus_46():
+    return ClaudeAdapter(api_key="test-key", model="claude-opus-4-6")
+
+
+@pytest.fixture
+def adapter_claude_sonnet_46():
+    return ClaudeAdapter(api_key="test-key", model="claude-sonnet-4-6")
+
+
 def _make_sse_lines(events: list[dict]) -> list[str]:
     """Build SSE data lines from event dicts."""
     lines = []
@@ -124,3 +134,167 @@ class TestStreamWithThinking:
         payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
         assert payload.get("thinking") == {"type": "enabled", "budget_tokens": 1024}
         assert payload.get("temperature") == 1.0  # forced to 1.0 for thinking
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.claude_adapter.httpx.AsyncClient")
+    async def test_reasoning_effort_maps_to_budget_tokens(self, MockAsyncClient, adapter):
+        """reasoning_effort should map to thinking budget ratio."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think")]
+        async for _ in adapter.stream_with_thinking(
+            messages,
+            thinking=True,
+            reasoning_effort="medium",
+            max_tokens=4096,
+        ):
+            pass
+
+        call_args = mock_client.stream.call_args
+        payload = call_args[1].get("json") or call_args.kwargs.get("json", {})
+        assert payload.get("thinking") == {"type": "enabled", "budget_tokens": 2048}
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.claude_adapter.httpx.AsyncClient")
+    async def test_thinking_adds_claude4_interleaved_beta_header(self, MockAsyncClient, adapter):
+        """Claude 4 thinking requests should include interleaved-thinking beta header."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think")]
+        async for _ in adapter.stream_with_thinking(messages, thinking=True):
+            pass
+
+        call_args = mock_client.stream.call_args
+        headers = call_args[1].get("headers") or call_args.kwargs.get("headers", {})
+        assert headers.get("anthropic-beta") == "interleaved-thinking-2025-05-14"
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.claude_adapter.httpx.AsyncClient")
+    async def test_content_block_start_and_signature_delta_handling(self, MockAsyncClient, adapter):
+        """content_block_start should emit chunks, signature_delta should be ignored."""
+        sse_events = [
+            {"type": "content_block_start", "content_block": {"type": "thinking", "thinking": "Plan:"}},
+            {"type": "content_block_delta", "delta": {"type": "signature_delta", "signature": "abc"}},
+            {"type": "content_block_start", "content_block": {"type": "text", "text": "Answer"}},
+            {"type": "content_block_delta", "delta": {"type": "text_delta", "text": " done"}},
+        ]
+        lines = _make_sse_lines(sse_events)
+
+        async def _aiter_lines():
+            for line in lines:
+                yield line
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Go")]
+        chunks = []
+        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((chunk_type, text))
+
+        assert chunks == [
+            ("thinking", "Plan:"),
+            ("content", "Answer"),
+            ("content", " done"),
+        ]
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.claude_adapter.httpx.AsyncClient")
+    async def test_claude_opus_46_adds_interleaved_beta_header(
+        self,
+        MockAsyncClient,
+        adapter_claude_opus_46,
+    ):
+        """claude-opus-4-6 should use interleaved-thinking beta header."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think")]
+        async for _ in adapter_claude_opus_46.stream_with_thinking(messages, thinking=True):
+            pass
+
+        call_args = mock_client.stream.call_args
+        headers = call_args[1].get("headers") or call_args.kwargs.get("headers", {})
+        assert headers.get("anthropic-beta") == "interleaved-thinking-2025-05-14"
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.claude_adapter.httpx.AsyncClient")
+    async def test_claude_sonnet_46_adds_interleaved_beta_header(
+        self,
+        MockAsyncClient,
+        adapter_claude_sonnet_46,
+    ):
+        """claude-sonnet-4-6 should use interleaved-thinking beta header."""
+        async def _aiter_lines():
+            return
+            yield  # make it an async generator
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        messages = [LLMMessage(role="user", content="Think")]
+        async for _ in adapter_claude_sonnet_46.stream_with_thinking(messages, thinking=True):
+            pass
+
+        call_args = mock_client.stream.call_args
+        headers = call_args[1].get("headers") or call_args.kwargs.get("headers", {})
+        assert headers.get("anthropic-beta") == "interleaved-thinking-2025-05-14"
