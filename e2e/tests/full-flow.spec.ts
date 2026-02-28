@@ -447,10 +447,10 @@ test.describe.serial("Full-Flow Simulation", () => {
 
     // Verify chat area loads with messages from SSE tests
     await page.waitForTimeout(2000);
-    // User messages have "U" avatar, assistant messages have "AI" avatar
-    const aiAvatars = page.locator("main").getByText("AI", { exact: true });
-    await aiAvatars.first().waitFor({ state: "visible", timeout: 30_000 });
-    const count = await aiAvatars.count();
+    // Chat messages should render avatar components
+    const messageAvatars = page.locator("main [data-slot='avatar']");
+    await messageAvatars.first().waitFor({ state: "visible", timeout: 30_000 });
+    const count = await messageAvatars.count();
     expect(count).toBeGreaterThanOrEqual(1);
 
     // Verify regenerate button exists (only on assistant messages)

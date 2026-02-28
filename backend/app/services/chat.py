@@ -494,7 +494,7 @@ async def stream_chat_response(
                 "model": adapter.model,
                 "provider": adapter.provider,
             },
-            "user": await load_user_profile_context(db, user_id, conversation.character_id),
+            "user": await load_user_profile_context(db, user_id, conversation.user_profile_id),
         }
         memory_context: dict[str, str] = {}
         if structured_hits_text:

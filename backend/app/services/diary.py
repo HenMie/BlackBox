@@ -159,7 +159,7 @@ async def generate_diary_content(
                 "character_persona": character.persona if character else "",
             },
             "memory": {"structured_hits": memory_text},
-            "user": await load_user_profile_context(db, user_id, character_id),
+            "user": await load_user_profile_context(db, user_id),
         }
 
         # Build chat.recent_messages context if the template uses it

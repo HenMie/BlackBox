@@ -24,16 +24,28 @@ vi.mock("@/components/chat/message-item", () => ({
     showRecall,
     recallSteps,
     recallComplete,
+    assistantAvatarUrl,
+    assistantDisplayName,
+    userAvatarUrl,
+    userDisplayName,
   }: {
     message: Message;
     showRecall?: boolean;
     recallSteps?: Array<{ step: string }>;
     recallComplete?: boolean;
+    assistantAvatarUrl?: string;
+    assistantDisplayName?: string;
+    userAvatarUrl?: string;
+    userDisplayName?: string;
   }) => (
     <div
       data-testid={`message-item-${message.id}`}
       data-show-recall={showRecall ? "true" : "false"}
       data-recall-complete={recallComplete ? "true" : "false"}
+      data-assistant-avatar-url={assistantAvatarUrl ?? ""}
+      data-assistant-display-name={assistantDisplayName ?? ""}
+      data-user-avatar-url={userAvatarUrl ?? ""}
+      data-user-display-name={userDisplayName ?? ""}
     >
       <span>{message.content}</span>
       {showRecall && (
@@ -51,6 +63,20 @@ let mockStreamingContent: string | undefined;
 let mockStreamingThinking = "";
 let mockImageJobs: Record<string, ImageJobState> = {};
 let mockMemoryStatus: MemoryStatus = { updatedAt: null };
+let mockProfiles: Array<{ id: string; name: string; avatar_url: string | null }> = [];
+
+vi.mock("@/hooks/use-user-profiles", () => ({
+  useUserProfiles: () => ({
+    profiles: mockProfiles,
+    loading: false,
+    error: null,
+    refresh: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    remove: vi.fn(),
+    setDefault: vi.fn(),
+  }),
+}));
 
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
@@ -69,7 +95,12 @@ vi.mock("@/stores/chat-store", () => ({
       loadOlderMessages: vi.fn(),
       hasOlderMessages: false,
       loadingOlder: false,
-      conversations: [{ id: "conv-1", character_id: "char-1" }],
+      conversations: [{
+        id: "conv-1",
+        character_id: "char-1",
+        user_profile_id: "profile-1",
+        user_profile_name: "Bound User",
+      }],
     }),
 }));
 
@@ -97,6 +128,7 @@ describe("MessageList", () => {
     mockStreamingThinking = "";
     mockImageJobs = {};
     mockMemoryStatus = { updatedAt: null };
+    mockProfiles = [];
   });
 
   it("shows empty state when no messages", () => {
@@ -171,5 +203,31 @@ describe("MessageList", () => {
     render(<MessageList conversationId="conv-1" recallVisible={false} />);
 
     expect(screen.queryByTestId("recall-progress-msg-2")).not.toBeInTheDocument();
+  });
+
+  it("resolves assistant and bound user profile avatars for message items", () => {
+    mockMessages = [
+      makeMessage("msg-1", "user", "User text"),
+      makeMessage("msg-2", "assistant", "Assistant text"),
+    ];
+    mockProfiles = [
+      { id: "profile-1", name: "Alice", avatar_url: "https://example.com/alice.png" },
+    ];
+
+    render(
+      <MessageList
+        conversationId="conv-1"
+        assistantAvatarUrl="https://example.com/character.png"
+        assistantDisplayName="Role Bot"
+      />,
+    );
+
+    const userItem = screen.getByTestId("message-item-msg-1");
+    expect(userItem).toHaveAttribute("data-user-avatar-url", "https://example.com/alice.png");
+    expect(userItem).toHaveAttribute("data-user-display-name", "Bound User");
+
+    const assistantItem = screen.getByTestId("message-item-msg-2");
+    expect(assistantItem).toHaveAttribute("data-assistant-avatar-url", "https://example.com/character.png");
+    expect(assistantItem).toHaveAttribute("data-assistant-display-name", "Role Bot");
   });
 });

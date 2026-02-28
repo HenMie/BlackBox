@@ -21,7 +21,6 @@ export interface Character {
   chat_scheme_id: string | null;
   diary_scheme_id: string | null;
   moment_scheme_id: string | null;
-  user_profile_id: string | null;
   diary_enabled: boolean;
   moment_enabled: boolean;
   festivals_enabled: boolean;

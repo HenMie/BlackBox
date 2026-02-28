@@ -77,6 +77,34 @@ describe("MessageItem", () => {
     expect(group?.className).not.toContain("flex-row-reverse");
   });
 
+  it("uses assistant display name fallback for avatar", () => {
+    const msg = makeMessage({ role: "assistant", content: "Assistant reply" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        assistantDisplayName="小黑"
+      />,
+    );
+
+    expect(screen.getByText("小")).toBeInTheDocument();
+  });
+
+  it("renders bound user profile avatar image when provided", () => {
+    const msg = makeMessage({ role: "user", content: "Hello" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        userDisplayName="Alice"
+        userAvatarUrl="https://example.com/alice.png"
+      />,
+    );
+
+    const avatarImage = screen.getByAltText("Alice");
+    expect(avatarImage).toHaveAttribute("src", expect.stringContaining("alice.png"));
+  });
+
   it("passes isStreaming to ContentBlock", () => {
     const msg = makeMessage({ role: "assistant", content: "streaming..." });
     render(

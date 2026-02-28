@@ -8,6 +8,7 @@ import { AppLayout } from "@/components/app-layout";
 import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
 import { ConversationSwitcher } from "@/components/chat/conversation-switcher";
+import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
 import { TokenDisplay } from "@/components/token-display";
@@ -118,11 +119,20 @@ export default function Home() {
       hideBottomNav={mobileShowChat}
       mobileHeaderExtra={
         mobileShowChat && currentConv && currentChar ? (
-          <ConversationSwitcher
-            characterId={currentChar.id}
-            characterName={currentChar.name}
-            currentConversationId={currentConv.id}
-          />
+          <>
+            <ConversationSwitcher
+              characterId={currentChar.id}
+              characterName={currentChar.name}
+              currentConversationId={currentConv.id}
+            />
+            <div className="ml-auto">
+              <ConversationProfileSelector
+                conversationId={currentConv.id}
+                currentProfileId={currentConv.user_profile_id}
+                currentProfileName={currentConv.user_profile_name}
+              />
+            </div>
+          </>
         ) : undefined
       }
     >
@@ -197,7 +207,13 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
               {character.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={character.avatar_url} alt="" className="h-8 w-8 rounded-full object-cover" />
+                <img
+                  src={character.avatar_url}
+                  alt={character.name}
+                  width={32}
+                  height={32}
+                  className="h-8 w-8 rounded-full object-cover"
+                />
               ) : (
                 <span className="text-sm font-semibold text-primary">
                   {character.name[0]?.toUpperCase()}
@@ -219,6 +235,13 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
           />
         )}
         <div className="flex items-center gap-1">
+          {conv && (
+            <ConversationProfileSelector
+              conversationId={conv.id}
+              currentProfileId={conv.user_profile_id}
+              currentProfileName={conv.user_profile_name}
+            />
+          )}
           <TokenDisplay
             provider={lastTokenUsage?.provider}
             model={lastTokenUsage?.model}
@@ -240,6 +263,10 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
       <MessageList
         conversationId={conversationId}
         recallVisible={character?.memory_recall_visible_in_chat ?? true}
+        assistantAvatarUrl={character?.avatar_url ?? undefined}
+        assistantDisplayName={character?.name}
+        userProfileId={conv?.user_profile_id ?? null}
+        userProfileName={conv?.user_profile_name ?? null}
       />
 
       {/* Chat Input */}
@@ -271,6 +298,10 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
       <MessageList
         conversationId={conversationId}
         recallVisible={character?.memory_recall_visible_in_chat ?? true}
+        assistantAvatarUrl={character?.avatar_url ?? undefined}
+        assistantDisplayName={character?.name}
+        userProfileId={conv?.user_profile_id ?? null}
+        userProfileName={conv?.user_profile_name ?? null}
       />
 
       {/* Chat Input */}

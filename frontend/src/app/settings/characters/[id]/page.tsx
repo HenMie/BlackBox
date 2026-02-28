@@ -21,16 +21,8 @@ import { Separator } from "@/components/ui/separator";
 import { ChatImportSection } from "@/components/chat-import-section";
 import { ConversationManagementCard } from "@/components/conversation-management-card";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { type Character } from "@/hooks/use-characters";
 import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
-import { useUserProfiles } from "@/hooks/use-user-profiles";
 
 const SUCCESS_MESSAGE_TIMEOUT_MS = 1500;
 const AUTO_SAVE_DEBOUNCE_MS = 600;
@@ -62,14 +54,12 @@ export default function CharacterEditPage() {
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
   const [diaryEnabled, setDiaryEnabled] = useState(true);
   const [momentEnabled, setMomentEnabled] = useState(true);
-  const [userProfileId, setUserProfileId] = useState<string | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const authed = useAuthGuard();
 
   const { schemes: diarySchemes } = usePromptSchemes("diary");
   const { schemes: momentSchemes } = usePromptSchemes("moment");
-  const { profiles: userProfiles } = useUserProfiles();
 
   const fetchCharacter = useCallback(async () => {
     try {
@@ -87,7 +77,6 @@ export default function CharacterEditPage() {
       setMomentSchemeId(data.moment_scheme_id ?? null);
       setDiaryEnabled(data.diary_enabled ?? true);
       setMomentEnabled(data.moment_enabled ?? true);
-      setUserProfileId(data.user_profile_id ?? null);
     } catch {
       setCharacter(null);
     } finally {
@@ -143,7 +132,6 @@ export default function CharacterEditPage() {
     if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
     if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
     if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
-    if (userProfileId !== (character.user_profile_id ?? null)) body.user_profile_id = userProfileId;
 
     return body;
   }, [
@@ -159,7 +147,6 @@ export default function CharacterEditPage() {
     momentSchemeId,
     diaryEnabled,
     momentEnabled,
-    userProfileId,
   ]);
 
   const handleSave = useCallback(async () => {
@@ -497,32 +484,6 @@ export default function CharacterEditPage() {
                           maxLength={100}
                         />
                       </div>
-                    </CardContent>
-                  </Card>
-
-                  {/* User Profile Binding */}
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">{t("userProfile")}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-2">
-                      <p className="text-xs text-muted-foreground">{t("userProfileDesc")}</p>
-                      <Select
-                        value={userProfileId ?? "__none__"}
-                        onValueChange={(v) => setUserProfileId(v === "__none__" ? null : v)}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder={t("noProfileBinding")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="__none__">{t("noProfileBinding")}</SelectItem>
-                          {userProfiles.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.name} ({p.username})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
                     </CardContent>
                   </Card>
 

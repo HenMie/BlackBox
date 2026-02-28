@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeAll, afterAll } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -24,6 +24,32 @@ vi.mock("next-intl", () => ({
 import { DiaryCalendar, DiaryEntryView } from "@/components/diary";
 
 describe("DiaryCalendar", () => {
+  // Pin Date.now to Feb 15, 2026 so the calendar renders February
+  const FAKE_NOW = new Date(2026, 1, 15).getTime();
+  let realDateNow: typeof Date.now;
+  beforeAll(() => {
+    realDateNow = Date.now;
+    Date.now = () => FAKE_NOW;
+    // Override Date constructor for `new Date()` (no-arg) calls
+    const OrigDate = globalThis.Date;
+    const FakeDate = function (...args: unknown[]) {
+      if (args.length === 0) {
+        return new OrigDate(FAKE_NOW);
+      }
+      // @ts-expect-error - spread into Date constructor
+      return new OrigDate(...args);
+    } as unknown as DateConstructor;
+    FakeDate.now = () => FAKE_NOW;
+    FakeDate.parse = OrigDate.parse;
+    FakeDate.UTC = OrigDate.UTC;
+    FakeDate.prototype = OrigDate.prototype;
+    globalThis.Date = FakeDate;
+  });
+  afterAll(() => {
+    Date.now = realDateNow;
+    // Restore is handled by vitest teardown
+  });
+
   const defaultProps = {
     diaryDates: ["2026-02-05", "2026-02-10"],
     selectedDate: null,

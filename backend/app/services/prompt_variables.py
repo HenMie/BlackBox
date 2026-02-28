@@ -101,6 +101,7 @@ async def build_variable_context(
     character_id: uuid.UUID | None,
     scope: str,
     *,
+    user_profile_id: uuid.UUID | None = None,
     adapter: object | None = None,
     structured_hits_text: str | None = None,
     chat_hits_text: str | None = None,
@@ -135,7 +136,7 @@ async def build_variable_context(
     context["system"] = system
 
     # --- user namespace ---
-    context["user"] = await load_user_profile_context(db, user_id, character_id)
+    context["user"] = await load_user_profile_context(db, user_id, user_profile_id)
 
     # --- api namespace ---
     if adapter is not None:

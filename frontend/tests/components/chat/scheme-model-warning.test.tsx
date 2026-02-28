@@ -41,7 +41,6 @@ function buildCharacter(overrides: Partial<Character> = {}): Character {
     chat_scheme_id: "scheme-chat",
     diary_scheme_id: "scheme-diary",
     moment_scheme_id: "scheme-moment",
-    user_profile_id: null,
     diary_enabled: true,
     moment_enabled: true,
     festivals_enabled: true,

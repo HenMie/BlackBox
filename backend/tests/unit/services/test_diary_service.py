@@ -25,6 +25,14 @@ class TestGenerateDiaryContent:
         """When a diary-scope template exists, it should be used as the system prompt."""
         target = date(2026, 2, 9)
 
+        # Mock character returned by db.execute for AICharacter query
+        mock_character = MagicMock()
+        mock_character.name = "Test Char"
+        mock_character.persona = "A test persona"
+        char_result = MagicMock()
+        char_result.scalar_one_or_none = MagicMock(return_value=mock_character)
+        mock_db.execute = AsyncMock(return_value=char_result)
+
         # Mock load_memory_context
         mock_mem_ctx = MagicMock()
         mock_mem_ctx.to_prompt_text.return_value = "User went to school."
@@ -47,6 +55,8 @@ class TestGenerateDiaryContent:
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
             patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[mock_block]),
+            patch("app.services.diary.load_user_profile_context", new_callable=AsyncMock, return_value={}),
+            patch("app.services.diary.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
@@ -66,6 +76,14 @@ class TestGenerateDiaryContent:
         """When no diary-scope template exists, the default prompt is used."""
         target = date(2026, 2, 9)
 
+        # Mock character returned by db.execute for AICharacter query
+        mock_character = MagicMock()
+        mock_character.name = "Test Char"
+        mock_character.persona = "A test persona"
+        char_result = MagicMock()
+        char_result.scalar_one_or_none = MagicMock(return_value=mock_character)
+        mock_db.execute = AsyncMock(return_value=char_result)
+
         mock_mem_ctx = MagicMock()
         mock_mem_ctx.to_prompt_text.return_value = "Some memories"
 
@@ -77,6 +95,7 @@ class TestGenerateDiaryContent:
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
             patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[]),
+            patch("app.services.diary.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
@@ -91,6 +110,14 @@ class TestGenerateDiaryContent:
         """When there are no memories, the user prompt adjusts accordingly."""
         target = date(2026, 2, 9)
 
+        # Mock character returned by db.execute for AICharacter query
+        mock_character = MagicMock()
+        mock_character.name = "Test Char"
+        mock_character.persona = "A test persona"
+        char_result = MagicMock()
+        char_result.scalar_one_or_none = MagicMock(return_value=mock_character)
+        mock_db.execute = AsyncMock(return_value=char_result)
+
         mock_mem_ctx = MagicMock()
         mock_mem_ctx.to_prompt_text.return_value = ""  # No memory text
 
@@ -102,6 +129,7 @@ class TestGenerateDiaryContent:
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
             patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[]),
+            patch("app.services.diary.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)

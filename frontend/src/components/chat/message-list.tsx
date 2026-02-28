@@ -5,16 +5,28 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
 import { AlertCircle, Loader2, Settings } from "lucide-react";
 import Link from "next/link";
-import { useChatStore, type Message } from "@/stores/chat-store";
+import { useChatStore } from "@/stores/chat-store";
+import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { MessageItem } from "./message-item";
 import { Button } from "@/components/ui/button";
 
 interface MessageListProps {
   conversationId: string;
   recallVisible?: boolean;
+  assistantAvatarUrl?: string;
+  assistantDisplayName?: string;
+  userProfileId?: string | null;
+  userProfileName?: string | null;
 }
 
-export function MessageList({ conversationId, recallVisible = true }: MessageListProps) {
+export function MessageList({
+  conversationId,
+  recallVisible = true,
+  assistantAvatarUrl,
+  assistantDisplayName,
+  userProfileId,
+  userProfileName,
+}: MessageListProps) {
   const messages = useChatStore((s) => s.messages);
   const streamingMessageId = useChatStore((s) => s.streamingMessageId);
   const streamingContent = useChatStore((s) => s.streamingContent);
@@ -30,10 +42,23 @@ export function MessageList({ conversationId, recallVisible = true }: MessageLis
   const hasOlderMessages = useChatStore((s) => s.hasOlderMessages);
   const loadingOlder = useChatStore((s) => s.loadingOlder);
   const conversations = useChatStore((s) => s.conversations);
-  const currentCharacterId = useMemo(
-    () => conversations.find((c) => c.id === conversationId)?.character_id ?? undefined,
+  const { profiles } = useUserProfiles();
+  const currentConversation = useMemo(
+    () => conversations.find((c) => c.id === conversationId),
     [conversations, conversationId]
   );
+  const currentCharacterId = currentConversation?.character_id ?? undefined;
+  const activeUserProfileId = userProfileId ?? currentConversation?.user_profile_id ?? null;
+  const activeUserProfile = useMemo(() => {
+    if (!activeUserProfileId) return undefined;
+    return profiles.find((profile) => profile.id === activeUserProfileId);
+  }, [profiles, activeUserProfileId]);
+  const resolvedUserAvatarUrl = activeUserProfile?.avatar_url ?? undefined;
+  const resolvedUserDisplayName =
+    userProfileName ??
+    currentConversation?.user_profile_name ??
+    activeUserProfile?.name ??
+    undefined;
   const t = useTranslations("chat");
   const tc = useTranslations("common");
 
@@ -310,6 +335,10 @@ export function MessageList({ conversationId, recallVisible = true }: MessageLis
                   showRecall={showRecall}
                   recallSteps={recallSteps}
                   recallComplete={recallComplete}
+                  assistantAvatarUrl={assistantAvatarUrl}
+                  assistantDisplayName={assistantDisplayName}
+                  userAvatarUrl={resolvedUserAvatarUrl}
+                  userDisplayName={resolvedUserDisplayName}
                 />
               </div>
             );

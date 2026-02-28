@@ -54,11 +54,6 @@ class AICharacter(IDMixin, TimestampMixin, Base):
         ForeignKey("prompt_schemes.id", ondelete="SET NULL"),
         nullable=True, index=True,
     )
-    user_profile_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("user_profiles.id", ondelete="SET NULL"),
-        nullable=True, index=True,
-    )
     memory_rerank_method: Mapped[str] = mapped_column(String(20), default="disabled")
     memory_recall_config: Mapped[dict | None] = mapped_column(JSONB, default=dict, server_default="{}")
     diary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

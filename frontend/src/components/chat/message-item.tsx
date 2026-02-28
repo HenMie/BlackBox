@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { motion } from "framer-motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
@@ -40,6 +41,10 @@ interface MessageItemProps {
   showRecall?: boolean;
   recallSteps?: MemoryRecallStep[];
   recallComplete?: boolean;
+  userAvatarUrl?: string;
+  userDisplayName?: string;
+  assistantAvatarUrl?: string;
+  assistantDisplayName?: string;
 }
 
 function ConditionalSlideIn({
@@ -63,6 +68,14 @@ function ConditionalSlideIn({
   );
 }
 
+function getAvatarFallback(displayName: string | undefined, defaultFallback: string) {
+  const trimmedName = displayName?.trim();
+  if (!trimmedName) return defaultFallback;
+  const firstChar = Array.from(trimmedName)[0];
+  if (!firstChar) return defaultFallback;
+  return firstChar.toUpperCase();
+}
+
 export const MessageItem = memo(function MessageItem({
   message,
   isNew,
@@ -82,6 +95,10 @@ export const MessageItem = memo(function MessageItem({
   showRecall,
   recallSteps,
   recallComplete,
+  userAvatarUrl,
+  userDisplayName,
+  assistantAvatarUrl,
+  assistantDisplayName,
 }: MessageItemProps) {
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
@@ -100,6 +117,10 @@ export const MessageItem = memo(function MessageItem({
   );
   const displayContent = isStreaming ? streamingContent : message.content;
   const thinkingIsStreaming = Boolean(isStreaming && !(streamingContent && streamingContent.length > 0));
+  const avatarSrc = isUser ? userAvatarUrl : assistantAvatarUrl;
+  const avatarName = isUser ? userDisplayName : assistantDisplayName;
+  const avatarFallback = getAvatarFallback(avatarName, isUser ? "U" : "AI");
+  const avatarAlt = avatarName ?? (isUser ? "User" : "Assistant");
 
   function handleCopy() {
     if (displayContent) {
@@ -139,16 +160,19 @@ export const MessageItem = memo(function MessageItem({
       )}
     >
       {/* Avatar */}
-      <div
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-          isUser
-            ? "bg-primary text-primary-foreground"
-            : "bg-muted text-muted-foreground",
-        )}
-      >
-        {isUser ? "U" : "AI"}
-      </div>
+      <Avatar className="h-8 w-8 shrink-0">
+        {avatarSrc ? <AvatarImage src={avatarSrc} alt={avatarAlt} /> : null}
+        <AvatarFallback
+          className={cn(
+            "text-xs font-semibold",
+            isUser
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
+          {avatarFallback}
+        </AvatarFallback>
+      </Avatar>
 
       {/* Message body */}
       <div
@@ -320,6 +344,10 @@ export const MessageItem = memo(function MessageItem({
     prev.characterId === next.characterId &&
     prev.showRecall === next.showRecall &&
     prev.recallComplete === next.recallComplete &&
-    prev.recallSteps === next.recallSteps
+    prev.recallSteps === next.recallSteps &&
+    prev.userAvatarUrl === next.userAvatarUrl &&
+    prev.userDisplayName === next.userDisplayName &&
+    prev.assistantAvatarUrl === next.assistantAvatarUrl &&
+    prev.assistantDisplayName === next.assistantDisplayName
   );
 });
