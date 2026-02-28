@@ -1,14 +1,31 @@
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import { ChatInput } from "@/components/chat/chat-input";
+
+type EditorOptions = {
+  editorProps?: {
+    handlePaste?: (view: unknown, event: ClipboardEvent) => boolean;
+  };
+};
+
+const mockUpload = vi.fn();
+const mockToastError = vi.fn();
+let latestEditorOptions: EditorOptions | null = null;
+type ClipboardItemMock = {
+  kind: "file" | "string";
+  getAsFile: () => File | null;
+};
 
 // Mock Tiptap since it requires browser APIs that jsdom may not fully support
 vi.mock("@tiptap/react", () => ({
-  useEditor: () => ({
-    getText: () => "",
-    commands: { clearContent: vi.fn() },
-  }),
-  EditorContent: ({ editor }: { editor: unknown }) => (
+  useEditor: (options: EditorOptions) => {
+    latestEditorOptions = options;
+    return {
+      getText: () => "",
+      commands: { clearContent: vi.fn() },
+    };
+  },
+  EditorContent: () => (
     <div data-testid="tiptap-editor">Tiptap Editor</div>
   ),
 }));
@@ -40,21 +57,77 @@ vi.mock("next/dynamic", () => {
 
 // Mock StickerPicker (it uses dynamic imports internally)
 vi.mock("@/components/sticker-picker", () => ({
-  StickerPicker: ({ onSelect }: { onSelect: (s: unknown) => void }) => (
-    <button data-testid="sticker-picker">Sticker</button>
-  ),
+  StickerPicker: () => <button data-testid="sticker-picker">Sticker</button>,
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: mockToastError,
+  },
 }));
 
 // Mock useMediaUpload
 vi.mock("@/hooks/use-media", () => ({
   useMediaUpload: () => ({
-    upload: vi.fn(),
+    upload: mockUpload,
     uploading: false,
   }),
   getMediaUrl: (id: string) => `/api/v1/media/${id}`,
 }));
 
+function createMediaAsset(id: string, filename: string, mimeType: string) {
+  return {
+    id,
+    filename,
+    mime_type: mimeType,
+    file_size: 10,
+    checksum: "checksum",
+    width: null,
+    height: null,
+    created_at: "2026-02-28T00:00:00Z",
+  };
+}
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+function createClipboardData({
+  items = [],
+  files = [],
+}: {
+  items?: ClipboardItemMock[];
+  files?: File[];
+}): DataTransfer {
+  const clipboardFiles = files as unknown as FileList;
+  return { items, files: clipboardFiles } as unknown as DataTransfer;
+}
+
+function createFileItem(file: File): ClipboardItemMock {
+  return {
+    kind: "file",
+    getAsFile: () => file,
+  };
+}
+
+function createStringItem(): ClipboardItemMock {
+  return {
+    kind: "string",
+    getAsFile: () => null,
+  };
+}
+
 describe("ChatInput", () => {
+  beforeEach(() => {
+    latestEditorOptions = null;
+    mockUpload.mockReset();
+    mockToastError.mockReset();
+  });
+
   it("renders the Tiptap editor area", () => {
     const onSend = vi.fn();
     render(<ChatInput onSend={onSend} />);
@@ -66,17 +139,14 @@ describe("ChatInput", () => {
     const onSend = vi.fn();
     render(<ChatInput onSend={onSend} />);
 
-    // The send button (icon button with Send icon) should be present
-    // There should be multiple buttons: file upload, sticker, send
     const buttons = screen.getAllByRole("button");
     expect(buttons.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("shows the upload button (Paperclip icon)", () => {
+  it("shows the upload button and hidden file input", () => {
     const onSend = vi.fn();
     render(<ChatInput onSend={onSend} />);
 
-    // The hidden file input should exist
     const fileInput = document.querySelector('input[type="file"]');
     expect(fileInput).toBeInTheDocument();
   });
@@ -86,5 +156,155 @@ describe("ChatInput", () => {
     render(<ChatInput onSend={onSend} />);
 
     expect(await screen.findByTestId("sticker-picker")).toBeInTheDocument();
+  });
+
+  it("uploads pasted files and shows attachment", async () => {
+    mockUpload.mockResolvedValueOnce(
+      createMediaAsset("asset-1", "pasted-note.txt", "text/plain"),
+    );
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+    expect(handlePaste).toBeTypeOf("function");
+
+    const pastedFile = new File(["hello"], "pasted-note.txt", {
+      type: "text/plain",
+    });
+    const event = {
+      clipboardData: createClipboardData({ items: [createFileItem(pastedFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent;
+
+    const handled = handlePaste?.({}, event);
+    expect(handled).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledWith(pastedFile);
+    });
+    expect(await screen.findByText("pasted-note.txt")).toBeInTheDocument();
+  });
+
+  it("keeps default paste behavior when clipboard has text and file", async () => {
+    mockUpload.mockResolvedValueOnce(
+      createMediaAsset("asset-2", "clip.png", "image/png"),
+    );
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+    const pastedFile = new File(["img"], "clip.png", { type: "image/png" });
+    const event = {
+      clipboardData: createClipboardData({
+        items: [createStringItem(), createFileItem(pastedFile)],
+      }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent;
+
+    const handled = handlePaste?.({}, event);
+    expect(handled).toBe(false);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledWith(pastedFile);
+    });
+  });
+
+  it("shows toast error when pasted file upload fails", async () => {
+    mockUpload.mockResolvedValueOnce(null);
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+    const pastedFile = new File(["bad"], "failed.txt", { type: "text/plain" });
+    const event = {
+      clipboardData: createClipboardData({ items: [createFileItem(pastedFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent;
+
+    const handled = handlePaste?.({}, event);
+    expect(handled).toBe(false);
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledWith(pastedFile);
+    });
+    await waitFor(() => {
+      expect(mockToastError).toHaveBeenCalledWith("uploadFailed");
+    });
+  });
+
+  it("ignores non-file paste content", () => {
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+    const event = {
+      clipboardData: createClipboardData({ items: [createStringItem()] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent;
+
+    const handled = handlePaste?.({}, event);
+    expect(handled).toBe(false);
+    expect(mockUpload).not.toHaveBeenCalled();
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("falls back to clipboardData.files when clipboard items are empty", async () => {
+    mockUpload.mockResolvedValueOnce(
+      createMediaAsset("asset-3", "fallback.txt", "text/plain"),
+    );
+    render(<ChatInput onSend={vi.fn()} />);
+
+    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+    const pastedFile = new File(["fallback"], "fallback.txt", {
+      type: "text/plain",
+    });
+    const event = {
+      clipboardData: createClipboardData({ items: [], files: [pastedFile] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent;
+
+    const handled = handlePaste?.({}, event);
+    expect(handled).toBe(false);
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledWith(pastedFile);
+    });
+  });
+
+  it("queues upload batches to avoid overlapping paste uploads", async () => {
+    const firstUpload = createDeferred<ReturnType<typeof createMediaAsset> | null>();
+    mockUpload
+      .mockImplementationOnce(() => firstUpload.promise)
+      .mockResolvedValueOnce(createMediaAsset("asset-5", "second.txt", "text/plain"));
+
+    render(<ChatInput onSend={vi.fn()} />);
+    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+    const attachButton = screen.getByRole("button", { name: "uploadFile" });
+
+    const firstFile = new File(["first"], "first.txt", { type: "text/plain" });
+    const secondFile = new File(["second"], "second.txt", { type: "text/plain" });
+
+    handlePaste?.({}, {
+      clipboardData: createClipboardData({ items: [createFileItem(firstFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+    handlePaste?.({}, {
+      clipboardData: createClipboardData({ items: [createFileItem(secondFile)] }),
+      preventDefault: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+    expect(attachButton).toBeDisabled();
+
+    firstUpload.resolve(createMediaAsset("asset-4", "first.txt", "text/plain"));
+
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledTimes(2);
+    });
+    await waitFor(() => {
+      expect(screen.getByText("first.txt")).toBeInTheDocument();
+      expect(screen.getByText("second.txt")).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(attachButton).not.toBeDisabled();
+    });
   });
 });
