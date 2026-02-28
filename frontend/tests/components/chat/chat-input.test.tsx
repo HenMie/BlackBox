@@ -291,7 +291,10 @@ describe("ChatInput", () => {
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent);
 
-    expect(mockUpload).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(mockUpload).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpload).toHaveBeenNthCalledWith(1, firstFile);
     expect(attachButton).toBeDisabled();
 
     firstUpload.resolve(createMediaAsset("asset-4", "first.txt", "text/plain"));
@@ -299,6 +302,7 @@ describe("ChatInput", () => {
     await waitFor(() => {
       expect(mockUpload).toHaveBeenCalledTimes(2);
     });
+    expect(mockUpload).toHaveBeenNthCalledWith(2, secondFile);
     await waitFor(() => {
       expect(screen.getByText("first.txt")).toBeInTheDocument();
       expect(screen.getByText("second.txt")).toBeInTheDocument();

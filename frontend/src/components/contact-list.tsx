@@ -413,7 +413,7 @@ function ConversationSubItem({
     ? profiles.find((p) => p.id === conv.user_profile_id)
     : undefined;
   const label = conv.user_profile_name || conv.title || fallbackLabel;
-  const preview = conv.last_message_content || noMessageLabel;
+  const preview = conv.last_message_content || conv.title || noMessageLabel;
 
   return (
     <div

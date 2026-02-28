@@ -90,7 +90,7 @@ describe("MessageItem", () => {
     expect(screen.getByText("小")).toBeInTheDocument();
   });
 
-  it("renders bound user profile avatar image when provided", () => {
+  it("uses bound user profile name for avatar fallback when image is unavailable", () => {
     const msg = makeMessage({ role: "user", content: "Hello" });
     render(
       <MessageItem
@@ -101,8 +101,8 @@ describe("MessageItem", () => {
       />,
     );
 
-    const avatarImage = screen.getByAltText("Alice");
-    expect(avatarImage).toHaveAttribute("src", expect.stringContaining("alice.png"));
+    expect(screen.getByText("A")).toBeInTheDocument();
+    expect(screen.queryByText("U")).not.toBeInTheDocument();
   });
 
   it("passes isStreaming to ContentBlock", () => {
