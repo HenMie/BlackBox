@@ -8,8 +8,8 @@ type EditorOptions = {
   };
 };
 
-const mockUpload = vi.fn();
-const mockToastError = vi.fn();
+const mockUpload = vi.hoisted(() => vi.fn());
+const mockToastError = vi.hoisted(() => vi.fn());
 let latestEditorOptions: EditorOptions | null = null;
 type ClipboardItemMock = {
   kind: "file" | "string";

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { motion } from "framer-motion";
 import { Brain, ChevronDown } from "lucide-react";
@@ -18,19 +18,8 @@ interface ThinkingBlockProps {
 
 export function ThinkingBlock({ thinking, isStreaming }: ThinkingBlockProps) {
   const t = useTranslations("chat");
-  const [isOpen, setIsOpen] = useState(!!isStreaming);
-
-  useEffect(() => {
-    if (isStreaming) {
-      setIsOpen(true);
-    }
-  }, [isStreaming]);
-
-  useEffect(() => {
-    if (!isStreaming && thinking) {
-      setIsOpen(false);
-    }
-  }, [isStreaming, thinking]);
+  const [manualOpen, setManualOpen] = useState(false);
+  const isOpen = Boolean(isStreaming) || manualOpen;
 
   if (!thinking) return null;
 
@@ -42,7 +31,7 @@ export function ThinkingBlock({ thinking, isStreaming }: ThinkingBlockProps) {
       transition={{ duration: 0.2 }}
       className="mb-1.5"
     >
-      <Collapsible open={isOpen} onOpenChange={setIsOpen}>
+      <Collapsible open={isOpen} onOpenChange={setManualOpen}>
         <CollapsibleTrigger className="flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-md bg-primary/5 border border-primary/10 hover:bg-primary/10 transition-colors">
           <Brain className="h-3.5 w-3.5 text-primary/60" />
           <span className="text-primary/70 font-medium">

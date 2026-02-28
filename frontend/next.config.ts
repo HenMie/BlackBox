@@ -1,16 +1,24 @@
 import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 
+const DEFAULT_BACKEND_ORIGIN = "http://localhost:8000";
+
+function getBackendOrigin() {
+  const raw = process.env.BACKEND_ORIGIN || DEFAULT_BACKEND_ORIGIN;
+  return raw.replace(/\/+$/, "");
+}
+
 const nextConfig: NextConfig = {
   output: "standalone",
   turbopack: {
     root: __dirname,
   },
   async rewrites() {
+    const backendOrigin = getBackendOrigin();
     return [
       {
         source: "/api/:path*",
-        destination: "http://localhost:8000/api/:path*",
+        destination: `${backendOrigin}/api/:path*`,
       },
     ];
   },
