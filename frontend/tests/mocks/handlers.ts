@@ -17,7 +17,6 @@ export const mockCharacter = {
   memory_write_enabled: true,
   memory_recall_visible_in_chat: true,
   memory_write_visible_in_chat: true,
-  user_profile_id: null,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
@@ -27,6 +26,9 @@ export const mockConversation = {
   character_id: mockCharacter.id,
   title: "Test Conversation",
   status: "active",
+  user_profile_id: "00000000-0000-0000-0000-000000000020",
+  user_profile_name: "默认人设",
+  message_count: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };

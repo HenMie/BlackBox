@@ -15,6 +15,16 @@ vi.mock("@/components/character-dialog", () => ({
   CharacterDialog: () => null,
 }));
 
+// Mock useUserProfiles
+vi.mock("@/hooks/use-user-profiles", () => ({
+  useUserProfiles: () => ({ profiles: [], loading: false, refresh: vi.fn() }),
+}));
+
+// Mock next/navigation
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}));
+
 // Character mock data (passed as props now)
 const mockCharacters: Character[] = [
   {
@@ -35,7 +45,6 @@ const mockCharacters: Character[] = [
     chat_scheme_id: null,
     diary_scheme_id: null,
     moment_scheme_id: null,
-    user_profile_id: null,
     diary_enabled: false,
     moment_enabled: false,
     created_at: "2026-01-01T00:00:00Z",
@@ -59,7 +68,6 @@ const mockCharacters: Character[] = [
     chat_scheme_id: null,
     diary_scheme_id: null,
     moment_scheme_id: null,
-    user_profile_id: null,
     diary_enabled: false,
     moment_enabled: false,
     created_at: "2026-01-02T00:00:00Z",
@@ -76,6 +84,9 @@ const mockConversations: Conversation[] = [
     title: "Chat with Alice",
     status: "active",
     last_message_content: null,
+    message_count: 0,
+    user_profile_id: "profile-1",
+    user_profile_name: "AliceProfile",
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-02-01T12:00:00Z",
   },
@@ -108,15 +119,15 @@ describe("ContactList", () => {
     expect(screen.getByText("Bob")).toBeInTheDocument();
   });
 
-  it("calls onSelectConversation when a contact is clicked", async () => {
+  it("calls onSelectConversation when a conversation sub-item is clicked", async () => {
     const user = userEvent.setup();
     const onSelect = vi.fn();
     mockSelectConversation.mockResolvedValue(undefined);
 
     render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} onSelectConversation={onSelect} />);
 
-    // Click on Alice (who has conv-1)
-    await user.click(screen.getByText("Alice"));
+    // Click on the conversation sub-item "Chat with Alice" (not the character name)
+    await user.click(screen.getByText("Chat with Alice"));
 
     expect(mockSelectConversation).toHaveBeenCalledWith("conv-1");
     expect(onSelect).toHaveBeenCalledWith("conv-1");

@@ -248,6 +248,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember me")
 
@@ -375,6 +376,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember")
 
@@ -514,6 +516,7 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember")
 
@@ -630,6 +633,7 @@ async def test_stream_chat_response_emits_memory_recall_progress_error_status(mo
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="recall")
 
@@ -721,6 +725,7 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="think")
 
@@ -809,6 +814,7 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     older_user = make_message(id=uuid.uuid4(), role="user", content="old user message")
     older_assistant = make_message(id=uuid.uuid4(), role="assistant", content="old assistant reply")
@@ -906,6 +912,7 @@ async def test_stream_chat_response_errors_when_template_has_no_user_message(mon
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, role="user", content="hello")
 
@@ -980,6 +987,7 @@ async def test_stream_chat_response_injects_sticker_context_into_chat_current_in
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
     conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
 
     parent_message = make_message(
         id=uuid.uuid4(),

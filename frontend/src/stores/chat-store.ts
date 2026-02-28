@@ -18,6 +18,8 @@ export interface Conversation {
   status: string;
   last_message_content: string | null;
   message_count: number;
+  user_profile_id: string;
+  user_profile_name: string;
   created_at: string;
   updated_at: string;
 }
@@ -219,8 +221,8 @@ interface ChatState {
   loadingOlder: boolean;
 
   // 操作
-  loadConversations: () => Promise<void>;
-  createConversation: (characterId: string, title?: string) => Promise<Conversation>;
+  loadConversations: (statusFilter?: "active" | "archived" | "all") => Promise<void>;
+  createConversation: (characterId: string, title: string | undefined, userProfileId: string) => Promise<Conversation>;
   selectConversation: (id: string) => Promise<void>;
   loadMessages: (conversationId: string) => Promise<void>;
   sendMessage: (payload: SendMessagePayload) => Promise<void>;
@@ -232,7 +234,7 @@ interface ChatState {
   getBranches: (conversationId: string, parentId: string | null) => Promise<Message[]>;
   stopStreaming: () => void;
   deleteConversation: (id: string) => Promise<void>;
-  updateConversation: (id: string, data: { title?: string; status?: string }) => Promise<void>;
+  updateConversation: (id: string, data: { title?: string; status?: string; user_profile_id?: string }) => Promise<void>;
   loadConversationsByCharacter: (characterId: string) => Promise<Conversation[]>;
   setMemoryVisibility: (visibility: Partial<MemoryVisibility>) => void;
   clearPendingTableEdits: (messageId: string) => void;
@@ -264,10 +266,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   olderCursor: null,
   loadingOlder: false,
 
-  loadConversations: async () => {
+  loadConversations: async (statusFilter = "active") => {
     set({ loading: true, error: null });
     try {
-      const data = await api<Conversation[]>("/v1/conversations");
+      const qs = new URLSearchParams();
+      qs.set("status_filter", statusFilter);
+      const data = await api<Conversation[]>(`/v1/conversations?${qs.toString()}`);
       set({ conversations: data });
     } catch {
       set({ error: ERROR_LOAD_CONVERSATIONS });
@@ -276,10 +280,14 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  createConversation: async (characterId, title) => {
+  createConversation: async (characterId, title, userProfileId) => {
     const conv = await api<Conversation>("/v1/conversations", {
       method: "POST",
-      body: JSON.stringify({ character_id: characterId, title }),
+      body: JSON.stringify({
+        character_id: characterId,
+        title,
+        user_profile_id: userProfileId,
+      }),
     });
     set((s) => ({ conversations: [conv, ...s.conversations] }));
     return conv;

@@ -14,6 +14,7 @@ from app.deps import get_current_user
 from app.models.conversation import Conversation, Message, MessageMedia
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
+from app.models.user_profile import UserProfile
 from app.shortcuts import get_or_404
 from app.schemas.conversation import (
     BatchDeleteFromHere,
@@ -86,6 +87,53 @@ def _streaming_response(generator):
     )
 
 
+async def _resolve_user_profile_for_conversation(
+    db: AsyncSession,
+    user: User,
+    requested_profile_id: uuid.UUID | None,
+) -> UserProfile:
+    """Resolve a valid user-owned profile for conversation binding."""
+    if requested_profile_id is not None:
+        result = await db.execute(
+            select(UserProfile).where(
+                UserProfile.id == requested_profile_id,
+                UserProfile.user_id == user.id,
+            )
+        )
+        profile = result.scalar_one_or_none()
+        if not profile:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid user_profile_id",
+            )
+        return profile
+
+    default_result = await db.execute(
+        select(UserProfile).where(
+            UserProfile.user_id == user.id,
+            UserProfile.is_default == True,  # noqa: E712
+        )
+    )
+    profile = default_result.scalar_one_or_none()
+    if profile:
+        return profile
+
+    first_result = await db.execute(
+        select(UserProfile)
+        .where(UserProfile.user_id == user.id)
+        .order_by(UserProfile.created_at.asc())
+        .limit(1)
+    )
+    profile = first_result.scalar_one_or_none()
+    if profile:
+        return profile
+
+    raise HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="At least one user profile is required",
+    )
+
+
 async def _enrich_messages(db: AsyncSession, messages: list) -> list[MessageResponse]:
     """Convert Message ORM objects to MessageResponse with media attachments."""
     if not messages:
@@ -135,15 +183,29 @@ async def create_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    profile = await _resolve_user_profile_for_conversation(
+        db, user, body.user_profile_id
+    )
     conv = Conversation(
         user_id=user.id,
         character_id=body.character_id,
         title=body.title,
+        user_profile_id=profile.id,
     )
     db.add(conv)
     await db.commit()
     await db.refresh(conv)
-    return conv
+    return ConversationResponse(
+        id=conv.id,
+        character_id=conv.character_id,
+        title=conv.title,
+        status=conv.status,
+        user_profile_id=conv.user_profile_id,
+        user_profile_name=profile.name,
+        message_count=0,
+        created_at=conv.created_at,
+        updated_at=conv.updated_at,
+    )
 
 
 @router.get("", response_model=list[ConversationResponse])
@@ -166,6 +228,33 @@ async def list_conversations(
     convs = list(result.scalars().all())
     if not convs:
         return []
+
+    # Batch load user_profile_name for all conversations
+    if any(c.user_profile_id is None for c in convs):
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Conversation profile binding is missing",
+        )
+    profile_ids = {c.user_profile_id for c in convs}
+
+    profile_name_map: dict[uuid.UUID, str] = {}
+    profile_result = await db.execute(
+        select(UserProfile.id, UserProfile.name).where(
+            UserProfile.id.in_(profile_ids),
+            UserProfile.user_id == user.id,
+        )
+    )
+    profile_name_map = {row[0]: row[1] for row in profile_result.all()}
+
+    missing_profile_conv = next(
+        (c for c in convs if c.user_profile_id not in profile_name_map),
+        None,
+    )
+    if missing_profile_conv:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Conversation is bound to an invalid user profile",
+        )
 
     # Enrich with last message preview (batch IN + map pattern)
     conv_ids = [c.id for c in convs]
@@ -212,6 +301,8 @@ async def list_conversations(
             character_id=c.character_id,
             title=c.title,
             status=c.status,
+            user_profile_id=c.user_profile_id,
+            user_profile_name=profile_name_map[c.user_profile_id],
             last_message_content=preview_map.get(c.id),
             message_count=count_map.get(c.id, 0),
             created_at=c.created_at,
@@ -229,9 +320,23 @@ async def get_conversation(
 ):
     conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     count = await _get_message_count(db, conv.id)
+    p_result = await db.execute(
+        select(UserProfile.name).where(
+            UserProfile.id == conv.user_profile_id,
+            UserProfile.user_id == user.id,
+        )
+    )
+    profile_name = p_result.scalar_one_or_none()
+    if profile_name is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Conversation is bound to an invalid user profile",
+        )
     return ConversationResponse(
         id=conv.id, character_id=conv.character_id,
         title=conv.title, status=conv.status,
+        user_profile_id=conv.user_profile_id,
+        user_profile_name=profile_name,
         message_count=count,
         created_at=conv.created_at, updated_at=conv.updated_at,
     )
@@ -245,15 +350,41 @@ async def update_conversation(
     db: AsyncSession = Depends(get_db),
 ):
     conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
-    update_data = body.model_dump(exclude_unset=True)
+    update_data = body.model_dump(exclude_unset=True, exclude={"user_profile_id"})
     for key, value in update_data.items():
         setattr(conv, key, value)
+
+    if "user_profile_id" in body.model_fields_set:
+        if body.user_profile_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="user_profile_id cannot be null",
+            )
+        profile = await _resolve_user_profile_for_conversation(
+            db, user, body.user_profile_id
+        )
+        conv.user_profile_id = profile.id
+
     await db.commit()
     await db.refresh(conv)
     count = await _get_message_count(db, conv.id)
+    p_result = await db.execute(
+        select(UserProfile.name).where(
+            UserProfile.id == conv.user_profile_id,
+            UserProfile.user_id == user.id,
+        )
+    )
+    profile_name = p_result.scalar_one_or_none()
+    if profile_name is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Conversation is bound to an invalid user profile",
+        )
     return ConversationResponse(
         id=conv.id, character_id=conv.character_id,
         title=conv.title, status=conv.status,
+        user_profile_id=conv.user_profile_id,
+        user_profile_name=profile_name,
         message_count=count,
         created_at=conv.created_at, updated_at=conv.updated_at,
     )

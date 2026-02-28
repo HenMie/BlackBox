@@ -65,6 +65,9 @@ describe("useChatStore", () => {
         character_id: "char-1",
         title: "Test",
         status: "active",
+        message_count: 0,
+        user_profile_id: "profile-1",
+        user_profile_name: "Profile 1",
         created_at: "2026-01-01T00:00:00Z",
         updated_at: "2026-01-01T00:00:00Z",
       },
@@ -96,17 +99,46 @@ describe("useChatStore", () => {
       character_id: "char-1",
       title: "New Conversation",
       status: "active",
+      message_count: 0,
+      user_profile_id: "profile-1",
+      user_profile_name: "Profile 1",
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-01T00:00:00Z",
     };
     mockedApi.mockResolvedValueOnce(newConv);
 
-    const result = await useChatStore.getState().createConversation("char-1", "New Conversation");
+    const result = await useChatStore.getState().createConversation("char-1", "New Conversation", "profile-1");
 
     expect(result).toEqual(newConv);
     const state = useChatStore.getState();
     expect(state.conversations).toHaveLength(1);
     expect(state.conversations[0].id).toBe("conv-new");
+  });
+
+  it("createConversation passes userProfileId when provided", async () => {
+    const newConv = {
+      id: "conv-profile",
+      character_id: "char-1",
+      title: "Profile Conversation",
+      status: "active",
+      message_count: 0,
+      user_profile_id: "profile-1",
+      user_profile_name: "My Profile",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+    mockedApi.mockResolvedValueOnce(newConv);
+
+    const result = await useChatStore.getState().createConversation("char-1", "Profile Conversation", "profile-1");
+
+    expect(result).toEqual(newConv);
+    expect(mockedApi).toHaveBeenCalledWith("/v1/conversations", expect.objectContaining({
+      method: "POST",
+      body: expect.stringContaining('"user_profile_id":"profile-1"'),
+    }));
+    const state = useChatStore.getState();
+    expect(state.conversations[0].user_profile_id).toBe("profile-1");
+    expect(state.conversations[0].user_profile_name).toBe("My Profile");
   });
 
   it("sendMessage sets sending state and calls connectSSE", async () => {

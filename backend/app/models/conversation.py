@@ -20,6 +20,10 @@ class Conversation(IDMixin, TimestampMixin, Base):
     )
     title: Mapped[str | None] = mapped_column(String(200))
     status: Mapped[str] = mapped_column(String(20), default="active")
+    user_profile_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("user_profiles.id", ondelete="RESTRICT"),
+        nullable=False, index=True,
+    )
 
 
 class Message(IDMixin, CreatedAtMixin, Base):

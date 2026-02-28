@@ -62,6 +62,7 @@ USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 CHAR_ID = uuid.UUID("00000000-0000-0000-0000-000000000002")
 CONV_ID = uuid.UUID("00000000-0000-0000-0000-000000000003")
 MSG_ID = uuid.UUID("00000000-0000-0000-0000-000000000004")
+PROFILE_ID = uuid.UUID("00000000-0000-0000-0000-000000000005")
 
 
 # ---------------------------------------------------------------------------
@@ -187,6 +188,7 @@ def make_conversation(**overrides) -> Conversation:
         character_id=CHAR_ID,
         title="Test Conversation",
         status="active",
+        user_profile_id=PROFILE_ID,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
     )

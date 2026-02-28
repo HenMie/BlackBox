@@ -41,6 +41,7 @@ from app.models.provider import UserProviderCredential, UserModelProfile, Extern
 from app.models.social import AIDiaryEntry, AIMoment, AIMomentMedia, AIMomentInteraction
 from app.models.token_usage import TokenUsageLedger, TokenUsageDaily, AsyncJob
 from app.models.user import User
+from app.models.user_profile import UserProfile
 from app.models.vector import ChatMemoryVector
 from app.taskiq_broker import broker
 
@@ -417,11 +418,38 @@ async def _wipe_and_import(
     await _delete_user_data(db, user_id)
     await db.commit()
 
+    profile_result = await db.execute(
+        select(UserProfile.id).where(
+            UserProfile.user_id == user_id,
+            UserProfile.is_default == True,  # noqa: E712
+        )
+    )
+    default_profile_id = profile_result.scalar_one_or_none()
+    if default_profile_id is None:
+        fallback_result = await db.execute(
+            select(UserProfile.id)
+            .where(UserProfile.user_id == user_id)
+            .order_by(UserProfile.created_at.asc())
+            .limit(1)
+        )
+        default_profile_id = fallback_result.scalar_one_or_none()
+    if default_profile_id is None:
+        raise ValueError("At least one user profile is required to restore backup")
+
     for model, table_name in _IMPORT_ORDER:
         rows = backup_data.get(table_name, [])
         if rows:
             if model is Sticker:
                 rows = _migrate_old_sticker_rows(rows)
+            if model is AICharacter:
+                for row in rows:
+                    # Compat: old backups have user_profile_id on characters, just discard it
+                    row.pop("user_profile_id", None)
+                    row.pop("diary_profile_id", None)
+            if model is Conversation:
+                for row in rows:
+                    # Compat: old backups may lack user_profile_id on conversations.
+                    row["user_profile_id"] = row.get("user_profile_id") or str(default_profile_id)
             await _import_table_data(db, model, rows)
     await db.commit()
 

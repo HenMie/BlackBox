@@ -7,7 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.exceptions import ConflictError, NotFoundError
-from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation
 from app.models.user import User
 from app.models.user_profile import UserProfile
 
@@ -98,6 +98,15 @@ async def delete_user_profile(
     if count_result.scalar_one() <= 1:
         raise ConflictError("Cannot delete the last profile")
 
+    bound_count_result = await db.execute(
+        select(func.count()).select_from(Conversation).where(
+            Conversation.user_id == user_id,
+            Conversation.user_profile_id == profile.id,
+        )
+    )
+    if bound_count_result.scalar_one() > 0:
+        raise ConflictError("Cannot delete a profile bound to conversations")
+
     await db.delete(profile)
     await db.commit()
 
@@ -125,28 +134,23 @@ async def _clear_default(db: AsyncSession, user_id: uuid.UUID) -> None:
 async def load_user_profile_context(
     db: AsyncSession,
     user_id: uuid.UUID,
-    character_id: uuid.UUID | None,
+    user_profile_id: uuid.UUID | None = None,
 ) -> dict[str, str]:
     """Load user profile context for prompt variable injection.
 
-    Priority: character-bound profile > user's default profile > fallback from User.username
+    Priority: explicit profile_id > user's default profile > fallback from User.username
     """
     profile = None
 
-    # 1. Try character-bound profile
-    if character_id:
-        char_result = await db.execute(
-            select(AICharacter.user_profile_id).where(
-                AICharacter.id == character_id,
-                AICharacter.user_id == user_id,
+    # 1. Try explicitly passed profile_id
+    if user_profile_id:
+        result = await db.execute(
+            select(UserProfile).where(
+                UserProfile.id == user_profile_id,
+                UserProfile.user_id == user_id,
             )
         )
-        profile_id = char_result.scalar_one_or_none()
-        if profile_id:
-            result = await db.execute(
-                select(UserProfile).where(UserProfile.id == profile_id)
-            )
-            profile = result.scalar_one_or_none()
+        profile = result.scalar_one_or_none()
 
     # 2. Fall back to user's default profile
     if not profile:

@@ -13,17 +13,21 @@ from app.schemas.base import TimestampedResponse, CreatedOnlyResponse, OrmBase
 class ConversationCreate(BaseModel):
     character_id: uuid.UUID
     title: str | None = Field(None, max_length=200)
+    user_profile_id: uuid.UUID | None = None
 
 
 class ConversationUpdate(BaseModel):
     title: str | None = Field(None, max_length=200)
     status: str | None = Field(None, pattern="^(active|archived)$")
+    user_profile_id: uuid.UUID | None = None
 
 
 class ConversationResponse(TimestampedResponse):
     character_id: uuid.UUID
     title: str | None
     status: str
+    user_profile_id: uuid.UUID
+    user_profile_name: str
     last_message_content: str | None = None
     message_count: int = 0
 

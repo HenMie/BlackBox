@@ -10,6 +10,7 @@ from tests.conftest import (
     CHAR_ID,
     CONV_ID,
     MSG_ID,
+    PROFILE_ID,
     make_conversation,
     make_message,
 )
@@ -18,6 +19,13 @@ from tests.conftest import (
 @pytest.mark.asyncio
 async def test_create_conversation(client, mock_db):
     """POST /api/v1/conversations creates a conversation and returns 201."""
+    profile = MagicMock()
+    profile.id = PROFILE_ID
+    profile.name = "Default Profile"
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=profile)
+    mock_db.execute = AsyncMock(return_value=profile_result)
 
     def _refresh_side_effect(obj):
         obj.id = CONV_ID
@@ -25,6 +33,7 @@ async def test_create_conversation(client, mock_db):
         obj.character_id = CHAR_ID
         obj.title = "My Conversation"
         obj.status = "active"
+        obj.user_profile_id = PROFILE_ID
         from datetime import datetime, timezone
         obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -34,12 +43,15 @@ async def test_create_conversation(client, mock_db):
     resp = await client.post("/api/v1/conversations", json={
         "character_id": str(CHAR_ID),
         "title": "My Conversation",
+        "user_profile_id": str(PROFILE_ID),
     })
 
     assert resp.status_code == 201
     data = resp.json()
     assert data["title"] == "My Conversation"
     assert data["status"] == "active"
+    assert data["user_profile_id"] == str(PROFILE_ID)
+    assert data["user_profile_name"] == "Default Profile"
 
 
 @pytest.mark.asyncio
@@ -65,7 +77,13 @@ async def test_list_conversations(client, mock_db):
     count_result = MagicMock()
     count_result.all = MagicMock(return_value=[count_row])
 
-    mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result, count_result])
+    profile_row = (PROFILE_ID, "Default Profile")
+    profile_result = MagicMock()
+    profile_result.all = MagicMock(return_value=[profile_row])
+
+    mock_db.execute = AsyncMock(
+        side_effect=[conv_result, profile_result, msg_result, count_result]
+    )
 
     resp = await client.get("/api/v1/conversations")
 
@@ -78,20 +96,35 @@ async def test_list_conversations(client, mock_db):
     assert data_by_id[str(convs[1].id)]["last_message_content"] is None
     assert data_by_id[str(convs[0].id)]["message_count"] == 3
     assert data_by_id[str(convs[1].id)]["message_count"] == 0
+    assert data_by_id[str(convs[0].id)]["user_profile_name"] == "Default Profile"
 
 
 @pytest.mark.asyncio
 async def test_get_conversation(client, mock_db):
     """GET /api/v1/conversations/{id} returns a single conversation."""
     conv = make_conversation()
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=conv)
-    mock_db.execute = AsyncMock(return_value=result)
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    # _get_message_count query returns 0
+    count_result = MagicMock()
+    count_result.scalar = MagicMock(return_value=0)
+
+    profile_name_result = MagicMock()
+    profile_name_result.scalar_one_or_none = MagicMock(return_value="Default Profile")
+
+    mock_db.execute = AsyncMock(
+        side_effect=[conv_result, count_result, profile_name_result]
+    )
 
     resp = await client.get(f"/api/v1/conversations/{CONV_ID}")
 
     assert resp.status_code == 200
-    assert resp.json()["title"] == "Test Conversation"
+    data = resp.json()
+    assert data["title"] == "Test Conversation"
+    assert data["user_profile_id"] == str(PROFILE_ID)
+    assert data["user_profile_name"] == "Default Profile"
+    assert data["message_count"] == 0
 
 
 @pytest.mark.asyncio
@@ -111,9 +144,19 @@ async def test_get_conversation_not_found(client, mock_db):
 async def test_update_conversation(client, mock_db):
     """PATCH /api/v1/conversations/{id} updates title."""
     conv = make_conversation()
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=conv)
-    mock_db.execute = AsyncMock(return_value=result)
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    # _get_message_count query returns 0
+    count_result = MagicMock()
+    count_result.scalar = MagicMock(return_value=0)
+
+    profile_name_result = MagicMock()
+    profile_name_result.scalar_one_or_none = MagicMock(return_value="Default Profile")
+
+    mock_db.execute = AsyncMock(
+        side_effect=[conv_result, count_result, profile_name_result]
+    )
 
     resp = await client.patch(
         f"/api/v1/conversations/{CONV_ID}",
@@ -212,3 +255,163 @@ async def test_delete_messages_from_calls_memory_cleanup(client, mock_db):
     assert data["deleted_count"] == 1
     mock_vec.assert_awaited_once()
     mock_tbl.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_create_conversation_with_user_profile_id(client, mock_db):
+    """POST /api/v1/conversations with user_profile_id stores it on the conversation."""
+    profile_id = uuid.uuid4()
+    profile = MagicMock()
+    profile.id = profile_id
+    profile.name = "My Profile"
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=profile)
+    mock_db.execute = AsyncMock(return_value=profile_result)
+
+    def _refresh_side_effect(obj):
+        obj.id = CONV_ID
+        obj.user_id = USER_ID
+        obj.character_id = CHAR_ID
+        obj.title = "Profile Conv"
+        obj.status = "active"
+        obj.user_profile_id = profile_id
+        from datetime import datetime, timezone
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    resp = await client.post("/api/v1/conversations", json={
+        "character_id": str(CHAR_ID),
+        "title": "Profile Conv",
+        "user_profile_id": str(profile_id),
+    })
+
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["user_profile_id"] == str(profile_id)
+    assert data["user_profile_name"] == "My Profile"
+
+
+@pytest.mark.asyncio
+async def test_list_conversations_returns_user_profile_name(client, mock_db):
+    """GET /api/v1/conversations enriches response with user_profile_name."""
+    profile_id = uuid.uuid4()
+    convs = [make_conversation(user_profile_id=profile_id)]
+
+    # 1. Conversation query
+    conv_result = MagicMock()
+    conv_result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=convs)))
+
+    # 2. Profile name query (batch)
+    profile_row = (profile_id, "Test Profile")
+    profile_result = MagicMock()
+    profile_result.all = MagicMock(return_value=[profile_row])
+
+    # 3. Last message query
+    msg_result = MagicMock()
+    msg_result.all = MagicMock(return_value=[])
+
+    # 4. Message count query
+    count_result = MagicMock()
+    count_result.all = MagicMock(return_value=[])
+
+    mock_db.execute = AsyncMock(side_effect=[conv_result, profile_result, msg_result, count_result])
+
+    resp = await client.get("/api/v1/conversations")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["user_profile_id"] == str(profile_id)
+    assert data[0]["user_profile_name"] == "Test Profile"
+
+
+@pytest.mark.asyncio
+async def test_update_conversation_user_profile_id(client, mock_db):
+    """PATCH /api/v1/conversations/{id} can set user_profile_id."""
+    profile_id = uuid.uuid4()
+    conv = make_conversation()
+
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    selected_profile = MagicMock()
+    selected_profile.id = profile_id
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=selected_profile)
+
+    count_result = MagicMock()
+    count_result.scalar = MagicMock(return_value=0)
+
+    profile_name_result = MagicMock()
+    profile_name_result.scalar_one_or_none = MagicMock(return_value="My Profile")
+
+    mock_db.execute = AsyncMock(
+        side_effect=[conv_result, profile_result, count_result, profile_name_result]
+    )
+
+    resp = await client.patch(
+        f"/api/v1/conversations/{CONV_ID}",
+        json={"user_profile_id": str(profile_id)},
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["user_profile_id"] == str(profile_id)
+    assert data["user_profile_name"] == "My Profile"
+
+
+@pytest.mark.asyncio
+async def test_create_conversation_rejects_invalid_user_profile(client, mock_db):
+    """POST /api/v1/conversations rejects non-owned profile id."""
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=profile_result)
+
+    resp = await client.post("/api/v1/conversations", json={
+        "character_id": str(CHAR_ID),
+        "title": "Invalid Profile",
+        "user_profile_id": str(uuid.uuid4()),
+    })
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Invalid user_profile_id"
+
+
+@pytest.mark.asyncio
+async def test_update_conversation_rejects_null_user_profile_id(client, mock_db):
+    """PATCH /api/v1/conversations/{id} rejects null profile binding."""
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+    mock_db.execute = AsyncMock(return_value=conv_result)
+
+    resp = await client.patch(
+        f"/api/v1/conversations/{CONV_ID}",
+        json={"user_profile_id": None},
+    )
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "user_profile_id cannot be null"
+
+
+@pytest.mark.asyncio
+async def test_update_conversation_rejects_invalid_user_profile(client, mock_db):
+    """PATCH /api/v1/conversations/{id} rejects non-owned profile id."""
+    conv = make_conversation()
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(side_effect=[conv_result, profile_result])
+
+    resp = await client.patch(
+        f"/api/v1/conversations/{CONV_ID}",
+        json={"user_profile_id": str(uuid.uuid4())},
+    )
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Invalid user_profile_id"

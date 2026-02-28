@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowLeft, Info, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
@@ -33,6 +33,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useUserProfiles, type UserProfile } from "@/hooks/use-user-profiles";
+import { useChatStore } from "@/stores/chat-store";
 import { AvatarUploader } from "@/components/avatar-uploader";
 
 interface FormState {
@@ -61,6 +62,14 @@ export default function UserProfilesPage() {
 
   const { profiles, loading, create, update, remove, setDefault } =
     useUserProfiles();
+  const conversations = useChatStore((s) => s.conversations);
+  const loadConversations = useChatStore((s) => s.loadConversations);
+
+  // Load conversations to check profile bindings
+  useEffect(() => { void loadConversations("all"); }, [loadConversations]);
+
+  const getBindCount = (profileId: string) =>
+    conversations.filter((c) => c.user_profile_id === profileId).length;
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -252,14 +261,22 @@ export default function UserProfilesPage() {
                               </Button>
                             )}
                             {!profile.is_default && profiles.length > 1 && (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-8 w-8 text-destructive hover:text-destructive"
-                                onClick={() => setDeleteTarget(profile)}
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
+                              (() => {
+                                const bindCount = getBindCount(profile.id);
+                                const canDelete = bindCount === 0;
+                                return (
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    className="h-8 w-8 text-destructive hover:text-destructive"
+                                    onClick={() => canDelete && setDeleteTarget(profile)}
+                                    disabled={!canDelete}
+                                    title={canDelete ? t("deleteProfile") : t("cannotDeleteBound", { count: bindCount })}
+                                  >
+                                    <Trash2 className="size-3.5" />
+                                  </Button>
+                                );
+                              })()
                             )}
                           </div>
                         </div>
