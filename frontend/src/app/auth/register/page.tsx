@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Eye, EyeOff, UserPlus } from "lucide-react";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,6 +17,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { MOTION_DURATION, MOTION_EASE, collapseVariants } from "@/components/motion";
 import { api, ApiError } from "@/lib/api";
 import { setTokens } from "@/lib/auth";
 import { resolveRegisterErrorKey } from "@/lib/login-error";
@@ -63,6 +65,12 @@ export default function RegisterPage() {
   }
 
   return (
+    <MotionConfig reducedMotion="user">
+    <motion.div
+      initial={{ opacity: 0, y: 16, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
+    >
     <Card className="glass-panel shadow-2xl shadow-black/20">
       <CardHeader className="text-center space-y-3 pb-2">
         <div className="flex justify-center">
@@ -77,11 +85,21 @@ export default function RegisterPage() {
       </CardHeader>
       <form onSubmit={handleSubmit}>
         <CardContent className="space-y-4 pt-2">
-          {error && (
-            <div role="alert" className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-              {error}
-            </div>
-          )}
+          <AnimatePresence>
+            {error && (
+              <motion.div
+                variants={collapseVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
+                role="alert"
+                className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive"
+              >
+                {error}
+              </motion.div>
+            )}
+          </AnimatePresence>
           <div className="space-y-2">
             <Label htmlFor="email" className="text-sm font-medium">{t("email")}</Label>
             <Input
@@ -149,5 +167,7 @@ export default function RegisterPage() {
         </CardFooter>
       </form>
     </Card>
+    </motion.div>
+    </MotionConfig>
   );
 }

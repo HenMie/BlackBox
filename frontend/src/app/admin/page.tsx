@@ -7,6 +7,8 @@ import { Users, MessageSquare, Activity, Shield, Clock, ArrowRight, AlertTriangl
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
+import { StaggerContainer, StaggerItem, MOTION_DURATION, fadeVariants } from "@/components/motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { useAdminStats, useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
 import { useAdminErrorStats } from "@/hooks/use-admin-error-logs";
 import {
@@ -73,9 +75,10 @@ export default function AdminDashboardPage() {
         <h1 className="text-2xl font-bold tracking-tight">{t("dashboard")}</h1>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+      <StaggerContainer className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         {STAT_CARDS.map(({ key, icon: Icon, color }) => (
-          <Card key={key} className="border-border/50 bg-card/50 backdrop-blur-sm">
+          <StaggerItem key={key}>
+          <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
                 <div className={`flex h-9 w-9 items-center justify-center rounded-lg bg-muted/50 ${color}`}>
@@ -98,10 +101,9 @@ export default function AdminDashboardPage() {
               </div>
             </CardContent>
           </Card>
+          </StaggerItem>
         ))}
-      </div>
-
-      {/* Error Stats Card */}
+      </StaggerContainer>
       <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
         <CardContent className="p-4">
           <div className="flex items-center justify-between">
@@ -152,16 +154,19 @@ export default function AdminDashboardPage() {
           </Button>
         </CardHeader>
         <CardContent>
+          <AnimatePresence mode="wait">
           {logsLoading ? (
-            <div className="space-y-3">
+            <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-3">
               {Array.from({ length: 5 }).map((_, i) => (
                 <Skeleton key={i} className="h-10 w-full" />
               ))}
-            </div>
+            </motion.div>
           ) : !logsData?.items.length ? (
+            <motion.div key="empty" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
             <p className="py-8 text-center text-sm text-muted-foreground">{tLog("noLogs")}</p>
+            </motion.div>
           ) : (
-            <div className="space-y-2">
+            <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-2">
               {logsData.items.map((log: AdminAuditLog) => (
                 <div
                   key={log.id}
@@ -183,8 +188,9 @@ export default function AdminDashboardPage() {
                   </span>
                 </div>
               ))}
-            </div>
+            </motion.div>
           )}
+          </AnimatePresence>
         </CardContent>
       </Card>
     </div>

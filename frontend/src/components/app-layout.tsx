@@ -2,7 +2,8 @@
 
 import { useRouter, usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { AnimatePresence } from "framer-motion";
+import { AnimatePresence, MotionConfig, motion } from "framer-motion";
+import { pageVariants, MOTION_DURATION, MOTION_EASE } from "@/components/motion";
 import {
   MessageSquare,
   Users,
@@ -82,6 +83,7 @@ export function AppLayout({
   const activeTab = getActiveTab(pathname);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative flex h-dvh bg-background overflow-hidden">
       {/* Skip-to-content link for keyboard navigation (WCAG 2.4.1) */}
       <a
@@ -160,13 +162,20 @@ export function AppLayout({
 
         {/* Content */}
         <AnimatePresence mode="wait">
-          <div key={pathname} className={cn(
+          <motion.div
+            key={pathname}
+            variants={pageVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+            transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
+            className={cn(
             "flex flex-1 flex-col min-h-0",
             !hideBottomNav && "pb-[calc(var(--bottom-nav-height)+env(safe-area-inset-bottom))] md:pb-0",
             leftPanel && !mobileShowChat && "hidden md:flex"
           )}>
             {children}
-          </div>
+          </motion.div>
         </AnimatePresence>
       </main>
 
@@ -197,6 +206,7 @@ export function AppLayout({
         <MobileBottomNav activeTab={activeTab} />
       )}
     </div>
+    </MotionConfig>
   );
 }
 

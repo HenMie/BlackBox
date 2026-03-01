@@ -4,7 +4,7 @@ import { useState, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
-import { PageTransition } from "@/components/motion";
+import { TabTransition } from "@/components/motion";
 import { MomentsFeed } from "@/components/moments-feed";
 import { DiaryCalendar, DiaryEntryView } from "@/components/diary";
 import { AnniversaryCalendar } from "@/components/anniversary-calendar";
@@ -78,11 +78,57 @@ export default function SocialPage() {
     [fetchDates]
   );
 
+  const renderTabContent = () => {
+    if (activeTab === "moments") {
+      return (
+        <MomentsFeed
+          characterId={activeCharacterId}
+          characterName={activeCharacterName}
+        />
+      );
+    }
+
+    if (activeTab === "diary") {
+      return (
+        <div className="h-full overflow-y-auto">
+          <div className="mx-auto max-w-2xl px-4 py-6">
+            <div className="flex flex-col lg:flex-row gap-6">
+              <div className="w-full lg:w-72 shrink-0">
+                <DiaryCalendar
+                  diaryDates={dates}
+                  selectedDate={selectedDate}
+                  onSelectDate={handleSelectDate}
+                  onMonthChange={handleMonthChange}
+                />
+              </div>
+              <DiaryEntryView
+                entry={entry}
+                loading={entryLoading}
+                selectedDate={selectedDate}
+              />
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="h-full overflow-y-auto">
+        <div className="mx-auto max-w-3xl px-4 py-6">
+          <AnniversaryCalendar
+            characterId={activeCharacterId}
+            festivalsEnabled={festivalsEnabled}
+            onFestivalsEnabledChange={(enabled) => void handleFestivalsEnabledChange(enabled)}
+          />
+        </div>
+      </div>
+    );
+  };
+
   if (!authed) return null;
 
   return (
     <AppLayout>
-      <PageTransition>
         <Tabs
           value={activeTab}
           onValueChange={(v) => setActiveTab(v as SocialTab)}
@@ -153,43 +199,12 @@ export default function SocialPage() {
           </div>
 
           {/* Content */}
-          <TabsContent value="moments" className="flex-1 overflow-hidden">
-            <MomentsFeed characterId={activeCharacterId} characterName={activeCharacterName} />
-          </TabsContent>
-          <TabsContent value="diary" className="flex-1 overflow-hidden">
-            <div className="h-full overflow-y-auto">
-              <div className="mx-auto max-w-2xl px-4 py-6">
-                <div className="flex flex-col lg:flex-row gap-6">
-                  <div className="w-full lg:w-72 shrink-0">
-                    <DiaryCalendar
-                      diaryDates={dates}
-                      selectedDate={selectedDate}
-                      onSelectDate={handleSelectDate}
-                      onMonthChange={handleMonthChange}
-                    />
-                  </div>
-                  <DiaryEntryView
-                    entry={entry}
-                    loading={entryLoading}
-                    selectedDate={selectedDate}
-                  />
-                </div>
-              </div>
-            </div>
-          </TabsContent>
-          <TabsContent value="calendar" className="flex-1 overflow-hidden">
-            <div className="h-full overflow-y-auto">
-              <div className="mx-auto max-w-3xl px-4 py-6">
-                <AnniversaryCalendar
-                  characterId={activeCharacterId}
-                  festivalsEnabled={festivalsEnabled}
-                  onFestivalsEnabledChange={(enabled) => void handleFestivalsEnabledChange(enabled)}
-                />
-              </div>
-            </div>
+          <TabsContent value={activeTab} forceMount className="mt-0 flex-1 overflow-hidden">
+            <TabTransition id={activeTab}>
+              {renderTabContent()}
+            </TabTransition>
           </TabsContent>
         </Tabs>
-      </PageTransition>
     </AppLayout>
   );
 }
