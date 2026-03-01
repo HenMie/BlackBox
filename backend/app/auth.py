@@ -63,3 +63,10 @@ async def blacklist_refresh_token(jti: str) -> None:
 async def is_refresh_token_used(jti: str) -> bool:
     """检查 refresh token 是否已被使用（重放检测）"""
     return await redis_client.exists(f"used_rt:{jti}") > 0
+
+
+async def mark_refresh_token_used_once(jti: str) -> bool:
+    """Atomically mark refresh token as used; returns False if already used."""
+    ttl = settings.JWT_REFRESH_TTL_DAYS * 86400
+    result = await redis_client.set(f"used_rt:{jti}", "1", ex=ttl, nx=True)
+    return bool(result)

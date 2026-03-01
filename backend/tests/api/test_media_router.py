@@ -102,6 +102,20 @@ async def test_delete_media(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_serve_media_rejects_storage_path_escape(client, mock_db):
+    """GET /api/v1/media/{id} returns 404 for invalid storage_path traversal."""
+    asset = _make_media_asset(storage_path="../outside.txt")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=asset)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get(f"/api/v1/media/{asset.id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "File not found on disk"
+
+
+@pytest.mark.asyncio
 async def test_delete_media_not_found(client, mock_db):
     """DELETE /api/v1/media/{id} returns 404 if not found."""
     result = MagicMock()

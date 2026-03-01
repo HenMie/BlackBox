@@ -14,6 +14,7 @@ from app.auth import (
     decode_token,
     blacklist_refresh_token,
     is_refresh_token_used,
+    mark_refresh_token_used_once,
 )
 
 
@@ -179,3 +180,28 @@ class TestBlacklisting:
             result = await is_refresh_token_used("used-jti")
 
         assert result is True
+
+    @pytest.mark.asyncio
+    async def test_mark_refresh_token_used_once_returns_true_for_first_use(self):
+        mock_redis = AsyncMock()
+        mock_redis.set = AsyncMock(return_value=True)
+
+        with patch("app.auth.redis_client", mock_redis):
+            result = await mark_refresh_token_used_once("fresh-jti")
+
+        assert result is True
+        mock_redis.set.assert_awaited_once()
+        call_args = mock_redis.set.call_args
+        assert call_args[0][0] == "used_rt:fresh-jti"
+        assert call_args[1]["nx"] is True
+        assert "ex" in call_args[1]
+
+    @pytest.mark.asyncio
+    async def test_mark_refresh_token_used_once_returns_false_when_reused(self):
+        mock_redis = AsyncMock()
+        mock_redis.set = AsyncMock(return_value=None)
+
+        with patch("app.auth.redis_client", mock_redis):
+            result = await mark_refresh_token_used_once("used-jti")
+
+        assert result is False

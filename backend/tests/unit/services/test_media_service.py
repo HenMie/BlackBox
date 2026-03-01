@@ -1,6 +1,7 @@
 """Unit tests for app.services.media -- MIME validation, storage path, upload reading."""
 
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from app.services.media import (
     validate_mime_type,
     build_storage_path,
     read_upload,
+    resolve_storage_path,
     _sanitize_filename,
     DANGEROUS_EXTENSIONS,
 )
@@ -127,6 +129,26 @@ class TestBuildStoragePath:
         p2 = build_storage_path(USER_ID, "a.jpg")
         # UUID prefix makes them unique
         assert p1 != p2
+
+
+# ---------------------------------------------------------------------------
+# resolve_storage_path
+# ---------------------------------------------------------------------------
+
+class TestResolveStoragePath:
+    def test_resolve_storage_path_inside_root(self):
+        mock_settings = MagicMock()
+        mock_settings.STORAGE_PATH = "/tmp/blackbox-storage"
+        with patch("app.services.media.settings", mock_settings):
+            path = resolve_storage_path("uploads/user/file.png")
+        assert path == (Path(mock_settings.STORAGE_PATH).resolve() / "uploads/user/file.png")
+
+    def test_resolve_storage_path_rejects_escape(self):
+        mock_settings = MagicMock()
+        mock_settings.STORAGE_PATH = "/tmp/blackbox-storage"
+        with patch("app.services.media.settings", mock_settings):
+            with pytest.raises(ValueError, match="Invalid storage path"):
+                resolve_storage_path("../etc/passwd")
 
 
 # ---------------------------------------------------------------------------

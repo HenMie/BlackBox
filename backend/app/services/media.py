@@ -81,13 +81,18 @@ def build_storage_path(user_id: uuid.UUID, filename: str) -> str:
     return f"uploads/{user_id}/{now.year}/{now.month:02d}/{safe_name}"
 
 
+def resolve_storage_path(relative_path: str) -> Path:
+    """Resolve a relative storage path and enforce STORAGE_PATH boundary."""
+    storage_root = Path(settings.STORAGE_PATH).resolve()
+    resolved = (storage_root / relative_path).resolve()
+    if not resolved.is_relative_to(storage_root):
+        raise ValueError("Invalid storage path")
+    return resolved
+
+
 async def save_file(relative_path: str, data: bytes) -> Path:
     """Save file data to local storage, return the absolute path."""
-    full_path = Path(settings.STORAGE_PATH) / relative_path
-    resolved = full_path.resolve()
-    storage_root = Path(settings.STORAGE_PATH).resolve()
-    if not str(resolved).startswith(str(storage_root)):
-        raise ValueError("Invalid storage path")
+    full_path = resolve_storage_path(relative_path)
 
     full_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -98,7 +103,7 @@ async def save_file(relative_path: str, data: bytes) -> Path:
 
 
 async def delete_file(relative_path: str) -> None:
-    full_path = Path(settings.STORAGE_PATH) / relative_path
+    full_path = resolve_storage_path(relative_path)
     try:
         await aiofiles.os.remove(str(full_path))
     except FileNotFoundError:

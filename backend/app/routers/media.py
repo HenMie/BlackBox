@@ -1,12 +1,10 @@
 import uuid
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.media import MediaAsset
@@ -19,11 +17,11 @@ from app.services.media import (
     delete_file,
     get_image_dimensions,
     read_upload,
+    resolve_storage_path,
     save_file,
     validate_mime_type,
 )
 
-settings = get_settings()
 router = APIRouter(prefix="/api/v1/media", tags=["media"])
 
 
@@ -105,7 +103,10 @@ async def serve_media(
     if not asset:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media asset not found")
 
-    file_path = Path(settings.STORAGE_PATH) / asset.storage_path
+    try:
+        file_path = resolve_storage_path(asset.storage_path)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
     if not file_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")

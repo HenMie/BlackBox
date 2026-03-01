@@ -1,6 +1,9 @@
 """Unit tests for app.services.backup -- _export_user_data structure, _delete_user_data."""
 
+import io
+import tarfile
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -32,6 +35,7 @@ class _FakePath:
 from app.services.backup import (
     _export_user_data,
     _delete_user_data,
+    _extract_upload_files,
     _serialize_value,
     _row_to_dict,
     _migrate_old_sticker_rows,
@@ -40,6 +44,7 @@ from app.services.backup import (
     _INDIRECT_TABLES,
     _IMPORT_ORDER,
     BACKUP_RETENTION_DAYS,
+    import_user_data,
     list_backups,
     cleanup_old_backups,
 )
@@ -285,6 +290,73 @@ class TestCleanupOldBackups:
                 assert f._unlinked is True
             for f in files[3:]:
                 assert f._unlinked is False
+
+
+# ---------------------------------------------------------------------------
+# _extract_upload_files
+# ---------------------------------------------------------------------------
+
+class TestExtractUploadFiles:
+    def test_rejects_path_traversal_and_keeps_existing_uploads(self):
+        work_dir = Path("tmp") / f"backup-extract-{uuid.uuid4().hex}"
+        uploads_dir = work_dir / "uploads" / str(USER_ID)
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        old_file = uploads_dir / "keep.txt"
+        old_file.write_text("old")
+
+        tar_path = work_dir / "bad.tar.gz"
+        with tarfile.open(tar_path, "w:gz") as tar:
+            payload = b"evil"
+            info = tarfile.TarInfo(name="uploads/../../escape.txt")
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+
+        with tarfile.open(tar_path, "r:gz") as tar:
+            with pytest.raises(ValueError, match="Unsafe upload archive path"):
+                _extract_upload_files(tar, uploads_dir)
+
+        assert old_file.exists()
+        assert old_file.read_text() == "old"
+
+
+# ---------------------------------------------------------------------------
+# import_user_data
+# ---------------------------------------------------------------------------
+
+class TestImportUserData:
+    @pytest.mark.asyncio
+    async def test_rolls_back_when_wipe_and_import_fails(self, mock_db):
+        work_dir = Path("tmp") / f"backup-import-{uuid.uuid4().hex}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        tar_path = work_dir / "import.tar.gz"
+        with tarfile.open(tar_path, "w:gz") as tar:
+            payload = b"{}"
+            info = tarfile.TarInfo(name="data.json")
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+
+        user = MagicMock()
+        user.status = "active"
+        result = MagicMock()
+        result.scalar_one = MagicMock(return_value=user)
+        mock_db.execute = AsyncMock(return_value=result)
+
+        with patch(
+            "app.services.backup._wipe_and_import",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("boom"),
+        ):
+            response = await import_user_data(
+                mock_db,
+                USER_ID,
+                str(tar_path),
+                mode="replace",
+            )
+
+        assert response["status"] == "error"
+        assert "boom" in response["error"]
+        mock_db.rollback.assert_awaited_once()
+        assert user.status == "active"
 
 
 # ---------------------------------------------------------------------------

@@ -371,20 +371,53 @@ async def _import_table_data(db: AsyncSession, model, rows: list[dict]):
 
 def _extract_upload_files(tar: tarfile.TarFile, uploads_dir: Path):
     """Extract upload files from a tar archive to the uploads directory."""
-    members = [m for m in tar.getmembers() if m.name.startswith("uploads/")]
+    members = [m for m in tar.getmembers() if m.name.replace("\\", "/").startswith("uploads/")]
     if not members:
         return
-    if uploads_dir.exists():
-        shutil.rmtree(str(uploads_dir))
-    uploads_dir.mkdir(parents=True, exist_ok=True)
-    for member in members:
-        if member.isfile():
-            rel_path = member.name[len("uploads/"):]
-            target = uploads_dir / rel_path
+
+    parent_dir = uploads_dir.parent
+    stage_dir = parent_dir / f".restore-stage-{uuid.uuid4().hex}"
+    backup_dir = parent_dir / f".restore-backup-{uuid.uuid4().hex}"
+    stage_root = stage_dir.resolve()
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    def _member_target(member_name: str) -> Path:
+        normalized = member_name.replace("\\", "/")
+        rel_path = normalized[len("uploads/"):].lstrip("/")
+        if not rel_path:
+            raise ValueError("Invalid upload archive entry")
+        target = (stage_root / rel_path).resolve()
+        if not target.is_relative_to(stage_root):
+            raise ValueError(f"Unsafe upload archive path: {member_name}")
+        return target
+
+    try:
+        for member in members:
+            if not member.isfile():
+                continue
+            target = _member_target(member.name)
             target.parent.mkdir(parents=True, exist_ok=True)
             f = tar.extractfile(member)
-            if f:
+            if not f:
+                continue
+            try:
                 target.write_bytes(f.read())
+            finally:
+                f.close()
+
+        if uploads_dir.exists():
+            uploads_dir.replace(backup_dir)
+        stage_dir.replace(uploads_dir)
+        if backup_dir.exists():
+            shutil.rmtree(str(backup_dir))
+    except Exception:
+        if stage_dir.exists():
+            shutil.rmtree(str(stage_dir), ignore_errors=True)
+        if backup_dir.exists():
+            if uploads_dir.exists():
+                shutil.rmtree(str(uploads_dir), ignore_errors=True)
+            backup_dir.replace(uploads_dir)
+        raise
 
 
 def _migrate_old_sticker_rows(rows: list[dict]) -> list[dict]:
@@ -416,7 +449,6 @@ async def _wipe_and_import(
                     (used to re-open the archive for file extraction).
     """
     await _delete_user_data(db, user_id)
-    await db.commit()
 
     profile_result = await db.execute(
         select(UserProfile.id).where(
@@ -451,7 +483,6 @@ async def _wipe_and_import(
                     # Compat: old backups may lack user_profile_id on conversations.
                     row["user_profile_id"] = row.get("user_profile_id") or str(default_profile_id)
             await _import_table_data(db, model, rows)
-    await db.commit()
 
     uploads_dir = _uploads_dir(user_id)
     with tar_opener() as tar:
@@ -488,7 +519,10 @@ async def restore_from_backup(
             data_file = tar.extractfile("data.json")
             if not data_file:
                 raise ValueError("Backup missing data.json")
-            backup_data = json.loads(data_file.read().decode("utf-8"))
+            try:
+                backup_data = json.loads(data_file.read().decode("utf-8"))
+            finally:
+                data_file.close()
 
         def tar_opener():
             return tarfile.open(str(backup_path), "r:gz")
@@ -503,6 +537,7 @@ async def restore_from_backup(
 
     except Exception as e:
         logger.error("Restore failed for user %s: %s", user_id, e)
+        await db.rollback()
         # Try to restore user status
         try:
             user.status = "active"
@@ -652,7 +687,10 @@ async def import_user_data(
             data_file = tar.extractfile("data.json")
             if not data_file:
                 return {"status": "error", "error": "Archive missing data.json"}
-            import_data = json.loads(data_file.read().decode("utf-8"))
+            try:
+                import_data = json.loads(data_file.read().decode("utf-8"))
+            finally:
+                data_file.close()
 
         if mode == "replace":
             user_result = await db.execute(select(User).where(User.id == user_id))
@@ -671,6 +709,7 @@ async def import_user_data(
                 return {"status": "ok", "message": "Import (replace) completed"}
 
             except Exception:
+                await db.rollback()
                 user.status = "active"
                 await db.commit()
                 raise

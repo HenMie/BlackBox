@@ -4,12 +4,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import (
-    blacklist_refresh_token,
     create_access_token,
     create_refresh_token,
     decode_token,
     hash_password,
-    is_refresh_token_used,
+    mark_refresh_token_used_once,
     verify_password,
 )
 from app.constants import UserRole, UserStatus
@@ -96,10 +95,8 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
     if not jti:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
 
-    if await is_refresh_token_used(jti):
+    if not await mark_refresh_token_used_once(jti):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been revoked")
-
-    await blacklist_refresh_token(jti)
 
     user_id = payload["sub"]
 
