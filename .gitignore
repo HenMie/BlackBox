@@ -28,6 +28,7 @@ build/
 .zcf/
 .omc/
 .playwright-mcp/
+CLAUDE.md
 
 # OS
 .DS_Store
