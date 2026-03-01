@@ -16,6 +16,7 @@ import {
   SkipForward,
   PenTool,
 } from "lucide-react";
+import { MOTION_DURATION } from "@/components/motion";
 import {
   Collapsible,
   CollapsibleContent,
@@ -86,7 +87,7 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
         initial={{ opacity: 0, height: 0 }}
         animate={{ opacity: 1, height: "auto" }}
         exit={{ opacity: 0, height: 0 }}
-        transition={{ duration: 0.2 }}
+        transition={{ duration: MOTION_DURATION.normal }}
         className="flex items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-muted/30 border border-border/20"
       >
         {hasError ? (
@@ -135,7 +136,7 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
                   key={step.step}
                   initial={{ opacity: 0, x: -12 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.15, delay: i * 0.03 }}
+                  transition={{ duration: MOTION_DURATION.fast, delay: i * MOTION_DURATION.stagger }}
                   className="flex items-center gap-2 py-0.5"
                 >
                   <span className="text-muted-foreground/60">

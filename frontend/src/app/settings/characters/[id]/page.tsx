@@ -7,7 +7,6 @@ import { ArrowLeft, Trash2 } from "lucide-react";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { api } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
-import { PageTransition } from "@/components/motion";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { PromptSchemeSelector } from "@/components/prompt-scheme-selector";
 import { SchemeImpactWarning } from "@/components/scheme-impact-warning";
@@ -263,7 +262,6 @@ export default function CharacterEditPage() {
 
   return (
     <AppLayout>
-      <PageTransition>
         <div className="flex h-full flex-col">
           {/* Header */}
           <div className="flex items-center gap-3 border-b px-4 pt-4 pb-3 shrink-0">
@@ -551,7 +549,6 @@ export default function CharacterEditPage() {
             </div>
           </div>
         </div>
-      </PageTransition>
     </AppLayout>
   );
 }

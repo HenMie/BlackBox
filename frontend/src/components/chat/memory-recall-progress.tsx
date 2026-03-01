@@ -14,6 +14,7 @@ import {
   SkipForward,
   AlertCircle,
 } from "lucide-react";
+import { MOTION_DURATION } from "@/components/motion";
 import {
   Collapsible,
   CollapsibleContent,
@@ -82,7 +83,7 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.2 }}
+      transition={{ duration: MOTION_DURATION.normal }}
       className="mx-auto w-full max-w-2xl mb-2"
     >
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
@@ -106,7 +107,7 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
                   key={step.step}
                   initial={{ opacity: 0, x: -12 }}
                   animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.15, delay: i * 0.03 }}
+                  transition={{ duration: MOTION_DURATION.fast, delay: i * MOTION_DURATION.stagger }}
                   className="flex items-center gap-2 py-0.5"
                 >
                   <span className="text-muted-foreground/60">

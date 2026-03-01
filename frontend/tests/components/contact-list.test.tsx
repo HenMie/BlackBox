@@ -6,9 +6,15 @@ import type { Character } from "@/hooks/use-characters";
 import type { Conversation } from "@/stores/chat-store";
 
 // Mock framer-motion
-vi.mock("@/components/motion", () => ({
-  FadeIn: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@/components/motion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/motion")>();
+  return {
+    ...actual,
+    FadeIn: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    AnimatedCollapse: ({ children, open }: { children: React.ReactNode; open: boolean }) =>
+      open ? <div>{children}</div> : null,
+  };
+});
 
 // Mock CharacterDialog (complex dialog component)
 vi.mock("@/components/character-dialog", () => ({

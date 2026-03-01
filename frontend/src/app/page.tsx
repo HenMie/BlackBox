@@ -19,7 +19,8 @@ import { CharacterSettingsPanel } from "@/components/character-settings-panel";
 import { Button } from "@/components/ui/button";
 import { MessageSquare, Settings, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { motion, useMotionValue, useTransform } from "framer-motion";
+import { motion, useMotionValue, useTransform, AnimatePresence } from "framer-motion";
+import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
 
 // Dynamic imports for code splitting
 function ChatInputSkeleton() {
@@ -221,18 +222,24 @@ export default function Home() {
         </div>
 
         {/* Right: character settings panel (desktop inline, >= 1024px) */}
+        <AnimatePresence>
         {showRightPanel && currentChar && !isMediumScreen && (
-          <section
+          <motion.section
+            initial={{ width: 0, opacity: 0 }}
+            animate={{ width: 320, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
             aria-label="character-settings"
-            className="w-80 border-l border-sidebar-border shrink-0 bg-sidebar glass transition-[width,opacity] duration-200 ease-in-out"
+            className="border-l border-sidebar-border shrink-0 bg-sidebar glass overflow-hidden"
           >
             <CharacterSettingsPanel
               characterId={currentChar.id}
               onClose={() => setShowRightPanel(false)}
               onSaved={refreshCharacters}
             />
-          </section>
+          </motion.section>
         )}
+        </AnimatePresence>
       </div>
 
       {/* Right panel — medium screen Sheet fallback (< 1024px) */}

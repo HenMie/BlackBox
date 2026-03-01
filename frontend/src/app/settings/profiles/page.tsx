@@ -6,7 +6,6 @@ import { ArrowLeft, Info, Pencil, Plus, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
-import { PageTransition } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -157,7 +156,6 @@ export default function UserProfilesPage() {
 
   return (
     <AppLayout>
-      <PageTransition>
         <div className="flex h-full flex-col">
           {/* Header */}
           <div className="flex items-center gap-3 border-b px-4 pt-4 pb-3 shrink-0">
@@ -418,7 +416,6 @@ export default function UserProfilesPage() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-      </PageTransition>
     </AppLayout>
   );
 }

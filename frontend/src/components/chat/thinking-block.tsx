@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { motion } from "framer-motion";
 import { Brain, ChevronDown } from "lucide-react";
+import { MOTION_DURATION } from "@/components/motion";
 import {
   Collapsible,
   CollapsibleContent,
@@ -28,7 +29,7 @@ export function ThinkingBlock({ thinking, isStreaming }: ThinkingBlockProps) {
       initial={{ opacity: 0, height: 0 }}
       animate={{ opacity: 1, height: "auto" }}
       exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: 0.2 }}
+      transition={{ duration: MOTION_DURATION.normal }}
       className="mb-1.5"
     >
       <Collapsible open={isOpen} onOpenChange={setManualOpen}>

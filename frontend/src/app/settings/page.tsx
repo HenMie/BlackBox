@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { clearTokens, getUserRole } from "@/lib/auth";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
-import { PageTransition } from "@/components/motion";
+import { ScrollReveal } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -58,7 +58,6 @@ export default function SettingsPage() {
 
   return (
     <AppLayout>
-    <PageTransition>
     <div className="flex h-full flex-col">
       <div className="border-b px-4 pt-4 pb-3 shrink-0">
         <h1 className="text-xl font-bold">{t("title")}</h1>
@@ -89,30 +88,29 @@ export default function SettingsPage() {
       </div>
       <div className="flex-1 overflow-y-auto">
     <div className="mx-auto max-w-2xl space-y-6 p-4 md:p-6">
-      <div id="settings-profiles"><UserProfileSection /></div>
+      <div id="settings-profiles"><ScrollReveal><UserProfileSection /></ScrollReveal></div>
       <Separator />
-      <div id="settings-language"><LanguageSection /></div>
+      <ScrollReveal><div id="settings-language"><LanguageSection /></div></ScrollReveal>
       <Separator />
-      <div id="settings-theme"><ThemeSection /></div>
+      <ScrollReveal><div id="settings-theme"><ThemeSection /></div></ScrollReveal>
       <Separator />
-      <div id="settings-models"><ModelPresetSection onPresetsChanged={() => setPresetsVersion(v => v + 1)} /></div>
+      <ScrollReveal><div id="settings-models"><ModelPresetSection onPresetsChanged={() => setPresetsVersion(v => v + 1)} /></div></ScrollReveal>
       <Separator />
-      <EmbeddingImageConfigSection presetsVersion={presetsVersion} />
+      <ScrollReveal><EmbeddingImageConfigSection presetsVersion={presetsVersion} /></ScrollReveal>
       <Separator />
-      <div id="settings-prompts"><PromptTemplatesSection /></div>
+      <ScrollReveal><div id="settings-prompts"><PromptTemplatesSection /></div></ScrollReveal>
       <Separator />
-      <StickerManagementSection />
+      <ScrollReveal><StickerManagementSection /></ScrollReveal>
       <Separator />
-      <div id="settings-tokens"><TokenUsageSection /></div>
+      <ScrollReveal><div id="settings-tokens"><TokenUsageSection /></div></ScrollReveal>
       <Separator />
-      <div id="settings-backup"><BackupManagementSection /></div>
+      <ScrollReveal><div id="settings-backup"><BackupManagementSection /></div></ScrollReveal>
       <Separator />
-      <AdminPanelSection />
+      <ScrollReveal><AdminPanelSection /></ScrollReveal>
       <LogoutSection />
     </div>
       </div>
     </div>
-    </PageTransition>
     </AppLayout>
   );
 }

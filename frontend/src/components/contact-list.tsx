@@ -22,7 +22,8 @@ import type { Character } from "@/hooks/use-characters";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
-import { FadeIn } from "@/components/motion";
+import { FadeIn, AnimatedCollapse, fadeVariants, MOTION_DURATION } from "@/components/motion";
+import { AnimatePresence, motion } from "framer-motion";
 
 interface ContactListProps {
   characters: Character[];
@@ -218,8 +219,9 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
 
       {/* Contact Tree */}
       <div className="flex-1 overflow-y-auto">
-        {loading && filteredItems.length === 0 && (
-          <div className="space-y-1">
+        <AnimatePresence mode="wait">
+        {loading && filteredItems.length === 0 ? (
+          <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="flex items-center gap-3 px-4 py-3">
                 <Skeleton className="h-12 w-12 rounded-full shrink-0" />
@@ -229,16 +231,16 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
                 </div>
               </div>
             ))}
-          </div>
-        )}
-
-        {!loading && filteredItems.length === 0 && (
+          </motion.div>
+        ) : !loading && filteredItems.length === 0 ? (
+          <motion.div key="empty" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
           <EmptyState
             icon={MessageSquare}
             title={characters.length === 0 ? t("noCharacters") : t("noConversations")}
           />
-        )}
-
+          </motion.div>
+        ) : (
+          <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
         {filteredItems.map((item, i) => {
           const isExpanded = !collapsedCharacters.has(item.character.id);
           const content = (
@@ -299,7 +301,7 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
               </div>
 
               {/* Conversation sub-items */}
-              {isExpanded && (
+              <AnimatedCollapse open={isExpanded}>
                 <div>
                   {item.conversations.map((conv) => (
                     <ConversationSubItem
@@ -366,7 +368,7 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
                     </div>
                   )}
                 </div>
-              )}
+              </AnimatedCollapse>
             </div>
           );
 
@@ -376,6 +378,9 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
             <FadeIn key={item.character.id} delay={i * 0.03}>{content}</FadeIn>
           );
         })}
+          </motion.div>
+        )}
+        </AnimatePresence>
       </div>
 
       <CharacterDialog

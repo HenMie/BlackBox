@@ -4,10 +4,14 @@ import { MomentsFeed } from "@/components/moments-feed";
 import type { Moment } from "@/hooks/use-moments";
 
 // Mock framer-motion (used by MomentCard -> CardReveal, LikeBounce)
-vi.mock("@/components/motion", () => ({
-  CardReveal: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  LikeBounce: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
+vi.mock("@/components/motion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/motion")>();
+  return {
+    ...actual,
+    CardReveal: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+    LikeBounce: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  };
+});
 
 // Mock getMediaUrl
 vi.mock("@/hooks/use-media", () => ({

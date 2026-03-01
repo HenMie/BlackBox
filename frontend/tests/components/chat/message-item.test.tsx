@@ -4,11 +4,15 @@ import userEvent from "@testing-library/user-event";
 import { MessageItem } from "@/components/chat/message-item";
 import type { Message, MemoryRecallStep } from "@/stores/chat-store";
 
-vi.mock("@/components/motion", () => ({
-  MessageSlideIn: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  ),
-}));
+vi.mock("@/components/motion", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/components/motion")>();
+  return {
+    ...actual,
+    MessageSlideIn: ({ children }: { children: React.ReactNode }) => (
+      <div>{children}</div>
+    ),
+  };
+});
 
 vi.mock("@/components/chat/branch-navigator", () => ({
   BranchNavigator: () => <div data-testid="branch-navigator" />,

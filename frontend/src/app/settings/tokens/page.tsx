@@ -4,7 +4,6 @@ import { useState, useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
-import { PageTransition } from "@/components/motion";
 import { TokenStatsCards } from "@/components/token-stats-cards";
 import { TokenUsageChart } from "@/components/token-usage-chart";
 import { TokenLedgerTable } from "@/components/token-ledger-table";
@@ -74,7 +73,6 @@ export default function TokenDetailPage() {
 
   return (
     <AppLayout>
-      <PageTransition>
         <div className="flex h-full flex-col">
           <div className="border-b px-4 pt-4 pb-3 shrink-0 flex items-center gap-3">
             <Link href="/settings">
@@ -142,7 +140,6 @@ export default function TokenDetailPage() {
             </div>
           </div>
         </div>
-      </PageTransition>
     </AppLayout>
   );
 }

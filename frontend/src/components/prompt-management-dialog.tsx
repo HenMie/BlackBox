@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "framer-motion";
 import { FileText, Plus, Trash2 } from "lucide-react";
+import { MOTION_DURATION } from "@/components/motion";
 import {
   Dialog,
   DialogContent,
@@ -419,7 +420,7 @@ function TemplateEditor({
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -8 }}
-        transition={{ duration: 0.15 }}
+        transition={{ duration: MOTION_DURATION.fast }}
         className="space-y-4"
       >
         <EditorHeader

@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { motion } from "framer-motion";
+import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
 import { ContentBlock } from "./content-block";
 import { BranchNavigator } from "./branch-navigator";
 import { ThinkingBlock } from "./thinking-block";
@@ -61,7 +62,7 @@ function ConditionalSlideIn({
     <motion.div
       initial={{ opacity: 0, x: fromRight ? 12 : -12 }}
       animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.2, ease: "easeOut" }}
+      transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
     >
       {children}
     </motion.div>

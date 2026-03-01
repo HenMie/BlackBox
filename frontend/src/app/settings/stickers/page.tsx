@@ -3,7 +3,6 @@
 import { useTranslations } from "next-intl";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
-import { PageTransition } from "@/components/motion";
 import { StickerGrid } from "@/components/sticker-grid";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
@@ -18,7 +17,6 @@ export default function StickerSettingsPage() {
 
   return (
     <AppLayout>
-      <PageTransition>
         <div className="flex h-full flex-col">
           <div className="border-b px-4 pt-4 pb-3 shrink-0 flex items-center gap-3">
             <Link href="/settings">
@@ -37,7 +35,6 @@ export default function StickerSettingsPage() {
             </div>
           </div>
         </div>
-      </PageTransition>
     </AppLayout>
   );
 }
