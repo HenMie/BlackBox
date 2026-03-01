@@ -258,6 +258,8 @@
       "sections": "Prompt Sections",
       "systemPrompt": "System Prompt",
       "memory": "Memory Context",
+      "memoryStructuredHits": "Structured Memory Hits",
+      "memoryChatHits": "Chat Memory Hits",
       "rag": "Vector Retrieval",
       "chatHistory": "Chat History",
       "templateMessages": "Template Messages",
@@ -308,7 +310,16 @@
     "vectorHits": "vector hits",
     "memoryWriteStatus": "Memory Write Status",
     "writeAutoFilled": "Auto-filled",
-    "writeUnknown": "Unknown status"
+    "writeUnknown": "Unknown status",
+    "characterSettings": "Character Settings",
+    "openSettings": "Open Settings",
+    "closeSettings": "Close Settings",
+    "fullSettings": "Open in Full Settings",
+    "collapsePanel": "Collapse Panel",
+    "expandPanel": "Expand Panel",
+    "advancedSettings": "Advanced",
+    "conversationManagement": "Conversation Management",
+    "chatImport": "Chat Import"
   },
   "character": {
     "title": "Character",
@@ -372,7 +383,8 @@
     "importUploading": "Importing...",
     "importSuccess": "Successfully imported {count} messages, skipped {skipped}",
     "importFailed": "Import failed",
-    "importNoConversations": "No conversations yet, a new one will be created"
+    "importNoConversations": "No conversations yet, a new one will be created",
+    "notFound": "Character not found"
   },
   "memory": {
     "editor": "Memory Editor",
@@ -874,6 +886,17 @@
     "deleteFailed": "Failed to delete",
     "noProfiles": "No profiles yet",
     "variableHint": "Available in prompts as user variables"
+  },
+  "promptManagement": {
+    "title": "Prompt Management",
+    "scopeChat": "Chat",
+    "scopeDiary": "Diary",
+    "scopeMoment": "Moment",
+    "selectScheme": "Select Scheme",
+    "selectSchemeHint": "Select a scheme to view and edit its template",
+    "noTemplate": "No template linked to this scheme",
+    "createScheme": "New Scheme",
+    "deleteSchemeConfirm": "Delete scheme \"{name}\"?"
   },
   "prompts": {
     "title": "Prompt Templates",

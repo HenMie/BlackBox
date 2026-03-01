@@ -258,6 +258,8 @@
       "sections": "提示词组成",
       "systemPrompt": "系统提示词",
       "memory": "记忆上下文",
+      "memoryStructuredHits": "结构化记忆命中",
+      "memoryChatHits": "聊天记忆命中",
       "rag": "向量检索",
       "chatHistory": "聊天记录",
       "templateMessages": "模板消息",
@@ -308,7 +310,16 @@
     "vectorHits": "个向量命中",
     "memoryWriteStatus": "记忆写入状态",
     "writeAutoFilled": "已自动填表",
-    "writeUnknown": "未知状态"
+    "writeUnknown": "未知状态",
+    "characterSettings": "角色设置",
+    "openSettings": "打开设置",
+    "closeSettings": "关闭设置",
+    "fullSettings": "在完整设置页打开",
+    "collapsePanel": "折叠面板",
+    "expandPanel": "展开面板",
+    "advancedSettings": "高级设置",
+    "conversationManagement": "对话管理",
+    "chatImport": "聊天记录导入"
   },
   "character": {
     "title": "角色",
@@ -372,7 +383,8 @@
     "importUploading": "导入中...",
     "importSuccess": "成功导入 {count} 条消息，跳过 {skipped} 条",
     "importFailed": "导入失败",
-    "importNoConversations": "当前无对话，将自动创建新对话"
+    "importNoConversations": "当前无对话，将自动创建新对话",
+    "notFound": "未找到角色"
   },
   "memory": {
     "editor": "记忆编辑器",
@@ -874,6 +886,17 @@
     "deleteFailed": "删除失败",
     "noProfiles": "暂无人设方案",
     "variableHint": "可在提示词中使用人设变量"
+  },
+  "promptManagement": {
+    "title": "提示词管理",
+    "scopeChat": "聊天",
+    "scopeDiary": "日记",
+    "scopeMoment": "动态",
+    "selectScheme": "选择方案",
+    "selectSchemeHint": "选择一个方案以查看和编辑模板",
+    "noTemplate": "该方案未关联模板",
+    "createScheme": "新建方案",
+    "deleteSchemeConfirm": "删除方案 \"{name}\"？"
   },
   "prompts": {
     "title": "提示词模板",

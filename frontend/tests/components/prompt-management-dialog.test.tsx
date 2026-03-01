@@ -1,0 +1,222 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { PromptManagementDialog } from "@/components/prompt-management-dialog";
+
+// Mock next-intl
+vi.mock("next-intl", () => ({
+  useTranslations: (ns: string) => {
+    const fn = (key: string) => `${ns}.${key}`;
+    fn.raw = () => ({ chat: "Chat", diary: "Diary", moment: "Moment" });
+    return fn;
+  },
+}));
+
+// Mock framer-motion
+vi.mock("framer-motion", () => ({
+  AnimatePresence: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  motion: {
+    div: ({ children, ...props }: React.HTMLAttributes<HTMLDivElement>) => <div {...props}>{children}</div>,
+  },
+}));
+
+// Mock scheme-impact-warning
+vi.mock("@/components/scheme-impact-warning", () => ({
+  SchemeImpactWarning: () => null,
+}));
+
+// Mock editor-header
+vi.mock("@/components/prompts/editor-header", () => ({
+  EditorHeader: () => <div data-testid="editor-header" />,
+}));
+
+// Mock prompt-canvas
+vi.mock("@/components/prompts/prompt-canvas", () => {
+  const FakeCanvas = () => <div data-testid="prompt-canvas" />;
+  FakeCanvas.displayName = "PromptCanvas";
+  return { default: FakeCanvas, PromptCanvas: FakeCanvas };
+});
+
+// Mock hooks
+const mockSchemes = [
+  {
+    id: "scheme-1",
+    user_id: "u1",
+    name: "Default Chat",
+    scope: "chat" as const,
+    template_id: "tpl-1",
+    model_preset_id: null,
+    temperature: 0.7,
+    top_p: 1,
+    max_tokens: 4096,
+    reasoning_effort: null,
+    enable_thinking: false,
+    is_default: true,
+    bound_character_count: 2,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  },
+  {
+    id: "scheme-2",
+    user_id: "u1",
+    name: "Custom Chat",
+    scope: "chat" as const,
+    template_id: "tpl-2",
+    model_preset_id: null,
+    temperature: 0.9,
+    top_p: 1,
+    max_tokens: 2048,
+    reasoning_effort: null,
+    enable_thinking: false,
+    is_default: false,
+    bound_character_count: 0,
+    created_at: "2026-01-02T00:00:00Z",
+    updated_at: "2026-01-02T00:00:00Z",
+  },
+];
+
+const mockRefresh = vi.fn();
+
+vi.mock("@/hooks/use-prompt-schemes", () => ({
+  usePromptSchemes: () => ({
+    schemes: mockSchemes,
+    loading: false,
+    refresh: mockRefresh,
+  }),
+  createPromptScheme: vi.fn(),
+  deletePromptScheme: vi.fn(),
+  fetchSchemeBoundCharacters: vi.fn().mockResolvedValue([]),
+}));
+
+const mockTemplate = {
+  id: "tpl-1",
+  user_id: "u1",
+  character_id: null,
+  name: "Default Template",
+  scope: "chat",
+  is_default: true,
+  model_preset_id: null,
+  temperature: 0.7,
+  top_p: 1,
+  max_tokens: 4096,
+  reasoning_effort: null,
+  enable_thinking: false,
+  bound_character_count: 0,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  blocks: [],
+};
+
+vi.mock("@/hooks/use-prompts", () => ({
+  useTemplate: () => ({ template: mockTemplate, loading: false, refresh: vi.fn() }),
+  updateTemplate: vi.fn(),
+  duplicateTemplate: vi.fn(),
+  fetchBoundCharacters: vi.fn().mockResolvedValue([]),
+  createTemplate: vi.fn().mockResolvedValue({ id: "tpl-new", name: "New" }),
+}));
+
+// Mock model presets (used by EditorHeader)
+vi.mock("@/hooks/use-model-presets", () => ({
+  useModelPresets: () => ({ presets: [], loading: false }),
+  filterPresetsByType: () => [],
+}));
+
+describe("PromptManagementDialog", () => {
+  const onOpenChange = vi.fn();
+  const onChatSchemeChange = vi.fn();
+  const onDiarySchemeChange = vi.fn();
+  const onMomentSchemeChange = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders tabs for all three scopes when open", async () => {
+    render(
+      <PromptManagementDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        chatSchemeId="scheme-1"
+        onChatSchemeChange={onChatSchemeChange}
+        onDiarySchemeChange={onDiarySchemeChange}
+        onMomentSchemeChange={onMomentSchemeChange}
+        characterId="char-1"
+      />
+    );
+
+    expect(screen.getByText("promptManagement.scopeChat")).toBeInTheDocument();
+    expect(screen.getByText("promptManagement.scopeDiary")).toBeInTheDocument();
+    expect(screen.getByText("promptManagement.scopeMoment")).toBeInTheDocument();
+  });
+
+  it("shows template editor when a scheme with template is selected", async () => {
+    render(
+      <PromptManagementDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        chatSchemeId="scheme-1"
+        onChatSchemeChange={onChatSchemeChange}
+        onDiarySchemeChange={onDiarySchemeChange}
+        onMomentSchemeChange={onMomentSchemeChange}
+        characterId="char-1"
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("editor-header")).toBeInTheDocument();
+      expect(screen.getByTestId("prompt-canvas")).toBeInTheDocument();
+    });
+  });
+
+  it("switches between tabs", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <PromptManagementDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        chatSchemeId="scheme-1"
+        diarySchemeId={null}
+        momentSchemeId={null}
+        onChatSchemeChange={onChatSchemeChange}
+        onDiarySchemeChange={onDiarySchemeChange}
+        onMomentSchemeChange={onMomentSchemeChange}
+        characterId="char-1"
+      />
+    );
+
+    // Click diary tab
+    await user.click(screen.getByText("promptManagement.scopeDiary"));
+
+    // Diary tab content should be visible
+    await waitFor(() => {
+      expect(screen.getByText("promptManagement.scopeDiary")).toBeInTheDocument();
+    });
+  });
+
+  it("renders in global mode without character props", async () => {
+    render(
+      <PromptManagementDialog
+        open={true}
+        onOpenChange={onOpenChange}
+      />
+    );
+
+    // Should render tabs
+    expect(screen.getByText("promptManagement.scopeChat")).toBeInTheDocument();
+  });
+
+  it("shows create scheme button", async () => {
+    render(
+      <PromptManagementDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        chatSchemeId="scheme-1"
+        onChatSchemeChange={onChatSchemeChange}
+        characterId="char-1"
+      />
+    );
+
+    expect(screen.getByText("promptManagement.createScheme")).toBeInTheDocument();
+  });
+});

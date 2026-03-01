@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { ArrowLeft, Trash2 } from "lucide-react";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { api } from "@/lib/api";
 import { AppLayout } from "@/components/app-layout";
@@ -12,6 +11,7 @@ import { PageTransition } from "@/components/motion";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { PromptSchemeSelector } from "@/components/prompt-scheme-selector";
 import { SchemeImpactWarning } from "@/components/scheme-impact-warning";
+import { PromptManagementDialog } from "@/components/prompt-management-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -40,6 +40,7 @@ export default function CharacterEditPage() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [promptDialogOpen, setPromptDialogOpen] = useState(false);
   const [saveMsg, setSaveMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Form state
@@ -301,7 +302,17 @@ export default function CharacterEditPage() {
                   {/* Prompt Schemes */}
                   <Card>
                     <CardHeader className="pb-3">
-                      <CardTitle className="text-sm">{t("promptScheme")}</CardTitle>
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-sm">{t("promptScheme")}</CardTitle>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-xs text-muted-foreground"
+                          onClick={() => setPromptDialogOpen(true)}
+                        >
+                          {t("editScheme")}
+                        </Button>
+                      </div>
                     </CardHeader>
                     <CardContent className="space-y-5">
                       {/* Chat scheme */}
@@ -314,13 +325,10 @@ export default function CharacterEditPage() {
                           required
                         />
                         {chatSchemeId && (
-                          <>
-                            <SchemeImpactWarning
-                              schemeId={chatSchemeId}
-                              currentCharacterId={characterId}
-                            />
-                            <EditSchemeLink schemeId={chatSchemeId} characterId={characterId} />
-                          </>
+                          <SchemeImpactWarning
+                            schemeId={chatSchemeId}
+                            currentCharacterId={characterId}
+                          />
                         )}
                       </div>
 
@@ -336,13 +344,10 @@ export default function CharacterEditPage() {
                           required={diaryEnabled}
                         />
                         {diarySchemeId && (
-                          <>
-                            <SchemeImpactWarning
-                              schemeId={diarySchemeId}
-                              currentCharacterId={characterId}
-                            />
-                            <EditSchemeLink schemeId={diarySchemeId} characterId={characterId} />
-                          </>
+                          <SchemeImpactWarning
+                            schemeId={diarySchemeId}
+                            currentCharacterId={characterId}
+                          />
                         )}
                       </div>
 
@@ -358,17 +363,26 @@ export default function CharacterEditPage() {
                           required={momentEnabled}
                         />
                         {momentSchemeId && (
-                          <>
-                            <SchemeImpactWarning
-                              schemeId={momentSchemeId}
-                              currentCharacterId={characterId}
-                            />
-                            <EditSchemeLink schemeId={momentSchemeId} characterId={characterId} />
-                          </>
+                          <SchemeImpactWarning
+                            schemeId={momentSchemeId}
+                            currentCharacterId={characterId}
+                          />
                         )}
                       </div>
                     </CardContent>
                   </Card>
+
+                  <PromptManagementDialog
+                    open={promptDialogOpen}
+                    onOpenChange={setPromptDialogOpen}
+                    chatSchemeId={chatSchemeId}
+                    diarySchemeId={diarySchemeId}
+                    momentSchemeId={momentSchemeId}
+                    onChatSchemeChange={setChatSchemeId}
+                    onDiarySchemeChange={setDiarySchemeId}
+                    onMomentSchemeChange={setMomentSchemeId}
+                    characterId={characterId}
+                  />
 
                   {/* Memory Settings */}
                   <Card>
@@ -539,29 +553,5 @@ export default function CharacterEditPage() {
         </div>
       </PageTransition>
     </AppLayout>
-  );
-}
-
-function EditSchemeLink({
-  schemeId,
-  characterId,
-}: {
-  schemeId: string;
-  characterId: string;
-}) {
-  const t = useTranslations("character");
-  const from = encodeURIComponent(`/settings/characters/${characterId}`);
-  return (
-    <Link href={`/settings/prompts?schemeId=${schemeId}&from=${from}`}>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="text-xs text-muted-foreground"
-      >
-        <ExternalLink className="size-3 mr-1" />
-        {t("editScheme")}
-      </Button>
-    </Link>
   );
 }

@@ -37,6 +37,7 @@ import { LocaleSwitcher } from "@/components/locale-switcher";
 import { LogOut, Shield, ChevronRight } from "lucide-react";
 import { useTheme } from "next-themes";
 import { ModelPresetSection } from "@/components/settings/model-preset-section";
+import { PromptManagementDialog } from "@/components/prompt-management-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -192,6 +193,7 @@ function ThemeSection() {
 
 function PromptTemplatesSection() {
   const t = useTranslations("settings");
+  const [promptDialogOpen, setPromptDialogOpen] = useState(false);
 
   return (
     <section className="space-y-2">
@@ -199,9 +201,13 @@ function PromptTemplatesSection() {
       <p className="text-sm text-muted-foreground">
         {t("promptTemplatesDesc")}
       </p>
-      <Link href="/settings/prompts">
-        <Button variant="outline">{t("manageTemplates")}</Button>
-      </Link>
+      <Button variant="outline" onClick={() => setPromptDialogOpen(true)}>
+        {t("manageTemplates")}
+      </Button>
+      <PromptManagementDialog
+        open={promptDialogOpen}
+        onOpenChange={setPromptDialogOpen}
+      />
     </section>
   );
 }

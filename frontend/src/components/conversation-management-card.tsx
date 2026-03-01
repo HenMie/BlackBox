@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
+import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,8 +42,10 @@ export function ConversationManagementCard({
 }: ConversationManagementCardProps) {
   const t = useTranslations("conversations.management");
   const tc = useTranslations("common");
+  const tProfile = useTranslations("userProfile");
   const router = useRouter();
   const selectConversation = useChatStore((s) => s.selectConversation);
+  const { profiles } = useUserProfiles();
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -69,13 +72,22 @@ export function ConversationManagementCard({
   }, [loadConversations]);
 
   const handleCreate = async () => {
+    const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
+    if (!defaultProfile) {
+      toast.error(tProfile("noProfiles"));
+      return;
+    }
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, "0");
     const title = `${characterName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
     try {
       const conv = await api<Conversation>("/v1/conversations", {
         method: "POST",
-        body: JSON.stringify({ character_id: characterId, title }),
+        body: JSON.stringify({
+          character_id: characterId,
+          title,
+          user_profile_id: defaultProfile.id,
+        }),
       });
       setConversations((prev) => [conv, ...prev]);
     } catch {

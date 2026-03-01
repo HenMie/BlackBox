@@ -1,0 +1,524 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { X, ExternalLink, Settings2, MessageSquare, Upload } from "lucide-react";
+import Link from "next/link";
+import { api } from "@/lib/api";
+import { AvatarUploader } from "@/components/avatar-uploader";
+import { PromptManagementDialog } from "@/components/prompt-management-dialog";
+import { ConversationManagementCard } from "@/components/conversation-management-card";
+import { ChatImportSection } from "@/components/chat-import-section";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Separator } from "@/components/ui/separator";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { Skeleton } from "@/components/ui/skeleton";
+import { type Character } from "@/hooks/use-characters";
+import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
+
+const AUTO_SAVE_DEBOUNCE_MS = 600;
+const SUCCESS_MESSAGE_TIMEOUT_MS = 1500;
+
+interface CharacterSettingsPanelProps {
+  characterId: string;
+  onClose: () => void;
+  onSaved?: () => void;
+}
+
+export function CharacterSettingsPanel({
+  characterId,
+  onClose,
+  onSaved,
+}: CharacterSettingsPanelProps) {
+  const t = useTranslations("chat");
+  const tc = useTranslations("character");
+  const tCommon = useTranslations("common");
+
+  const [character, setCharacter] = useState<Character | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveMsg, setSaveMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+
+  // Form state
+  const [name, setName] = useState("");
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [memoryRecall, setMemoryRecall] = useState(true);
+  const [memoryWrite, setMemoryWrite] = useState(true);
+  const [memoryRecallVisibleInChat, setMemoryRecallVisibleInChat] = useState(true);
+  const [memoryWriteVisibleInChat, setMemoryWriteVisibleInChat] = useState(true);
+  const [chatSchemeId, setChatSchemeId] = useState<string | null>(null);
+  const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
+  const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
+  const [diaryEnabled, setDiaryEnabled] = useState(true);
+  const [momentEnabled, setMomentEnabled] = useState(true);
+
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
+  // Dialog state for complex settings
+  const [schemesDialogOpen, setSchemesDialogOpen] = useState(false);
+  const [convMgmtDialogOpen, setConvMgmtDialogOpen] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+
+  const { schemes: diarySchemes } = usePromptSchemes("diary");
+  const { schemes: momentSchemes } = usePromptSchemes("moment");
+
+  // ── Fetch character data ──────────────────────────────────
+  const fetchCharacter = useCallback(async () => {
+    try {
+      setLoading(true);
+      const data = await api<Character>(`/v1/characters/${characterId}`);
+      setCharacter(data);
+      setName(data.name);
+      setAvatarUrl(data.avatar_url);
+      setMemoryRecall(data.memory_recall_enabled);
+      setMemoryWrite(data.memory_write_enabled);
+      setMemoryRecallVisibleInChat(data.memory_recall_visible_in_chat ?? true);
+      setMemoryWriteVisibleInChat(data.memory_write_visible_in_chat ?? true);
+      setChatSchemeId(data.chat_scheme_id ?? null);
+      setDiarySchemeId(data.diary_scheme_id ?? null);
+      setMomentSchemeId(data.moment_scheme_id ?? null);
+      setDiaryEnabled(data.diary_enabled ?? true);
+      setMomentEnabled(data.moment_enabled ?? true);
+    } catch {
+      setCharacter(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [characterId]);
+
+  useEffect(() => {
+    fetchCharacter();
+  }, [fetchCharacter]);
+
+  // ── Focus close button on mount ───────────────────────────
+  useEffect(() => {
+    // Small delay to let the panel render
+    const timer = setTimeout(() => {
+      closeBtnRef.current?.focus();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, []);
+
+  // ── Escape key handler ────────────────────────────────────
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't close if a Dialog is open (Dialog handles its own Escape)
+      if (e.key === "Escape" && !schemesDialogOpen && !convMgmtDialogOpen && !importDialogOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose, schemesDialogOpen, convMgmtDialogOpen, importDialogOpen]);
+
+  // ── Diary/Moment enabled with default scheme auto-select ──
+  const handleDiaryEnabledChange = (enabled: boolean) => {
+    setDiaryEnabled(enabled);
+    if (enabled && !diarySchemeId) {
+      const defaultScheme = diarySchemes.find((s) => s.is_default);
+      if (defaultScheme) {
+        setDiarySchemeId(defaultScheme.id);
+      } else if (diarySchemes.length > 0) {
+        setDiarySchemeId(diarySchemes[0].id);
+      }
+    }
+  };
+
+  const handleMomentEnabledChange = (enabled: boolean) => {
+    setMomentEnabled(enabled);
+    if (enabled && !momentSchemeId) {
+      const defaultScheme = momentSchemes.find((s) => s.is_default);
+      if (defaultScheme) {
+        setMomentSchemeId(defaultScheme.id);
+      } else if (momentSchemes.length > 0) {
+        setMomentSchemeId(momentSchemes[0].id);
+      }
+    }
+  };
+
+  // ── Build diff body ───────────────────────────────────────
+  const buildSaveBody = useCallback(() => {
+    if (!character) return {} as Record<string, unknown>;
+    const body: Record<string, unknown> = {};
+
+    if (name !== character.name) body.name = name;
+    if (avatarUrl !== character.avatar_url) body.avatar_url = avatarUrl;
+    if (memoryRecall !== character.memory_recall_enabled) body.memory_recall_enabled = memoryRecall;
+    if (memoryWrite !== character.memory_write_enabled) body.memory_write_enabled = memoryWrite;
+    if (memoryRecallVisibleInChat !== (character.memory_recall_visible_in_chat ?? true)) {
+      body.memory_recall_visible_in_chat = memoryRecallVisibleInChat;
+    }
+    if (memoryWriteVisibleInChat !== (character.memory_write_visible_in_chat ?? true)) {
+      body.memory_write_visible_in_chat = memoryWriteVisibleInChat;
+    }
+    if (chatSchemeId !== (character.chat_scheme_id ?? null)) body.chat_scheme_id = chatSchemeId;
+    if (diarySchemeId !== (character.diary_scheme_id ?? null)) body.diary_scheme_id = diarySchemeId;
+    if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
+    if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
+    if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
+
+    return body;
+  }, [
+    character, name, avatarUrl,
+    memoryRecall, memoryWrite,
+    memoryRecallVisibleInChat, memoryWriteVisibleInChat,
+    chatSchemeId, diarySchemeId, momentSchemeId,
+    diaryEnabled, momentEnabled,
+  ]);
+
+  // ── Save handler (split memory toggles vs other fields) ───
+  const handleSave = useCallback(async () => {
+    if (!character || !name.trim()) return;
+    const body = buildSaveBody();
+    if (Object.keys(body).length === 0) return;
+
+    setSaving(true);
+    setSaveMsg(null);
+
+    try {
+      const memoryBody: Record<string, unknown> = {};
+      if (body.memory_recall_enabled !== undefined) {
+        memoryBody.memory_recall_enabled = body.memory_recall_enabled;
+      }
+      if (body.memory_write_enabled !== undefined) {
+        memoryBody.memory_write_enabled = body.memory_write_enabled;
+      }
+      if (body.memory_recall_visible_in_chat !== undefined) {
+        memoryBody.memory_recall_visible_in_chat = body.memory_recall_visible_in_chat;
+      }
+      if (body.memory_write_visible_in_chat !== undefined) {
+        memoryBody.memory_write_visible_in_chat = body.memory_write_visible_in_chat;
+      }
+
+      const memoryChanged = Object.keys(memoryBody).length > 0;
+      const otherFields = { ...body };
+      delete otherFields.memory_recall_enabled;
+      delete otherFields.memory_write_enabled;
+      delete otherFields.memory_recall_visible_in_chat;
+      delete otherFields.memory_write_visible_in_chat;
+
+      if (Object.keys(otherFields).length > 0) {
+        await api(`/v1/characters/${characterId}`, {
+          method: "PATCH",
+          body: JSON.stringify(otherFields),
+        });
+      }
+
+      if (memoryChanged) {
+        await api(`/v1/characters/${characterId}/memory-toggles`, {
+          method: "PATCH",
+          body: JSON.stringify(memoryBody),
+        });
+      }
+
+      setCharacter((prev) => (prev ? ({ ...prev, ...body } as Character) : prev));
+      setSaveMsg({ type: "success", text: tc("saveSuccess") });
+      onSaved?.();
+    } catch {
+      setSaveMsg({ type: "error", text: tc("saveFailed") });
+    } finally {
+      setSaving(false);
+    }
+  }, [character, name, buildSaveBody, characterId, tc, onSaved]);
+
+  // ── Auto-save with 600ms debounce ─────────────────────────
+  useEffect(() => {
+    if (loading || !character || saving || !name.trim()) return;
+    const body = buildSaveBody();
+    if (Object.keys(body).length === 0) return;
+
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+    autoSaveTimerRef.current = setTimeout(() => {
+      void handleSave();
+    }, AUTO_SAVE_DEBOUNCE_MS);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+        autoSaveTimerRef.current = null;
+      }
+    };
+  }, [loading, character, saving, name, buildSaveBody, handleSave]);
+
+  // ── Success message auto-clear ────────────────────────────
+  useEffect(() => {
+    if (saveMsg?.type !== "success") return;
+    if (successMsgTimerRef.current) {
+      clearTimeout(successMsgTimerRef.current);
+    }
+    successMsgTimerRef.current = setTimeout(() => {
+      setSaveMsg((current) => (current?.type === "success" ? null : current));
+      successMsgTimerRef.current = null;
+    }, SUCCESS_MESSAGE_TIMEOUT_MS);
+
+    return () => {
+      if (successMsgTimerRef.current) {
+        clearTimeout(successMsgTimerRef.current);
+        successMsgTimerRef.current = null;
+      }
+    };
+  }, [saveMsg]);
+
+  // ── Loading state ─────────────────────────────────────────
+  if (loading) {
+    return (
+      <div className="flex flex-col gap-4 p-4">
+        <div className="flex items-center justify-between">
+          <Skeleton className="h-5 w-24" />
+          <Skeleton className="h-8 w-8 rounded-full" />
+        </div>
+        <div className="flex justify-center">
+          <Skeleton className="h-16 w-16 rounded-full" />
+        </div>
+        <Skeleton className="h-8 w-full" />
+        <Separator />
+        {Array.from({ length: 4 }).map((_, i) => (
+          <div key={i} className="flex items-center justify-between">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-5 w-9 rounded-full" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (!character) {
+    return (
+      <div className="flex items-center justify-center p-8">
+        <p className="text-sm text-muted-foreground">{tc("notFound")}</p>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <ScrollArea className="h-full">
+        <div className="flex flex-col gap-4 p-4">
+          {/* Header */}
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-semibold truncate">{t("characterSettings")}</h3>
+            <Button
+              ref={closeBtnRef}
+              variant="ghost"
+              size="icon"
+              onClick={onClose}
+              aria-label={t("closeSettings")}
+              className="h-7 w-7 shrink-0"
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+
+          {/* Avatar + Name */}
+          <div className="flex flex-col items-center gap-3">
+            <AvatarUploader
+              currentAvatarUrl={avatarUrl}
+              name={name}
+              onAvatarChange={setAvatarUrl}
+            />
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+              className="text-center text-sm h-8"
+              placeholder={tCommon("name")}
+            />
+          </div>
+
+          {/* Save status indicator */}
+          {(saving || saveMsg) && (
+            <div className="flex items-center justify-center min-h-5">
+              {saving && (
+                <span className="text-xs text-muted-foreground">{tCommon("saving")}</span>
+              )}
+              {!saving && saveMsg && (
+                <span
+                  className={`text-xs transition-opacity ${
+                    saveMsg.type === "success" ? "text-green-600" : "text-destructive"
+                  }`}
+                >
+                  {saveMsg.text}
+                </span>
+              )}
+            </div>
+          )}
+
+          <Separator />
+
+          {/* Memory Settings */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              {tc("memorySettings")}
+            </h4>
+            <SettingSwitch
+              label={tc("memoryRecall")}
+              description={tc("memoryRecallDesc")}
+              checked={memoryRecall}
+              onCheckedChange={setMemoryRecall}
+            />
+            <SettingSwitch
+              label={tc("memoryWrite")}
+              description={tc("memoryWriteDesc")}
+              checked={memoryWrite}
+              onCheckedChange={setMemoryWrite}
+            />
+            <SettingSwitch
+              label={tc("memoryRecallVisibleInChat")}
+              checked={memoryRecallVisibleInChat}
+              onCheckedChange={setMemoryRecallVisibleInChat}
+            />
+            <SettingSwitch
+              label={tc("memoryWriteVisibleInChat")}
+              checked={memoryWriteVisibleInChat}
+              onCheckedChange={setMemoryWriteVisibleInChat}
+            />
+          </div>
+
+          <Separator />
+
+          {/* Feature Settings */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              {tc("featureSettings")}
+            </h4>
+            <SettingSwitch
+              label={tc("diaryEnabled")}
+              description={tc("diaryEnabledDesc")}
+              checked={diaryEnabled}
+              onCheckedChange={handleDiaryEnabledChange}
+            />
+            <SettingSwitch
+              label={tc("momentEnabled")}
+              description={tc("momentEnabledDesc")}
+              checked={momentEnabled}
+              onCheckedChange={handleMomentEnabledChange}
+            />
+          </div>
+
+          <Separator />
+
+          {/* Complex Settings — Sheet triggers */}
+          <div className="space-y-2">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              {t("advancedSettings")}
+            </h4>
+
+            <button
+              onClick={() => setSchemesDialogOpen(true)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
+            >
+              <Settings2 className="size-4 text-muted-foreground shrink-0" />
+              <span className="flex-1 text-left">{tc("promptScheme")}</span>
+              <span className="text-muted-foreground text-xs">&rsaquo;</span>
+            </button>
+
+            <button
+              onClick={() => setConvMgmtDialogOpen(true)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
+            >
+              <MessageSquare className="size-4 text-muted-foreground shrink-0" />
+              <span className="flex-1 text-left">{t("conversationManagement")}</span>
+              <span className="text-muted-foreground text-xs">&rsaquo;</span>
+            </button>
+
+            <button
+              onClick={() => setImportDialogOpen(true)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
+            >
+              <Upload className="size-4 text-muted-foreground shrink-0" />
+              <span className="flex-1 text-left">{t("chatImport")}</span>
+              <span className="text-muted-foreground text-xs">&rsaquo;</span>
+            </button>
+          </div>
+
+          <Separator />
+
+          {/* Full settings link */}
+          <Link
+            href={`/settings/characters/${characterId}`}
+            className="flex items-center justify-center gap-1.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          >
+            <ExternalLink className="size-3" />
+            {t("fullSettings")}
+          </Link>
+        </div>
+      </ScrollArea>
+
+      {/* ── Prompt Management Dialog ─────────────────────── */}
+      <PromptManagementDialog
+        open={schemesDialogOpen}
+        onOpenChange={setSchemesDialogOpen}
+        chatSchemeId={chatSchemeId}
+        diarySchemeId={diarySchemeId}
+        momentSchemeId={momentSchemeId}
+        onChatSchemeChange={setChatSchemeId}
+        onDiarySchemeChange={setDiarySchemeId}
+        onMomentSchemeChange={setMomentSchemeId}
+        characterId={characterId}
+      />
+
+      {/* ── Conversation Management Dialog ────────────────── */}
+      <Dialog open={convMgmtDialogOpen} onOpenChange={setConvMgmtDialogOpen}>
+        <DialogContent className="sm:max-w-lg p-0 overflow-hidden [&>*]:min-w-0">
+          <DialogHeader className="sr-only">
+            <DialogTitle>{t("conversationManagement")}</DialogTitle>
+            <DialogDescription>{t("conversationManagement")}</DialogDescription>
+          </DialogHeader>
+          <ConversationManagementCard
+            characterId={characterId}
+            characterName={name || character.name}
+          />
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Chat Import Dialog ────────────────────────────── */}
+      <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
+        <DialogContent className="sm:max-w-sm p-0 overflow-hidden [&>*]:min-w-0">
+          <DialogHeader className="sr-only">
+            <DialogTitle>{t("chatImport")}</DialogTitle>
+            <DialogDescription>{t("chatImport")}</DialogDescription>
+          </DialogHeader>
+          <ChatImportSection characterId={characterId} />
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// ── Reusable switch row ─────────────────────────────────────
+
+function SettingSwitch({
+  label,
+  description,
+  checked,
+  onCheckedChange,
+}: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  onCheckedChange: (checked: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <div className="min-w-0 space-y-0.5">
+        <Label className="text-xs">{label}</Label>
+        {description && (
+          <p className="text-[11px] text-muted-foreground leading-tight">{description}</p>
+        )}
+      </div>
+      <Switch
+        className="shrink-0"
+        checked={checked}
+        onCheckedChange={onCheckedChange}
+      />
+    </div>
+  );
+}

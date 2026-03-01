@@ -235,6 +235,8 @@ function SectionRow({
   const sectionLabelMap: Record<string, string> = {
     system_prompt: "systemPrompt",
     memory: "memory",
+    memory_structured_hits: "memoryStructuredHits",
+    memory_chat_hits: "memoryChatHits",
     rag: "rag",
     chat_history: "chatHistory",
     template_messages: "templateMessages",

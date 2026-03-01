@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Upload } from "lucide-react";
 import { api } from "@/lib/api";
+import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -29,6 +30,8 @@ const NEW_CONVERSATION = "__new__";
 
 export function ChatImportSection({ characterId }: { characterId: string }) {
   const t = useTranslations("character");
+  const tProfile = useTranslations("userProfile");
+  const { profiles } = useUserProfiles();
   const [format, setFormat] = useState<"sillytavern" | "lobehub">("sillytavern");
   const [conversations, setConversations] = useState<ConversationItem[]>([]);
   const [targetId, setTargetId] = useState(NEW_CONVERSATION);
@@ -65,9 +68,20 @@ export function ChatImportSection({ characterId }: { characterId: string }) {
 
       // Create a new conversation if needed
       if (convId === NEW_CONVERSATION) {
+        const defaultProfile = profiles.find((p) => p.is_default) ?? profiles[0];
+        if (!defaultProfile) {
+          setResult({
+            type: "error",
+            text: tProfile("noProfiles"),
+          });
+          return;
+        }
         const created = await api<{ id: string }>("/v1/conversations", {
           method: "POST",
-          body: JSON.stringify({ character_id: characterId }),
+          body: JSON.stringify({
+            character_id: characterId,
+            user_profile_id: defaultProfile.id,
+          }),
         });
         convId = created.id;
       }

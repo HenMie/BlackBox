@@ -51,6 +51,8 @@ interface AppLayoutProps {
   mobileShowChat?: boolean;
   /** Hide bottom tab bar on mobile (e.g., in chat view) */
   hideBottomNav?: boolean;
+  /** Whether the left panel is collapsed on desktop (keeps icon rail visible) */
+  leftPanelCollapsed?: boolean;
   /** Extra content rendered in the mobile chat header (e.g., conversation switcher) */
   mobileHeaderExtra?: React.ReactNode;
 }
@@ -64,6 +66,7 @@ export function AppLayout({
   mobileAvatar,
   mobileShowChat,
   hideBottomNav,
+  leftPanelCollapsed,
   mobileHeaderExtra,
 }: AppLayoutProps) {
   const pathname = usePathname();
@@ -98,13 +101,14 @@ export function AppLayout({
       {/* Desktop Left Panel — Glass, relative z-10 to sit above glow */}
       <aside
         className={cn(
-          "relative z-10 hidden md:flex flex-col border-r border-sidebar-border bg-sidebar glass text-sidebar-foreground",
-          leftPanel ? "w-[340px]" : "w-14"
+          "relative z-10 hidden md:flex flex-col border-r border-sidebar-border bg-sidebar glass text-sidebar-foreground transition-[width] duration-200 ease-in-out overflow-hidden",
+          leftPanel && !leftPanelCollapsed ? "w-[340px]" : "w-14"
         )}
       >
         {leftPanel ? (
           <DesktopLeftPanelWithContent
             activeTab={activeTab}
+            collapsed={leftPanelCollapsed}
           >
             {leftPanel}
           </DesktopLeftPanelWithContent>
@@ -201,9 +205,11 @@ export function AppLayout({
 function DesktopLeftPanelWithContent({
   activeTab,
   children,
+  collapsed,
 }: {
   activeTab: TabId;
   children: React.ReactNode;
+  collapsed?: boolean;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
@@ -292,7 +298,10 @@ function DesktopLeftPanelWithContent({
       </div>
 
       {/* Panel content (e.g., ContactList) */}
-      <div className="flex-1 min-h-0 min-w-0">
+      <div className={cn(
+        "flex-1 min-h-0 min-w-0 overflow-hidden transition-opacity duration-200 ease-in-out",
+        collapsed ? "opacity-0 pointer-events-none" : "opacity-100"
+      )}>
         {children}
       </div>
     </div>

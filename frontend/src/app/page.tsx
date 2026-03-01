@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { ContactList } from "@/components/contact-list";
 import { MessageList } from "@/components/chat/message-list";
-import { ConversationSwitcher } from "@/components/chat/conversation-switcher";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
@@ -16,8 +15,10 @@ import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
-import { MessageSquare } from "lucide-react";
-import Link from "next/link";
+import { CharacterSettingsPanel } from "@/components/character-settings-panel";
+import { Button } from "@/components/ui/button";
+import { MessageSquare, Settings, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { motion, useMotionValue, useTransform } from "framer-motion";
 
 // Dynamic imports for code splitting
@@ -56,6 +57,17 @@ export default function Home() {
   // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+
+  // Right panel state
+  const [showRightPanel, setShowRightPanel] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("bb-left-collapsed") === "true";
+  });
+  const [autoCollapsed, setAutoCollapsed] = useState(false);
+  const [isMediumScreen, setIsMediumScreen] = useState(false);
+  const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
+
   const authed = useAuthGuard();
 
   // Idle preload ChatInput
@@ -75,6 +87,43 @@ export default function Home() {
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
+
+  // Viewport detection for right panel behavior
+  useEffect(() => {
+    const mqMedium = window.matchMedia("(max-width: 1023px)");
+    const mqNarrow = window.matchMedia("(max-width: 1439px)");
+    const handleMedium = (e: MediaQueryListEvent) => setIsMediumScreen(e.matches);
+    const handleNarrow = (e: MediaQueryListEvent) => setIsNarrowDesktop(e.matches);
+    setIsMediumScreen(mqMedium.matches);
+    setIsNarrowDesktop(mqNarrow.matches);
+    mqMedium.addEventListener("change", handleMedium);
+    mqNarrow.addEventListener("change", handleNarrow);
+    return () => {
+      mqMedium.removeEventListener("change", handleMedium);
+      mqNarrow.removeEventListener("change", handleNarrow);
+    };
+  }, []);
+
+  // Auto-collapse left panel when right panel opens on narrow desktop
+  useEffect(() => {
+    if (showRightPanel && isNarrowDesktop) {
+      setAutoCollapsed(true);
+    } else {
+      setAutoCollapsed(false);
+    }
+  }, [showRightPanel, isNarrowDesktop]);
+
+  const effectiveLeftCollapsed = leftCollapsed || autoCollapsed;
+  const canToggleLeftPanel = !autoCollapsed;
+
+  const toggleLeftPanel = useCallback(() => {
+    if (autoCollapsed) return;
+    setLeftCollapsed((prev) => {
+      const next = !prev;
+      localStorage.setItem("bb-left-collapsed", String(next));
+      return next;
+    });
+  }, [autoCollapsed]);
 
   useEffect(() => {
     setMemoryVisibility({
@@ -104,6 +153,7 @@ export default function Home() {
       leftPanel={
         <ContactList characters={characters} refreshCharacters={refreshCharacters} onSelectConversation={handleSelectConversation} />
       }
+      leftPanelCollapsed={effectiveLeftCollapsed}
       mobileShowChat={mobileShowChat}
       mobileShowBack={mobileShowChat}
       onMobileBack={handleMobileBack}
@@ -119,20 +169,13 @@ export default function Home() {
       hideBottomNav={mobileShowChat}
       mobileHeaderExtra={
         mobileShowChat && currentConv && currentChar ? (
-          <>
-            <ConversationSwitcher
-              characterId={currentChar.id}
-              characterName={currentChar.name}
-              currentConversationId={currentConv.id}
+          <div className="ml-auto">
+            <ConversationProfileSelector
+              conversationId={currentConv.id}
+              currentProfileId={currentConv.user_profile_id}
+              currentProfileName={currentConv.user_profile_name}
             />
-            <div className="ml-auto">
-              <ConversationProfileSelector
-                conversationId={currentConv.id}
-                currentProfileId={currentConv.user_profile_id}
-                currentProfileName={currentConv.user_profile_name}
-              />
-            </div>
-          </>
+          </div>
         ) : undefined
       }
     >
@@ -152,23 +195,63 @@ export default function Home() {
         )}
       </MobileSwipeContainer>
 
-      {/* Desktop: always show chat panel */}
-      <div className="hidden md:flex h-full flex-col">
-        {currentConversationId ? (
-          <DesktopChatView
-            conversationId={currentConversationId}
-            conv={currentConv}
-            character={currentChar}
-            sendMessage={sendMessage}
-            sending={sending}
-            lastTokenUsage={lastTokenUsage}
-            t={t}
-            onMemoryOpen={() => setMemoryOpen(true)}
-          />
-        ) : (
-          <EmptyState t={t} />
+      {/* Desktop: three-column layout */}
+      <div className="hidden md:flex h-full">
+        {/* Center: chat area */}
+        <div className="flex-1 flex flex-col min-w-0">
+          {currentConversationId ? (
+            <DesktopChatView
+              conversationId={currentConversationId}
+              conv={currentConv}
+              character={currentChar}
+              sendMessage={sendMessage}
+              sending={sending}
+              lastTokenUsage={lastTokenUsage}
+              t={t}
+              onMemoryOpen={() => setMemoryOpen(true)}
+              onOpenSettings={() => setShowRightPanel(true)}
+              showRightPanel={showRightPanel}
+              onToggleLeftPanel={toggleLeftPanel}
+              leftPanelCollapsed={effectiveLeftCollapsed}
+              canToggleLeftPanel={canToggleLeftPanel}
+            />
+          ) : (
+            <EmptyState t={t} />
+          )}
+        </div>
+
+        {/* Right: character settings panel (desktop inline, >= 1024px) */}
+        {showRightPanel && currentChar && !isMediumScreen && (
+          <section
+            aria-label="character-settings"
+            className="w-80 border-l border-sidebar-border shrink-0 bg-sidebar glass transition-[width,opacity] duration-200 ease-in-out"
+          >
+            <CharacterSettingsPanel
+              characterId={currentChar.id}
+              onClose={() => setShowRightPanel(false)}
+              onSaved={refreshCharacters}
+            />
+          </section>
         )}
       </div>
+
+      {/* Right panel — medium screen Sheet fallback (< 1024px) */}
+      {isMediumScreen && (
+        <Sheet open={showRightPanel && !!currentChar} onOpenChange={setShowRightPanel}>
+          <SheetContent side="right" className="w-80 p-0">
+            <SheetHeader className="sr-only">
+              <SheetTitle>{t("characterSettings")}</SheetTitle>
+            </SheetHeader>
+            {currentChar && (
+              <CharacterSettingsPanel
+                characterId={currentChar.id}
+                onClose={() => setShowRightPanel(false)}
+                onSaved={refreshCharacters}
+              />
+            )}
+          </SheetContent>
+        </Sheet>
+      )}
     </AppLayout>
 
       {/* Memory drawer rendered at page level to avoid CSS context issues */}
@@ -192,17 +275,47 @@ interface ChatViewProps {
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
+  onOpenSettings?: () => void;
+  showRightPanel?: boolean;
+  onToggleLeftPanel?: () => void;
+  leftPanelCollapsed?: boolean;
+  canToggleLeftPanel?: boolean;
 }
 
-function DesktopChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage, t, onMemoryOpen }: ChatViewProps) {
+function DesktopChatView({
+  conversationId,
+  conv,
+  character,
+  sendMessage,
+  sending,
+  lastTokenUsage,
+  t,
+  onMemoryOpen,
+  onOpenSettings,
+  showRightPanel,
+  onToggleLeftPanel,
+  leftPanelCollapsed,
+  canToggleLeftPanel,
+}: ChatViewProps) {
   return (
     <>
       {/* Chat Header — Glass */}
       <div className="flex items-center justify-between border-b border-border px-4 py-2.5 shrink-0 bg-surface-overlay glass-sm">
-        <Link
-          href={character ? `/settings/characters/${character.id}` : "#"}
-          className="flex items-center gap-3 rounded-lg px-2 py-1 -mx-2 -my-1 transition-colors hover:bg-accent/50 cursor-pointer"
-        >
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onToggleLeftPanel}
+            disabled={!canToggleLeftPanel}
+            aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
+            className="h-8 w-8 shrink-0"
+          >
+            {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+          </Button>
+          <button
+            onClick={onOpenSettings}
+            className="flex items-center gap-3 rounded-lg px-2 py-1 transition-colors hover:bg-accent/50 cursor-pointer"
+          >
           {character && (
             <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
               {character.avatar_url ? (
@@ -226,14 +339,8 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
               {character?.name || t("newChat")}
             </h2>
           </div>
-        </Link>
-        {conv && character && (
-          <ConversationSwitcher
-            characterId={character.id}
-            characterName={character.name}
-            currentConversationId={conv.id}
-          />
-        )}
+        </button>
+        </div>
         <div className="flex items-center gap-1">
           {conv && (
             <ConversationProfileSelector
@@ -247,6 +354,16 @@ function DesktopChatView({ conversationId, conv, character, sendMessage, sending
             model={lastTokenUsage?.model}
             tokens={lastTokenUsage?.completion_tokens}
           />
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => onOpenSettings?.()}
+            aria-label={t("openSettings")}
+            aria-expanded={showRightPanel}
+            className="h-8 w-8"
+          >
+            <Settings className="size-4" />
+          </Button>
         </div>
       </div>
 

@@ -45,7 +45,7 @@ function PromptPreview({
         </Badge>
       </div>
 
-      <div className="space-y-2 max-h-96 overflow-y-auto">
+      <div className="space-y-2">
         {previewResult.rendered_blocks.map((block: RenderedBlock) => (
           <Card key={block.block_id}>
             <CardContent className="p-3">
