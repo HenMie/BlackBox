@@ -303,7 +303,7 @@ function DesktopLeftPanelWithContent({
                 </button>
               </TooltipTrigger>
               <TooltipContent side="right">
-                Admin
+                {t("admin" as Parameters<typeof t>[0])}
               </TooltipContent>
             </Tooltip>
           </TooltipProvider>
