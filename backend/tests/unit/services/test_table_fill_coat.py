@@ -12,6 +12,7 @@ from app.services.table_fill import (
     _substitute_vars,
     _record_to_coat_row,
     _build_coat_table_data,
+    _build_coat_vars,
 )
 from app.schemas.table_fill import TableFillInstruction
 
@@ -251,6 +252,7 @@ class TestSubstituteVars:
                 "{{table_data}}": "TABLE_DATA",
                 "{{conversation}}": "STORY",
                 "{{user_profile}}": "",
+                "{{user_name}}": "Tester",
                 "{{character_extra}}": "EXTRA",
                 "{{extension}}": "",
             },
@@ -269,6 +271,7 @@ class TestSubstituteVars:
                 "{{table_data}}": "TABLE_DATA",
                 "{{conversation}}": "STORY",
                 "{{user_profile}}": "",
+                "{{user_name}}": "Tester",
                 "{{character_extra}}": "EXTRA",
                 "{{extension}}": "",
             },
@@ -287,6 +290,7 @@ class TestSubstituteVars:
                 "{{table_data}}": "evil content with {{conversation}} inside",
                 "{{conversation}}": "REAL_STORY",
                 "{{user_profile}}": "",
+                "{{user_name}}": "Tester",
                 "{{character_extra}}": "",
                 "{{extension}}": "",
             },
@@ -305,6 +309,7 @@ class TestSubstituteVars:
                 "{{table_data}}": "evil content with $1 inside",
                 "{{conversation}}": "REAL_STORY",
                 "{{user_profile}}": "",
+                "{{user_name}}": "Tester",
                 "{{character_extra}}": "",
                 "{{extension}}": "",
             },
@@ -378,6 +383,20 @@ class TestBuildCoatTableData:
         }
         result = _build_coat_table_data(table_names, memory_data, scheme_tables)
         assert "[0:任务与计划]" in result
+
+    def test_contains_column_keys_and_rows(self):
+        result = _build_coat_table_data(
+            ["tasks"],
+            {"tasks": [{"id": str(uuid.uuid4()), "version": 1, "content": {}, "task_code": "T-1"}]},
+            {
+                "tasks": {
+                    "display_name": "任务",
+                    "columns": [{"key": "task_code", "name": "任务编号", "description": ""}],
+                    "rules": {},
+                    "checks": "",
+                },
+            },
+        )
         assert "task_code" in result
         assert "Row 0:" in result
 
@@ -388,3 +407,43 @@ class TestBuildCoatTableData:
             {"custom": {"display_name": "自定义", "columns": [], "rules": {}, "checks": ""}},
         )
         assert "为空" in result or "初始化" in result
+
+
+# ---------------------------------------------------------------------------
+# _build_coat_vars
+# ---------------------------------------------------------------------------
+
+
+class TestBuildCoatVars:
+    def test_injects_bound_profile_name_and_character_name(self):
+        vars_map = _build_coat_vars(
+            messages=[{"role": "user", "content": "你好"}],
+            memory_data={},
+            table_names=[],
+            character_info={"name": "小夜"},
+            table_scheme_tables=None,
+            user_context={
+                "username": "测试人设",
+                "persona": "理性",
+                "signature": "保持冷静",
+                "birthday": "2000-01-01",
+            },
+        )
+
+        assert vars_map["{{user_name}}"] == "测试人设"
+        assert "当前会话绑定人设用户名：测试人设" in vars_map["{{user_profile}}"]
+        assert "当前会话绑定角色名：小夜" in vars_map["{{user_profile}}"]
+        assert "不得使用“User”或“用户”等泛称" in vars_map["{{user_profile}}"]
+
+    def test_fallback_user_name_when_user_context_missing(self):
+        vars_map = _build_coat_vars(
+            messages=[],
+            memory_data={},
+            table_names=[],
+            character_info={"name": "角色A"},
+            table_scheme_tables=None,
+            user_context={},
+        )
+
+        assert vars_map["{{user_name}}"] == "用户"
+        assert "当前会话绑定人设用户名：用户" in vars_map["{{user_profile}}"]

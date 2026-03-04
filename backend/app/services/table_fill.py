@@ -42,6 +42,7 @@ from app.services.table_scheme import (
     ensure_default_scheme,
     get_table_scheme as get_table_scheme_record,
 )
+from app.services.user_profile import load_user_profile_context
 
 logger = logging.getLogger(__name__)
 DEFAULT_TABLE_FILL_SCHEME_NAME = "默认填表方案"
@@ -739,6 +740,7 @@ def _build_coat_table_data(
 MAGIC_VAR_TABLE_DATA = "{{table_data}}"
 MAGIC_VAR_CONVERSATION = "{{conversation}}"
 MAGIC_VAR_USER_PROFILE = "{{user_profile}}"
+MAGIC_VAR_USER_NAME = "{{user_name}}"
 MAGIC_VAR_CHARACTER_EXTRA = "{{character_extra}}"
 MAGIC_VAR_EXTENSION = "{{extension}}"
 
@@ -806,6 +808,7 @@ def _build_coat_vars(
     table_names: list[str],
     character_info: dict,
     table_scheme_tables: dict | None,
+    user_context: dict[str, str] | None = None,
 ) -> dict[str, str]:
     """Build the magic variable mapping for fill scheme blocks."""
     # {{table_data}} — current table data in CoAT format
@@ -821,10 +824,33 @@ def _build_coat_vars(
         conversation_parts.append(f"[{role}] {content}")
     conversation_text = "\n".join(conversation_parts)
 
+    user_ctx = user_context or {}
+    user_name = str(user_ctx.get("username") or "").strip() or "用户"
+    user_persona = str(user_ctx.get("persona") or "").strip()
+    user_signature = str(user_ctx.get("signature") or "").strip()
+    user_birthday = str(user_ctx.get("birthday") or "").strip()
+    character_name = str(character_info.get("name") or "").strip() or "角色"
+
+    user_profile_lines = [
+        f"当前会话绑定人设用户名：{user_name}",
+        f"当前会话绑定角色名：{character_name}",
+    ]
+    if user_persona:
+        user_profile_lines.append(f"人设个性：{user_persona}")
+    if user_signature:
+        user_profile_lines.append(f"人设签名：{user_signature}")
+    if user_birthday:
+        user_profile_lines.append(f"人设生日：{user_birthday}")
+    user_profile_lines.append(
+        f"写作硬规则：涉及双方互动的记忆文本必须使用“{user_name}”与“{character_name}”作为主体，不得使用“User”或“用户”等泛称。"
+    )
+    user_profile_text = "\n".join(user_profile_lines)
+
     return {
         MAGIC_VAR_TABLE_DATA: coat_table_data,
         MAGIC_VAR_CONVERSATION: conversation_text,
-        MAGIC_VAR_USER_PROFILE: "",  # reserved for future
+        MAGIC_VAR_USER_PROFILE: user_profile_text,
+        MAGIC_VAR_USER_NAME: user_name,
         MAGIC_VAR_CHARACTER_EXTRA: "",  # reserved
         MAGIC_VAR_EXTENSION: "",  # reserved
     }
@@ -872,6 +898,7 @@ def _build_fill_prompt(
     prompt_text: str | None = None,
     blocks: list[TableFillSchemeBlock] | None = None,
     table_scheme_tables: dict | None = None,
+    user_context: dict[str, str] | None = None,
 ) -> list[LLMMessage]:
     """Assemble LLM messages from blocks or legacy prompt_text."""
     table_desc = _build_table_desc(table_names, table_scheme_tables)
@@ -891,7 +918,7 @@ def _build_fill_prompt(
             # CoAT path: inject data via placeholders, don't append user_context
             coat_vars = _build_coat_vars(
                 messages, memory_data, table_names,
-                character_info, table_scheme_tables,
+                character_info, table_scheme_tables, user_context=user_context,
             )
             llm_messages: list[LLMMessage] = []
             for block in enabled_blocks:
@@ -1282,6 +1309,16 @@ async def generate_fill_instructions(
 
     # Load conversation messages
     messages: list[dict] = []
+    bound_user_profile_id: uuid.UUID | None = None
+    if conversation_id:
+        conv_profile_result = await db.execute(
+            select(Conversation.user_profile_id).where(
+                Conversation.id == conversation_id,
+                Conversation.user_id == user_id,
+            )
+        )
+        bound_user_profile_id = conv_profile_result.scalar_one_or_none()
+
     if messages_override is not None:
         messages = messages_override
     elif conversation_id:
@@ -1342,6 +1379,9 @@ async def generate_fill_instructions(
         prompt_text=resolved_prompt_text or DEFAULT_TABLE_FILL_PROMPT_TEMPLATE,
         blocks=resolved_blocks if resolved_blocks else None,
         table_scheme_tables=table_scheme_tables,
+        user_context=await load_user_profile_context(
+            db, user_id, bound_user_profile_id,
+        ),
     )
 
     adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
