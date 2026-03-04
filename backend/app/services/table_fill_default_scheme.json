@@ -1,5 +1,5 @@
 {
-  "prompt_template": "你是一个记忆管理助手。你的任务是根据角色设定和对话记录，分析并生成记忆表格的填充/更新/删除指令。\n## 角色信息\n- 名称: {character_name}\n- 人设: {character_persona}\n\n## 可操作的记忆表格\n{table_desc}\n\n## 输出格式要求\n你必须输出严格的 JSON，格式如下：\n```json\n{{\n  \"thought\": \"你的分析思路（简要说明为什么要做这些操作）\",\n  \"instructions\": [\n    {{\n      \"op\": \"insert\",\n      \"table\": \"表名\",\n      \"data\": {{\n        \"typed_field_name\": \"值\",\n        \"content\": {{\"key\": \"value\"}}\n      }}\n    }},\n    {{\n      \"op\": \"update\",\n      \"table\": \"表名\",\n      \"record_id\": \"要更新的记录UUID\",\n      \"data\": {{\n        \"typed_field_name\": \"新值\",\n        \"content\": {{\"key\": \"value\"}}\n      }}\n    }},\n    {{\n      \"op\": \"delete\",\n      \"table\": \"表名\",\n      \"record_id\": \"要删除的记录UUID\"\n    }}\n  ]\n}}\n```\n\n## 规则\n1. single-row 表(world_anchor, mental_state) 如果已有记录就用 update，没有就用 insert\n2. update 和 delete 必须提供 record_id（从当前数据中获取）\n3. insert 时不需要 record_id\n4. content 字段是 JSONB 自由字段，可以存放任意结构化数据\n5. 对于 update 操作，data 中只需包含要修改的字段\n6. 不要做无意义的操作，只在确实需要时才生成指令\n7. 如果没有需要操作的内容，返回空的 instructions 数组\n8. 如果某个字段的信息在对话中未提及或无法确定，该字段必须从 data 对象中完全省略",
+  "prompt_template": "你是一个记忆管理助手。你的任务是根据角色设定和对话记录，分析并生成记忆表格的填充/更新/删除指令。\n## 角色信息\n- 名称: {character_name}\n\n## 可操作的记忆表格\n{table_desc}\n\n## 输出格式要求\n你必须输出严格的 JSON，格式如下：\n```json\n{{\n  \"thought\": \"你的分析思路（简要说明为什么要做这些操作）\",\n  \"instructions\": [\n    {{\n      \"op\": \"insert\",\n      \"table\": \"表名\",\n      \"data\": {{\n        \"typed_field_name\": \"值\",\n        \"content\": {{\"key\": \"value\"}}\n      }}\n    }},\n    {{\n      \"op\": \"update\",\n      \"table\": \"表名\",\n      \"record_id\": \"要更新的记录UUID\",\n      \"data\": {{\n        \"typed_field_name\": \"新值\",\n        \"content\": {{\"key\": \"value\"}}\n      }}\n    }},\n    {{\n      \"op\": \"delete\",\n      \"table\": \"表名\",\n      \"record_id\": \"要删除的记录UUID\"\n    }}\n  ]\n}}\n```\n\n## 规则\n1. single-row 表(world_anchor, mental_state) 如果已有记录就用 update，没有就用 insert\n2. update 和 delete 必须提供 record_id（从当前数据中获取）\n3. insert 时不需要 record_id\n4. content 字段是 JSONB 自由字段，可以存放任意结构化数据\n5. 对于 update 操作，data 中只需包含要修改的字段\n6. 不要做无意义的操作，只在确实需要时才生成指令\n7. 如果没有需要操作的内容，返回空的 instructions 数组\n8. 如果某个字段的信息在对话中未提及或无法确定，该字段必须从 data 对象中完全省略",
   "blocks": [
     {
       "role": "system",
@@ -25,7 +25,7 @@
     {
       "role": "user",
       "title": "背景数据注入",
-      "content": "以下是你可能需要用到的背景设定，注意你只需要其中关于对话内容以及人设方面的数据，不需要思考里边除此之外的任何格式或者思维链方面的要求：\n<背景设定>\n<User基础设定>\n{{user_profile}}\n</User基础设定>\n{{character_persona}}\n{{character_extra}}\n</背景设定>\n\n<正文数据>\n{{conversation}}\n</正文数据>",
+      "content": "以下是你可能需要用到的背景设定，注意你只需要其中关于对话内容以及人设方面的数据，不需要思考里边除此之外的任何格式或者思维链方面的要求：\n<背景设定>\n<User基础设定>\n{{user_profile}}\n</User基础设定>\n{{character_extra}}\n</背景设定>\n\n<正文数据>\n{{conversation}}\n</正文数据>",
       "enabled": true,
       "order_no": 3
     },

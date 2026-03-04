@@ -35,14 +35,15 @@ from app.schemas.prompt import (
     VariableResponse,
 )
 from app.services.prompt import (
-    assemble_prompt,
+    assemble_prompt_with_segments,
 )
 from app.services.prompt_defaults import (
     check_template_not_default,
     ensure_default_prompt_templates,
     patch_default_template_blocks,
 )
-from app.services.prompt_variables import get_variable_definitions
+from app.services.prompt_variables import build_system_time_context, get_variable_definitions
+from app.services.user_profile import load_user_profile_context
 
 router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 logger = logging.getLogger(__name__)
@@ -121,6 +122,53 @@ async def _count_template_bindings(
                 count_map[legacy_tid] = count_map.get(legacy_tid, 0) + 1
 
     return count_map
+
+
+async def _build_preview_context(
+    db: AsyncSession,
+    user: User,
+    template: PromptTemplate,
+    request_character_id: uuid.UUID | None,
+) -> dict[str, dict[str, str]]:
+    """Build a preview-only context with values that can be fetched immediately."""
+    context: dict[str, dict[str, str]] = {
+        "system": build_system_time_context(user.timezone),
+    }
+    system = context["system"]
+
+    effective_character_id = request_character_id or template.character_id
+    if effective_character_id:
+        result = await db.execute(
+            select(AICharacter).where(
+                AICharacter.id == effective_character_id,
+                AICharacter.user_id == user.id,
+            )
+        )
+        character = result.scalar_one_or_none()
+        if character:
+            system["character_name"] = character.name
+
+    # user.*
+    user_ctx = await load_user_profile_context(db, user.id)
+    context["user"] = {
+        "username": user_ctx.get("username", ""),
+        "persona": user_ctx.get("persona", ""),
+        "signature": user_ctx.get("signature", ""),
+        "birthday": user_ctx.get("birthday", ""),
+    }
+    return context
+
+
+def _merge_preview_variables(
+    context: dict[str, dict[str, str]],
+    input_variables: dict[str, str],
+) -> None:
+    """Merge manually provided preview variables into nested context mapping."""
+    for key, value in input_variables.items():
+        namespace, sep, var_key = key.partition(".")
+        if not sep or not namespace or not var_key:
+            continue
+        context.setdefault(namespace, {})[var_key] = value
 
 
 # ---------------------------------------------------------------------------
@@ -491,16 +539,15 @@ async def render_preview(
 ):
     tpl = await get_or_404(db, PromptTemplate, id=body.template_id, user_id=user.id)
     blocks = await _load_blocks(db, tpl.id)
+    context = await _build_preview_context(
+        db=db,
+        user=user,
+        template=tpl,
+        request_character_id=body.character_id,
+    )
+    _merge_preview_variables(context, body.variables)
 
-    # Build variable context from user-provided variables
-    context: dict[str, dict[str, str]] = {}
-    for key, value in body.variables.items():
-        parts = key.split(".", 1)
-        if len(parts) == 2:
-            ns, k = parts
-            context.setdefault(ns, {})[k] = value
-
-    rendered = assemble_prompt(blocks, context=context)
+    rendered = assemble_prompt_with_segments(blocks, context=context)
     total_chars = sum(len(b.content) for b in rendered)
 
     return RenderPreviewResponse(
@@ -510,6 +557,14 @@ async def render_preview(
                 role=b.role,
                 title=b.title,
                 content=b.content,
+                segments=[
+                    {
+                        "text": segment.text,
+                        "kind": segment.kind,
+                        "full_key": segment.full_key,
+                    }
+                    for segment in (b.segments or [])
+                ],
             )
             for b in rendered
         ],

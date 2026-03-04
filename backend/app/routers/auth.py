@@ -30,6 +30,17 @@ DUMMY_HASH = hash_password("dummy-password-for-timing")
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
+def _to_user_response(user: User) -> UserResponse:
+    return UserResponse(
+        id=str(user.id),
+        email=user.email,
+        username=user.username or "用户",
+        timezone=user.timezone or "UTC",
+        status=str(user.status or UserStatus.ACTIVE),
+        role=str(user.role or UserRole.USER),
+    )
+
+
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     user = User(
@@ -55,9 +66,10 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     await db.commit()
     await db.refresh(user)
 
+    role = user.role or UserRole.USER
     return TokenResponse(
-        access_token=create_access_token(str(user.id), user.role),
-        refresh_token=create_refresh_token(str(user.id), user.role),
+        access_token=create_access_token(str(user.id), role),
+        refresh_token=create_refresh_token(str(user.id), role),
     )
 
 
@@ -79,9 +91,10 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
 
+    role = user.role or UserRole.USER
     return TokenResponse(
-        access_token=create_access_token(str(user.id), user.role),
-        refresh_token=create_refresh_token(str(user.id), user.role),
+        access_token=create_access_token(str(user.id), role),
+        refresh_token=create_refresh_token(str(user.id), role),
     )
 
 
@@ -106,15 +119,16 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
     if not user or user.status not in (UserStatus.ACTIVE, UserStatus.RESTORING):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or disabled")
 
+    role = user.role or UserRole.USER
     return TokenResponse(
-        access_token=create_access_token(user_id, user.role),
-        refresh_token=create_refresh_token(user_id, user.role),
+        access_token=create_access_token(user_id, role),
+        refresh_token=create_refresh_token(user_id, role),
     )
 
 
 @router.get("/me", response_model=UserResponse)
 async def get_me(user: User = Depends(get_current_user)):
-    return user
+    return _to_user_response(user)
 
 
 @router.patch("/me", response_model=UserResponse)
@@ -128,4 +142,4 @@ async def update_me(
         setattr(user, key, value)
     await db.commit()
     await db.refresh(user)
-    return user
+    return _to_user_response(user)

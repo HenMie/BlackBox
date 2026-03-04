@@ -7,9 +7,11 @@ import pytest
 
 from app.services.prompt import (
     resolve_variables,
+    resolve_variables_with_segments,
     extract_variables,
     extract_variables_with_params,
     assemble_prompt,
+    assemble_prompt_with_segments,
     collect_template_params,
     get_int_param,
     RenderedBlock,
@@ -93,6 +95,21 @@ class TestResolveVariables:
     def test_deprecated_rag_context_raises(self):
         with pytest.raises(ValueError, match="memory.chat_hits"):
             resolve_variables("{{rag.context}}", {"memory": {"chat_hits": "text"}})
+
+
+class TestResolveVariablesWithSegments:
+    def test_marks_resolved_and_plain_segments(self):
+        text = "Today {{system.date}} / {{chat.current_input}}"
+        ctx = {"system": {"date": "2026-02-14"}}
+        resolved, segments = resolve_variables_with_segments(text, ctx)
+
+        assert resolved == "Today 2026-02-14 / {{chat.current_input}}"
+        assert [s.kind for s in segments] == ["text", "resolved_variable", "text", "text"]
+        assert segments[1].full_key == "system.date"
+
+    def test_deprecated_variable_raises(self):
+        with pytest.raises(ValueError, match="memory.structured_hits"):
+            resolve_variables_with_segments("{{memory.summary}}", {"memory": {"structured_hits": "x"}})
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +238,20 @@ class TestAssemblePrompt:
     def test_empty_blocks(self):
         rendered = assemble_prompt([])
         assert rendered == []
+
+
+class TestAssemblePromptWithSegments:
+    def test_returns_segment_metadata(self):
+        blocks = [_make_block(content="U={{user.name}} X={{chat.current_input}}")]
+        ctx = {"user": {"name": "Alice"}}
+
+        rendered = assemble_prompt_with_segments(blocks, context=ctx)
+
+        assert len(rendered) == 1
+        assert rendered[0].content == "U=Alice X={{chat.current_input}}"
+        assert rendered[0].segments is not None
+        kinds = [seg.kind for seg in rendered[0].segments or []]
+        assert "resolved_variable" in kinds
 
 
 # ---------------------------------------------------------------------------

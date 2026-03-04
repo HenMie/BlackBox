@@ -52,13 +52,11 @@ async def test_create_character(client, mock_db):
     ):
         resp = await client.post("/api/v1/characters", json={
             "name": "Alice",
-            "persona": "A friendly companion",
         })
 
     assert resp.status_code == 201
     data = resp.json()
     assert data["name"] == "Alice"
-    assert data["persona"] == "A friendly companion"
     assert "id" in data
     # Verify default scheme IDs were auto-assigned
     assert data["chat_scheme_id"] == str(chat_sid)

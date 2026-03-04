@@ -22,7 +22,6 @@ MEMORY_RECALL_CONFIG_DEFAULTS = MemoryRecallConfig().model_dump()
 class CharacterCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     avatar_url: str | None = None
-    persona: str | None = None
     embedding_model: str | None = None
     embedding_dim: int = 4096
     prompt_template_id: uuid.UUID | None = None
@@ -41,7 +40,6 @@ class CharacterCreate(BaseModel):
 class CharacterUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=100)
     avatar_url: str | None = None
-    persona: str | None = None
     prompt_template_id: uuid.UUID | None = None
     diary_template_id: uuid.UUID | None = None
     moment_template_id: uuid.UUID | None = None
@@ -58,7 +56,6 @@ class CharacterUpdate(BaseModel):
 class CharacterResponse(TimestampedResponse):
     name: str
     avatar_url: str | None
-    persona: str | None
     is_default: bool
     embedding_model: str | None
     embedding_dim: int

@@ -109,6 +109,8 @@ class TestGenerateMomentContent:
 
         with (
             patch("app.services.moments.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
+            patch("app.services.moments.load_bound_template_blocks", new_callable=AsyncMock, return_value=[]),
+            patch("app.services.moments.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.moments.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
@@ -134,6 +136,8 @@ class TestGenerateMomentContent:
 
         with (
             patch("app.services.moments.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
+            patch("app.services.moments.load_bound_template_blocks", new_callable=AsyncMock, return_value=[]),
+            patch("app.services.moments.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.moments.ModelPolicy") as mock_policy,
         ):
             mock_policy.resolve = AsyncMock(return_value=mock_adapter)
@@ -142,6 +146,48 @@ class TestGenerateMomentContent:
         messages = mock_adapter.generate.call_args[0][0]
         user_msg = messages[1].content
         assert "没有特别的记忆记录" in user_msg
+
+    @pytest.mark.asyncio
+    async def test_template_blocks_override_default_system_prompt(self, mock_db):
+        mock_mem_ctx = MagicMock()
+        mock_mem_ctx.to_prompt_text.return_value = "Some memory"
+
+        mock_block = MagicMock()
+        mock_block.enabled = True
+        mock_block.order_no = 0
+        mock_block.id = uuid.uuid4()
+        mock_block.role = "system"
+        mock_block.title = "Moment Prompt"
+        mock_block.content = "Moment for {{user.username}}"
+
+        mock_adapter = AsyncMock()
+        mock_resp = MagicMock()
+        mock_resp.content = "Today is nice."
+        mock_adapter.generate = AsyncMock(return_value=mock_resp)
+
+        with (
+            patch("app.services.moments.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
+            patch("app.services.moments.load_bound_template_blocks", new_callable=AsyncMock, return_value=[mock_block]),
+            patch("app.services.moments.load_template_config", new_callable=AsyncMock, return_value={}),
+            patch("app.services.moments._load_recent_messages_text", new_callable=AsyncMock, return_value=""),
+            patch(
+                "app.services.moments.build_variable_context",
+                new_callable=AsyncMock,
+                return_value={
+                    "system": {"date": "2026-01-01"},
+                    "user": {"username": "Alice"},
+                    "api": {"model": "mock", "provider": "mock"},
+                    "memory": {"structured_hits": "Some memory"},
+                    "chat": {"recent_messages": "", "recent_summary": "", "current_input": ""},
+                },
+            ),
+            patch("app.services.moments.ModelPolicy") as mock_policy,
+        ):
+            mock_policy.resolve = AsyncMock(return_value=mock_adapter)
+            await generate_moment_content(mock_db, USER_ID, CHAR_ID)
+
+        messages = mock_adapter.generate.call_args[0][0]
+        assert messages[0].content == "Moment for Alice"
 
 
 # ---------------------------------------------------------------------------

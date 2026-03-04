@@ -237,59 +237,56 @@ class TestSubstituteVars:
     def test_legacy_vars(self):
         result = _substitute_vars(
             "Hello {character_name}, {table_desc}",
-            {"name": "Alice", "persona": "kind"},
+            {"name": "Alice"},
             "world_anchor",
         )
         assert result == "Hello Alice, world_anchor"
 
     def test_magic_vars_basic(self):
         result = _substitute_vars(
-            "Tables: {{table_data}}\nStory: {{conversation}}\nChar: {{character_persona}}",
-            {"name": "Alice", "persona": "kind"},
+            "Tables: {{table_data}}\nStory: {{conversation}}\nExtra: {{character_extra}}",
+            {"name": "Alice"},
             "desc",
             coat_vars={
                 "{{table_data}}": "TABLE_DATA",
                 "{{conversation}}": "STORY",
-                "{{character_persona}}": "PERSONA",
                 "{{user_profile}}": "",
-                "{{character_extra}}": "",
+                "{{character_extra}}": "EXTRA",
                 "{{extension}}": "",
             },
         )
         assert "TABLE_DATA" in result
         assert "STORY" in result
-        assert "PERSONA" in result
+        assert "EXTRA" in result
 
     def test_legacy_dollar_vars_backward_compat(self):
         """Legacy $X placeholders should still be resolved via magic var mapping."""
         result = _substitute_vars(
-            "Tables: $0\nStory: $1\nChar: $C",
-            {"name": "Alice", "persona": "kind"},
+            "Tables: $0\nStory: $1\nExtra: $4",
+            {"name": "Alice"},
             "desc",
             coat_vars={
                 "{{table_data}}": "TABLE_DATA",
                 "{{conversation}}": "STORY",
-                "{{character_persona}}": "PERSONA",
                 "{{user_profile}}": "",
-                "{{character_extra}}": "",
+                "{{character_extra}}": "EXTRA",
                 "{{extension}}": "",
             },
         )
         assert "TABLE_DATA" in result
         assert "STORY" in result
-        assert "PERSONA" in result
+        assert "EXTRA" in result
 
     def test_no_cascading_expansion(self):
         """If {{table_data}} expands to content containing '{{conversation}}', it must NOT be expanded."""
         result = _substitute_vars(
             "Data: {{table_data}} | Story: {{conversation}}",
-            {"name": "X", "persona": ""},
+            {"name": "X"},
             "",
             coat_vars={
                 "{{table_data}}": "evil content with {{conversation}} inside",
                 "{{conversation}}": "REAL_STORY",
                 "{{user_profile}}": "",
-                "{{character_persona}}": "",
                 "{{character_extra}}": "",
                 "{{extension}}": "",
             },
@@ -302,13 +299,12 @@ class TestSubstituteVars:
         """Legacy $0 expanding to content with $1 must not cascade."""
         result = _substitute_vars(
             "Data: $0 | Story: $1",
-            {"name": "X", "persona": ""},
+            {"name": "X"},
             "",
             coat_vars={
                 "{{table_data}}": "evil content with $1 inside",
                 "{{conversation}}": "REAL_STORY",
                 "{{user_profile}}": "",
-                "{{character_persona}}": "",
                 "{{character_extra}}": "",
                 "{{extension}}": "",
             },
@@ -319,7 +315,7 @@ class TestSubstituteVars:
     def test_coat_vars_none_skips(self):
         result = _substitute_vars(
             "{{table_data}} should remain",
-            {"name": "X", "persona": ""},
+            {"name": "X"},
             "",
             coat_vars=None,
         )

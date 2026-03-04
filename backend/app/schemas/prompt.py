@@ -97,11 +97,18 @@ class RenderPreviewResponse(BaseModel):
     total_chars: int
 
 
+class RenderedSegment(BaseModel):
+    text: str
+    kind: str
+    full_key: str | None = None
+
+
 class RenderedBlock(BaseModel):
     block_id: uuid.UUID
     role: str
     title: str
     content: str
+    segments: list[RenderedSegment] | None = None
 
 
 # Fix forward reference

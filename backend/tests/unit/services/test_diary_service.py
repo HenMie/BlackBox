@@ -28,7 +28,6 @@ class TestGenerateDiaryContent:
         # Mock character returned by db.execute for AICharacter query
         mock_character = MagicMock()
         mock_character.name = "Test Char"
-        mock_character.persona = "A test persona"
         char_result = MagicMock()
         char_result.scalar_one_or_none = MagicMock(return_value=mock_character)
         mock_db.execute = AsyncMock(return_value=char_result)
@@ -55,7 +54,17 @@ class TestGenerateDiaryContent:
         with (
             patch("app.services.diary.load_memory_context", new_callable=AsyncMock, return_value=mock_mem_ctx),
             patch("app.services.diary.load_bound_template_blocks", new_callable=AsyncMock, return_value=[mock_block]),
-            patch("app.services.diary.load_user_profile_context", new_callable=AsyncMock, return_value={}),
+            patch(
+                "app.services.diary.build_variable_context",
+                new_callable=AsyncMock,
+                return_value={
+                    "system": {"date": "2026-02-09"},
+                    "user": {"username": "TestUser"},
+                    "api": {"model": "mock", "provider": "mock"},
+                    "memory": {"structured_hits": "User went to school."},
+                    "chat": {"recent_messages": "", "recent_summary": "", "current_input": ""},
+                },
+            ),
             patch("app.services.diary.load_template_config", new_callable=AsyncMock, return_value={}),
             patch("app.services.diary.ModelPolicy") as mock_policy,
         ):
@@ -69,6 +78,7 @@ class TestGenerateDiaryContent:
         messages = call_args[0][0]
         assert len(messages) == 2
         assert messages[0].role == "system"
+        assert "2026-02-09" in messages[0].content
         assert messages[1].role == "user"
 
     @pytest.mark.asyncio
@@ -79,7 +89,6 @@ class TestGenerateDiaryContent:
         # Mock character returned by db.execute for AICharacter query
         mock_character = MagicMock()
         mock_character.name = "Test Char"
-        mock_character.persona = "A test persona"
         char_result = MagicMock()
         char_result.scalar_one_or_none = MagicMock(return_value=mock_character)
         mock_db.execute = AsyncMock(return_value=char_result)
@@ -113,7 +122,6 @@ class TestGenerateDiaryContent:
         # Mock character returned by db.execute for AICharacter query
         mock_character = MagicMock()
         mock_character.name = "Test Char"
-        mock_character.persona = "A test persona"
         char_result = MagicMock()
         char_result.scalar_one_or_none = MagicMock(return_value=mock_character)
         mock_db.execute = AsyncMock(return_value=char_result)

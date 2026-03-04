@@ -41,6 +41,26 @@ def _parse_params(params_str: str | None) -> dict[str, str]:
     return result
 
 
+def _resolve_placeholder_value(
+    namespace: str,
+    key: str,
+    raw_text: str,
+    context: dict[str, dict[str, str]],
+) -> tuple[str, bool, str | None]:
+    full_key = f"{namespace}.{key}"
+    if full_key in _DEPRECATED_VARIABLE_REPLACEMENTS:
+        replacement = _DEPRECATED_VARIABLE_REPLACEMENTS[full_key]
+        raise ValueError(
+            f"Deprecated template variable '{{{{{full_key}}}}}' is no longer supported. "
+            f"Use '{{{{{replacement}}}}}' instead."
+        )
+
+    ns = context.get(namespace)
+    if ns is None or key not in ns:
+        return raw_text, False, None
+    return str(ns[key]), True, full_key
+
+
 def resolve_variables(text: str, context: dict[str, dict[str, str]]) -> str:
     """Replace {{namespace.key}} or {{namespace.key(params)}} placeholders with values from context.
 
@@ -50,22 +70,50 @@ def resolve_variables(text: str, context: dict[str, dict[str, str]]) -> str:
     """
 
     def _replace(match: re.Match) -> str:
-        namespace = match.group(1)
-        key = match.group(2)
-        full_key = f"{namespace}.{key}"
-        if full_key in _DEPRECATED_VARIABLE_REPLACEMENTS:
-            replacement = _DEPRECATED_VARIABLE_REPLACEMENTS[full_key]
-            raise ValueError(
-                f"Deprecated template variable '{{{{{full_key}}}}}' is no longer supported. "
-                f"Use '{{{{{replacement}}}}}' instead."
-            )
-
-        ns = context.get(namespace)
-        if ns is None:
-            return match.group(0)
-        return str(ns.get(key, match.group(0)))
+        value, _, _ = _resolve_placeholder_value(
+            namespace=match.group(1),
+            key=match.group(2),
+            raw_text=match.group(0),
+            context=context,
+        )
+        return value
 
     return _VAR_PATTERN.sub(_replace, text)
+
+
+def resolve_variables_with_segments(
+    text: str,
+    context: dict[str, dict[str, str]],
+) -> tuple[str, list[RenderedSegment]]:
+    segments: list[RenderedSegment] = []
+    cursor = 0
+
+    for match in _VAR_PATTERN.finditer(text):
+        if match.start() > cursor:
+            segments.append(RenderedSegment(text=text[cursor:match.start()], kind="text"))
+
+        value, is_resolved, full_key = _resolve_placeholder_value(
+            namespace=match.group(1),
+            key=match.group(2),
+            raw_text=match.group(0),
+            context=context,
+        )
+        if is_resolved:
+            segments.append(
+                RenderedSegment(
+                    text=value,
+                    kind="resolved_variable",
+                    full_key=full_key,
+                )
+            )
+        else:
+            segments.append(RenderedSegment(text=value, kind="text"))
+        cursor = match.end()
+
+    if cursor < len(text):
+        segments.append(RenderedSegment(text=text[cursor:], kind="text"))
+
+    return "".join(segment.text for segment in segments), segments
 
 
 def extract_variables(text: str) -> list[tuple[str, str]]:
@@ -90,12 +138,20 @@ def extract_variables_with_params(text: str) -> list[tuple[str, str, dict[str, s
 # ---------------------------------------------------------------------------
 
 @dataclass
+class RenderedSegment:
+    text: str
+    kind: str
+    full_key: str | None = None
+
+
+@dataclass
 class RenderedBlock:
     block_id: uuid.UUID
     role: str
     title: str
     content: str
     order_no: int
+    segments: list[RenderedSegment] | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +189,29 @@ def assemble_prompt(
         for b in enabled
     ]
 
+    return rendered
+
+
+def assemble_prompt_with_segments(
+    blocks: list[PromptBlock],
+    context: dict[str, dict[str, str]] | None = None,
+) -> list[RenderedBlock]:
+    context = context or {}
+    enabled = sorted([b for b in blocks if b.enabled], key=lambda b: b.order_no)
+
+    rendered: list[RenderedBlock] = []
+    for block in enabled:
+        content, segments = resolve_variables_with_segments(block.content, context)
+        rendered.append(
+            RenderedBlock(
+                block_id=block.id,
+                role=block.role,
+                title=block.title,
+                content=content,
+                order_no=block.order_no,
+                segments=segments,
+            )
+        )
     return rendered
 
 

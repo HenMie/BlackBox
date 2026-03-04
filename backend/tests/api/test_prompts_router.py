@@ -440,6 +440,184 @@ async def test_duplicate_default_template_succeeds(client, mock_db):
 
 
 # ---------------------------------------------------------------------------
+# Preview API
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_render_preview_resolves_available_variables(client, mock_db):
+    """POST /api/v1/prompts/render-preview resolves fetchable vars only."""
+    char_id = uuid.UUID("00000000-0000-0000-0000-0000000000aa")
+    tpl = _make_template()
+    block = _make_block(
+        content=(
+            "D={{system.date}} "
+            "U={{user.username}} "
+            "CN={{system.character_name}} "
+            "CI={{chat.current_input}}"
+        )
+    )
+    character = MagicMock()
+    character.name = "EVA"
+
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=character)
+    mock_db.execute = AsyncMock(return_value=char_result)
+
+    with (
+        patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
+        patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.load_user_profile_context",
+            AsyncMock(
+                return_value={
+                    "username": "alice",
+                    "persona": "writer",
+                    "signature": "sig",
+                    "birthday": "2000-01-01",
+                }
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={
+                "template_id": str(TPL_ID),
+                "character_id": str(char_id),
+            },
+        )
+
+    assert resp.status_code == 200
+    block = resp.json()["rendered_blocks"][0]
+    content = block["content"]
+    assert "{{system.date}}" not in content
+    assert "U=alice" in content
+    assert "CN=EVA" in content
+    assert "CI={{chat.current_input}}" in content
+    resolved_keys = {
+        seg["full_key"]
+        for seg in block["segments"]
+        if seg["kind"] == "resolved_variable"
+    }
+    assert "system.date" in resolved_keys
+    assert "user.username" in resolved_keys
+    assert "system.character_name" in resolved_keys
+
+
+@pytest.mark.asyncio
+async def test_render_preview_keeps_unavailable_variables_as_placeholders(client, mock_db):
+    """Character variables stay as placeholders when no character can be resolved."""
+    tpl = _make_template(character_id=None)
+    block = _make_block(content="CN={{system.character_name}}")
+
+    with (
+        patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
+        patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.load_user_profile_context",
+            AsyncMock(
+                return_value={
+                    "username": "alice",
+                    "persona": "",
+                    "signature": "",
+                    "birthday": "",
+                }
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={"template_id": str(TPL_ID)},
+        )
+
+    assert resp.status_code == 200
+    block = resp.json()["rendered_blocks"][0]
+    content = block["content"]
+    assert content == "CN={{system.character_name}}"
+    assert all(seg["kind"] == "text" for seg in block["segments"])
+
+
+@pytest.mark.asyncio
+async def test_render_preview_manual_variables_override_auto_values(client, mock_db):
+    """Body variables should override auto-injected preview variables."""
+    tpl = _make_template()
+    block = _make_block(
+        content="U={{user.username}} D={{system.date}} CI={{chat.current_input}}"
+    )
+
+    with (
+        patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
+        patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.load_user_profile_context",
+            AsyncMock(
+                return_value={
+                    "username": "alice",
+                    "persona": "",
+                    "signature": "",
+                    "birthday": "",
+                }
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={
+                "template_id": str(TPL_ID),
+                "variables": {
+                    "user.username": "manual_user",
+                    "system.date": "2099-01-01",
+                    "chat.current_input": "hello",
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    block = resp.json()["rendered_blocks"][0]
+    content = block["content"]
+    assert "U=manual_user" in content
+    assert "D=2099-01-01" in content
+    assert "CI=hello" in content
+    resolved_keys = {
+        seg["full_key"]
+        for seg in block["segments"]
+        if seg["kind"] == "resolved_variable"
+    }
+    assert "chat.current_input" in resolved_keys
+
+
+@pytest.mark.asyncio
+async def test_render_preview_uses_user_timezone(client, mock_db, mock_user):
+    """system.timezone should reflect the current user's timezone setting."""
+    mock_user.timezone = "Asia/Shanghai"
+    tpl = _make_template()
+    block = _make_block(content="TZ={{system.timezone}}")
+
+    with (
+        patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
+        patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.load_user_profile_context",
+            AsyncMock(
+                return_value={
+                    "username": "alice",
+                    "persona": "",
+                    "signature": "",
+                    "birthday": "",
+                }
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={"template_id": str(TPL_ID)},
+        )
+
+    assert resp.status_code == 200
+    content = resp.json()["rendered_blocks"][0]["content"]
+    assert content == "TZ=Asia/Shanghai"
+
+
+# ---------------------------------------------------------------------------
 # Variable catalog API
 # ---------------------------------------------------------------------------
 
@@ -470,18 +648,18 @@ async def test_list_variables_no_scope(client):
 
 @pytest.mark.asyncio
 async def test_list_variables_with_scope(client):
-    """GET /api/v1/prompts/variables?scope=chat filters by scope."""
+    """GET /api/v1/prompts/variables?scope=chat returns unified catalog."""
     resp = await client.get("/api/v1/prompts/variables?scope=chat")
 
     assert resp.status_code == 200
     data = resp.json()
     assert "namespaces" in data
 
-    # All returned variables should include "chat" in scopes
+    # Unified catalog: variables include all scopes
     all_keys = set()
     for ns in data["namespaces"]:
         for v in ns["variables"]:
-            assert "chat" in v["scopes"], f"{v['full_key']} missing chat scope"
+            assert v["scopes"] == ["chat", "diary", "moment"]
             all_keys.add(v["full_key"])
 
     assert "chat.current_input" in all_keys
@@ -489,16 +667,15 @@ async def test_list_variables_with_scope(client):
 
 @pytest.mark.asyncio
 async def test_list_variables_with_scope_diary(client):
-    """GET /api/v1/prompts/variables?scope=diary excludes chat-only vars."""
+    """GET /api/v1/prompts/variables?scope=diary keeps unified catalog."""
     resp = await client.get("/api/v1/prompts/variables?scope=diary")
 
     assert resp.status_code == 200
     data = resp.json()
 
     all_keys = {v["full_key"] for ns in data["namespaces"] for v in ns["variables"]}
-    # api.model and api.provider are chat-only
-    assert "api.model" not in all_keys
-    assert "api.provider" not in all_keys
+    assert "api.model" in all_keys
+    assert "api.provider" in all_keys
 
 
 @pytest.mark.asyncio
@@ -524,3 +701,33 @@ async def test_list_variables_parameterized(client):
     assert p["name"] == "max_tokens"
     assert p["type"] == "int"
     assert p["default"] == "2000"
+
+
+@pytest.mark.asyncio
+async def test_list_variables_scope_is_ignored(client):
+    """Different scope query values should return the same key set."""
+    chat_resp = await client.get("/api/v1/prompts/variables?scope=chat")
+    diary_resp = await client.get("/api/v1/prompts/variables?scope=diary")
+    moment_resp = await client.get("/api/v1/prompts/variables?scope=moment")
+
+    assert chat_resp.status_code == 200
+    assert diary_resp.status_code == 200
+    assert moment_resp.status_code == 200
+
+    chat_keys = {
+        v["full_key"]
+        for ns in chat_resp.json()["namespaces"]
+        for v in ns["variables"]
+    }
+    diary_keys = {
+        v["full_key"]
+        for ns in diary_resp.json()["namespaces"]
+        for v in ns["variables"]
+    }
+    moment_keys = {
+        v["full_key"]
+        for ns in moment_resp.json()["namespaces"]
+        for v in ns["variables"]
+    }
+
+    assert chat_keys == diary_keys == moment_keys

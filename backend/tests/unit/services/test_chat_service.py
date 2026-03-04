@@ -760,7 +760,6 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     character = AICharacter()
     character.id = conversation.character_id
     character.name = "Test Character"
-    character.persona = "persona"
     character.memory_recall_enabled = False
     character.memory_write_enabled = False
     character.memory_recall_visible_in_chat = False
@@ -857,7 +856,6 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     character = AICharacter()
     character.id = conversation.character_id
     character.name = "Test Character"
-    character.persona = "persona"
     character.memory_recall_enabled = False
     character.memory_write_enabled = False
     character.memory_recall_visible_in_chat = False
@@ -942,7 +940,6 @@ async def test_stream_chat_response_errors_when_template_has_no_user_message(mon
     character = AICharacter()
     character.id = conversation.character_id
     character.name = "Test Character"
-    character.persona = "persona"
     character.memory_recall_enabled = False
     character.memory_write_enabled = False
     character.memory_recall_visible_in_chat = False
@@ -1028,7 +1025,6 @@ async def test_stream_chat_response_injects_sticker_context_into_chat_current_in
     character = AICharacter()
     character.id = conversation.character_id
     character.name = "Test Character"
-    character.persona = "persona"
     character.memory_recall_enabled = False
     character.memory_write_enabled = False
     character.memory_recall_visible_in_chat = False

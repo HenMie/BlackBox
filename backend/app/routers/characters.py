@@ -47,7 +47,6 @@ async def create_character(
         user_id=user.id,
         name=create_data["name"],
         avatar_url=create_data.get("avatar_url"),
-        persona=create_data.get("persona"),
         embedding_model=create_data.get("embedding_model"),
         embedding_dim=create_data.get("embedding_dim", 4096),
         prompt_template_id=create_data.get("prompt_template_id"),

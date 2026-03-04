@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -16,6 +17,18 @@ class TableSchemeColumnDef(BaseModel):
     description: str = ""
     examples: list[str] = Field(default_factory=list)
     typed_field: str | None = None
+    ui_type: Literal[
+        "text",
+        "textarea",
+        "date",
+        "time",
+        "datetime",
+        "select",
+        "number",
+        "boolean",
+    ] | None = None
+    ui_options: list[str] = Field(default_factory=list)
+    ui_placeholder: str | None = None
 
 
 class TableSchemeRuleDef(BaseModel):

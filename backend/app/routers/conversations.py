@@ -570,7 +570,7 @@ async def send_message(
         await db.commit()
 
     return _streaming_response(
-        stream_chat_response(db, user.id, conv, user_msg)
+        stream_chat_response(db, user.id, conv, user_msg, user_timezone=user.timezone)
     )
 
 
@@ -656,7 +656,14 @@ async def regenerate_message(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot regenerate: parent message not found")
 
     return _streaming_response(
-        stream_chat_response(db, user.id, conv, parent_msg, regen_group_id=regen_group)
+        stream_chat_response(
+            db,
+            user.id,
+            conv,
+            parent_msg,
+            regen_group_id=regen_group,
+            user_timezone=user.timezone,
+        )
     )
 
 

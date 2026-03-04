@@ -4,7 +4,6 @@ import json
 import logging
 import re
 import uuid
-from datetime import datetime, timezone
 from typing import AsyncIterator
 
 from sqlalchemy import select
@@ -27,13 +26,23 @@ from app.services.rag.embedding import embed_text
 from app.services.rag.retriever import format_retrieved_context, retrieve
 from app.services.rag.trigger import load_memory_context, load_recent_summaries, load_summaries_for_vector_hits
 from app.services.rag.query_rewriter import rewrite_query
-from app.services.user_profile import load_user_profile_context
+from app.services.prompt_variables import build_variable_context
+from app.services.user_profile import load_user_profile_context as _load_user_profile_context
 from app.services.image_gen import execute_image_job, parse_image_tags, process_image_tags
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
 from app.services.token_usage import record_usage
 from app.services.llm.base import UsageInfo
 
 logger = logging.getLogger(__name__)
+
+
+async def load_user_profile_context(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    user_profile_id: uuid.UUID | None = None,
+) -> dict[str, str]:
+    """Compatibility wrapper kept for tests that monkeypatch this symbol."""
+    return await _load_user_profile_context(db, user_id, user_profile_id)
 
 
 async def load_conversation_messages(
@@ -94,6 +103,7 @@ async def stream_chat_response(
     parent_message: Message,
     *,
     regen_group_id: uuid.UUID | None = None,
+    user_timezone: str | None = None,
 ) -> AsyncIterator[dict]:
     """Stream an AI response as SSE events.
 
@@ -480,39 +490,36 @@ async def stream_chat_response(
             )
 
         current_user_input = _build_current_user_input(parent_message)
-
-        now = datetime.now(timezone.utc)
-        context: dict[str, dict[str, str]] = {
-            "system": {
-                "date": now.strftime("%Y-%m-%d"),
-                "time": now.strftime("%H:%M"),
-                "timezone": "UTC",
-                "character_name": character.name if character else "",
-                "character_persona": character.persona if character else "",
-            },
-            "api": {
-                "model": adapter.model,
-                "provider": adapter.provider,
-            },
-            "user": await load_user_profile_context(db, user_id, conversation.user_profile_id),
-        }
-        memory_context: dict[str, str] = {}
-        if structured_hits_text:
-            memory_context["structured_hits"] = structured_hits_text
-        if chat_hits_text:
-            memory_context["chat_hits"] = chat_hits_text
-        if memory_context:
-            context["memory"] = memory_context
-
-        chat_context = {"current_input": current_user_input}
+        recent_messages_text = ""
         if history:
             tail = history[-recent_msg_count:]
             lines = []
             for msg in tail:
                 role_tag = msg.role
                 lines.append(f"[{role_tag}] {msg.content or ''}")
-            chat_context["recent_messages"] = "\n".join(lines)
-        context["chat"] = chat_context
+            recent_messages_text = "\n".join(lines)
+
+        user_ctx = await load_user_profile_context(
+            db,
+            user_id,
+            conversation.user_profile_id,
+        )
+
+        context = await build_variable_context(
+            db,
+            user_id,
+            conversation.character_id,
+            scope="chat",
+            user_timezone=user_timezone,
+            user_profile_id=conversation.user_profile_id,
+            adapter=adapter,
+            structured_hits_text=structured_hits_text,
+            chat_hits_text=chat_hits_text,
+            recent_messages_text=recent_messages_text,
+            current_input_text=current_user_input,
+            user_context=user_ctx,
+            character_name=(character.name or "") if character else None,
+        )
 
         rendered = assemble_prompt(blocks, context=context)
         llm_messages = rendered_blocks_to_messages(rendered)
@@ -810,6 +817,7 @@ async def stream_chat_response(
                 logger.warning("tableEdit extraction failed (non-fatal): %s", e)
 
     except Exception as e:
+        logger.exception("stream_chat_response failed: %s", e)
         assistant_msg.content = "".join(collected_content) or None
         await db.commit()
 

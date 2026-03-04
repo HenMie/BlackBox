@@ -59,7 +59,8 @@
         "key": "wake_time",
         "name": "醒来时间",
         "description": "记录用户醒来时间，格式：\"YYYY-MM-DD HH:MM\"。若用户睡眠后主动提及，则记录该时间，若无提及（如只说：\"我醒了\"），则获取当前time作为醒来时间。",
-        "examples": []
+        "examples": [],
+        "ui_type": "datetime"
       },
       {
         "key": "time_since_sleep",
@@ -123,7 +124,9 @@
         "name": "进度与状态",
         "description": "当前做到哪一步了，或者处于什么难点",
         "examples": ["卡文中(写不出来)", "已坚持3天", "等待资金到位"],
-        "typed_field": "status"
+        "typed_field": "status",
+        "ui_type": "select",
+        "ui_options": ["pending", "in_progress", "done"]
       },
       {
         "key": "deadline",
@@ -223,7 +226,8 @@
         "name": "发生时间",
         "description": "事件发生的时间",
         "examples": ["2025-05-10"],
-        "typed_field": "event_date"
+        "typed_field": "event_date",
+        "ui_type": "datetime"
       },
       {
         "key": "event_details",
@@ -236,7 +240,9 @@
         "key": "current_status",
         "name": "当前状态",
         "description": "事件当前状态，仅限\"进行中\"或\"已结束\"",
-        "examples": ["进行中", "已结束"]
+        "examples": ["进行中", "已结束"],
+        "ui_type": "select",
+        "ui_options": ["进行中", "已结束"]
       }
     ],
     "rules": {
@@ -257,7 +263,8 @@
         "name": "时间刻度",
         "description": "记录本轮事件发生的时间范围",
         "examples": ["2025-05-10 15:00 - 15:30"],
-        "typed_field": "source_date"
+        "typed_field": "source_date",
+        "ui_type": "datetime"
       },
       {
         "key": "coordinates",

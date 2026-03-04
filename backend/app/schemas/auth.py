@@ -1,4 +1,6 @@
-from pydantic import BaseModel, EmailStr, Field
+import zoneinfo
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.base import OrmBase
 
@@ -36,3 +38,14 @@ class UserResponse(OrmBase):
 class UserUpdate(BaseModel):
     username: str | None = Field(None, min_length=1, max_length=100)
     timezone: str | None = None
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        try:
+            zoneinfo.ZoneInfo(value)
+        except (zoneinfo.ZoneInfoNotFoundError, ValueError) as exc:
+            raise ValueError("Invalid timezone") from exc
+        return value

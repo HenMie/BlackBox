@@ -178,3 +178,27 @@ async def test_login_nonexistent_user(auth_client, mock_db_auth):
 
     assert resp.status_code == 401
     assert resp.json()["detail"] == "Invalid credentials"
+
+
+@pytest.mark.asyncio
+async def test_update_me_accepts_valid_timezone(client):
+    resp = await client.patch("/api/v1/auth/me", json={"timezone": "Asia/Shanghai"})
+
+    assert resp.status_code == 200
+    assert resp.json()["timezone"] == "Asia/Shanghai"
+
+
+@pytest.mark.asyncio
+async def test_update_me_rejects_invalid_timezone(client):
+    resp = await client.patch("/api/v1/auth/me", json={"timezone": "UTC+8"})
+
+    assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_get_me_handles_legacy_null_role(client):
+    resp = await client.get("/api/v1/auth/me")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["role"] == "user"

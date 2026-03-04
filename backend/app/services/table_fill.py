@@ -739,7 +739,6 @@ def _build_coat_table_data(
 MAGIC_VAR_TABLE_DATA = "{{table_data}}"
 MAGIC_VAR_CONVERSATION = "{{conversation}}"
 MAGIC_VAR_USER_PROFILE = "{{user_profile}}"
-MAGIC_VAR_CHARACTER_PERSONA = "{{character_persona}}"
 MAGIC_VAR_CHARACTER_EXTRA = "{{character_extra}}"
 MAGIC_VAR_EXTENSION = "{{extension}}"
 
@@ -748,16 +747,15 @@ _LEGACY_TO_MAGIC: dict[str, str] = {
     "$0": MAGIC_VAR_TABLE_DATA,
     "$1": MAGIC_VAR_CONVERSATION,
     "$U": MAGIC_VAR_USER_PROFILE,
-    "$C": MAGIC_VAR_CHARACTER_PERSONA,
     "$4": MAGIC_VAR_CHARACTER_EXTRA,
     "$8": MAGIC_VAR_EXTENSION,
 }
 
 # Regex matching both new {{name}} format and legacy $X format (single-pass).
-_MAGIC_VAR_RE = re.compile(r'\{\{(\w+)\}\}|\$([01UC48])')
+_MAGIC_VAR_RE = re.compile(r'\{\{(\w+)\}\}|\$([01U48])')
 
 # Detection regex: checks whether block content uses magic variables (either format).
-_MAGIC_DETECT_RE = re.compile(r'\{\{\w+\}\}|\$[0148UC](?![a-zA-Z0-9_])')
+_MAGIC_DETECT_RE = re.compile(r'\{\{\w+\}\}|\$[0148U](?![a-zA-Z0-9_])')
 
 
 # ---------------------------------------------------------------------------
@@ -771,8 +769,8 @@ def _substitute_vars(
     table_desc: str,
     coat_vars: dict[str, str] | None = None,
 ) -> str:
-    # Magic variable replacement FIRST to avoid {{character_persona}} being
-    # partially consumed by the legacy {character_persona} replacement below.
+    # Magic variable replacement FIRST to avoid conflicting with legacy
+    # single-brace placeholders.
     result = text
     if coat_vars:
         # Single-pass replacement to prevent expansion injection:
@@ -797,7 +795,6 @@ def _substitute_vars(
     result = (
         result
         .replace("{character_name}", character_info.get("name", "未知"))
-        .replace("{character_persona}", character_info.get("persona", ""))
         .replace("{table_desc}", table_desc)
     )
     return result
@@ -828,7 +825,6 @@ def _build_coat_vars(
         MAGIC_VAR_TABLE_DATA: coat_table_data,
         MAGIC_VAR_CONVERSATION: conversation_text,
         MAGIC_VAR_USER_PROFILE: "",  # reserved for future
-        MAGIC_VAR_CHARACTER_PERSONA: character_info.get("persona", ""),
         MAGIC_VAR_CHARACTER_EXTRA: "",  # reserved
         MAGIC_VAR_EXTENSION: "",  # reserved
     }
@@ -1320,7 +1316,6 @@ async def generate_fill_instructions(
 
     character_info = {
         "name": character.name,
-        "persona": character.persona or "",
     }
 
     # Resolve prompt: blocks from scheme, or legacy prompt_text

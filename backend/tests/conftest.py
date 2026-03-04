@@ -153,7 +153,6 @@ def make_character(**overrides) -> AICharacter:
         user_id=USER_ID,
         name="Test Character",
         avatar_url=None,
-        persona="A helpful assistant",
         is_default=False,
         embedding_model=None,
         embedding_dim=4096,

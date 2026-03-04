@@ -29,8 +29,8 @@ from app.services.prompt import (
     load_template_config,
     rendered_blocks_to_text,
 )
+from app.services.prompt_variables import build_variable_context
 from app.services.rag.embedding import embed_texts
-from app.services.user_profile import load_user_profile_context
 from app.services.rag.trigger import load_memory_context
 from app.taskiq_broker import broker
 
@@ -118,19 +118,19 @@ async def _load_recent_messages_text(
     return "\n".join(f"[{m.role}] {m.content or ''}" for m in messages)
 
 
+async def _load_user_timezone(db: AsyncSession, user_id: uuid.UUID) -> str:
+    result = await db.execute(select(User.timezone).where(User.id == user_id))
+    return result.scalar_one_or_none() or "UTC"
+
+
 async def generate_diary_content(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     target_date: date,
+    user_timezone: str | None = None,
 ) -> str:
     """Generate diary content using LLM with memory context and diary-scope template."""
-    # Load character for variable resolution
-    char_result = await db.execute(
-        select(AICharacter).where(AICharacter.id == character_id)
-    )
-    character = char_result.scalar_one_or_none()
-
     # Load diary-scope template blocks
     blocks = await load_bound_template_blocks(db, user_id, character_id, scope="diary")
 
@@ -151,25 +151,36 @@ async def generate_diary_content(
     )
     memory_text = memory_ctx.to_prompt_text()
 
-    if blocks:
-        context: dict[str, dict[str, str]] = {
-            "system": {
-                "date": str(target_date),
-                "character_name": character.name if character else "",
-                "character_persona": character.persona if character else "",
-            },
-            "memory": {"structured_hits": memory_text},
-            "user": await load_user_profile_context(db, user_id),
-        }
+    tmpl_config = await load_template_config(db, user_id, character_id, scope="diary")
+    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
+    if tmpl_config.get("model_preset_id"):
+        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
 
-        # Build chat.recent_messages context if the template uses it
+    if blocks:
+        # Build chat context only when requested by the template.
         template_text = "\n".join(b.content for b in blocks if b.enabled)
-        if "chat.recent_messages" in template_text:
+        needs_recent_context = (
+            "chat.recent_messages" in template_text
+            or "chat.recent_summary" in template_text
+        )
+        recent_text = ""
+        if needs_recent_context:
             recent_text = await _load_recent_messages_text(
                 db, user_id, character_id, recent_msg_count,
             )
-            if recent_text:
-                context["chat"] = {"recent_messages": recent_text}
+
+        context = await build_variable_context(
+            db,
+            user_id,
+            character_id,
+            scope="diary",
+            user_timezone=user_timezone,
+            adapter=adapter,
+            structured_hits_text=memory_text,
+            recent_messages_text=recent_text if needs_recent_context else None,
+            recent_summary_text=recent_text if needs_recent_context else None,
+        )
+        context["system"]["date"] = str(target_date)
 
         rendered = assemble_prompt(blocks, context)
         system_prompt = rendered_blocks_to_text(rendered)
@@ -177,12 +188,6 @@ async def generate_diary_content(
         system_prompt = _DEFAULT_DIARY_PROMPT
 
     user_prompt = f"日期：{target_date}\n\n记忆上下文：\n{memory_text}" if memory_text else f"日期：{target_date}\n\n（今天没有特别的记忆记录，写一篇平淡但温馨的日记）"
-
-    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
-
-    tmpl_config = await load_template_config(db, user_id, character_id, scope="diary")
-    if tmpl_config.get("model_preset_id"):
-        adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
 
     resp = await adapter.generate(
         [
@@ -252,6 +257,7 @@ async def generate_diary_for_user_character(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     target_date: date,
+    user_timezone: str | None = None,
 ) -> dict:
     """Full diary generation pipeline for a single user-character pair.
 
@@ -267,7 +273,16 @@ async def generate_diary_for_user_character(
     if not await _has_interactions(db, user_id, character_id, target_date):
         return {"status": "skipped", "reason": "no_interactions"}
 
-    content = await generate_diary_content(db, user_id, character_id, target_date)
+    if user_timezone is None:
+        user_timezone = await _load_user_timezone(db, user_id)
+
+    content = await generate_diary_content(
+        db,
+        user_id,
+        character_id,
+        target_date,
+        user_timezone=user_timezone,
+    )
 
     entry = AIDiaryEntry(
         user_id=user_id,
@@ -299,7 +314,14 @@ async def diary_generation_task(user_id: str, character_id: str, target_date: st
 
     async with async_session() as db:
         try:
-            result = await generate_diary_for_user_character(db, uid, cid, d)
+            user_timezone = await _load_user_timezone(db, uid)
+            result = await generate_diary_for_user_character(
+                db,
+                uid,
+                cid,
+                d,
+                user_timezone=user_timezone,
+            )
             logger.info("Diary generation result for user=%s char=%s date=%s: %s", user_id, character_id, target_date, result)
             return result
         except Exception as e:
@@ -346,7 +368,13 @@ async def diary_cron_task() -> dict:
                 if not char.diary_enabled:
                     continue
                 try:
-                    result = await generate_diary_for_user_character(db, user.id, char.id, yesterday)
+                    result = await generate_diary_for_user_character(
+                        db,
+                        user.id,
+                        char.id,
+                        yesterday,
+                        user_timezone=user.timezone,
+                    )
                     results.append({
                         "user_id": str(user.id),
                         "character_id": str(char.id),

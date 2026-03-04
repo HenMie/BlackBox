@@ -15,12 +15,21 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import async_session
 from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation, Message
 from app.models.social import AIMoment, AIMomentInteraction
 from app.models.user import User
 from app.models.vector import ChatMemoryVector
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
-from app.services.prompt import load_template_config
+from app.services.prompt import (
+    assemble_prompt,
+    collect_template_params,
+    get_int_param,
+    load_bound_template_blocks,
+    load_template_config,
+    rendered_blocks_to_text,
+)
+from app.services.prompt_variables import build_variable_context
 from app.services.rag.embedding import embed_texts
 from app.services.rag.trigger import load_memory_context
 from app.taskiq_broker import broker
@@ -42,30 +51,103 @@ _DEFAULT_REPLY_PROMPT = (
 )
 
 
+async def _load_recent_messages_text(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    count: int,
+) -> str:
+    """Load the most recent messages across conversations for a character."""
+    conv_result = await db.execute(
+        select(Conversation.id).where(
+            Conversation.user_id == user_id,
+            Conversation.character_id == character_id,
+        )
+    )
+    conv_ids = [row[0] for row in conv_result.all()]
+    if not conv_ids:
+        return ""
+
+    msg_result = await db.execute(
+        select(Message).where(
+            Message.conversation_id.in_(conv_ids),
+            Message.is_active == True,  # noqa: E712
+            Message.is_deleted == False,  # noqa: E712
+        ).order_by(Message.created_at.desc()).limit(count)
+    )
+    messages = list(reversed(msg_result.scalars().all()))
+    if not messages:
+        return ""
+    return "\n".join(f"[{m.role}] {m.content or ''}" for m in messages)
+
+
+async def _load_user_timezone(db: AsyncSession, user_id: uuid.UUID) -> str:
+    result = await db.execute(select(User.timezone).where(User.id == user_id))
+    return result.scalar_one_or_none() or "UTC"
+
+
 async def generate_moment_content(
     db: AsyncSession,
     user_id: uuid.UUID,
     character_id: uuid.UUID,
+    user_timezone: str | None = None,
 ) -> str:
-    """Generate moment content using LLM with memory context."""
+    """Generate moment content using LLM with memory context and templates."""
+    blocks = await load_bound_template_blocks(db, user_id, character_id, scope="moment")
+    tmpl_params = collect_template_params(blocks) if blocks else {}
+    memory_token_budget = get_int_param(
+        tmpl_params, "memory.structured_hits", "max_tokens", 2000, min_val=1,
+    )
+    recent_msg_count = get_int_param(
+        tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
+    )
+
     memory_ctx = await load_memory_context(
         db, user_id, character_id,
         user_message="发一条朋友圈动态",
-        token_budget=2000,
+        token_budget=memory_token_budget,
     )
     memory_text = memory_ctx.to_prompt_text()
 
     user_prompt = f"记忆上下文：\n{memory_text}" if memory_text else "（没有特别的记忆记录，发一条日常的朋友圈）"
 
-    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
-
     tmpl_config = await load_template_config(db, user_id, character_id, scope="moment")
+    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
     if tmpl_config.get("model_preset_id"):
         adapter = await ModelPolicy.resolve_from_preset(db, tmpl_config["model_preset_id"])
 
+    system_prompt = _DEFAULT_MOMENT_PROMPT
+    if blocks:
+        template_text = "\n".join(b.content for b in blocks if b.enabled)
+        needs_recent_context = (
+            "chat.recent_messages" in template_text
+            or "chat.recent_summary" in template_text
+        )
+        recent_text = ""
+        if needs_recent_context:
+            recent_text = await _load_recent_messages_text(
+                db, user_id, character_id, recent_msg_count,
+            )
+
+        context = await build_variable_context(
+            db,
+            user_id,
+            character_id,
+            scope="moment",
+            user_timezone=user_timezone,
+            adapter=adapter,
+            structured_hits_text=memory_text,
+            recent_messages_text=recent_text if needs_recent_context else None,
+            recent_summary_text=recent_text if needs_recent_context else None,
+        )
+        rendered = assemble_prompt(blocks, context)
+        rendered_system_prompt = rendered_blocks_to_text(rendered).strip()
+        if rendered_system_prompt:
+            system_prompt = rendered_system_prompt
+
     resp = await adapter.generate(
         [
-            LLMMessage(role="system", content=_DEFAULT_MOMENT_PROMPT),
+            LLMMessage(role="system", content=system_prompt),
             LLMMessage(role="user", content=user_prompt),
         ],
         temperature=tmpl_config.get("temperature", 0.9),
@@ -131,6 +213,7 @@ async def publish_moment(
     user_id: uuid.UUID,
     character_id: uuid.UUID,
     trigger_type: str = "random",
+    user_timezone: str | None = None,
 ) -> dict:
     """Full moment publication pipeline.
 
@@ -138,7 +221,14 @@ async def publish_moment(
     2. Store moment
     3. Vectorize into memory
     """
-    content = await generate_moment_content(db, user_id, character_id)
+    if user_timezone is None:
+        user_timezone = await _load_user_timezone(db, user_id)
+    content = await generate_moment_content(
+        db,
+        user_id,
+        character_id,
+        user_timezone=user_timezone,
+    )
 
     moment = AIMoment(
         user_id=user_id,
@@ -194,7 +284,14 @@ async def moment_publish_task(user_id: str, character_id: str, trigger_type: str
 
     async with async_session() as db:
         try:
-            result = await publish_moment(db, uid, cid, trigger_type)
+            user_timezone = await _load_user_timezone(db, uid)
+            result = await publish_moment(
+                db,
+                uid,
+                cid,
+                trigger_type,
+                user_timezone=user_timezone,
+            )
             logger.info("Moment published for user=%s char=%s: %s", user_id, character_id, result)
             return result
         except Exception as e:
@@ -249,7 +346,13 @@ async def moment_cron_task() -> dict:
                     continue
 
                 try:
-                    result = await publish_moment(db, user.id, char.id, "random")
+                    result = await publish_moment(
+                        db,
+                        user.id,
+                        char.id,
+                        "random",
+                        user_timezone=user.timezone,
+                    )
                     results.append({
                         "user_id": str(user.id),
                         "character_id": str(char.id),
