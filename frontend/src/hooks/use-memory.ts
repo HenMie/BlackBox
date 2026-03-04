@@ -7,7 +7,7 @@ import { api } from "@/lib/api";
 const UNPAGINATED_LIMIT = 9999;
 
 // Module-level concurrent request deduplication
-const inflight = new Map<string, Promise<any>>();
+const inflight = new Map<string, Promise<unknown>>();
 
 function deduped<T>(key: string, fetcher: () => Promise<T>): Promise<T> {
   if (inflight.has(key)) return inflight.get(key)! as Promise<T>;
@@ -101,7 +101,7 @@ export function useMemoryTable(
     } finally {
       setLoading(false);
     }
-  }, [tableName, characterId, pagination?.limit, pagination?.offset]);
+  }, [tableName, characterId, pagination]);
 
   useEffect(() => {
     // Only re-fetch when refreshKey actually changes (skip duplicate triggers)
@@ -197,30 +197,117 @@ export interface VectorRecord {
   content: string;
   source_type: string;
   chunk_metadata: string | null;
+  user_profile_id?: string | null;
+  source_message_ids?: string[] | null;
+  content_preview?: string | null;
   created_at: string;
 }
 
-export function useMemoryVectors(characterId: string | null) {
+export interface VectorPaginatedResponse {
+  items: VectorRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export type VectorSourceType = "all" | "chat" | "diary" | "moment";
+export type VectorOrderType = "asc" | "desc";
+
+export interface UseMemoryVectorsOptions {
+  sourceType?: VectorSourceType;
+  keyword?: string;
+  order?: VectorOrderType;
+  pageSize?: number;
+}
+
+function buildVectorPageUrl(
+  characterId: string,
+  options: Required<Omit<UseMemoryVectorsOptions, "pageSize">>,
+  limit: number,
+  offset: number,
+): string {
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  params.set("offset", String(offset));
+  if (options.sourceType !== "all") params.set("source_type", options.sourceType);
+  if (options.keyword) params.set("q", options.keyword);
+  params.set("order", options.order);
+  return `/v1/memory/vectors/${characterId}/page?${params.toString()}`;
+}
+
+export function useMemoryVectors(
+  characterId: string | null,
+  options?: UseMemoryVectorsOptions,
+) {
+  const pageSize = options?.pageSize ?? 50;
+  const sourceType = options?.sourceType ?? "all";
+  const keyword = (options?.keyword ?? "").trim();
+  const order = options?.order ?? "desc";
+
   const [vectors, setVectors] = useState<VectorRecord[]>([]);
+  const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
+
+  const fetchPage = useCallback(async (offset: number, append: boolean) => {
+    if (!characterId) return;
+    const requestSeq = requestSeqRef.current + 1;
+    requestSeqRef.current = requestSeq;
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+    }
+    try {
+      const url = buildVectorPageUrl(
+        characterId,
+        { sourceType, keyword, order },
+        pageSize,
+        offset,
+      );
+      const data = await api<VectorPaginatedResponse>(url);
+      if (requestSeqRef.current !== requestSeq) return;
+      setVectors((prev) => (append ? [...prev, ...data.items] : data.items));
+      setTotal(data.total);
+      setError(null);
+    } catch {
+      if (requestSeqRef.current !== requestSeq) return;
+      if (!append) {
+        setVectors([]);
+        setTotal(0);
+      }
+      setError("load_failed");
+    } finally {
+      if (requestSeqRef.current !== requestSeq) return;
+      if (append) setLoadingMore(false);
+      else setLoading(false);
+    }
+  }, [characterId, sourceType, keyword, order, pageSize]);
 
   const refresh = useCallback(async () => {
     if (!characterId) return;
-    setLoading(true);
-    try {
-      const data = await api<VectorRecord[]>(`/v1/memory/vectors/${characterId}`);
-      setVectors(data);
-    } catch {
-      setVectors([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [characterId]);
+    await fetchPage(0, false);
+  }, [characterId, fetchPage]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (!characterId) {
+      setVectors([]);
+      setTotal(0);
+      setError(null);
+      return;
+    }
+    void refresh();
+  }, [characterId, refresh]);
+
+  const hasMore = vectors.length < total;
+
+  const loadMore = useCallback(async () => {
+    if (!characterId || loading || loadingMore || !hasMore) return;
+    await fetchPage(vectors.length, true);
+  }, [characterId, loading, loadingMore, hasMore, fetchPage, vectors.length]);
 
   const clearAll = useCallback(async () => {
     if (!characterId) return;
@@ -228,12 +315,25 @@ export function useMemoryVectors(characterId: string | null) {
     try {
       await api(`/v1/memory/vectors/${characterId}`, { method: "DELETE" });
       setVectors([]);
+      setTotal(0);
+      setError(null);
     } finally {
       setClearing(false);
     }
   }, [characterId]);
 
-  return { vectors, loading, clearing, refresh, clearAll };
+  return {
+    vectors,
+    total,
+    loading,
+    loadingMore,
+    hasMore,
+    clearing,
+    error,
+    refresh,
+    loadMore,
+    clearAll,
+  };
 }
 
 export function useMemoryVisibility(characterId: string | null) {

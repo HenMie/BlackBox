@@ -40,6 +40,22 @@ class TestChunkByTurns:
         assert "user: Hi there" in chunks[0].text
         assert "assistant: Hello! How can I help?" in chunks[0].text
 
+    def test_speaker_labels_rendered(self):
+        """Custom speaker labels should replace raw user/assistant role tags."""
+        msgs = [
+            _msg("user", "Hi there"),
+            _msg("assistant", "Hello! How can I help?"),
+        ]
+        chunks = chunk_by_turns(
+            msgs,
+            max_chunk_chars=5000,
+            speaker_labels={"user": "小林", "assistant": "Ava"},
+        )
+        assert "小林: Hi there" in chunks[0].text
+        assert "Ava: Hello! How can I help?" in chunks[0].text
+        assert "小林" in chunks[0].metadata["speakers"]
+        assert "Ava" in chunks[0].metadata["speakers"]
+
     def test_exceeds_max_chars_splits(self):
         """When accumulated text exceeds max_chunk_chars, a new chunk is created."""
         long_content = "A" * 600

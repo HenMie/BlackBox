@@ -1,11 +1,24 @@
 """Tests for the memory router."""
 
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from tests.conftest import USER_ID, CHAR_ID
+
+
+def _make_mock_vector(content: str = "example vector content"):
+    record = MagicMock()
+    record.id = uuid.uuid4()
+    record.content = content
+    record.source_type = "chat"
+    record.chunk_metadata = '{"message_ids":["m1"]}'
+    record.user_profile_id = None
+    record.source_message_ids = ["m1"]
+    record.created_at = datetime(2026, 3, 4, 12, 0, tzinfo=timezone.utc)
+    return record
 
 
 @pytest.mark.asyncio
@@ -119,6 +132,52 @@ async def test_delete_memory_record_not_found(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Record not found"
+
+
+@pytest.mark.asyncio
+async def test_list_vectors_returns_serialized_records(client, mock_db):
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch("app.routers.memory.list_character_vectors", new_callable=AsyncMock) as mock_list,
+    ):
+        mock_get.return_value = MagicMock()
+        mock_list.return_value = [_make_mock_vector()]
+
+        resp = await client.get(f"/api/v1/memory/vectors/{CHAR_ID}?limit=20&offset=0")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["source_type"] == "chat"
+    assert data[0]["source_message_ids"] == ["m1"]
+    assert data[0]["content_preview"] == "example vector content"
+
+
+@pytest.mark.asyncio
+async def test_list_vectors_page_passes_filters(client, mock_db):
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch("app.routers.memory.list_character_vectors_page", new_callable=AsyncMock) as mock_list,
+    ):
+        mock_get.return_value = MagicMock()
+        mock_list.return_value = ([_make_mock_vector("chat memory")], 1)
+
+        resp = await client.get(
+            f"/api/v1/memory/vectors/{CHAR_ID}/page?limit=10&offset=0&source_type=chat&q=memory&order=asc"
+        )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total"] == 1
+    assert data["limit"] == 10
+    assert data["offset"] == 0
+    assert len(data["items"]) == 1
+    _, kwargs = mock_list.await_args
+    assert kwargs["limit"] == 10
+    assert kwargs["offset"] == 0
+    assert kwargs["source_type"] == "chat"
+    assert kwargs["keyword"] == "memory"
+    assert kwargs["order"] == "asc"
 
 
 @pytest.mark.asyncio

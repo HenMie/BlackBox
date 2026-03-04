@@ -9,9 +9,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import JobStatus, MemoryRebuildMode
 from app.db import async_session
+from app.models.ai_character import AICharacter
 from app.models.auto_fill_config import AutoFillConfig
 from app.models.conversation import Conversation, Message
 from app.models.token_usage import AsyncJob
+from app.models.user_profile import UserProfile
 from app.models.vector import ChatMemoryVector
 from app.services.memory import clear_character_vectors, delete_all_character_memory
 from app.services.rag.chunker import chunk_by_turns
@@ -68,6 +70,72 @@ async def _load_all_messages(
         groups_map[msg.conversation_id].append(msg)
 
     return [(cid, groups_map[cid]) for cid in ordered_conv_ids]
+
+
+async def _load_conversation_profile_map(
+    db: AsyncSession,
+    conversation_ids: list[uuid.UUID],
+) -> dict[uuid.UUID, uuid.UUID]:
+    if not conversation_ids:
+        return {}
+    result = await db.execute(
+        select(Conversation.id, Conversation.user_profile_id).where(
+            Conversation.id.in_(conversation_ids)
+        )
+    )
+    rows = list(result.all())
+    profile_map: dict[uuid.UUID, uuid.UUID] = {}
+    for row in rows:
+        conv_id, profile_id = row[0], row[1]
+        if conv_id is not None and profile_id is not None:
+            profile_map[conv_id] = profile_id
+    return profile_map
+
+
+async def _load_profile_username_map(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    profile_ids: set[uuid.UUID],
+) -> dict[uuid.UUID, str]:
+    if not profile_ids:
+        return {}
+    result = await db.execute(
+        select(UserProfile.id, UserProfile.username).where(
+            UserProfile.user_id == user_id,
+            UserProfile.id.in_(list(profile_ids)),
+        )
+    )
+    rows = list(result.all())
+    username_map: dict[uuid.UUID, str] = {}
+    for row in rows:
+        profile_id, username = row[0], row[1]
+        if profile_id is not None and isinstance(username, str) and username:
+            username_map[profile_id] = username
+    return username_map
+
+
+async def _load_character_name(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> str:
+    result = await db.execute(
+        select(AICharacter.name).where(
+            AICharacter.id == character_id,
+            AICharacter.user_id == user_id,
+        )
+    )
+    name_raw = result.scalar_one_or_none()
+    return name_raw.strip() if isinstance(name_raw, str) else ""
+
+
+def _build_speaker_labels(username: str, character_name: str) -> dict[str, str]:
+    labels: dict[str, str] = {}
+    if username:
+        labels["user"] = username
+    if character_name:
+        labels["assistant"] = character_name
+    return labels
 
 
 async def _update_progress(
@@ -179,6 +247,15 @@ async def rebuild_vectors(
             groups_map[msg.conversation_id].append(msg)
         conv_messages = [(cid, groups_map[cid]) for cid in ordered_conv_ids]
 
+    conversation_ids = [conv_id for conv_id, _ in conv_messages]
+    conversation_profiles = await _load_conversation_profile_map(db, conversation_ids)
+    profile_usernames = await _load_profile_username_map(
+        db,
+        user_id,
+        set(conversation_profiles.values()),
+    )
+    character_name = await _load_character_name(db, user_id, character_id)
+
     total_convs = len(conv_messages)
     total_stored = 0
 
@@ -195,7 +272,10 @@ async def rebuild_vectors(
             }
 
         # Chunk messages into text chunks
-        chunks = chunk_by_turns(messages)
+        profile_id = conversation_profiles.get(conv_id)
+        username = profile_usernames.get(profile_id, "")
+        speaker_labels = _build_speaker_labels(username, character_name)
+        chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
         if not chunks:
             await _update_progress(db, job_id, "vectorizing", idx + 1, total_convs)
             continue
@@ -211,9 +291,12 @@ async def rebuild_vectors(
         # Store vectors
         for chunk, vector in zip(chunks, vectors):
             chunk_source_ids = chunk.metadata.get("message_ids")
+            if profile_id:
+                chunk.metadata["user_profile_id"] = str(profile_id)
             record = ChatMemoryVector(
                 user_id=user_id,
                 character_id=character_id,
+                user_profile_id=profile_id,
                 content=chunk.text,
                 embedding=vector,
                 source_type="chat",

@@ -7,11 +7,13 @@ import uuid
 from sqlalchemy import select
 
 from app.db import async_session
-from app.models.conversation import Message
+from app.models.ai_character import AICharacter
+from app.models.conversation import Conversation, Message
 from app.models.vector import ChatMemoryVector
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
 from app.services.rag.compressor import run_compression
+from app.services.user_profile import load_user_profile_context
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
@@ -62,12 +64,62 @@ async def _is_rebuild_in_progress(db, character_id: uuid.UUID) -> bool:
     return result.scalar_one_or_none() is not None
 
 
+def _parse_optional_uuid(raw_id: str | None) -> uuid.UUID | None:
+    if not raw_id:
+        return None
+    try:
+        return uuid.UUID(raw_id)
+    except (ValueError, TypeError):
+        return None
+
+
+async def _resolve_profile_id(
+    db,
+    conv_id: uuid.UUID,
+    profile_id: uuid.UUID | None,
+) -> uuid.UUID | None:
+    if profile_id is not None:
+        return profile_id
+    result = await db.execute(
+        select(Conversation.user_profile_id).where(Conversation.id == conv_id)
+    )
+    value = result.scalar_one_or_none()
+    return value if isinstance(value, uuid.UUID) else None
+
+
+async def _build_speaker_labels(
+    db,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    profile_id: uuid.UUID | None,
+) -> dict[str, str]:
+    labels: dict[str, str] = {}
+    user_ctx = await load_user_profile_context(db, user_id, profile_id)
+    username_raw = user_ctx.get("username")
+    username = username_raw.strip() if isinstance(username_raw, str) else ""
+    if username:
+        labels["user"] = username
+
+    result = await db.execute(
+        select(AICharacter.name).where(
+            AICharacter.id == character_id,
+            AICharacter.user_id == user_id,
+        )
+    )
+    name_raw = result.scalar_one_or_none()
+    character_name = name_raw.strip() if isinstance(name_raw, str) else ""
+    if character_name:
+        labels["assistant"] = character_name
+    return labels
+
+
 @broker.task
 async def memory_writeback_task(
     user_id: str,
     character_id: str,
     conversation_id: str,
     message_ids: list[str],
+    user_profile_id: str | None = None,
 ) -> dict:
     """Async task: chunk recent messages → embed → store vectors → compress rolling fields.
 
@@ -76,6 +128,7 @@ async def memory_writeback_task(
     uid = uuid.UUID(user_id)
     cid = uuid.UUID(character_id)
     conv_id = uuid.UUID(conversation_id)
+    profile_id = _parse_optional_uuid(user_profile_id)
     progress_msg_id = message_ids[-1] if message_ids else ""
 
     async with async_session() as db:
@@ -114,9 +167,12 @@ async def memory_writeback_task(
         if not progress_msg_id:
             progress_msg_id = str(messages[-1].id)
 
+        active_profile_id = await _resolve_profile_id(db, conv_id, profile_id)
+        speaker_labels = await _build_speaker_labels(db, uid, cid, active_profile_id)
+
         # Chunk the messages
         await _set_progress(user_id, progress_msg_id, "chunking", "running")
-        chunks = chunk_by_turns(messages)
+        chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
         if not chunks:
             await _set_progress(
                 user_id,
@@ -163,9 +219,12 @@ async def memory_writeback_task(
         for chunk, vector in zip(chunks, vectors):
             # Extract source message IDs from chunk metadata
             chunk_source_ids = chunk.metadata.get("message_ids")
+            if active_profile_id:
+                chunk.metadata["user_profile_id"] = str(active_profile_id)
             record = ChatMemoryVector(
                 user_id=uid,
                 character_id=cid,
+                user_profile_id=active_profile_id,
                 content=chunk.text,
                 embedding=vector,
                 source_type="chat",

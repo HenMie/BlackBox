@@ -340,6 +340,8 @@ async def stream_chat_response(
                         query_vector,
                         top_k=recall_cfg["vector_top_k"],
                         max_distance=recall_cfg["vector_max_distance"],
+                        source_type="chat",
+                        user_profile_id=conversation.user_profile_id,
                     )
                     vector_hit_count = len(retrieved)
                     rag_text = format_retrieved_context(retrieved)
@@ -746,6 +748,7 @@ async def stream_chat_response(
                         "user_id": str(user_id),
                         "character_id": str(conversation.character_id),
                         "conversation_id": str(conversation.id),
+                        "user_profile_id": str(conversation.user_profile_id),
                         "message_ids": message_ids,
                     },
                 )

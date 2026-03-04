@@ -12,6 +12,7 @@ class ChatMemoryVector(IDMixin, CreatedAtMixin, Base):
     __tablename__ = "chat_memory_vectors"
     __table_args__ = (
         Index("idx_cmv_user_char", "user_id", "character_id"),
+        Index("idx_cmv_user_char_profile", "user_id", "character_id", "user_profile_id"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -21,6 +22,9 @@ class ChatMemoryVector(IDMixin, CreatedAtMixin, Base):
     character_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("ai_characters.id", ondelete="CASCADE"),
         nullable=False,
+    )
+    user_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("user_profiles.id", ondelete="CASCADE"),
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding = mapped_column(Vector, nullable=False)

@@ -17,6 +17,7 @@ from app.schemas.memory import (
     AuditLogResponse,
     MemoryAICASUpdate,
     MemoryPaginatedResponse,
+    VectorPaginatedResponse,
     MemoryRecordCreate,
     MemoryRecordResponse,
     MemoryRecordUpdate,
@@ -80,6 +81,7 @@ from app.services.memory import (
     get_record,
     list_audit_logs,
     list_character_vectors,
+    list_character_vectors_page,
     list_records,
     search_records,
     user_update_record,
@@ -93,6 +95,36 @@ router = APIRouter(prefix="/api/v1/memory", tags=["memory"])
 import re as _re
 
 _TABLE_NAME_RE = _re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]{0,99}$')
+
+_VECTOR_PREVIEW_CHARS = 180
+
+
+def _build_vector_preview(content: str | None, max_chars: int = _VECTOR_PREVIEW_CHARS) -> str:
+    text = (content or "").replace("\n", " ").strip()
+    if len(text) <= max_chars:
+        return text
+    return text[:max_chars].rstrip() + "…"
+
+
+def _normalize_source_message_ids(raw_ids) -> list[str] | None:
+    if isinstance(raw_ids, list):
+        return [str(v) for v in raw_ids]
+    if isinstance(raw_ids, tuple):
+        return [str(v) for v in raw_ids]
+    return None
+
+
+def _serialize_vector_record(record) -> dict:
+    return {
+        "id": record.id,
+        "content": record.content,
+        "source_type": record.source_type,
+        "chunk_metadata": record.chunk_metadata,
+        "user_profile_id": record.user_profile_id,
+        "source_message_ids": _normalize_source_message_ids(record.source_message_ids),
+        "content_preview": _build_vector_preview(record.content),
+        "created_at": record.created_at,
+    }
 
 
 def _validate_table(table_name: str):
@@ -115,14 +147,45 @@ def _validate_table(table_name: str):
 @router.get("/vectors/{character_id}", response_model=list[VectorRecordResponse])
 async def list_vectors(
     character_id: uuid.UUID,
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """List chat memory vectors for a character (without embedding data)."""
     await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
-    return await list_character_vectors(db, user.id, character_id, limit, offset)
+    records = await list_character_vectors(db, user.id, character_id, limit, offset)
+    return [_serialize_vector_record(record) for record in records]
+
+
+@router.get("/vectors/{character_id}/page", response_model=VectorPaginatedResponse)
+async def list_vectors_page(
+    character_id: uuid.UUID,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    source_type: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    order: str = Query(default="desc", pattern=r"^(asc|desc)$"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List chat memory vectors with pagination and optional filters."""
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    normalized_source = (source_type or "").strip().lower()
+    if normalized_source in {"", "all"}:
+        normalized_source = ""
+    records, total = await list_character_vectors_page(
+        db,
+        user.id,
+        character_id,
+        limit=limit,
+        offset=offset,
+        source_type=normalized_source or None,
+        keyword=q,
+        order=order,
+    )
+    items = [_serialize_vector_record(record) for record in records]
+    return VectorPaginatedResponse(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.delete("/vectors/{character_id}", status_code=status.HTTP_204_NO_CONTENT)

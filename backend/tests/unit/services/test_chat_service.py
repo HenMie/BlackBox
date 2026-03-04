@@ -622,6 +622,7 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
 
     assert retrieve_kwargs["top_k"] == 7
     assert retrieve_kwargs["max_distance"] == 0.123
+    assert retrieve_kwargs["user_profile_id"] == conversation.user_profile_id
 
 
 @pytest.mark.asyncio

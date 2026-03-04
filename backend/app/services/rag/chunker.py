@@ -19,6 +19,7 @@ class TextChunk:
 def chunk_by_turns(
     messages: list[Message],
     max_chunk_chars: int = 2000,
+    speaker_labels: dict[str, str] | None = None,
 ) -> list[TextChunk]:
     """Split conversation messages into chunks by user+assistant turn pairs.
 
@@ -64,7 +65,8 @@ def chunk_by_turns(
         if not content:
             continue
 
-        line = f"{msg.role}: {content}"
+        speaker = speaker_labels.get(msg.role, msg.role) if speaker_labels else msg.role
+        line = f"{speaker}: {content}"
         line_len = len(line)
 
         # Flush if adding this line would exceed limit
@@ -73,7 +75,7 @@ def chunk_by_turns(
 
         current_lines.append(line)
         current_len += line_len + 1  # +1 for newline
-        speakers.add(msg.role)
+        speakers.add(speaker)
         current_message_ids.append(str(msg.id))
         ts = msg.created_at
         if ts:

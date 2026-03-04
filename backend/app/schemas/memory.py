@@ -97,7 +97,17 @@ class VectorRecordResponse(OrmBase):
     content: str
     source_type: str
     chunk_metadata: str | None = None
+    user_profile_id: uuid.UUID | None = None
+    source_message_ids: list[str] | None = None
+    content_preview: str | None = None
     created_at: datetime
+
+
+class VectorPaginatedResponse(BaseModel):
+    items: list[VectorRecordResponse]
+    total: int
+    limit: int
+    offset: int
 
 
 class AuditLogResponse(OrmBase):

@@ -470,6 +470,39 @@ async def list_character_vectors(
     return result.scalars().all()
 
 
+async def list_character_vectors_page(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    *,
+    limit: int,
+    offset: int,
+    source_type: str | None = None,
+    keyword: str | None = None,
+    order: str = "desc",
+) -> tuple[list, int]:
+    """List chat memory vectors for a character with filters and total count."""
+    base = select(ChatMemoryVector).where(
+        ChatMemoryVector.user_id == user_id,
+        ChatMemoryVector.character_id == character_id,
+    )
+    if source_type:
+        base = base.where(ChatMemoryVector.source_type == source_type)
+
+    normalized_keyword = (keyword or "").strip()
+    if normalized_keyword:
+        pattern = f"%{normalized_keyword}%"
+        base = base.where(ChatMemoryVector.content.ilike(pattern))
+
+    count_stmt = select(func.count()).select_from(base.subquery())
+    total = (await db.execute(count_stmt)).scalar() or 0
+
+    order_by = ChatMemoryVector.created_at.asc() if order == "asc" else ChatMemoryVector.created_at.desc()
+    stmt = base.order_by(order_by).limit(limit).offset(offset)
+    result = await db.execute(stmt)
+    return list(result.scalars().all()), total
+
+
 async def delete_all_character_memory(
     db: AsyncSession,
     user_id: uuid.UUID,

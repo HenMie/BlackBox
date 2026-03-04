@@ -17,10 +17,12 @@ async def retrieve(
     top_k: int = 5,
     max_distance: float = 0.85,
     source_type: str | None = None,
+    user_profile_id: uuid.UUID | None = None,
 ) -> list[ChatMemoryVector]:
     """Retrieve the most relevant memory chunks via cosine similarity.
 
     Filters by user_id + character_id (uses idx_cmv_user_char index).
+    Optionally filters by user_profile_id for multi-profile isolation.
     Optionally filters by max_distance (cosine distance threshold, default 0.85)
     and source_type.
     Returns up to top_k results ordered by similarity (ascending distance).
@@ -42,6 +44,8 @@ async def retrieve(
 
     if source_type:
         stmt = stmt.where(ChatMemoryVector.source_type == source_type)
+    if user_profile_id is not None:
+        stmt = stmt.where(ChatMemoryVector.user_profile_id == user_profile_id)
 
     result = await db.execute(stmt)
     return list(result.scalars().all())
