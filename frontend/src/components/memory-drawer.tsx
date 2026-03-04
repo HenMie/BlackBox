@@ -35,8 +35,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import {
   Trash2,
@@ -73,6 +71,12 @@ import { MemoryVectorViewer } from "@/components/memory/memory-vector-viewer";
 import { MemoryVisibilityConfig } from "@/components/memory/memory-visibility-config";
 import { MemoryRecallConfig } from "@/components/memory/memory-recall-config";
 import { MemoryRebuildPanel } from "@/components/memory/memory-rebuild-panel";
+import {
+  TypedFieldInput,
+  coerceColumnContentValue,
+  coerceTypedFieldValue,
+  normalizeColumnInputValue,
+} from "@/components/memory/typed-field-input";
 import { useTableSchemes, type TableSchemeColumnDef } from "@/hooks/use-table-scheme";
 import { useAutoFillConfig } from "@/hooks/use-auto-fill-config";
 import { cn } from "@/lib/utils";
@@ -464,15 +468,15 @@ const TYPED_FIELD_KEYS = new Set([
 function getRecordValue(record: MemoryFormProps["record"], key: string, typedField?: string): string {
   // 1) Check top-level typed field (direct key match)
   const topLevel = record?.[key as keyof NonNullable<typeof record>];
-  if (typeof topLevel === "string" && topLevel) return topLevel;
+  if (topLevel !== null && topLevel !== undefined && topLevel !== "") return String(topLevel);
   // 2) Check mapped typed_field (e.g. deep_record -> summary)
   if (typedField && typedField !== key) {
     const mapped = record?.[typedField as keyof NonNullable<typeof record>];
-    if (typeof mapped === "string" && mapped) return mapped;
+    if (mapped !== null && mapped !== undefined && mapped !== "") return String(mapped);
   }
   // 3) Fall back to record.content
   const contentVal = (record?.content as Record<string, unknown> | null | undefined)?.[key];
-  if (typeof contentVal === "string") return contentVal;
+  if (contentVal !== null && contentVal !== undefined && contentVal !== "") return String(contentVal);
   return "";
 }
 
@@ -495,7 +499,8 @@ function GenericForm({
   const [values, setValues] = useState<Record<string, string>>(() => {
     const init: Record<string, string> = {};
     for (const col of columns) {
-      init[col.key] = getRecordValue(record, col.key, col.typed_field);
+      const rawValue = getRecordValue(record, col.key, col.typed_field);
+      init[col.key] = normalizeColumnInputValue(rawValue, col);
     }
     return init;
   });
@@ -504,19 +509,24 @@ function GenericForm({
   useEffect(() => {
     const init: Record<string, string> = {};
     for (const col of columns) {
-      init[col.key] = getRecordValue(record, col.key, col.typed_field);
+      const rawValue = getRecordValue(record, col.key, col.typed_field);
+      init[col.key] = normalizeColumnInputValue(rawValue, col);
     }
     setValues(init);
   }, [record, columns]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    // Wrap all values in content; also promote known typed fields to top-level
-    const data: Record<string, unknown> = { content: { ...values } };
+    // Store all values in content; known typed fields are mirrored to top-level.
+    const content: Record<string, unknown> = {};
+    const data: Record<string, unknown> = { content };
+    for (const col of columns) {
+      content[col.key] = coerceColumnContentValue(values[col.key] ?? "", col);
+    }
     for (const col of columns) {
       const tf = col.typed_field ?? col.key;
-      if (TYPED_FIELD_KEYS.has(tf) && values[col.key]) {
-        data[tf] = values[col.key];
+      if (TYPED_FIELD_KEYS.has(tf)) {
+        data[tf] = coerceTypedFieldValue(values[col.key] ?? "", col);
       }
     }
     onSave(data);
@@ -527,22 +537,12 @@ function GenericForm({
       {columns.map((col) => (
         <div key={col.key} className="space-y-1.5">
           <Label className="text-sm font-medium">{col.name}</Label>
-          {col.description.length > 50 ? (
-            <Textarea
-              value={values[col.key] ?? ""}
-              onChange={(e) => setValues((prev) => ({ ...prev, [col.key]: e.target.value }))}
-              placeholder={col.description}
-              rows={3}
-              disabled={saving}
-            />
-          ) : (
-            <Input
-              value={values[col.key] ?? ""}
-              onChange={(e) => setValues((prev) => ({ ...prev, [col.key]: e.target.value }))}
-              placeholder={col.description}
-              disabled={saving}
-            />
-          )}
+          <TypedFieldInput
+            column={col}
+            value={values[col.key] ?? ""}
+            onChange={(next) => setValues((prev) => ({ ...prev, [col.key]: next }))}
+            disabled={saving}
+          />
         </div>
       ))}
       <div className="flex items-center gap-2 pt-1">

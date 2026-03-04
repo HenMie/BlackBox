@@ -27,7 +27,6 @@ function buildCharacter(overrides: Partial<Character> = {}): Character {
     id: "char-1",
     name: "Test Character",
     avatar_url: null,
-    persona: null,
     is_default: false,
     embedding_model: null,
     embedding_dim: 4096,

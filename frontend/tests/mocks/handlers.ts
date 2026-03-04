@@ -9,7 +9,6 @@ export const mockCharacter = {
   user_id: "00000000-0000-0000-0000-000000000001",
   name: "Test Character",
   avatar_url: null,
-  persona: "A helpful assistant",
   is_default: false,
   embedding_model: null,
   embedding_dim: 4096,

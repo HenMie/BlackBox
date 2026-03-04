@@ -324,27 +324,33 @@ function DesktopChatView({
             className="flex items-center gap-3 rounded-lg px-2 py-1 transition-colors hover:bg-accent/50 cursor-pointer"
           >
           {character && (
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
-              {character.avatar_url ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={character.avatar_url}
-                  alt={character.name}
-                  width={32}
-                  height={32}
-                  className="h-8 w-8 rounded-full object-cover"
-                />
-              ) : (
-                <span className="text-sm font-semibold text-primary">
-                  {character.name[0]?.toUpperCase()}
-                </span>
-              )}
+            <div className="relative">
+              <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10">
+                {character.avatar_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={character.avatar_url}
+                    alt={character.name}
+                    width={32}
+                    height={32}
+                    className="h-8 w-8 rounded-full object-cover"
+                  />
+                ) : (
+                  <span className="text-sm font-semibold text-primary">
+                    {character.name[0]?.toUpperCase()}
+                  </span>
+                )}
+              </div>
+              <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-background bg-green-500" />
             </div>
           )}
           <div>
             <h2 className="text-sm font-semibold">
               {character?.name || t("newChat")}
             </h2>
+            {character && (
+              <p className="text-[10px] text-green-500 leading-tight">{t("online")}</p>
+            )}
           </div>
         </button>
         </div>

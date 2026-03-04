@@ -139,12 +139,15 @@ export function AppLayout({
               <ChevronLeft className="size-5" />
             </Button>
             {mobileAvatar && (
-              <Avatar className="h-8 w-8">
-                <AvatarImage src={mobileAvatar.src} />
-                <AvatarFallback className="text-xs bg-primary/10 text-primary">
-                  {mobileAvatar.fallback}
-                </AvatarFallback>
-              </Avatar>
+              <div className="relative">
+                <Avatar className="h-8 w-8">
+                  <AvatarImage src={mobileAvatar.src} />
+                  <AvatarFallback className="text-xs bg-primary/10 text-primary">
+                    {mobileAvatar.fallback}
+                  </AvatarFallback>
+                </Avatar>
+                <span aria-hidden="true" className="absolute bottom-0 right-0 h-2 w-2 rounded-full border-[1.5px] border-background bg-green-500" />
+              </div>
             )}
             {mobileTitle && (
               <span className="text-sm font-semibold truncate">{mobileTitle}</span>

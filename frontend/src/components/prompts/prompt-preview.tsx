@@ -8,7 +8,29 @@ import { Button } from "@/components/ui/button";
 import {
   type RenderPreviewResult,
   type RenderedBlock,
+  type RenderedSegment,
 } from "@/hooks/use-prompts";
+
+function renderPreviewContent(block: RenderedBlock) {
+  if (!block.segments || block.segments.length === 0) {
+    return block.content;
+  }
+  return block.segments.map((segment: RenderedSegment, index: number) => {
+    if (segment.kind !== "resolved_variable") {
+      return <span key={index}>{segment.text}</span>;
+    }
+    return (
+      <span key={index} className="rounded bg-primary/15 text-foreground px-0.5">
+        {segment.text}
+        {segment.full_key && (
+          <span className="ml-1 align-middle rounded border border-primary/30 bg-background/70 px-1 text-[10px] text-muted-foreground">
+            {segment.full_key}
+          </span>
+        )}
+      </span>
+    );
+  });
+}
 
 function PromptPreview({
   previewResult,
@@ -54,7 +76,7 @@ function PromptPreview({
                 <span className="text-xs font-medium">{block.title}</span>
               </div>
               <pre className="text-xs whitespace-pre-wrap font-mono text-muted-foreground">
-                {block.content}
+                {renderPreviewContent(block)}
               </pre>
             </CardContent>
           </Card>

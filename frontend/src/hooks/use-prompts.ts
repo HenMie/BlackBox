@@ -56,6 +56,13 @@ export interface RenderedBlock {
   role: string;
   title: string;
   content: string;
+  segments?: RenderedSegment[] | null;
+}
+
+export interface RenderedSegment {
+  text: string;
+  kind: "text" | "resolved_variable";
+  full_key: string | null;
 }
 
 export interface RenderPreviewResult {
@@ -108,21 +115,22 @@ export function useTemplate(templateId: string | null) {
   const [template, setTemplate] = useState<TemplateWithBlocks | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (opts?: { silent?: boolean }) => {
     if (!templateId) {
       setTemplate(null);
       return;
     }
-    setLoading(true);
+    const silent = opts?.silent === true;
+    if (!silent) setLoading(true);
     try {
       const data = await api<TemplateWithBlocks>(
         `/v1/prompts/templates/${templateId}`
       );
       setTemplate(data);
     } catch {
-      setTemplate(null);
+      if (!silent) setTemplate(null);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [templateId]);
 
@@ -223,6 +231,7 @@ export async function reorderBlocks(templateId: string, blockIds: string[]) {
 
 export async function renderPreview(body: {
   template_id: string;
+  character_id?: string;
   variables?: Record<string, string>;
 }) {
   return api<RenderPreviewResult>("/v1/prompts/render-preview", {

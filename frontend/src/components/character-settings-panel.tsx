@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { X, ExternalLink, Settings2, MessageSquare, Upload } from "lucide-react";
+import { X, ExternalLink, Settings2, MessageSquare, Upload, Brain, Eye, Sparkles, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { api } from "@/lib/api";
 import { AvatarUploader } from "@/components/avatar-uploader";
@@ -317,47 +317,46 @@ export function CharacterSettingsPanel({
             </Button>
           </div>
 
-          {/* Avatar + Name */}
-          <div className="flex flex-col items-center gap-3">
-            <AvatarUploader
-              currentAvatarUrl={avatarUrl}
-              name={name}
-              onAvatarChange={setAvatarUrl}
-            />
+          {/* Profile Section — Prominent with glow */}
+          <div className="flex flex-col items-center gap-3 py-2">
+            <div className="avatar-glow rounded-full">
+              <AvatarUploader
+                currentAvatarUrl={avatarUrl}
+                name={name}
+                onAvatarChange={setAvatarUrl}
+              />
+            </div>
             <Input
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
-              className="text-center text-sm h-8"
+              className="text-center text-sm h-8 max-w-[200px]"
               placeholder={tCommon("name")}
             />
+            {/* Save status indicator */}
+            {(saving || saveMsg) && (
+              <div className="flex items-center justify-center min-h-5">
+                {saving && (
+                  <span className="text-xs text-muted-foreground">{tCommon("saving")}</span>
+                )}
+                {!saving && saveMsg && (
+                  <span
+                    className={`text-xs transition-opacity ${
+                      saveMsg.type === "success" ? "text-green-600" : "text-destructive"
+                    }`}
+                  >
+                    {saveMsg.text}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
-
-          {/* Save status indicator */}
-          {(saving || saveMsg) && (
-            <div className="flex items-center justify-center min-h-5">
-              {saving && (
-                <span className="text-xs text-muted-foreground">{tCommon("saving")}</span>
-              )}
-              {!saving && saveMsg && (
-                <span
-                  className={`text-xs transition-opacity ${
-                    saveMsg.type === "success" ? "text-green-600" : "text-destructive"
-                  }`}
-                >
-                  {saveMsg.text}
-                </span>
-              )}
-            </div>
-          )}
 
           <Separator />
 
           {/* Memory Settings */}
           <div className="space-y-3">
-            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              {tc("memorySettings")}
-            </h4>
+            <SectionHeader icon={Brain} label={tc("memorySettings")} />
             <SettingSwitch
               label={tc("memoryRecall")}
               description={tc("memoryRecallDesc")}
@@ -370,6 +369,13 @@ export function CharacterSettingsPanel({
               checked={memoryWrite}
               onCheckedChange={setMemoryWrite}
             />
+          </div>
+
+          <Separator />
+
+          {/* Display Settings */}
+          <div className="space-y-3">
+            <SectionHeader icon={Eye} label={t("displaySettings")} />
             <SettingSwitch
               label={tc("memoryRecallVisibleInChat")}
               checked={memoryRecallVisibleInChat}
@@ -386,9 +392,7 @@ export function CharacterSettingsPanel({
 
           {/* Feature Settings */}
           <div className="space-y-3">
-            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-              {tc("featureSettings")}
-            </h4>
+            <SectionHeader icon={Sparkles} label={tc("featureSettings")} />
             <SettingSwitch
               label={tc("diaryEnabled")}
               description={tc("diaryEnabledDesc")}
@@ -405,38 +409,27 @@ export function CharacterSettingsPanel({
 
           <Separator />
 
-          {/* Complex Settings — Sheet triggers */}
-          <div className="space-y-2">
-            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+          {/* Advanced Settings */}
+          <div className="space-y-1">
+            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
               {t("advancedSettings")}
             </h4>
 
-            <button
+            <AdvancedSettingRow
+              icon={Settings2}
+              label={tc("promptScheme")}
               onClick={() => setSchemesDialogOpen(true)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
-            >
-              <Settings2 className="size-4 text-muted-foreground shrink-0" />
-              <span className="flex-1 text-left">{tc("promptScheme")}</span>
-              <span className="text-muted-foreground text-xs">&rsaquo;</span>
-            </button>
-
-            <button
+            />
+            <AdvancedSettingRow
+              icon={MessageSquare}
+              label={t("conversationManagement")}
               onClick={() => setConvMgmtDialogOpen(true)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
-            >
-              <MessageSquare className="size-4 text-muted-foreground shrink-0" />
-              <span className="flex-1 text-left">{t("conversationManagement")}</span>
-              <span className="text-muted-foreground text-xs">&rsaquo;</span>
-            </button>
-
-            <button
+            />
+            <AdvancedSettingRow
+              icon={Upload}
+              label={t("chatImport")}
               onClick={() => setImportDialogOpen(true)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
-            >
-              <Upload className="size-4 text-muted-foreground shrink-0" />
-              <span className="flex-1 text-left">{t("chatImport")}</span>
-              <span className="text-muted-foreground text-xs">&rsaquo;</span>
-            </button>
+            />
           </div>
 
           <Separator />
@@ -490,6 +483,42 @@ export function CharacterSettingsPanel({
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+// ── Section header with icon ─────────────────────────────────
+
+function SectionHeader({ icon: Icon, label }: { icon: React.ComponentType<{ className?: string }>; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <Icon className="size-3.5 text-primary" />
+      <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+        {label}
+      </h4>
+    </div>
+  );
+}
+
+// ── Advanced setting row with chevron ────────────────────────
+
+function AdvancedSettingRow({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
+    >
+      <Icon className="size-4 text-muted-foreground shrink-0" />
+      <span className="flex-1 text-left">{label}</span>
+      <ChevronRight className="size-4 text-muted-foreground shrink-0" />
+    </button>
   );
 }
 

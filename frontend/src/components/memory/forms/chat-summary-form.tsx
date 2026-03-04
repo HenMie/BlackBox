@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { MemoryFormBase } from "../memory-form-base";
 import { JsonFieldEditor } from "../json-field-editor";
 import type { MemoryFormProps } from "./index";
+import { toDatetimeLocal } from "./datetime-utils";
 
 function recordContentToStringMap(
   content: Record<string, unknown> | null | undefined
@@ -30,12 +31,6 @@ function stringMapToContent(map: Record<string, string>): Record<string, unknown
     }
   }
   return result;
-}
-
-/** Convert ISO string to datetime-local input value (YYYY-MM-DDThh:mm) */
-function toDatetimeLocal(iso: string | null | undefined): string {
-  if (!iso) return "";
-  return iso.slice(0, 16);
 }
 
 export function ChatSummaryForm({ record, onSave, onCancel, saving = false }: MemoryFormProps) {

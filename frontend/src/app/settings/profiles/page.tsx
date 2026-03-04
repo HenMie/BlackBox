@@ -289,7 +289,7 @@ export default function UserProfilesPage() {
 
         {/* Create / Edit Dialog */}
         <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent>
+          <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-hidden !flex !flex-col">
             <DialogHeader>
               <DialogTitle>
                 {editingId ? t("editProfile") : t("addProfile")}
@@ -297,7 +297,7 @@ export default function UserProfilesPage() {
               <DialogDescription />
             </DialogHeader>
 
-            <div className="space-y-4">
+            <div className="space-y-4 flex-1 overflow-y-auto pr-1">
               <div className="flex justify-center">
                 <AvatarUploader
                   currentAvatarUrl={form.avatar_url || null}
@@ -340,7 +340,8 @@ export default function UserProfilesPage() {
                     setForm((f) => ({ ...f, persona: e.target.value }))
                   }
                   placeholder={t("personaPlaceholder")}
-                  rows={3}
+                  rows={4}
+                  className="min-h-24 max-h-40 overflow-y-auto resize-y [field-sizing:fixed]"
                 />
               </div>
 
@@ -370,7 +371,7 @@ export default function UserProfilesPage() {
 
             <Separator />
 
-            <DialogFooter>
+            <DialogFooter className="shrink-0">
               <Button
                 variant="outline"
                 onClick={() => setDialogOpen(false)}

@@ -13,12 +13,25 @@ export function invalidateTableSchemeCache() {
   _cacheTime = 0;
 }
 
+export type TableSchemeColumnUIType =
+  | "text"
+  | "textarea"
+  | "date"
+  | "time"
+  | "datetime"
+  | "select"
+  | "number"
+  | "boolean";
+
 export interface TableSchemeColumnDef {
   key: string;
   name: string;
   description: string;
   examples: string[];
   typed_field?: string;
+  ui_type?: TableSchemeColumnUIType;
+  ui_options?: string[];
+  ui_placeholder?: string;
 }
 
 export interface TableSchemeRuleDef {

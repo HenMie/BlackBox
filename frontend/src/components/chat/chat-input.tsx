@@ -362,7 +362,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               onClick={handleSend}
               disabled={disabled || isUploadingFiles || !hasContent}
               aria-label={t("send")}
-              className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-md transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/85 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none dark:shadow-[0_0_16px_hsl(var(--primary)/0.25)]"
+              className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-md transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/85 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none dark:shadow-glow"
             >
               <span className="hidden sm:inline">{t("send")}</span>
               <Send className="size-4" />

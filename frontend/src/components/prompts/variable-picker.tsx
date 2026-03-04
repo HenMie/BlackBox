@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Code, Search, ChevronRight, ArrowLeft, Check } from "lucide-react";
 import { usePromptVariables, type VariableNamespace, type Variable, type VariableParameter } from "@/hooks/use-prompt-variables";
 
@@ -19,6 +18,8 @@ interface VariablePickerProps {
   scope: string;
   onInsert: (variable: string) => void;
 }
+
+const PICKER_MAX_HEIGHT_CSS = "min(var(--radix-popover-content-available-height, 400px), 320px)";
 
 function VariablePicker({ scope, onInsert }: VariablePickerProps) {
   const t = useTranslations();
@@ -105,7 +106,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
         side="bottom"
         sideOffset={4}
         collisionPadding={8}
-        style={{ maxHeight: 'var(--radix-popover-content-available-height, 400px)' }}
+        style={{ maxHeight: PICKER_MAX_HEIGHT_CSS }}
       >
         {configuring ? (
           <ParamConfigPanel
@@ -132,7 +133,11 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
             </div>
 
             {/* Variable list */}
-            <ScrollArea className="flex-1 min-h-0">
+            <div
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+              style={{ maxHeight: "calc(min(var(--radix-popover-content-available-height, 400px), 320px) - 48px)" }}
+              onWheel={(e) => e.stopPropagation()}
+            >
               {loading ? (
                 <div className="p-4 text-center text-xs text-muted-foreground">
                   Loading...
@@ -157,7 +162,7 @@ function VariablePicker({ scope, onInsert }: VariablePickerProps) {
                   ))}
                 </div>
               )}
-            </ScrollArea>
+            </div>
           </>
         )}
       </PopoverContent>
@@ -191,7 +196,11 @@ function ParamConfigPanel({
   const preview = `{{${variable.full_key}${suffix}}}`;
 
   return (
-    <div className="p-3 space-y-3">
+    <div
+      className="p-3 space-y-3 overflow-y-auto overscroll-contain"
+      style={{ maxHeight: PICKER_MAX_HEIGHT_CSS }}
+      onWheel={(e) => e.stopPropagation()}
+    >
       {/* Header */}
       <div className="flex items-center gap-2">
         <button onClick={onBack} className="text-muted-foreground hover:text-foreground">

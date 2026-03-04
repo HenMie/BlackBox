@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState, useCallback, useEffect } from "react";
+import { useRef, useState, useCallback, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import packageJson from "../../../package.json";
 import { clearTokens, getUserRole } from "@/lib/auth";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
@@ -10,6 +11,7 @@ import { ScrollReveal } from "@/components/motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -21,7 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import Link from "next/link";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import {
   useModelProfiles,
   PROVIDERS,
@@ -49,6 +51,28 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+const FALLBACK_TIMEZONES = [
+  "UTC",
+  "Asia/Shanghai",
+  "Asia/Tokyo",
+  "America/Los_Angeles",
+  "Europe/London",
+] as const;
+
+const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? packageJson.version ?? "dev";
+
+type IntlWithSupportedValuesOf = typeof Intl & {
+  supportedValuesOf?: (key: "timeZone") => string[];
+};
+
+function getTimezoneOptions() {
+  const intlExt = Intl as IntlWithSupportedValuesOf;
+  if (typeof intlExt.supportedValuesOf === "function") {
+    return [...intlExt.supportedValuesOf("timeZone")].sort();
+  }
+  return [...FALLBACK_TIMEZONES];
+}
+
 export default function SettingsPage() {
   const t = useTranslations("settings");
   const authed = useAuthGuard();
@@ -68,6 +92,7 @@ export default function SettingsPage() {
           {[
             { id: "profiles", label: t("userProfiles") },
             { id: "language", label: t("language") },
+            { id: "timezone", label: t("timezone") },
             { id: "theme", label: t("theme") },
             { id: "models", label: t("modelAssignment") },
             { id: "prompts", label: t("promptTemplates") },
@@ -92,6 +117,8 @@ export default function SettingsPage() {
       <Separator />
       <ScrollReveal><div id="settings-language"><LanguageSection /></div></ScrollReveal>
       <Separator />
+      <ScrollReveal><div id="settings-timezone"><TimezoneSection /></div></ScrollReveal>
+      <Separator />
       <ScrollReveal><div id="settings-theme"><ThemeSection /></div></ScrollReveal>
       <Separator />
       <ScrollReveal><div id="settings-models"><ModelPresetSection onPresetsChanged={() => setPresetsVersion(v => v + 1)} /></div></ScrollReveal>
@@ -108,10 +135,23 @@ export default function SettingsPage() {
       <Separator />
       <ScrollReveal><AdminPanelSection /></ScrollReveal>
       <LogoutSection />
+      <VersionSection version={APP_VERSION} />
     </div>
       </div>
     </div>
     </AppLayout>
+  );
+}
+
+function VersionSection({ version }: { version: string }) {
+  const t = useTranslations("settings");
+
+  return (
+    <section className="pb-1">
+      <p className="text-center text-xs text-muted-foreground">
+        {t("version")} v{version}
+      </p>
+    </section>
   );
 }
 
@@ -147,6 +187,97 @@ function LanguageSection() {
         </p>
       </div>
       <LocaleSwitcher />
+    </section>
+  );
+}
+
+function TimezoneSection() {
+  const t = useTranslations("settings");
+  const tc = useTranslations("common");
+  const timezoneOptions = useMemo(getTimezoneOptions, []);
+  const [timezone, setTimezone] = useState("UTC");
+  const [draftTimezone, setDraftTimezone] = useState("UTC");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string>("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const me = await api<{ timezone?: string }>("/v1/auth/me");
+        if (cancelled) return;
+        const currentTimezone = me.timezone || "UTC";
+        setTimezone(currentTimezone);
+        setDraftTimezone(currentTimezone);
+      } catch {
+        if (cancelled) return;
+        setMessage(t("timezoneLoadFailed"));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  async function handleSaveTimezone() {
+    if (!draftTimezone || draftTimezone === timezone) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      await api("/v1/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({ timezone: draftTimezone }),
+      });
+      setTimezone(draftTimezone);
+      setMessage(t("timezoneSaved"));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422) {
+        setMessage(t("timezoneInvalid"));
+      } else {
+        setMessage(t("timezoneSaveFailed"));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h2 className="text-lg font-medium">{t("timezone")}</h2>
+        <p className="text-sm text-muted-foreground">{t("timezoneDesc")}</p>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor="timezone-input">{t("timezone")}</Label>
+        <Input
+          id="timezone-input"
+          list="timezone-options"
+          value={draftTimezone}
+          disabled={loading || saving}
+          onChange={(e) => setDraftTimezone(e.target.value)}
+          placeholder={t("timezonePlaceholder")}
+        />
+        <datalist id="timezone-options">
+          {timezoneOptions.map((tz) => (
+            <option key={tz} value={tz} />
+          ))}
+        </datalist>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button
+          size="sm"
+          onClick={handleSaveTimezone}
+          disabled={loading || saving || draftTimezone === timezone}
+        >
+          {saving ? "..." : tc("save")}
+        </Button>
+        {message && (
+          <p className="text-xs text-muted-foreground">{message}</p>
+        )}
+      </div>
     </section>
   );
 }

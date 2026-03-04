@@ -12,7 +12,6 @@ import {
   Loader2,
   ChevronDown,
   ChevronRight,
-  GripVertical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +19,13 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,8 +45,20 @@ import {
   type TableScheme,
   type TableSchemeTableDef,
   type TableSchemeColumnDef,
+  type TableSchemeColumnUIType,
   type TableSchemeRuleDef,
 } from "@/hooks/use-table-scheme";
+
+const UI_TYPE_OPTIONS: Array<{ value: TableSchemeColumnUIType; labelKey: string }> = [
+  { value: "text", labelKey: "tsUiTypeText" },
+  { value: "textarea", labelKey: "tsUiTypeTextarea" },
+  { value: "date", labelKey: "tsUiTypeDate" },
+  { value: "time", labelKey: "tsUiTypeTime" },
+  { value: "datetime", labelKey: "tsUiTypeDatetime" },
+  { value: "select", labelKey: "tsUiTypeSelect" },
+  { value: "number", labelKey: "tsUiTypeNumber" },
+  { value: "boolean", labelKey: "tsUiTypeBoolean" },
+];
 
 /* ── Main Component ─────────────────────────────────────── */
 
@@ -497,6 +515,9 @@ function TableDefEditor({
       name: "",
       description: "",
       examples: [],
+      ui_type: "text" as TableSchemeColumnUIType,
+      ui_options: [],
+      ui_placeholder: "",
     }];
     update({ columns: cols });
     setExpandedColIdx(cols.length - 1);
@@ -510,6 +531,11 @@ function TableDefEditor({
 
   function updateRules(partial: Partial<TableSchemeRuleDef>) {
     update({ rules: { ...tableDef.rules, ...partial } });
+  }
+
+  function parseUiOptions(value: string): string[] {
+    const parts = value.split(/\r?\n|,|，|、/g).map((item) => item.trim()).filter(Boolean);
+    return Array.from(new Set(parts));
   }
 
   return (
@@ -640,6 +666,60 @@ function TableDefEditor({
                       disabled={readOnly}
                     />
                   </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">{t("tsUiType")}</Label>
+                      <Select
+                        value={col.ui_type ?? "text"}
+                        onValueChange={(next) =>
+                          updateColumn(idx, {
+                            ...col,
+                            ui_type: next as TableSchemeColumnUIType,
+                          })
+                        }
+                        disabled={readOnly}
+                      >
+                        <SelectTrigger className="h-7 text-xs w-full">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {UI_TYPE_OPTIONS.map((option) => (
+                            <SelectItem key={option.value} value={option.value} className="text-xs">
+                              {t(option.labelKey)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">{t("tsUiPlaceholder")}</Label>
+                      <Input
+                        value={col.ui_placeholder ?? ""}
+                        onChange={(e) => updateColumn(idx, { ...col, ui_placeholder: e.target.value })}
+                        placeholder={t("tsUiPlaceholderHelp")}
+                        className="h-7 text-xs"
+                        disabled={readOnly}
+                      />
+                    </div>
+                  </div>
+                  {(col.ui_type ?? "text") === "select" && (
+                    <div className="space-y-1">
+                      <Label className="text-[10px] text-muted-foreground">{t("tsUiOptions")}</Label>
+                      <Textarea
+                        value={(col.ui_options ?? []).join("、")}
+                        onChange={(e) =>
+                          updateColumn(idx, {
+                            ...col,
+                            ui_options: parseUiOptions(e.target.value),
+                          })
+                        }
+                        placeholder={t("tsUiOptionsPlaceholder")}
+                        rows={2}
+                        className="text-xs resize-y min-h-[36px]"
+                        disabled={readOnly}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>

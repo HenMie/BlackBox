@@ -54,10 +54,11 @@ const PromptCanvas = forwardRef<
   PromptCanvasRef,
   {
     template: TemplateWithBlocks;
+    characterId?: string;
     readOnly?: boolean;
-    onRefresh: () => void;
+    onRefresh?: () => void;
   }
->(function PromptCanvas({ template, readOnly, onRefresh }, ref) {
+>(function PromptCanvas({ template, characterId, readOnly, onRefresh }, ref) {
   const t = useTranslations("prompts.editor");
   const [blocks, setBlocks] = useState<PromptBlock[]>(template.blocks);
   const [preview, setPreview] = useState<RenderPreviewResult | null>(null);
@@ -68,6 +69,7 @@ const PromptCanvas = forwardRef<
   );
   const [addBlockError, setAddBlockError] = useState<string | null>(null);
   const [addingBlock, setAddingBlock] = useState(false);
+  const committedBlocksRef = useRef<PromptBlock[]>(template.blocks);
 
   // Debounce refs
   const pendingUpdates = useRef<Map<string, Partial<PromptBlock>>>(new Map());
@@ -79,8 +81,13 @@ const PromptCanvas = forwardRef<
   // Sync blocks when template changes externally
   useEffect(() => {
     setBlocks(template.blocks);
+    committedBlocksRef.current = template.blocks;
     setAddBlockError(null);
   }, [template]);
+
+  const rollbackToCommitted = useCallback(() => {
+    setBlocks(committedBlocksRef.current);
+  }, []);
 
   // --- Auto-refresh preview ---
   const schedulePreviewRefresh = useCallback(() => {
@@ -89,7 +96,10 @@ const PromptCanvas = forwardRef<
       previewTimer.current = null;
       setPreviewLoading(true);
       try {
-        const result = await renderPreview({ template_id: template.id });
+        const result = await renderPreview({
+          template_id: template.id,
+          ...(characterId ? { character_id: characterId } : {}),
+        });
         setPreview(result);
       } catch {
         setPreview(null);
@@ -97,7 +107,7 @@ const PromptCanvas = forwardRef<
         setPreviewLoading(false);
       }
     }, 800);
-  }, [template.id]);
+  }, [template.id, characterId]);
 
   // Auto-load preview on template change
   useEffect(() => {
@@ -180,14 +190,16 @@ const PromptCanvas = forwardRef<
 
     setSaveStatus(blockId, "saving");
     try {
-      await updateBlock(blockId, data);
+      const updated = await updateBlock(blockId, data);
+      committedBlocksRef.current = committedBlocksRef.current.map((b) =>
+        b.id === blockId ? updated : b
+      );
+      setBlocks((prev) => prev.map((b) => (b.id === blockId ? updated : b)));
       setSaveStatus(blockId, "saved");
-      onRefresh();
       schedulePreviewRefresh();
     } catch {
       setSaveStatus(blockId, "error");
-      // Revert to template blocks on error
-      setBlocks(template.blocks);
+      rollbackToCommitted();
     }
   }
 
@@ -201,14 +213,17 @@ const PromptCanvas = forwardRef<
     if ("enabled" in data && Object.keys(data).length === 1) {
       setSaveStatus(id, "saving");
       updateBlock(id, data)
-        .then(() => {
+        .then((updated) => {
+          committedBlocksRef.current = committedBlocksRef.current.map((b) =>
+            b.id === id ? updated : b
+          );
+          setBlocks((prev) => prev.map((b) => (b.id === id ? updated : b)));
           setSaveStatus(id, "saved");
-          onRefresh();
           schedulePreviewRefresh();
         })
         .catch(() => {
           setSaveStatus(id, "error");
-          setBlocks(template.blocks);
+          rollbackToCommitted();
         });
       return;
     }
@@ -244,10 +259,11 @@ const PromptCanvas = forwardRef<
         template.id,
         reordered.map((b) => b.id)
       );
+      committedBlocksRef.current = updated;
       setBlocks(updated);
       schedulePreviewRefresh();
     } catch {
-      setBlocks(template.blocks);
+      rollbackToCommitted();
     }
   }
 
@@ -261,10 +277,12 @@ const PromptCanvas = forwardRef<
     });
     try {
       await deleteBlock(id);
-      onRefresh();
+      committedBlocksRef.current = committedBlocksRef.current.filter(
+        (block) => block.id !== id
+      );
       schedulePreviewRefresh();
     } catch {
-      setBlocks(template.blocks);
+      rollbackToCommitted();
     }
   }
 
@@ -279,9 +297,9 @@ const PromptCanvas = forwardRef<
         content: " ",
         order_no: blocks.length,
       });
+      committedBlocksRef.current = [...committedBlocksRef.current, newBlock];
       setBlocks((prev) => [...prev, newBlock]);
       setExpandedIds((prev) => new Set(prev).add(newBlock.id));
-      onRefresh();
       schedulePreviewRefresh();
     } catch (error) {
       if (error instanceof ApiError && error.message.trim()) {
@@ -323,9 +341,13 @@ const PromptCanvas = forwardRef<
 
     const anyFailed = results.some((r) => r.status === "rejected");
     if (anyFailed) {
-      onRefresh();
+      rollbackToCommitted();
+      onRefresh?.();
     } else {
-      onRefresh();
+      committedBlocksRef.current = committedBlocksRef.current.map((b) => ({
+        ...b,
+        enabled,
+      }));
     }
     schedulePreviewRefresh();
   }

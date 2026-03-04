@@ -43,7 +43,6 @@ describe("useCharacters", () => {
 
     const char = result.current.characters[0];
     expect(char.id).toBe("00000000-0000-0000-0000-000000000002");
-    expect(char.persona).toBe("A helpful assistant");
     expect(char.is_default).toBe(false);
     expect(char.memory_recall_enabled).toBe(true);
     expect(char.memory_recall_visible_in_chat).toBe(true);

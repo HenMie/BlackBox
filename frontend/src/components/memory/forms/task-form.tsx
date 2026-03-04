@@ -15,6 +15,8 @@ import { MemoryFormBase } from "../memory-form-base";
 import { JsonFieldEditor } from "../json-field-editor";
 import type { MemoryFormProps } from "./index";
 
+const STATUS_OPTIONS = ["pending", "in_progress", "done"] as const;
+
 function recordContentToStringMap(
   content: Record<string, unknown> | null | undefined
 ): Record<string, string> {
@@ -72,11 +74,22 @@ export function TaskForm({ record, onSave, onCancel, saving = false }: MemoryFor
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="pending">{t("statusPending")}</SelectItem>
-              <SelectItem value="in_progress">{t("statusInProgress")}</SelectItem>
-              <SelectItem value="done">{t("statusDone")}</SelectItem>
+              {STATUS_OPTIONS.map((option) => (
+                <SelectItem key={option} value={option}>
+                  {option === "pending"
+                    ? t("statusPending")
+                    : option === "in_progress"
+                      ? t("statusInProgress")
+                      : t("statusDone")}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
+          <Input
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            placeholder={t("customValuePlaceholder")}
+          />
         </div>
         <div className="space-y-1.5">
           <Label>{t("content")}</Label>

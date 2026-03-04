@@ -277,7 +277,7 @@ function ScopeTabContent({
         <TemplateEditor
           key={templateId}
           templateId={templateId}
-          onRefreshSchemes={refreshSchemes}
+          characterId={characterId}
         />
       ) : activeSchemeId && !templateId ? (
         <div className="flex items-center justify-center py-12">
@@ -339,10 +339,10 @@ function ScopeTabContent({
 
 function TemplateEditor({
   templateId,
-  onRefreshSchemes,
+  characterId,
 }: {
   templateId: string;
-  onRefreshSchemes: () => void;
+  characterId?: string;
 }) {
   const tCommon = useTranslations("common");
   const { template, loading, refresh: refreshTemplate } = useTemplate(templateId);
@@ -370,7 +370,7 @@ function TemplateEditor({
     if (!templateId || template?.is_default) return;
     try {
       await updateTemplate(templateId, { name });
-      refreshTemplate();
+      await refreshTemplate({ silent: true });
     } catch {
       // ignore
     }
@@ -380,7 +380,7 @@ function TemplateEditor({
     if (!templateId || template?.is_default) return;
     try {
       await updateTemplate(templateId, { scope });
-      refreshTemplate();
+      await refreshTemplate({ silent: true });
     } catch {
       // ignore
     }
@@ -399,7 +399,7 @@ function TemplateEditor({
     if (!templateId) return;
     try {
       await updateTemplate(templateId, fields as Parameters<typeof updateTemplate>[1]);
-      refreshTemplate();
+      await refreshTemplate({ silent: true });
     } catch {
       // ignore
     }
@@ -435,10 +435,10 @@ function TemplateEditor({
         <PromptCanvas
           ref={canvasRef}
           template={template}
+          characterId={characterId}
           readOnly={template.is_default}
           onRefresh={() => {
-            refreshTemplate();
-            onRefreshSchemes();
+            void refreshTemplate({ silent: true });
           }}
         />
       </motion.div>

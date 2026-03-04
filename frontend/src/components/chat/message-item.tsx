@@ -215,8 +215,8 @@ export const MessageItem = memo(function MessageItem({
               : cn(
                   "rounded-2xl px-3.5 py-2.5",
                   isUser
-                    ? "rounded-br-md bg-primary text-primary-foreground"
-                    : "rounded-bl-md glass-panel",
+                    ? "rounded-tr-md bubble-user text-white"
+                    : "rounded-tl-md bubble-ai border border-border/30",
                 ),
           )}
         >
@@ -247,6 +247,16 @@ export const MessageItem = memo(function MessageItem({
             <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} isStreaming={isStreaming} pendingEdits={pendingEdits} characterId={characterId} onClearPendingEdits={clearPendingTableEdits} />
           )}
         </div>
+
+        {/* Timestamp */}
+        {!editing && !isStreaming && message.created_at && (
+          <span className={cn(
+            "text-[10px] text-muted-foreground/70 px-1 tabular-nums",
+            isUser ? "text-right" : "text-left",
+          )}>
+            {new Date(message.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+          </span>
+        )}
 
         {/* Action buttons */}
         {!editing && !isStreaming && !selectMode && (
@@ -349,6 +359,7 @@ export const MessageItem = memo(function MessageItem({
     prev.userAvatarUrl === next.userAvatarUrl &&
     prev.userDisplayName === next.userDisplayName &&
     prev.assistantAvatarUrl === next.assistantAvatarUrl &&
-    prev.assistantDisplayName === next.assistantDisplayName
+    prev.assistantDisplayName === next.assistantDisplayName &&
+    prev.message.created_at === next.message.created_at
   );
 });

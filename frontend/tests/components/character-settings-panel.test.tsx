@@ -56,7 +56,6 @@ const mockCharacter: Character = {
   id: "char-test-1",
   name: "Test Character",
   avatar_url: null,
-  persona: "A helpful assistant",
   is_default: false,
   embedding_model: null,
   embedding_dim: 1536,

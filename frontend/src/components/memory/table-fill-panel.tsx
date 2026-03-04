@@ -361,6 +361,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           />
           <span className="text-xs text-muted-foreground">{t("fillContextMessages", { count: contextDepth })}</span>
         </div>
+        <p className="text-[10px] text-muted-foreground">{t("roundUnitHint")}</p>
       </div>
 
       {/* Update frequency */}
@@ -433,6 +434,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         }}
                         className="w-16 h-6 text-xs"
                       />
+                      <span className="text-[10px] text-muted-foreground">{t("roundUnit")}</span>
                     </div>
                     <div className="flex items-center gap-1.5">
                       <Label className="text-[10px] text-muted-foreground whitespace-nowrap">{t("updateFrequency")}</Label>
@@ -448,6 +450,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         }}
                         className="w-16 h-6 text-xs"
                       />
+                      <span className="text-[10px] text-muted-foreground">{t("roundUnit")}</span>
                     </div>
                   </div>
                 )}

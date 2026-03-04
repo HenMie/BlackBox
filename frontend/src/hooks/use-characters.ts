@@ -7,7 +7,6 @@ export interface Character {
   id: string;
   name: string;
   avatar_url: string | null;
-  persona: string | null;
   is_default: boolean;
   embedding_model: string | null;
   embedding_dim: number;
