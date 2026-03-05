@@ -212,7 +212,7 @@ describe("CharacterSettingsPanel", () => {
     });
   });
 
-  it("renders section labels for memory and feature settings", async () => {
+  it("renders prompt scheme entry and switch sections", async () => {
     vi.useRealTimers();
     render(
       <CharacterSettingsPanel
@@ -227,6 +227,6 @@ describe("CharacterSettingsPanel", () => {
 
     expect(screen.getByText("character.memorySettings")).toBeInTheDocument();
     expect(screen.getByText("character.featureSettings")).toBeInTheDocument();
-    expect(screen.getByText("chat.advancedSettings")).toBeInTheDocument();
+    expect(screen.getByText("character.promptScheme")).toBeInTheDocument();
   });
 });

@@ -415,6 +415,17 @@ export function CharacterSettingsPanel({
 
           <Separator />
 
+          {/* Prompt scheme */} 
+          <div className="space-y-1">
+            <AdvancedSettingRow
+              icon={Settings2}
+              label={tc("promptScheme")}
+              onClick={() => setSchemesDialogOpen(true)}
+            />
+          </div>
+
+          <Separator />
+
           {/* Memory Settings */}
           <div className="space-y-3">
             <SectionHeader icon={Brain} label={tc("memorySettings")} />
@@ -595,17 +606,8 @@ export function CharacterSettingsPanel({
 
           <Separator />
 
-          {/* Advanced Settings */}
+          {/* Bottom actions */} 
           <div className="space-y-1">
-            <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
-              {t("advancedSettings")}
-            </h4>
-
-            <AdvancedSettingRow
-              icon={Settings2}
-              label={tc("promptScheme")}
-              onClick={() => setSchemesDialogOpen(true)}
-            />
             <AdvancedSettingRow
               icon={MessageSquare}
               label={t("conversationManagement")}
