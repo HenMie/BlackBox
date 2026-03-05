@@ -56,20 +56,13 @@ test.describe("Navigation", () => {
     await expect(stickersBackLink).toBeVisible();
   });
 
-  test("should navigate to character edit from settings", async ({
+  test("should return 404 for removed character edit route", async ({
     authenticatedPage,
     testCharacterId,
   }) => {
     await authenticatedPage.goto(`/settings/characters/${testCharacterId}`);
-    await expect(authenticatedPage).toHaveURL(
-      new RegExp(`/settings/characters/${testCharacterId}`),
-    );
-
-    // The character edit page shows a heading with "Edit Character" / "编辑角色"
     await expect(
-      authenticatedPage.getByRole("heading", { level: 1 }).filter({
-        hasText: /Edit Character|编辑角色/i,
-      }),
+      authenticatedPage.getByRole("heading", { name: "404" }),
     ).toBeVisible();
   });
 });

@@ -3,7 +3,6 @@
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Settings } from "lucide-react";
-import Link from "next/link";
 import type { Character } from "@/hooks/use-characters";
 import { usePromptSchemes, type PromptScheme } from "@/hooks/use-prompt-schemes";
 import { useTemplates } from "@/hooks/use-prompts";
@@ -11,6 +10,7 @@ import { useModelProfiles } from "@/hooks/use-providers";
 
 interface SchemeModelWarningProps {
   character: Character;
+  onOpenSettings?: (characterId: string) => void;
 }
 
 /**
@@ -20,7 +20,10 @@ interface SchemeModelWarningProps {
  * Checks: chat scheme (always), diary scheme (if diary_enabled),
  * moment scheme (if moment_enabled).
  */
-export function SchemeModelWarning({ character }: SchemeModelWarningProps) {
+export function SchemeModelWarning({
+  character,
+  onOpenSettings,
+}: SchemeModelWarningProps) {
   const t = useTranslations("chat");
   const { schemes, loading: schemesLoading } = usePromptSchemes();
   const { templates, loading: templatesLoading } = useTemplates();
@@ -83,13 +86,14 @@ export function SchemeModelWarning({ character }: SchemeModelWarningProps) {
           </p>
         </div>
       </div>
-      <Link
-        href={`/settings/characters/${character.id}`}
+      <button
+        type="button"
+        onClick={() => onOpenSettings?.(character.id)}
         className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
       >
         <Settings className="size-3.5" />
         {t("schemeWarningAction")}
-      </Link>
+      </button>
     </div>
   );
 }

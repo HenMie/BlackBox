@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,12 +28,18 @@ interface ContactListProps {
   characters: Character[];
   refreshCharacters: () => void;
   onSelectConversation?: (conversationId: string) => void;
+  onEditCharacter?: (characterId: string) => void;
   className?: string;
 }
 
-export function ContactList({ characters, refreshCharacters, onSelectConversation, className }: ContactListProps) {
+export function ContactList({
+  characters,
+  refreshCharacters,
+  onSelectConversation,
+  onEditCharacter,
+  className,
+}: ContactListProps) {
   const t = useTranslations("contacts");
-  const router = useRouter();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const loadConversations = useChatStore((s) => s.loadConversations);
@@ -291,7 +296,7 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
                 <button
                   onClick={(e) => {
                     e.stopPropagation();
-                    router.push(`/settings/characters/${item.character.id}`);
+                    onEditCharacter?.(item.character.id);
                   }}
                   aria-label="Edit character"
                   className="shrink-0 rounded-full p-1.5 text-muted-foreground md:opacity-0 transition-opacity hover:bg-accent hover:text-foreground md:group-hover/contact:opacity-100"
@@ -387,6 +392,7 @@ export function ContactList({ characters, refreshCharacters, onSelectConversatio
         open={charDialogOpen}
         onOpenChange={setCharDialogOpen}
         character={null}
+        onOpenCharacterSettings={onEditCharacter}
         onSaved={() => {
           refreshCharacters();
           loadConversations();

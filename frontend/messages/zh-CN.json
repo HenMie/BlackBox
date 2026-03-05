@@ -314,7 +314,6 @@
     "characterSettings": "角色设置",
     "openSettings": "打开设置",
     "closeSettings": "关闭设置",
-    "fullSettings": "在完整设置页打开",
     "collapsePanel": "折叠面板",
     "expandPanel": "展开面板",
     "advancedSettings": "高级设置",
@@ -326,7 +325,6 @@
   "character": {
     "title": "角色",
     "editCharacter": "编辑角色",
-    "editPage": "编辑角色",
     "newCharacter": "新建角色",
     "name": "名称",
     "basicInfo": "角色基本信息",

@@ -1,5 +1,5 @@
 import { test, expect } from "../fixtures/auth.fixture";
-import { CharacterEditPage } from "../pages/character-edit.page";
+import type { Page } from "@playwright/test";
 
 // ── 3.1 Character List ──────────────────────────────────────────
 
@@ -77,58 +77,59 @@ test.describe("Character Creation", () => {
   });
 });
 
-// ── 3.3 Character Edit Page ─────────────────────────────────────
+// ── 3.3 Character Settings Side Panel ───────────────────────────
 
-test.describe("Character Edit Page", () => {
-  test("should navigate to character edit page", async ({ authenticatedPage, testCharacterId }) => {
-    const editPage = new CharacterEditPage(authenticatedPage);
-    await editPage.goto(testCharacterId);
+test.describe("Character Settings Side Panel", () => {
+  async function openCharacterSettingsPanel(authenticatedPage: Page) {
+    await authenticatedPage.goto("/", { waitUntil: "domcontentloaded" });
+    const characterRow = authenticatedPage
+      .locator("div[role='button']")
+      .filter({ hasText: /E2E Real Character/i })
+      .first();
+    await expect(characterRow).toBeVisible({ timeout: 20_000 });
+    const editButton = characterRow.getByLabel("Edit character");
+    await editButton.click({ force: true });
+    const panel = authenticatedPage.locator("section[aria-label='character-settings']");
+    await expect(panel).toBeVisible({ timeout: 20_000 });
+    return panel;
+  }
 
-    await expect(authenticatedPage).toHaveURL(new RegExp(`/settings/characters/${testCharacterId}`));
-    await expect(editPage.breadcrumb).toBeVisible();
+  test("should open settings side panel from character row edit button", async ({ authenticatedPage }) => {
+    const panel = await openCharacterSettingsPanel(authenticatedPage);
+    await expect(panel.getByText(/角色设置|Character Settings/i)).toBeVisible();
   });
 
-  test("should display character name in edit form", async ({ authenticatedPage, testCharacterId }) => {
-    const editPage = new CharacterEditPage(authenticatedPage);
-    await editPage.goto(testCharacterId);
-
-    const name = await editPage.getName();
-    expect(name).toBeTruthy();
+  test("should display character name in side panel", async ({ authenticatedPage }) => {
+    const panel = await openCharacterSettingsPanel(authenticatedPage);
+    const nameInput = panel.getByRole("textbox", { name: /名称|Name/i }).first();
+    await expect(nameInput).toBeVisible({ timeout: 10_000 });
+    const name = await nameInput.inputValue();
     expect(name).toMatch(/E2E Real Character/i);
   });
 
-  test("should update character name with auto-save", async ({ authenticatedPage, testCharacterId }) => {
-    const editPage = new CharacterEditPage(authenticatedPage);
-    await editPage.goto(testCharacterId);
+  test("should update character name with auto-save in side panel", async ({ authenticatedPage }) => {
+    const panel = await openCharacterSettingsPanel(authenticatedPage);
+    const nameInput = panel.getByRole("textbox", { name: /名称|Name/i }).first();
+    const saveSuccess = panel.getByText(/保存成功|Saved successfully/i).first();
 
-    const originalName = await editPage.getName();
+    const originalName = await nameInput.inputValue();
     const updatedName = `${originalName} Updated`;
 
-    await editPage.setName(updatedName);
-    await editPage.waitForSaveSuccess();
+    await nameInput.clear();
+    await nameInput.fill(updatedName);
+    await expect(saveSuccess).toBeVisible({ timeout: 10_000 });
+    await expect(nameInput).toHaveValue(updatedName);
 
-    // Verify the input still shows the updated name after save
-    const currentName = await editPage.getName();
-    expect(currentName).toBe(updatedName);
-
-    // Restore original name to avoid side effects on other tests
-    await editPage.setName(originalName);
-    await editPage.waitForSaveSuccess();
+    await nameInput.clear();
+    await nameInput.fill(originalName);
+    await expect(saveSuccess).toBeVisible({ timeout: 10_000 });
   });
 
-  test("should display memory toggle switches", async ({ authenticatedPage, testCharacterId }) => {
-    const editPage = new CharacterEditPage(authenticatedPage);
-    await editPage.goto(testCharacterId);
-
-    // All 4 memory toggle switches should be visible
-    await expect(editPage.memoryRecallToggle).toBeVisible({ timeout: 10_000 });
-    await expect(editPage.memoryWriteToggle).toBeVisible({ timeout: 10_000 });
-    await expect(editPage.memoryRecallVisibleToggle).toBeVisible({ timeout: 10_000 });
-    await expect(editPage.memoryWriteVisibleToggle).toBeVisible({ timeout: 10_000 });
-
-    // Verify switch count on the page is at least 4
-    const allSwitches = authenticatedPage.getByRole("switch");
-    expect(await allSwitches.count()).toBeGreaterThanOrEqual(4);
+  test("should display memory toggle switches in side panel", async ({ authenticatedPage }) => {
+    const panel = await openCharacterSettingsPanel(authenticatedPage);
+    const switches = panel.getByRole("switch");
+    await expect(switches.first()).toBeVisible({ timeout: 10_000 });
+    expect(await switches.count()).toBeGreaterThanOrEqual(4);
   });
 
   test("should toggle memory settings via API", async ({ authenticatedPage, authToken, testCharacterId }) => {

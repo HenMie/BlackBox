@@ -61,6 +61,7 @@ export default function Home() {
 
   // Right panel state
   const [showRightPanel, setShowRightPanel] = useState(false);
+  const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("bb-left-collapsed") === "true";
@@ -126,6 +127,25 @@ export default function Home() {
     });
   }, [autoCollapsed]);
 
+  const closeCharacterSettings = useCallback(() => {
+    setShowRightPanel(false);
+    setEditingCharacterId(null);
+  }, []);
+
+  const openCharacterSettings = useCallback((characterId?: string) => {
+    const targetId = characterId ?? currentConv?.character_id ?? null;
+    if (!targetId) return;
+    setEditingCharacterId(targetId);
+    setShowRightPanel(true);
+  }, [currentConv?.character_id]);
+
+  const handleRightPanelOpenChange = useCallback((open: boolean) => {
+    setShowRightPanel(open);
+    if (!open) {
+      setEditingCharacterId(null);
+    }
+  }, []);
+
   useEffect(() => {
     setMemoryVisibility({
       recallVisible: currentChar?.memory_recall_visible_in_chat ?? true,
@@ -152,7 +172,12 @@ export default function Home() {
     <>
     <AppLayout
       leftPanel={
-        <ContactList characters={characters} refreshCharacters={refreshCharacters} onSelectConversation={handleSelectConversation} />
+        <ContactList
+          characters={characters}
+          refreshCharacters={refreshCharacters}
+          onSelectConversation={handleSelectConversation}
+          onEditCharacter={openCharacterSettings}
+        />
       }
       leftPanelCollapsed={effectiveLeftCollapsed}
       mobileShowChat={mobileShowChat}
@@ -192,6 +217,7 @@ export default function Home() {
             lastTokenUsage={lastTokenUsage}
             t={t}
             onMemoryOpen={() => setMemoryOpen(true)}
+            onOpenSettings={openCharacterSettings}
           />
         )}
       </MobileSwipeContainer>
@@ -210,7 +236,7 @@ export default function Home() {
               lastTokenUsage={lastTokenUsage}
               t={t}
               onMemoryOpen={() => setMemoryOpen(true)}
-              onOpenSettings={() => setShowRightPanel(true)}
+              onOpenSettings={openCharacterSettings}
               showRightPanel={showRightPanel}
               onToggleLeftPanel={toggleLeftPanel}
               leftPanelCollapsed={effectiveLeftCollapsed}
@@ -223,7 +249,7 @@ export default function Home() {
 
         {/* Right: character settings panel (desktop inline, >= 1024px) */}
         <AnimatePresence>
-        {showRightPanel && currentChar && !isMediumScreen && (
+        {showRightPanel && editingCharacterId && !isMediumScreen && (
           <motion.section
             initial={{ width: 0, opacity: 0 }}
             animate={{ width: 320, opacity: 1 }}
@@ -233,8 +259,8 @@ export default function Home() {
             className="border-l border-sidebar-border shrink-0 bg-sidebar glass overflow-hidden"
           >
             <CharacterSettingsPanel
-              characterId={currentChar.id}
-              onClose={() => setShowRightPanel(false)}
+              characterId={editingCharacterId}
+              onClose={closeCharacterSettings}
               onSaved={refreshCharacters}
             />
           </motion.section>
@@ -244,15 +270,18 @@ export default function Home() {
 
       {/* Right panel — medium screen Sheet fallback (< 1024px) */}
       {isMediumScreen && (
-        <Sheet open={showRightPanel && !!currentChar} onOpenChange={setShowRightPanel}>
+        <Sheet
+          open={showRightPanel && !!editingCharacterId}
+          onOpenChange={handleRightPanelOpenChange}
+        >
           <SheetContent side="right" className="w-80 p-0">
             <SheetHeader className="sr-only">
               <SheetTitle>{t("characterSettings")}</SheetTitle>
             </SheetHeader>
-            {currentChar && (
+            {editingCharacterId && (
               <CharacterSettingsPanel
-                characterId={currentChar.id}
-                onClose={() => setShowRightPanel(false)}
+                characterId={editingCharacterId}
+                onClose={closeCharacterSettings}
                 onSaved={refreshCharacters}
               />
             )}
@@ -282,7 +311,7 @@ interface ChatViewProps {
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
-  onOpenSettings?: () => void;
+  onOpenSettings?: (characterId?: string) => void;
   showRightPanel?: boolean;
   onToggleLeftPanel?: () => void;
   leftPanelCollapsed?: boolean;
@@ -320,7 +349,7 @@ function DesktopChatView({
             {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
           </Button>
           <button
-            onClick={onOpenSettings}
+            onClick={() => onOpenSettings?.(character?.id)}
             className="flex items-center gap-3 rounded-lg px-2 py-1 transition-colors hover:bg-accent/50 cursor-pointer"
           >
           {character && (
@@ -370,7 +399,7 @@ function DesktopChatView({
           <Button
             variant="ghost"
             size="icon"
-            onClick={() => onOpenSettings?.()}
+            onClick={() => onOpenSettings?.(character?.id)}
             aria-label={t("openSettings")}
             aria-expanded={showRightPanel}
             className="h-8 w-8"
@@ -387,7 +416,12 @@ function DesktopChatView({
       )}
 
       {/* Scheme model preset warning */}
-      {character && <SchemeModelWarning character={character} />}
+      {character && (
+        <SchemeModelWarning
+          character={character}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
 
       {/* Messages */}
       <MessageList
@@ -405,7 +439,16 @@ function DesktopChatView({
   );
 }
 
-function MobileChatView({ conversationId, conv, character, sendMessage, sending, lastTokenUsage, onMemoryOpen }: ChatViewProps) {
+function MobileChatView({
+  conversationId,
+  conv,
+  character,
+  sendMessage,
+  sending,
+  lastTokenUsage,
+  onMemoryOpen,
+  onOpenSettings,
+}: ChatViewProps) {
   return (
     <>
       {/* Memory HUD */}
@@ -422,7 +465,12 @@ function MobileChatView({ conversationId, conv, character, sendMessage, sending,
       </div>
 
       {/* Scheme model preset warning */}
-      {character && <SchemeModelWarning character={character} />}
+      {character && (
+        <SchemeModelWarning
+          character={character}
+          onOpenSettings={onOpenSettings}
+        />
+      )}
 
       {/* Messages */}
       <MessageList

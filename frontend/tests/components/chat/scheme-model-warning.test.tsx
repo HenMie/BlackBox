@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import type { Character } from "@/hooks/use-characters";
 import type { PromptScheme } from "@/hooks/use-prompt-schemes";
@@ -87,6 +88,21 @@ describe("SchemeModelWarning", () => {
 
     expect(screen.getByText("schemeWarningTitle")).toBeInTheDocument();
     expect(screen.getByText("schemeWarningAction")).toBeInTheDocument();
+  });
+
+  it("calls onOpenSettings with character id when action is clicked", async () => {
+    const user = userEvent.setup();
+    const onOpenSettings = vi.fn();
+
+    render(
+      <SchemeModelWarning
+        character={buildCharacter()}
+        onOpenSettings={onOpenSettings}
+      />
+    );
+
+    await user.click(screen.getByText("schemeWarningAction"));
+    expect(onOpenSettings).toHaveBeenCalledWith("char-1");
   });
 
   it("hides warning when main_chat global model profile exists", () => {

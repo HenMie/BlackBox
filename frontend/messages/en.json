@@ -314,7 +314,6 @@
     "characterSettings": "Character Settings",
     "openSettings": "Open Settings",
     "closeSettings": "Close Settings",
-    "fullSettings": "Open in Full Settings",
     "collapsePanel": "Collapse Panel",
     "expandPanel": "Expand Panel",
     "advancedSettings": "Advanced",
@@ -326,7 +325,6 @@
   "character": {
     "title": "Character",
     "editCharacter": "Edit Character",
-    "editPage": "Edit Character",
     "newCharacter": "New Character",
     "name": "Name",
     "basicInfo": "Character Info",

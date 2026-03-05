@@ -212,26 +212,6 @@ describe("CharacterSettingsPanel", () => {
     });
   });
 
-  it("renders full settings link with correct href", async () => {
-    vi.useRealTimers();
-    render(
-      <CharacterSettingsPanel
-        characterId="char-test-1"
-        onClose={onClose}
-      />
-    );
-
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Test Character")).toBeInTheDocument();
-    });
-
-    const link = screen.getByText("chat.fullSettings");
-    expect(link.closest("a")).toHaveAttribute(
-      "href",
-      "/settings/characters/char-test-1"
-    );
-  });
-
   it("renders section labels for memory and feature settings", async () => {
     vi.useRealTimers();
     render(

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Settings } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +22,7 @@ interface CharacterDialogProps {
   onOpenChange: (open: boolean) => void;
   character?: Character | null;
   onSaved: () => void;
+  onOpenCharacterSettings?: (characterId: string) => void;
 }
 
 export function CharacterDialog({
@@ -30,9 +30,9 @@ export function CharacterDialog({
   onOpenChange,
   character,
   onSaved,
+  onOpenCharacterSettings,
 }: CharacterDialogProps) {
   const isEdit = !!character;
-  const router = useRouter();
   const [name, setName] = useState(character?.name ?? "");
   const [avatarUrl, setAvatarUrl] = useState(character?.avatar_url ?? "");
   const [error, setError] = useState("");
@@ -109,16 +109,18 @@ export function CharacterDialog({
               >
                 {tc("close")}
               </Button>
-              <Button
-                className="cursor-pointer"
-                onClick={() => {
-                  onOpenChange(false);
-                  router.push(`/settings/characters/${createdId}`);
-                }}
-              >
-                <Settings className="size-4 mr-1.5" />
-                {t("goToSettings")}
-              </Button>
+              {onOpenCharacterSettings && (
+                <Button
+                  className="cursor-pointer"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenCharacterSettings(createdId);
+                  }}
+                >
+                  <Settings className="size-4 mr-1.5" />
+                  {t("goToSettings")}
+                </Button>
+              )}
             </div>
           </div>
         ) : (

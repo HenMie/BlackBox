@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { X, ExternalLink, Settings2, MessageSquare, Upload, Brain, Eye, Sparkles, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import { X, Settings2, MessageSquare, Upload, Brain, Eye, Sparkles, ChevronRight } from "lucide-react";
 import { api } from "@/lib/api";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
@@ -619,16 +618,6 @@ export function CharacterSettingsPanel({
             />
           </div>
 
-          <Separator />
-
-          {/* Full settings link */}
-          <Link
-            href={`/settings/characters/${characterId}`}
-            className="flex items-center justify-center gap-1.5 py-2 text-xs text-muted-foreground transition-colors hover:text-foreground"
-          >
-            <ExternalLink className="size-3" />
-            {t("fullSettings")}
-          </Link>
         </div>
       </ScrollArea>
 

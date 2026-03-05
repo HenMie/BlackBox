@@ -142,4 +142,22 @@ describe("ContactList", () => {
 
     expect(screen.getByText("Chat with Alice")).toBeInTheDocument();
   });
+
+  it("calls onEditCharacter when edit button is clicked", async () => {
+    const user = userEvent.setup();
+    const onEditCharacter = vi.fn();
+
+    render(
+      <ContactList
+        characters={mockCharacters}
+        refreshCharacters={mockRefreshCharacters}
+        onEditCharacter={onEditCharacter}
+      />
+    );
+
+    const editButton = screen.getAllByLabelText("Edit character")[0];
+    await user.click(editButton);
+
+    expect(onEditCharacter).toHaveBeenCalledWith("char-1");
+  });
 });
