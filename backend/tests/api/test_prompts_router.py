@@ -498,9 +498,15 @@ async def test_render_preview_resolves_available_variables(client, mock_db):
         for seg in block["segments"]
         if seg["kind"] == "resolved_variable"
     }
+    unresolved_keys = {
+        seg["full_key"]
+        for seg in block["segments"]
+        if seg["kind"] == "unresolved_variable"
+    }
     assert "system.date" in resolved_keys
     assert "user.username" in resolved_keys
     assert "system.character_name" in resolved_keys
+    assert "chat.current_input" in unresolved_keys
 
 
 @pytest.mark.asyncio
@@ -533,7 +539,8 @@ async def test_render_preview_keeps_unavailable_variables_as_placeholders(client
     block = resp.json()["rendered_blocks"][0]
     content = block["content"]
     assert content == "CN={{system.character_name}}"
-    assert all(seg["kind"] == "text" for seg in block["segments"])
+    assert [seg["kind"] for seg in block["segments"]] == ["text", "unresolved_variable"]
+    assert block["segments"][1]["full_key"] == "system.character_name"
 
 
 @pytest.mark.asyncio

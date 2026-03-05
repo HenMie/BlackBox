@@ -61,7 +61,7 @@ export interface RenderedBlock {
 
 export interface RenderedSegment {
   text: string;
-  kind: "text" | "resolved_variable";
+  kind: "text" | "resolved_variable" | "unresolved_variable";
   full_key: string | null;
 }
 

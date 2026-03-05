@@ -104,8 +104,14 @@ class TestResolveVariablesWithSegments:
         resolved, segments = resolve_variables_with_segments(text, ctx)
 
         assert resolved == "Today 2026-02-14 / {{chat.current_input}}"
-        assert [s.kind for s in segments] == ["text", "resolved_variable", "text", "text"]
+        assert [s.kind for s in segments] == [
+            "text",
+            "resolved_variable",
+            "text",
+            "unresolved_variable",
+        ]
         assert segments[1].full_key == "system.date"
+        assert segments[3].full_key == "chat.current_input"
 
     def test_deprecated_variable_raises(self):
         with pytest.raises(ValueError, match="memory.structured_hits"):
@@ -252,6 +258,7 @@ class TestAssemblePromptWithSegments:
         assert rendered[0].segments is not None
         kinds = [seg.kind for seg in rendered[0].segments or []]
         assert "resolved_variable" in kinds
+        assert "unresolved_variable" in kinds
 
 
 # ---------------------------------------------------------------------------

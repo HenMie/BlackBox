@@ -57,7 +57,7 @@ def _resolve_placeholder_value(
 
     ns = context.get(namespace)
     if ns is None or key not in ns:
-        return raw_text, False, None
+        return raw_text, False, full_key
     return str(ns[key]), True, full_key
 
 
@@ -107,7 +107,13 @@ def resolve_variables_with_segments(
                 )
             )
         else:
-            segments.append(RenderedSegment(text=value, kind="text"))
+            segments.append(
+                RenderedSegment(
+                    text=value,
+                    kind="unresolved_variable",
+                    full_key=full_key,
+                )
+            )
         cursor = match.end()
 
     if cursor < len(text):

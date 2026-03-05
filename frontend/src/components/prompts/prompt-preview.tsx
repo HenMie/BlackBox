@@ -16,14 +16,22 @@ function renderPreviewContent(block: RenderedBlock) {
     return block.content;
   }
   return block.segments.map((segment: RenderedSegment, index: number) => {
-    if (segment.kind !== "resolved_variable") {
+    if (segment.kind === "text") {
       return <span key={index}>{segment.text}</span>;
     }
+    const isResolved = segment.kind === "resolved_variable";
+    const segmentClassName = isResolved
+      ? "rounded bg-primary/15 text-foreground px-0.5"
+      : "rounded border border-amber-500/30 bg-amber-500/15 text-foreground px-0.5";
+    const keyClassName = isResolved
+      ? "ml-1 align-middle rounded border border-primary/30 bg-background/70 px-1 text-[10px] text-muted-foreground"
+      : "ml-1 align-middle rounded border border-amber-500/30 bg-background/70 px-1 text-[10px] text-muted-foreground";
+
     return (
-      <span key={index} className="rounded bg-primary/15 text-foreground px-0.5">
+      <span key={index} className={segmentClassName}>
         {segment.text}
         {segment.full_key && (
-          <span className="ml-1 align-middle rounded border border-primary/30 bg-background/70 px-1 text-[10px] text-muted-foreground">
+          <span className={keyClassName}>
             {segment.full_key}
           </span>
         )}
