@@ -1,10 +1,25 @@
+import copy
+import json
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String
+from sqlalchemy import Boolean, ForeignKey, Integer, String, text
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base, IDMixin, TimestampMixin
+
+DEFAULT_MOMENT_AUTO_RULE = {
+    "mode": "fixed_time",
+    "daily_max_posts": 1,
+    "fixed_time": {"time": "20:00"},
+    "probability": {"interval_minutes": 60, "probability": 0.3},
+    "random_window": {
+        "start_time": "09:00",
+        "end_time": "22:00",
+        "posts_per_day": 1,
+    },
+}
+MOMENT_AUTO_RULE_SERVER_DEFAULT = json.dumps(DEFAULT_MOMENT_AUTO_RULE, ensure_ascii=False)
 
 
 class AICharacter(IDMixin, TimestampMixin, Base):
@@ -57,4 +72,9 @@ class AICharacter(IDMixin, TimestampMixin, Base):
     memory_recall_config: Mapped[dict | None] = mapped_column(JSONB, default=dict, server_default="{}")
     diary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     moment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    moment_auto_rule: Mapped[dict] = mapped_column(
+        JSONB,
+        default=lambda: copy.deepcopy(DEFAULT_MOMENT_AUTO_RULE),
+        server_default=text(f"'{MOMENT_AUTO_RULE_SERVER_DEFAULT}'::jsonb"),
+    )
     festivals_enabled: Mapped[bool] = mapped_column(Boolean, default=True)

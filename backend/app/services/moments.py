@@ -9,7 +9,9 @@ import logging
 import random
 import uuid
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from pydantic import ValidationError
 from sqlalchemy import select, func as sa_func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +21,8 @@ from app.models.conversation import Conversation, Message
 from app.models.social import AIMoment, AIMomentInteraction
 from app.models.user import User
 from app.models.vector import ChatMemoryVector
+from app.redis import redis_client
+from app.schemas.character import DEFAULT_MOMENT_AUTO_RULE, MomentAutoRule
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.prompt import (
@@ -35,8 +39,6 @@ from app.services.rag.trigger import load_memory_context
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
-
-MOMENT_PROBABILITY = 0.30  # 30% chance per check
 
 _DEFAULT_MOMENT_PROMPT = (
     "你是一位AI角色，正在发一条朋友圈动态。"
@@ -84,6 +86,150 @@ async def _load_recent_messages_text(
 async def _load_user_timezone(db: AsyncSession, user_id: uuid.UUID) -> str:
     result = await db.execute(select(User.timezone).where(User.id == user_id))
     return result.scalar_one_or_none() or "UTC"
+
+
+def _parse_time_to_minutes(value: str) -> int:
+    hour, minute = value.split(":")
+    return int(hour) * 60 + int(minute)
+
+
+def _safe_timezone(value: str | None) -> ZoneInfo:
+    try:
+        return ZoneInfo(value or "UTC")
+    except ZoneInfoNotFoundError:
+        return ZoneInfo("UTC")
+
+
+def _load_auto_rule(raw_rule: dict | None) -> MomentAutoRule:
+    candidate = raw_rule if raw_rule is not None else DEFAULT_MOMENT_AUTO_RULE
+    return MomentAutoRule.model_validate(candidate)
+
+
+def _is_probability_window_hit(local_now: datetime, interval_minutes: int) -> bool:
+    current_minutes = local_now.hour * 60 + local_now.minute
+    return current_minutes % interval_minutes == 0
+
+
+def _build_random_window_slots(
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    local_now: datetime,
+    start_time: str,
+    end_time: str,
+    posts_per_day: int,
+) -> set[int]:
+    start_minute = _parse_time_to_minutes(start_time)
+    end_minute = _parse_time_to_minutes(end_time)
+    total = max(0, end_minute - start_minute)
+    if total == 0:
+        return set()
+    post_count = min(posts_per_day, total)
+    seed = f"{user_id}:{character_id}:{local_now.date().isoformat()}:moment-window"
+    rng = random.Random(seed)
+    picks = rng.sample(range(start_minute, end_minute), post_count)
+    return set(picks)
+
+
+def _should_publish_now(
+    rule: MomentAutoRule,
+    local_now: datetime,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> tuple[bool, str]:
+    current_minute = local_now.hour * 60 + local_now.minute
+    if rule.mode == "fixed_time":
+        target_minute = _parse_time_to_minutes(rule.fixed_time.time)
+        return (current_minute == target_minute, "fixed_time_miss")
+    if rule.mode == "probability":
+        if not _is_probability_window_hit(local_now, rule.probability.interval_minutes):
+            return (False, "probability_interval_miss")
+        if random.random() > rule.probability.probability:
+            return (False, "probability_roll_miss")
+        return (True, "probability_hit")
+
+    slots = _build_random_window_slots(
+        user_id=user_id,
+        character_id=character_id,
+        local_now=local_now,
+        start_time=rule.random_window.start_time,
+        end_time=rule.random_window.end_time,
+        posts_per_day=rule.random_window.posts_per_day,
+    )
+    return (current_minute in slots, "random_window_miss")
+
+
+def _local_day_bounds(local_now: datetime) -> tuple[datetime, datetime]:
+    start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=1)
+    return (start.astimezone(timezone.utc), end.astimezone(timezone.utc))
+
+
+async def _count_published_today(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    day_start_utc: datetime,
+    day_end_utc: datetime,
+) -> int:
+    result = await db.execute(
+        select(sa_func.count(AIMoment.id)).where(
+            AIMoment.user_id == user_id,
+            AIMoment.character_id == character_id,
+            AIMoment.published_at >= day_start_utc,
+            AIMoment.published_at < day_end_utc,
+        )
+    )
+    return int(result.scalar() or 0)
+
+
+async def _acquire_minute_publish_lock(
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    local_now: datetime,
+) -> bool:
+    lock_key = (
+        f"moment:auto:{user_id}:{character_id}:"
+        f"{local_now.strftime('%Y%m%d%H%M')}"
+    )
+    locked = await redis_client.set(lock_key, "1", ex=120, nx=True)
+    return bool(locked)
+
+
+def _skip_tick_result(user_id: uuid.UUID, character_id: uuid.UUID, reason: str) -> dict:
+    return {
+        "user_id": str(user_id),
+        "character_id": str(character_id),
+        "status": "skipped",
+        "reason": reason,
+    }
+
+
+def _error_tick_result(user_id: uuid.UUID, character_id: uuid.UUID, error: Exception) -> dict:
+    return {
+        "user_id": str(user_id),
+        "character_id": str(character_id),
+        "status": "error",
+        "error": str(error),
+    }
+
+
+async def _publish_tick_moment(
+    db: AsyncSession,
+    user: User,
+    char: AICharacter,
+) -> dict:
+    try:
+        result = await publish_moment(
+            db,
+            user.id,
+            char.id,
+            "random",
+            user_timezone=user.timezone,
+        )
+        return {"user_id": str(user.id), "character_id": str(char.id), **result}
+    except Exception as e:
+        logger.error("Moment cron failed for user=%s char=%s: %s", user.id, char.id, e)
+        return _error_tick_result(user.id, char.id, e)
 
 
 async def generate_moment_content(
@@ -299,13 +445,47 @@ async def moment_publish_task(user_id: str, character_id: str, trigger_type: str
             return {"status": "error", "error": str(e)}
 
 
-@broker.task
-async def moment_cron_task() -> dict:
-    """TaskIQ scheduled task: periodically check and publish moments.
+async def _evaluate_character_tick(
+    db: AsyncSession,
+    user: User,
+    char: AICharacter,
+    now_utc: datetime,
+) -> dict:
+    if not char.moment_enabled:
+        return _skip_tick_result(user.id, char.id, "moment_disabled")
 
-    For each active user-character pair, roll random probability.
-    If triggered, generate and publish a moment.
-    """
+    tz = _safe_timezone(user.timezone)
+    local_now = now_utc.astimezone(tz)
+    day_start_utc, day_end_utc = _local_day_bounds(local_now)
+    try:
+        rule = _load_auto_rule(char.moment_auto_rule)
+    except ValidationError as error:
+        logger.error(
+            "Invalid moment_auto_rule for user=%s char=%s: %s",
+            user.id,
+            char.id,
+            error,
+        )
+        return _error_tick_result(user.id, char.id, error)
+
+    published_today = await _count_published_today(
+        db, user.id, char.id, day_start_utc, day_end_utc
+    )
+    if published_today >= rule.daily_max_posts:
+        return _skip_tick_result(user.id, char.id, "daily_limit_reached")
+
+    should_publish, reason = _should_publish_now(rule, local_now, user.id, char.id)
+    if not should_publish:
+        return _skip_tick_result(user.id, char.id, reason)
+
+    if not await _acquire_minute_publish_lock(user.id, char.id, local_now):
+        return _skip_tick_result(user.id, char.id, "minute_lock_not_acquired")
+    return await _publish_tick_moment(db, user, char)
+
+
+@broker.task(schedule=[{"cron": "* * * * *"}])
+async def moment_cron_task() -> dict:
+    """TaskIQ scheduled task: evaluate and publish moments every minute."""
     results = []
     async with async_session() as db:
         stmt = select(User).where(User.status == "active")
@@ -321,53 +501,18 @@ async def moment_cron_task() -> dict:
             characters = list(char_result.scalars().all())
 
             for char in characters:
-                if not char.moment_enabled:
-                    continue
-                # Check if already posted today
-                today_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
-                existing = await db.execute(
-                    select(sa_func.count(AIMoment.id)).where(
-                        AIMoment.user_id == user.id,
-                        AIMoment.character_id == char.id,
-                        AIMoment.published_at >= today_start,
-                    )
-                )
-                if (existing.scalar() or 0) > 0:
-                    continue
+                results.append(await _evaluate_character_tick(db, user, char, now_utc))
 
-                # Random probability check
-                if random.random() > MOMENT_PROBABILITY:
-                    results.append({
-                        "user_id": str(user.id),
-                        "character_id": str(char.id),
-                        "status": "skipped",
-                        "reason": "probability",
-                    })
-                    continue
-
-                try:
-                    result = await publish_moment(
-                        db,
-                        user.id,
-                        char.id,
-                        "random",
-                        user_timezone=user.timezone,
-                    )
-                    results.append({
-                        "user_id": str(user.id),
-                        "character_id": str(char.id),
-                        **result,
-                    })
-                except Exception as e:
-                    logger.error("Moment cron failed for user=%s char=%s: %s", user.id, char.id, e)
-                    results.append({
-                        "user_id": str(user.id),
-                        "character_id": str(char.id),
-                        "status": "error",
-                        "error": str(e),
-                    })
-
-    return {"total": len(results), "results": results}
+    published = sum(1 for item in results if item.get("status") == "ok")
+    skipped = sum(1 for item in results if item.get("status") == "skipped")
+    errors = sum(1 for item in results if item.get("status") == "error")
+    return {
+        "total": len(results),
+        "published": published,
+        "skipped": skipped,
+        "errors": errors,
+        "results": results,
+    }
 
 
 @broker.task

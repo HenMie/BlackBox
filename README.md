@@ -20,7 +20,7 @@ BlackBox 是一个面向长期对话的 AI 伴侣应用，集成了多模型网�
 - 用户档案：多档案管理与默认档案切换
 - AI 日记与动态：从上下文自动生成日记和社交内容
 - 图像生成：NovelAI/Gemini 图像能力接入聊天流程
-- 异步任务：基于 TaskIQ 的导入导出、记忆重建等后台任务
+- 异步任务：基于 TaskIQ 的导入导出、记忆重建与定时任务（动态/日记/备份）
 - Token 统计：请求级账本、按日聚合和历史图表
 
 ## 架构概览
@@ -101,7 +101,7 @@ pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 
-# 3) 启动异步 Worker（可选，建议，另一个终端）
+# 3) 启动异步 Worker（建议，另一个终端）
 cd backend
 # Windows
 .venv/Scripts/activate
@@ -109,7 +109,15 @@ cd backend
 source .venv/bin/activate
 python -m taskiq worker app.taskiq_broker:broker
 
-# 4) 启动前端（再开一个终端）
+# 4) 启动异步 Scheduler（建议，另一个终端）
+cd backend
+# Windows
+.venv/Scripts/activate
+# Linux/macOS
+source .venv/bin/activate
+python -m taskiq scheduler app.taskiq_scheduler:scheduler
+
+# 5) 启动前端（再开一个终端）
 cd frontend
 npm install
 npm run dev

@@ -1,4 +1,4 @@
-.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-worker dev-setup dev-migrate test test-backend test-frontend test-e2e
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-worker dev-scheduler dev-setup dev-migrate test test-backend test-frontend test-e2e
 
 # ─── OS Detection ───
 ifeq ($(OS),Windows_NT)
@@ -25,6 +25,7 @@ help: ## Show this help
 	@echo "  make dev-backend     Start backend with hot-reload"
 	@echo "  make dev-frontend    Start frontend with hot-reload"
 	@echo "  make dev-worker      Start TaskIQ worker for async tasks"
+	@echo "  make dev-scheduler   Start TaskIQ scheduler for cron tasks"
 	@echo "  make dev-migrate     Run database migrations"
 	@echo ""
 	@echo "Testing:"
@@ -92,6 +93,10 @@ dev-worker: ## Start TaskIQ worker for async tasks
 	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m taskiq worker app.taskiq_broker:broker
 
+dev-scheduler: ## Start TaskIQ scheduler for cron tasks
+	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
+	cd backend && $(CURDIR)/$(VENV_PY) -m taskiq scheduler app.taskiq_scheduler:scheduler
+
 # ─── Full Stack ───
 dev: dev-infra ## Start full dev stack
 	@echo "Waiting for infra to be healthy..."
@@ -111,6 +116,7 @@ dev: dev-infra ## Start full dev stack
 	@trap 'kill 0' INT TERM; \
 		$(MAKE) dev-backend & \
 		$(MAKE) dev-worker & \
+		$(MAKE) dev-scheduler & \
 		$(MAKE) dev-frontend & \
 		wait
 

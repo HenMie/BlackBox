@@ -3,6 +3,29 @@
 import { useState, useEffect, useCallback } from "react";
 import { api } from "@/lib/api";
 
+export interface MomentFixedTimeConfig {
+  time: string;
+}
+
+export interface MomentProbabilityConfig {
+  interval_minutes: number;
+  probability: number;
+}
+
+export interface MomentRandomWindowConfig {
+  start_time: string;
+  end_time: string;
+  posts_per_day: number;
+}
+
+export interface MomentAutoRule {
+  mode: "fixed_time" | "probability" | "random_window";
+  daily_max_posts: number;
+  fixed_time: MomentFixedTimeConfig;
+  probability: MomentProbabilityConfig;
+  random_window: MomentRandomWindowConfig;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -22,6 +45,7 @@ export interface Character {
   moment_scheme_id: string | null;
   diary_enabled: boolean;
   moment_enabled: boolean;
+  moment_auto_rule?: MomentAutoRule | null;
   festivals_enabled: boolean;
   memory_rerank_method: string;
   memory_recall_config: Record<string, unknown> | null;

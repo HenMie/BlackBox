@@ -10,7 +10,12 @@ from app.deps import get_current_user
 from app.models.ai_character import AICharacter
 from app.shortcuts import get_or_404
 from app.models.user import User
-from app.schemas.character import CharacterCreate, CharacterResponse, CharacterUpdate
+from app.schemas.character import (
+    CharacterCreate,
+    CharacterResponse,
+    CharacterUpdate,
+    DEFAULT_MOMENT_AUTO_RULE,
+)
 from app.schemas.memory import MemoryToggleUpdate
 from app.services.character import (
     validate_template_bindings,
@@ -39,6 +44,8 @@ async def create_character(
     await ensure_default_prompt_schemes(db, user.id)
 
     create_data = body.model_dump()
+    if create_data.get("moment_auto_rule") is None:
+        create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
     await fill_default_scheme_ids(db, user.id, create_data)
     await validate_template_bindings(db, user.id, create_data)
     await validate_scheme_bindings(db, user.id, create_data)
@@ -57,6 +64,7 @@ async def create_character(
         moment_scheme_id=create_data.get("moment_scheme_id"),
         diary_enabled=create_data.get("diary_enabled", True),
         moment_enabled=create_data.get("moment_enabled", True),
+        moment_auto_rule=create_data.get("moment_auto_rule", DEFAULT_MOMENT_AUTO_RULE),
     )
     db.add(character)
     await db.commit()
@@ -111,6 +119,8 @@ async def update_character(
     character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     update_data = body.model_dump(exclude_unset=True)
+    if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:
+        update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
     await validate_template_bindings(db, user.id, update_data)
     await validate_scheme_bindings(db, user.id, update_data)
 

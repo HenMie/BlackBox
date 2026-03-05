@@ -1,16 +1,20 @@
 """Unit tests for app.services.moments -- publish_moment, generate_ai_reply."""
 
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.schemas.character import MomentAutoRule
 from app.services.moments import (
     publish_moment,
     generate_ai_reply,
     generate_moment_content,
     vectorize_moment,
+    _build_random_window_slots,
     _split_text,
+    _should_publish_now,
     _DEFAULT_MOMENT_PROMPT,
     _DEFAULT_REPLY_PROMPT,
 )
@@ -267,3 +271,55 @@ class TestVectorizeMoment:
         ):
             result = await vectorize_moment(mock_db, USER_ID, CHAR_ID, "", uuid.uuid4())
         assert result == 1  # [""] is one chunk
+
+
+class TestMomentAutoRuleEvaluation:
+    def test_random_window_slots_are_deterministic(self):
+        now = datetime(2026, 3, 5, 10, 0, tzinfo=timezone.utc)
+        slots_a = _build_random_window_slots(
+            USER_ID,
+            CHAR_ID,
+            now,
+            start_time="09:00",
+            end_time="22:00",
+            posts_per_day=3,
+        )
+        slots_b = _build_random_window_slots(
+            USER_ID,
+            CHAR_ID,
+            now,
+            start_time="09:00",
+            end_time="22:00",
+            posts_per_day=3,
+        )
+        assert slots_a == slots_b
+        assert len(slots_a) == 3
+
+    def test_fixed_time_mode_hits_exact_minute(self):
+        rule = MomentAutoRule.model_validate({
+            "mode": "fixed_time",
+            "daily_max_posts": 1,
+            "fixed_time": {"time": "20:00"},
+            "probability": {"interval_minutes": 60, "probability": 0.3},
+            "random_window": {"start_time": "09:00", "end_time": "22:00", "posts_per_day": 1},
+        })
+        hit_now = datetime(2026, 3, 5, 20, 0, tzinfo=timezone.utc)
+        miss_now = datetime(2026, 3, 5, 20, 1, tzinfo=timezone.utc)
+        assert _should_publish_now(rule, hit_now, USER_ID, CHAR_ID)[0] is True
+        assert _should_publish_now(rule, miss_now, USER_ID, CHAR_ID)[0] is False
+
+    def test_probability_mode_checks_interval_then_roll(self):
+        rule = MomentAutoRule.model_validate({
+            "mode": "probability",
+            "daily_max_posts": 5,
+            "fixed_time": {"time": "20:00"},
+            "probability": {"interval_minutes": 15, "probability": 0.5},
+            "random_window": {"start_time": "09:00", "end_time": "22:00", "posts_per_day": 1},
+        })
+        off_interval = datetime(2026, 3, 5, 10, 7, tzinfo=timezone.utc)
+        on_interval = datetime(2026, 3, 5, 10, 15, tzinfo=timezone.utc)
+        assert _should_publish_now(rule, off_interval, USER_ID, CHAR_ID)[0] is False
+        with patch("app.services.moments.random.random", return_value=0.2):
+            assert _should_publish_now(rule, on_interval, USER_ID, CHAR_ID)[0] is True
+        with patch("app.services.moments.random.random", return_value=0.9):
+            assert _should_publish_now(rule, on_interval, USER_ID, CHAR_ID)[0] is False

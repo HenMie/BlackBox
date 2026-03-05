@@ -29,6 +29,7 @@ build/
 .omc/
 .playwright-mcp/
 CLAUDE.md
+AGENTS.md
 
 # OS
 .DS_Store

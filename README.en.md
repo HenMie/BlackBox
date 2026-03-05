@@ -21,7 +21,7 @@ admin controls, AI diary, and AI moments.
 - User profiles with multi-profile management and default profile switching
 - AI diary and social moments generated from conversation context
 - Image generation in chat flow (NovelAI + Gemini)
-- TaskIQ async jobs for backup/import/export and memory rebuild pipelines
+- TaskIQ async jobs for backup/import/export, memory rebuild, and scheduled tasks (moments/diary/backup)
 - Token usage ledger, daily aggregation, and history charts
 
 ## Architecture
@@ -102,7 +102,7 @@ pip install -r requirements.txt
 alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 
-# 3) Async worker (optional, recommended, another terminal)
+# 3) Async worker (recommended, another terminal)
 cd backend
 # Windows
 .venv/Scripts/activate
@@ -110,7 +110,15 @@ cd backend
 source .venv/bin/activate
 python -m taskiq worker app.taskiq_broker:broker
 
-# 4) Frontend (another terminal)
+# 4) Async scheduler (recommended, another terminal)
+cd backend
+# Windows
+.venv/Scripts/activate
+# Linux/macOS
+source .venv/bin/activate
+python -m taskiq scheduler app.taskiq_scheduler:scheduler
+
+# 5) Frontend (another terminal)
 cd frontend
 npm install
 npm run dev

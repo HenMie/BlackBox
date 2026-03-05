@@ -169,6 +169,17 @@ def make_character(**overrides) -> AICharacter:
         memory_rerank_method="disabled",
         diary_enabled=True,
         moment_enabled=True,
+        moment_auto_rule={
+            "mode": "fixed_time",
+            "daily_max_posts": 1,
+            "fixed_time": {"time": "20:00"},
+            "probability": {"interval_minutes": 60, "probability": 0.3},
+            "random_window": {
+                "start_time": "09:00",
+                "end_time": "22:00",
+                "posts_per_day": 1,
+            },
+        },
         festivals_enabled=True,
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),

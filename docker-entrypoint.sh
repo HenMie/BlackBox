@@ -17,6 +17,11 @@ echo "Starting TaskIQ worker..."
 taskiq worker app.taskiq_broker:broker &
 WORKER_PID=$!
 
+# Start TaskIQ scheduler for cron tasks (moments/diary/backup)
+echo "Starting TaskIQ scheduler..."
+taskiq scheduler app.taskiq_scheduler:scheduler &
+SCHEDULER_PID=$!
+
 # Start frontend (internal port 3001, nginx fronts port 3000)
 echo "Starting frontend..."
 cd /app/frontend
@@ -29,14 +34,14 @@ nginx &
 NGINX_PID=$!
 
 # Graceful shutdown
-trap 'echo "Shutting down..."; kill $NGINX_PID $BACKEND_PID $WORKER_PID $FRONTEND_PID 2>/dev/null; wait; exit 0' SIGTERM SIGINT
+trap 'echo "Shutting down..."; kill $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID 2>/dev/null; wait; exit 0' SIGTERM SIGINT
 
 # Wait for either process to exit
-wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $FRONTEND_PID 2>/dev/null || true
+wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID 2>/dev/null || true
 EXIT_CODE=$?
 
 # If one exits, kill the others
-kill $NGINX_PID $BACKEND_PID $WORKER_PID $FRONTEND_PID 2>/dev/null || true
+kill $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID 2>/dev/null || true
 wait 2>/dev/null || true
 
 exit $EXIT_CODE

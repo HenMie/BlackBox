@@ -18,7 +18,12 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { type Character } from "@/hooks/use-characters";
+import type { MomentAutoRule } from "@/hooks/use-characters";
 import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
+import {
+  DEFAULT_MOMENT_AUTO_RULE,
+  normalizeMomentAutoRule,
+} from "@/lib/moment-auto-rule";
 
 const AUTO_SAVE_DEBOUNCE_MS = 600;
 const SUCCESS_MESSAGE_TIMEOUT_MS = 1500;
@@ -55,6 +60,9 @@ export function CharacterSettingsPanel({
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
   const [diaryEnabled, setDiaryEnabled] = useState(true);
   const [momentEnabled, setMomentEnabled] = useState(true);
+  const [momentAutoRule, setMomentAutoRule] = useState<MomentAutoRule>(
+    DEFAULT_MOMENT_AUTO_RULE
+  );
 
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -85,6 +93,7 @@ export function CharacterSettingsPanel({
       setMomentSchemeId(data.moment_scheme_id ?? null);
       setDiaryEnabled(data.diary_enabled ?? true);
       setMomentEnabled(data.moment_enabled ?? true);
+      setMomentAutoRule(normalizeMomentAutoRule(data.moment_auto_rule));
     } catch {
       setCharacter(null);
     } finally {
@@ -142,6 +151,53 @@ export function CharacterSettingsPanel({
     }
   };
 
+  const updateMomentRuleMode = (mode: MomentAutoRule["mode"]) => {
+    setMomentAutoRule((prev) => ({ ...prev, mode }));
+  };
+
+  const updateMomentDailyMax = (raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    const dailyMax = Number.isNaN(value) ? 1 : Math.max(1, Math.min(value, 5));
+    setMomentAutoRule((prev) => {
+      const postsPerDay = Math.min(prev.random_window.posts_per_day, dailyMax);
+      return {
+        ...prev,
+        daily_max_posts: dailyMax,
+        random_window: { ...prev.random_window, posts_per_day: postsPerDay },
+      };
+    });
+  };
+
+  const updateProbabilityInterval = (raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    const interval = Number.isNaN(value) ? 60 : Math.max(1, Math.min(value, 1440));
+    setMomentAutoRule((prev) => ({
+      ...prev,
+      probability: { ...prev.probability, interval_minutes: interval },
+    }));
+  };
+
+  const updateProbabilityValue = (raw: string) => {
+    const value = Number.parseFloat(raw);
+    const probability = Number.isNaN(value) ? 0.3 : Math.max(0, Math.min(value, 1));
+    setMomentAutoRule((prev) => ({
+      ...prev,
+      probability: { ...prev.probability, probability },
+    }));
+  };
+
+  const updateRandomPostsPerDay = (raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    const posts = Number.isNaN(value) ? 1 : Math.max(1, Math.min(value, 5));
+    setMomentAutoRule((prev) => ({
+      ...prev,
+      random_window: {
+        ...prev.random_window,
+        posts_per_day: Math.min(posts, prev.daily_max_posts),
+      },
+    }));
+  };
+
   // ── Build diff body ───────────────────────────────────────
   const buildSaveBody = useCallback(() => {
     if (!character) return {} as Record<string, unknown>;
@@ -162,6 +218,12 @@ export function CharacterSettingsPanel({
     if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
     if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
     if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
+    if (
+      JSON.stringify(momentAutoRule) !==
+      JSON.stringify(normalizeMomentAutoRule(character.moment_auto_rule))
+    ) {
+      body.moment_auto_rule = momentAutoRule;
+    }
 
     return body;
   }, [
@@ -169,7 +231,7 @@ export function CharacterSettingsPanel({
     memoryRecall, memoryWrite,
     memoryRecallVisibleInChat, memoryWriteVisibleInChat,
     chatSchemeId, diarySchemeId, momentSchemeId,
-    diaryEnabled, momentEnabled,
+    diaryEnabled, momentEnabled, momentAutoRule,
   ]);
 
   // ── Save handler (split memory toggles vs other fields) ───
@@ -405,6 +467,131 @@ export function CharacterSettingsPanel({
               checked={momentEnabled}
               onCheckedChange={handleMomentEnabledChange}
             />
+            {momentEnabled && (
+              <div className="ml-1 space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">{tc("momentAutoRuleMode")}</Label>
+                  <select
+                    value={momentAutoRule.mode}
+                    onChange={(e) => updateMomentRuleMode(e.target.value as MomentAutoRule["mode"])}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                  >
+                    <option value="fixed_time">{tc("momentAutoRuleFixedTime")}</option>
+                    <option value="probability">{tc("momentAutoRuleProbability")}</option>
+                    <option value="random_window">{tc("momentAutoRuleRandomWindow")}</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">{tc("momentDailyMaxPosts")}</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={5}
+                    value={momentAutoRule.daily_max_posts}
+                    onChange={(e) => updateMomentDailyMax(e.target.value)}
+                    className="h-8 text-xs"
+                  />
+                </div>
+
+                {momentAutoRule.mode === "fixed_time" && (
+                  <div className="space-y-1">
+                    <Label className="text-xs">{tc("momentFixedTime")}</Label>
+                    <Input
+                      type="time"
+                      value={momentAutoRule.fixed_time.time}
+                      onChange={(e) =>
+                        setMomentAutoRule((prev) => ({
+                          ...prev,
+                          fixed_time: { ...prev.fixed_time, time: e.target.value },
+                        }))
+                      }
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                )}
+
+                {momentAutoRule.mode === "probability" && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <Label className="text-xs">{tc("momentProbabilityInterval")}</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={1440}
+                        value={momentAutoRule.probability.interval_minutes}
+                        onChange={(e) => updateProbabilityInterval(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">{tc("momentProbabilityValue")}</Label>
+                      <Input
+                        type="number"
+                        min={0}
+                        max={1}
+                        step="0.01"
+                        value={momentAutoRule.probability.probability}
+                        onChange={(e) => updateProbabilityValue(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {momentAutoRule.mode === "random_window" && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <Label className="text-xs">{tc("momentRandomStart")}</Label>
+                        <Input
+                          type="time"
+                          value={momentAutoRule.random_window.start_time}
+                          onChange={(e) =>
+                            setMomentAutoRule((prev) => ({
+                              ...prev,
+                              random_window: {
+                                ...prev.random_window,
+                                start_time: e.target.value,
+                              },
+                            }))
+                          }
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label className="text-xs">{tc("momentRandomEnd")}</Label>
+                        <Input
+                          type="time"
+                          value={momentAutoRule.random_window.end_time}
+                          onChange={(e) =>
+                            setMomentAutoRule((prev) => ({
+                              ...prev,
+                              random_window: {
+                                ...prev.random_window,
+                                end_time: e.target.value,
+                              },
+                            }))
+                          }
+                          className="h-8 text-xs"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">{tc("momentRandomPostsPerDay")}</Label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={5}
+                        value={momentAutoRule.random_window.posts_per_day}
+                        onChange={(e) => updateRandomPostsPerDay(e.target.value)}
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <Separator />

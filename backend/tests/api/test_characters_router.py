@@ -32,6 +32,17 @@ async def test_create_character(client, mock_db):
         obj.memory_write_visible_in_chat = True
         obj.embedding_model = None
         obj.embedding_dim = 4096
+        obj.moment_auto_rule = {
+            "mode": "fixed_time",
+            "daily_max_posts": 1,
+            "fixed_time": {"time": "20:00"},
+            "probability": {"interval_minutes": 60, "probability": 0.3},
+            "random_window": {
+                "start_time": "09:00",
+                "end_time": "22:00",
+                "posts_per_day": 1,
+            },
+        }
         obj.festivals_enabled = True
         obj.memory_rerank_method = "disabled"
 
@@ -62,6 +73,7 @@ async def test_create_character(client, mock_db):
     assert data["chat_scheme_id"] == str(chat_sid)
     assert data["diary_scheme_id"] == str(diary_sid)
     assert data["moment_scheme_id"] == str(moment_sid)
+    assert data["moment_auto_rule"]["mode"] == "fixed_time"
     # Verify AutoFillConfig was created with default schemes
     mock_upsert.assert_awaited_once()
     call_kwargs = mock_upsert.call_args.kwargs
@@ -195,3 +207,33 @@ async def test_update_character_with_scheme_binding(client, mock_db):
 
     assert resp.status_code == 200
     assert str(char.chat_scheme_id) == str(_Scheme.id)
+
+
+@pytest.mark.asyncio
+async def test_update_character_with_moment_auto_rule(client, mock_db):
+    """PATCH /api/v1/characters/{id} accepts moment_auto_rule updates."""
+    char = make_character()
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=char_result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}",
+        json={
+            "moment_auto_rule": {
+                "mode": "probability",
+                "daily_max_posts": 3,
+                "fixed_time": {"time": "20:00"},
+                "probability": {"interval_minutes": 30, "probability": 0.4},
+                "random_window": {
+                    "start_time": "09:00",
+                    "end_time": "22:00",
+                    "posts_per_day": 2,
+                },
+            }
+        },
+    )
+
+    assert resp.status_code == 200
+    assert char.moment_auto_rule["mode"] == "probability"
+    assert char.moment_auto_rule["daily_max_posts"] == 3

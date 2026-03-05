@@ -572,7 +572,7 @@ function Get-StateFilePids {
     return @($result)
   }
 
-  foreach ($key in @("backend", "frontend", "worker")) {
+  foreach ($key in @("backend", "frontend", "worker", "scheduler")) {
     if (-not ($state.PSObject.Properties.Name -contains $key)) {
       continue
     }
@@ -589,7 +589,8 @@ function Save-StateFile {
   param(
     [System.Diagnostics.Process]$BackendProcess,
     [System.Diagnostics.Process]$FrontendProcess,
-    [System.Diagnostics.Process]$WorkerProcess
+    [System.Diagnostics.Process]$WorkerProcess,
+    [System.Diagnostics.Process]$SchedulerProcess
   )
 
   Ensure-RunDirectory
@@ -615,6 +616,14 @@ function Save-StateFile {
     $state["worker"] = [ordered]@{
       pid = $WorkerProcess.Id
       command = "taskiq worker app.taskiq_broker:broker"
+      startedAt = $timestamp
+    }
+  }
+
+  if ($null -ne $SchedulerProcess) {
+    $state["scheduler"] = [ordered]@{
+      pid = $SchedulerProcess.Id
+      command = "taskiq scheduler app.taskiq_scheduler:scheduler"
       startedAt = $timestamp
     }
   }
@@ -976,6 +985,7 @@ function Start-DevEnvironment {
   $backendProcess = $null
   $frontendProcess = $null
   $workerProcess = $null
+  $schedulerProcess = $null
 
   try {
     if (-not $reuseBackend) {
@@ -996,6 +1006,17 @@ function Start-DevEnvironment {
     }
     Write-Host ("[Info] TaskIQ Worker PID: {0}" -f $workerProcess.Id)
 
+    Write-Step "Starting TaskIQ scheduler..."
+    $schedulerProcess = Start-Process -FilePath $script:PythonExe `
+      -ArgumentList @("-m", "taskiq", "scheduler", "app.taskiq_scheduler:scheduler") `
+      -WorkingDirectory $script:BackendDir `
+      -PassThru
+
+    if ($null -eq $schedulerProcess) {
+      throw "Failed to start TaskIQ scheduler process."
+    }
+    Write-Host ("[Info] TaskIQ Scheduler PID: {0}" -f $schedulerProcess.Id)
+
     if (-not $reuseFrontend) {
       $frontendProcess = Start-FrontendProcess
     } else {
@@ -1003,7 +1024,11 @@ function Start-DevEnvironment {
     }
 
     if ($null -ne $backendProcess -and $null -ne $frontendProcess) {
-      Save-StateFile -BackendProcess $backendProcess -FrontendProcess $frontendProcess -WorkerProcess $workerProcess
+      Save-StateFile `
+        -BackendProcess $backendProcess `
+        -FrontendProcess $frontendProcess `
+        -WorkerProcess $workerProcess `
+        -SchedulerProcess $schedulerProcess
     } else {
       Remove-StateFile
       Write-Host "[Info] State file skipped because one or more services were reused."
@@ -1033,7 +1058,7 @@ function Show-Status {
     Write-Host "[Info] State file: not found."
   } else {
     Write-Host ("[Info] State file updatedAt: {0}" -f $state.updatedAt)
-    foreach ($key in @("backend", "frontend", "worker")) {
+    foreach ($key in @("backend", "frontend", "worker", "scheduler")) {
       if (-not ($state.PSObject.Properties.Name -contains $key)) {
         continue
       }

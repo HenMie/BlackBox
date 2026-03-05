@@ -21,7 +21,12 @@ import { ChatImportSection } from "@/components/chat-import-section";
 import { ConversationManagementCard } from "@/components/conversation-management-card";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { type Character } from "@/hooks/use-characters";
+import type { MomentAutoRule } from "@/hooks/use-characters";
 import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
+import {
+  DEFAULT_MOMENT_AUTO_RULE,
+  normalizeMomentAutoRule,
+} from "@/lib/moment-auto-rule";
 
 const SUCCESS_MESSAGE_TIMEOUT_MS = 1500;
 const AUTO_SAVE_DEBOUNCE_MS = 600;
@@ -54,6 +59,9 @@ export default function CharacterEditPage() {
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
   const [diaryEnabled, setDiaryEnabled] = useState(true);
   const [momentEnabled, setMomentEnabled] = useState(true);
+  const [momentAutoRule, setMomentAutoRule] = useState<MomentAutoRule>(
+    DEFAULT_MOMENT_AUTO_RULE
+  );
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const successMsgTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const authed = useAuthGuard();
@@ -77,6 +85,7 @@ export default function CharacterEditPage() {
       setMomentSchemeId(data.moment_scheme_id ?? null);
       setDiaryEnabled(data.diary_enabled ?? true);
       setMomentEnabled(data.moment_enabled ?? true);
+      setMomentAutoRule(normalizeMomentAutoRule(data.moment_auto_rule));
     } catch {
       setCharacter(null);
     } finally {
@@ -113,6 +122,53 @@ export default function CharacterEditPage() {
     }
   };
 
+  const updateMomentRuleMode = (mode: MomentAutoRule["mode"]) => {
+    setMomentAutoRule((prev) => ({ ...prev, mode }));
+  };
+
+  const updateMomentDailyMax = (raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    const dailyMax = Number.isNaN(value) ? 1 : Math.max(1, Math.min(value, 5));
+    setMomentAutoRule((prev) => {
+      const postsPerDay = Math.min(prev.random_window.posts_per_day, dailyMax);
+      return {
+        ...prev,
+        daily_max_posts: dailyMax,
+        random_window: { ...prev.random_window, posts_per_day: postsPerDay },
+      };
+    });
+  };
+
+  const updateProbabilityInterval = (raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    const interval = Number.isNaN(value) ? 60 : Math.max(1, Math.min(value, 1440));
+    setMomentAutoRule((prev) => ({
+      ...prev,
+      probability: { ...prev.probability, interval_minutes: interval },
+    }));
+  };
+
+  const updateProbabilityValue = (raw: string) => {
+    const value = Number.parseFloat(raw);
+    const probability = Number.isNaN(value) ? 0.3 : Math.max(0, Math.min(value, 1));
+    setMomentAutoRule((prev) => ({
+      ...prev,
+      probability: { ...prev.probability, probability },
+    }));
+  };
+
+  const updateRandomPostsPerDay = (raw: string) => {
+    const value = Number.parseInt(raw, 10);
+    const posts = Number.isNaN(value) ? 1 : Math.max(1, Math.min(value, 5));
+    setMomentAutoRule((prev) => ({
+      ...prev,
+      random_window: {
+        ...prev.random_window,
+        posts_per_day: Math.min(posts, prev.daily_max_posts),
+      },
+    }));
+  };
+
   const buildSaveBody = useCallback(() => {
     if (!character) return {} as Record<string, unknown>;
     const body: Record<string, unknown> = {};
@@ -132,6 +188,12 @@ export default function CharacterEditPage() {
     if (momentSchemeId !== (character.moment_scheme_id ?? null)) body.moment_scheme_id = momentSchemeId;
     if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
     if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
+    if (
+      JSON.stringify(momentAutoRule) !==
+      JSON.stringify(normalizeMomentAutoRule(character.moment_auto_rule))
+    ) {
+      body.moment_auto_rule = momentAutoRule;
+    }
 
     return body;
   }, [
@@ -147,6 +209,7 @@ export default function CharacterEditPage() {
     momentSchemeId,
     diaryEnabled,
     momentEnabled,
+    momentAutoRule,
   ]);
 
   const handleSave = useCallback(async () => {
@@ -479,6 +542,139 @@ export default function CharacterEditPage() {
                           onCheckedChange={handleMomentEnabledChange}
                         />
                       </div>
+                      {momentEnabled && (
+                        <>
+                          <Separator />
+                          <div className="space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+                            <div className="space-y-1">
+                              <Label className="text-xs">{t("momentAutoRuleMode")}</Label>
+                              <select
+                                value={momentAutoRule.mode}
+                                onChange={(e) =>
+                                  updateMomentRuleMode(e.target.value as MomentAutoRule["mode"])
+                                }
+                                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                              >
+                                <option value="fixed_time">{t("momentAutoRuleFixedTime")}</option>
+                                <option value="probability">{t("momentAutoRuleProbability")}</option>
+                                <option value="random_window">{t("momentAutoRuleRandomWindow")}</option>
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <Label className="text-xs">{t("momentDailyMaxPosts")}</Label>
+                              <Input
+                                type="number"
+                                min={1}
+                                max={5}
+                                value={momentAutoRule.daily_max_posts}
+                                onChange={(e) => updateMomentDailyMax(e.target.value)}
+                                className="h-9"
+                              />
+                            </div>
+
+                            {momentAutoRule.mode === "fixed_time" && (
+                              <div className="space-y-1">
+                                <Label className="text-xs">{t("momentFixedTime")}</Label>
+                                <Input
+                                  type="time"
+                                  value={momentAutoRule.fixed_time.time}
+                                  onChange={(e) =>
+                                    setMomentAutoRule((prev) => ({
+                                      ...prev,
+                                      fixed_time: {
+                                        ...prev.fixed_time,
+                                        time: e.target.value,
+                                      },
+                                    }))
+                                  }
+                                  className="h-9"
+                                />
+                              </div>
+                            )}
+
+                            {momentAutoRule.mode === "probability" && (
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <Label className="text-xs">{t("momentProbabilityInterval")}</Label>
+                                  <Input
+                                    type="number"
+                                    min={1}
+                                    max={1440}
+                                    value={momentAutoRule.probability.interval_minutes}
+                                    onChange={(e) => updateProbabilityInterval(e.target.value)}
+                                    className="h-9"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-xs">{t("momentProbabilityValue")}</Label>
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    max={1}
+                                    step="0.01"
+                                    value={momentAutoRule.probability.probability}
+                                    onChange={(e) => updateProbabilityValue(e.target.value)}
+                                    className="h-9"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            {momentAutoRule.mode === "random_window" && (
+                              <div className="space-y-2">
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">{t("momentRandomStart")}</Label>
+                                    <Input
+                                      type="time"
+                                      value={momentAutoRule.random_window.start_time}
+                                      onChange={(e) =>
+                                        setMomentAutoRule((prev) => ({
+                                          ...prev,
+                                          random_window: {
+                                            ...prev.random_window,
+                                            start_time: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="h-9"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">{t("momentRandomEnd")}</Label>
+                                    <Input
+                                      type="time"
+                                      value={momentAutoRule.random_window.end_time}
+                                      onChange={(e) =>
+                                        setMomentAutoRule((prev) => ({
+                                          ...prev,
+                                          random_window: {
+                                            ...prev.random_window,
+                                            end_time: e.target.value,
+                                          },
+                                        }))
+                                      }
+                                      className="h-9"
+                                    />
+                                  </div>
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-xs">{t("momentRandomPostsPerDay")}</Label>
+                                  <Input
+                                    type="number"
+                                    min={1}
+                                    max={5}
+                                    value={momentAutoRule.random_window.posts_per_day}
+                                    onChange={(e) => updateRandomPostsPerDay(e.target.value)}
+                                    className="h-9"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </>
+                      )}
                     </CardContent>
                   </Card>
 
