@@ -46,6 +46,11 @@ class TaskType(StrEnum):
     TABLE_FILL = "table_fill"
 
 
+class AssignmentMode(StrEnum):
+    FOLLOW_ADMIN = "follow_admin"
+    CUSTOM = "custom"
+
+
 class PresetType(StrEnum):
     TEXT = "text"
     EMBEDDING = "embedding"

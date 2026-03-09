@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { SettingsPanelCard } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,13 +22,20 @@ import {
   type CanonicalPresetType,
   type ModelPreset,
 } from "@/hooks/use-model-presets";
+import type { ModelProfile } from "@/hooks/use-providers";
+
+const FOLLOW_ADMIN_VALUE = "__follow_admin__";
+const LEGACY_CUSTOM_VALUE = "__legacy_custom__";
 
 const TASK_TYPES: Array<{
   key: string;
   translationKey: string;
   presetType: CanonicalPresetType;
 }> = [
+  { key: "main_chat", translationKey: "main_chat", presetType: "text" },
   { key: "embedding", translationKey: "embedding", presetType: "embedding" },
+  { key: "memory_query", translationKey: "memory_query", presetType: "text" },
+  { key: "memory_rerank", translationKey: "memory_rerank", presetType: "rerank" },
   {
     key: "image_generation",
     translationKey: "image_generation",
@@ -36,9 +43,23 @@ const TASK_TYPES: Array<{
   },
   { key: "table_fill", translationKey: "table_fill", presetType: "text" },
   { key: "vision", translationKey: "vision", presetType: "text" },
-  { key: "memory_query", translationKey: "memory_query", presetType: "text" },
-  { key: "memory_rerank", translationKey: "memory_rerank", presetType: "rerank" },
 ];
+
+function getCurrentSelectionValue(
+  current: ModelProfile | null,
+  presets: ModelPreset[],
+) {
+  if (!current || current.assignment_mode === "follow_admin") {
+    return FOLLOW_ADMIN_VALUE;
+  }
+  if (
+    current.effective_preset_id &&
+    presets.some((preset) => preset.id === current.effective_preset_id)
+  ) {
+    return current.effective_preset_id;
+  }
+  return LEGACY_CUSTOM_VALUE;
+}
 
 interface ModelTaskAssignmentSectionProps {
   presetsVersion: number;
@@ -133,40 +154,50 @@ function ModelTaskAssignmentRow({
 }: {
   taskType: string;
   label: string;
-  current: { provider: string; model: string; config?: Record<string, unknown> | null } | null;
+  current: ModelProfile | null;
   presets: ModelPreset[];
   onSaved: () => void;
 }) {
-  const currentPresetId = (current?.config?.model_preset_id as string) ?? "";
-  const [selectedPresetId, setSelectedPresetId] = useState(currentPresetId);
+  const currentSelectionValue = getCurrentSelectionValue(current, presets);
+  const [selectedPresetId, setSelectedPresetId] = useState(currentSelectionValue);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const t = useTranslations("settings");
   const tc = useTranslations("common");
 
   useEffect(() => {
-    setSelectedPresetId(currentPresetId);
-  }, [currentPresetId]);
+    setSelectedPresetId(currentSelectionValue);
+  }, [currentSelectionValue]);
 
-  const dirty = selectedPresetId !== currentPresetId;
+  const dirty = selectedPresetId !== currentSelectionValue;
   const selectedPreset = presets.find((preset) => preset.id === selectedPresetId);
+  const isFollowingAdmin = selectedPresetId === FOLLOW_ADMIN_VALUE;
+  const isAdminDefaultConfigured = current?.is_admin_default_configured ?? false;
+  const isLegacyCustom =
+    current?.assignment_mode === "custom" &&
+    currentSelectionValue === LEGACY_CUSTOM_VALUE;
 
   async function handleSave() {
-    if (!selectedPreset) return;
     setError("");
     setSaving(true);
     try {
+      const body = isFollowingAdmin
+        ? { assignment_mode: "follow_admin" }
+        : {
+          assignment_mode: "custom",
+          model_preset_id: selectedPreset?.id,
+        };
       await api(`/v1/settings/models/${taskType}`, {
         method: "PATCH",
-        body: JSON.stringify({
-          provider: selectedPreset.provider,
-          model: selectedPreset.model_name,
-          config: { model_preset_id: selectedPreset.id },
-        }),
+        body: JSON.stringify(body),
       });
       onSaved();
-    } catch {
-      setError(tc("saveFailed"));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || tc("saveFailed"));
+      } else {
+        setError(tc("saveFailed"));
+      }
     } finally {
       setSaving(false);
     }
@@ -178,7 +209,10 @@ function ModelTaskAssignmentRow({
         <CardTitle className="text-sm">{label}</CardTitle>
         {current ? (
           <CardDescription className="text-xs">
-            {t("current")}: {current.provider} / {current.model}
+            {t("current")}: {" "}
+            {current.assignment_mode === "follow_admin"
+              ? t("followAdmin")
+              : `${current.provider ?? "-"} / ${current.model ?? "-"}`}
           </CardDescription>
         ) : null}
       </CardHeader>
@@ -191,6 +225,17 @@ function ModelTaskAssignmentRow({
                 <SelectValue placeholder={tc("select")} />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem
+                  value={FOLLOW_ADMIN_VALUE}
+                  disabled={!isAdminDefaultConfigured}
+                >
+                  {t("followAdmin")}
+                </SelectItem>
+                {isLegacyCustom ? (
+                  <SelectItem value={LEGACY_CUSTOM_VALUE} disabled>
+                    {t("legacyCustomConfig")}
+                  </SelectItem>
+                ) : null}
                 {presets.map((preset) => (
                   <SelectItem key={preset.id} value={preset.id}>
                     {preset.name} (
@@ -206,11 +251,28 @@ function ModelTaskAssignmentRow({
           <Button
             size="sm"
             onClick={handleSave}
-            disabled={saving || !dirty || !selectedPresetId}
+            disabled={
+              saving ||
+              !dirty ||
+              selectedPresetId === LEGACY_CUSTOM_VALUE ||
+              (isFollowingAdmin && !isAdminDefaultConfigured)
+            }
           >
             {saving ? "..." : tc("save")}
           </Button>
         </div>
+        {isFollowingAdmin && !isAdminDefaultConfigured ? (
+          <p className="mt-2 text-xs text-destructive">{t("adminDefaultNotConfigured")}</p>
+        ) : null}
+        {isFollowingAdmin && isAdminDefaultConfigured ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            {t("followingAdmin")}
+            {current?.admin_preset_name ? `：${current.admin_preset_name}` : ""}
+          </p>
+        ) : null}
+        {current?.warning ? (
+          <p className="mt-2 text-xs text-muted-foreground">{current.warning}</p>
+        ) : null}
         {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
       </CardContent>
     </Card>

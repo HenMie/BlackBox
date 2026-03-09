@@ -4,7 +4,9 @@ import uuid
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from unittest.mock import patch
 
+from app.exceptions import ValidationError
 from app.services.llm.gateway import ModelPolicy
 from app.services.llm.openai_adapter import OpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
@@ -63,6 +65,12 @@ def _build_db(profile, credential):
 
     db.execute = AsyncMock(side_effect=_execute)
     return db
+
+
+def _make_admin_default(preset_id: uuid.UUID):
+    item = MagicMock()
+    item.model_preset_id = preset_id
+    return item
 
 
 class TestModelPolicyResolve:
@@ -133,7 +141,7 @@ class TestModelPolicyResolve:
         db = AsyncMock()
         result = MagicMock()
         result.scalar_one_or_none.return_value = None
-        db.execute = AsyncMock(return_value=result)
+        db.execute = AsyncMock(side_effect=[result, result])
 
         with pytest.raises(ValueError, match="No model configured"):
             await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
@@ -182,10 +190,86 @@ class TestModelPolicyResolve:
         result.scalar_one_or_none.return_value = preset
         db.execute = AsyncMock(return_value=result)
 
-        adapter = await ModelPolicy.resolve_from_preset(db, preset.id)
+        with patch("app.services.crypto.decrypt_api_key", return_value="sk-test"):
+            adapter = await ModelPolicy.resolve_from_preset(db, preset.id)
 
         assert isinstance(adapter, OpenAIAdapter)
         assert adapter.pricing.model_preset_id == preset.id
         assert adapter.pricing.input_price_per_million == 1.2
         assert adapter.pricing.cached_input_price_per_million == 0.2
         assert adapter.pricing.output_price_per_million == 4.8
+
+    @pytest.mark.asyncio
+    async def test_resolve_uses_admin_default_when_user_profile_missing(self):
+        preset = _make_preset(
+            model_name="text-embedding-3-large",
+            preset_type="embedding",
+        )
+        no_profile = MagicMock()
+        no_profile.scalar_one_or_none.return_value = None
+        admin_default_result = MagicMock()
+        admin_default_result.scalar_one_or_none.return_value = _make_admin_default(preset.id)
+        preset_result = MagicMock()
+        preset_result.scalar_one_or_none.return_value = preset
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[no_profile, admin_default_result, preset_result])
+
+        with patch("app.services.crypto.decrypt_api_key", return_value="sk-test"):
+            adapter = await ModelPolicy.resolve(db, USER_ID, "embedding")
+
+        assert isinstance(adapter, OpenAIAdapter)
+        assert adapter.model == preset.model_name
+
+    @pytest.mark.asyncio
+    async def test_resolve_missing_profile_and_admin_default_raises_explicitly(self):
+        no_profile = MagicMock()
+        no_profile.scalar_one_or_none.return_value = None
+        no_default = MagicMock()
+        no_default.scalar_one_or_none.return_value = None
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[no_profile, no_default])
+
+        with pytest.raises(ValueError, match="Admin default is not configured"):
+            await ModelPolicy.resolve(db, USER_ID, "embedding")
+
+    @pytest.mark.asyncio
+    async def test_resolve_rejects_mismatched_admin_default_preset(self):
+        preset = _make_preset(
+            model_name="gpt-4o-mini",
+            preset_type="text",
+        )
+        no_profile = MagicMock()
+        no_profile.scalar_one_or_none.return_value = None
+        admin_default_result = MagicMock()
+        admin_default_result.scalar_one_or_none.return_value = _make_admin_default(preset.id)
+        preset_result = MagicMock()
+        preset_result.scalar_one_or_none.return_value = preset
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[no_profile, admin_default_result, preset_result])
+
+        with pytest.raises(ValidationError, match="requires a embedding preset"):
+            await ModelPolicy.resolve(db, USER_ID, "embedding")
+
+    @pytest.mark.asyncio
+    async def test_resolve_rejects_mismatched_profile_preset(self):
+        preset_id = uuid.uuid4()
+        profile = _make_profile(
+            "openai",
+            "text-embedding-3-large",
+            "embedding",
+            config={"model_preset_id": str(preset_id)},
+        )
+        preset = _make_preset(
+            id=preset_id,
+            model_name="gpt-4o-mini",
+            preset_type="text",
+        )
+        db = AsyncMock()
+        profile_result = MagicMock()
+        profile_result.scalar_one_or_none.return_value = profile
+        preset_result = MagicMock()
+        preset_result.scalar_one_or_none.return_value = preset
+        db.execute = AsyncMock(side_effect=[profile_result, preset_result])
+
+        with pytest.raises(ValidationError, match="requires a embedding preset"):
+            await ModelPolicy.resolve(db, USER_ID, "embedding")

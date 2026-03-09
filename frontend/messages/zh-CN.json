@@ -93,10 +93,13 @@
         "user_delete": "删除用户",
         "model_preset_create": "创建模型方案",
         "model_preset_update": "更新模型方案",
-        "model_preset_delete": "删除模型方案"
+        "model_preset_delete": "删除模型方案",
+        "model_task_default_update": "更新管理员默认分配",
+        "model_task_default_clear": "清空管理员默认分配"
       },
       "friendly": {
         "targetModelPreset": "模型方案",
+        "targetModelTaskDefault": "任务默认",
         "targetUser": "用户",
         "targetGeneric": "对象",
         "unknown": "-",
@@ -109,7 +112,8 @@
           "baseUrl": "基础地址",
           "model": "模型",
           "type": "类型",
-          "apiKey": "API 密钥"
+          "apiKey": "API 密钥",
+          "taskType": "任务"
         }
       }
     },
@@ -191,7 +195,12 @@
       "priceSummary": "输入 {input} / 1M · 缓存 {cached} / 1M · 输出 {output} / 1M",
       "invalidPrice": "价格必须是非负数字",
       "customModel": "自定义模型",
-      "customModelPlaceholder": "输入自定义模型名称"
+      "customModelPlaceholder": "输入自定义模型名称",
+      "assignmentTitle": "默认模型分配",
+      "assignmentDescription": "为每种任务类型选择一条管理员默认模型方案。",
+      "currentDefault": "当前默认",
+      "noDefault": "未配置",
+      "noMatchingPresets": "当前没有适用于该任务的模型方案。"
     }
   },
   "auth": {
@@ -837,12 +846,16 @@
     "failedToAddKey": "添加密钥失败",
     "modelAssignment": "模型分配",
     "modelAssignmentDesc": "为各类任务选择模型方案。",
-    "addPresetFirst": "请先在上方添加模型方案。",
+    "addPresetFirst": "当前还没有可用的模型方案。",
     "selectPreset": "模型方案",
     "loadingModelConfig": "加载模型配置中...",
     "model": "模型",
     "modelPlaceholder": "例如：gpt-4o，gemini-2.0-flash",
     "current": "当前",
+    "followAdmin": "跟随管理员设定",
+    "followingAdmin": "当前使用管理员默认方案",
+    "adminDefaultNotConfigured": "管理员尚未为该任务配置默认模型方案。",
+    "legacyCustomConfig": "旧版手动配置",
     "promptTemplates": "提示词模板",
     "promptTemplatesDesc": "使用拖拽块设计和管理提示词模板。",
     "manageTemplates": "管理模板",

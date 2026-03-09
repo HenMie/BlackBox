@@ -39,6 +39,7 @@ export default function AdminDashboardPage() {
   const t = useTranslations("admin");
   const tLog = useTranslations("admin.logTable");
   const tErr = useTranslations("admin.errorTable");
+  const tTask = useTranslations("settings.taskTypes");
   const { data: stats, loading: statsLoading } = useAdminStats();
   const { data: errorStats, loading: errorStatsLoading } = useAdminErrorStats();
   const actionMessages = tLog.raw("actions") as Record<string, unknown>;
@@ -51,6 +52,7 @@ export default function AdminDashboardPage() {
     () => ({
       labels: {
         targetModelPreset: tLog("friendly.targetModelPreset"),
+        targetModelTaskDefault: tLog("friendly.targetModelTaskDefault"),
         targetUser: tLog("friendly.targetUser"),
         targetGeneric: tLog("friendly.targetGeneric"),
         role: tLog("friendly.fields.role"),
@@ -61,12 +63,14 @@ export default function AdminDashboardPage() {
         baseUrl: tLog("friendly.fields.baseUrl"),
         type: tLog("friendly.fields.type"),
         apiKey: tLog("friendly.fields.apiKey"),
+        taskType: tLog("friendly.fields.taskType"),
         updated: tLog("friendly.updated"),
         unknown: tLog("friendly.unknown"),
       },
       joiner: " · ",
+      mapTaskType: (value) => tTask(value),
     }),
-    [tLog],
+    [tLog, tTask],
   );
 
   return (

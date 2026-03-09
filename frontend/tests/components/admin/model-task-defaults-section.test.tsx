@@ -1,0 +1,131 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
+
+const mocks = vi.hoisted(() => ({
+  defaults: [] as Array<Record<string, unknown>>,
+  refresh: vi.fn(),
+  save: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-providers", () => ({
+  PROVIDERS: [
+    { key: "openai", label: "OpenAI" },
+    { key: "gemini", label: "Gemini" },
+  ],
+}));
+
+vi.mock("@/hooks/use-model-presets", () => ({
+  filterPresetsByType: (presets: Array<Record<string, unknown>>, type: string) =>
+    presets.filter((preset) => preset.preset_type === type),
+}));
+
+vi.mock("@/hooks/use-admin-model-task-defaults", () => ({
+  useAdminModelTaskDefaults: () => ({
+    defaults: mocks.defaults,
+    loading: false,
+    error: "",
+    refresh: mocks.refresh,
+  }),
+  saveAdminModelTaskDefault: (...args: unknown[]) => mocks.save(...args),
+}));
+
+function getTaskRow(label: string) {
+  const title = screen.getByText(label);
+  const row = title.closest("div.rounded-2xl");
+  if (!row) {
+    throw new Error(`Unable to find row for ${label}`);
+  }
+  return row;
+}
+
+describe("ModelTaskDefaultsSection", () => {
+  beforeEach(() => {
+    mocks.defaults = [
+      {
+        id: null,
+        task_type: "embedding",
+        model_preset_id: null,
+        preset_name: null,
+        provider: null,
+        model_name: null,
+        preset_type: null,
+        is_configured: false,
+        created_at: null,
+        updated_at: null,
+      },
+    ];
+    mocks.refresh.mockReset();
+    mocks.save.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("saves admin default assignment for a task", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ModelTaskDefaultsSection
+        presets={[
+          {
+            id: "preset-embed",
+            name: "Embed Default",
+            provider: "openai",
+            base_url: null,
+            key_hint: null,
+            model_name: "text-embedding-3-large",
+            preset_type: "embedding",
+            input_price_per_million: 0,
+            cached_input_price_per_million: 0,
+            output_price_per_million: 0,
+            is_valid: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]}
+        presetsVersion={0}
+      />,
+    );
+
+    const row = getTaskRow("taskTypes.embedding");
+    await user.click(within(row).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: /Embed Default/ }));
+    await user.click(within(row).getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(mocks.save).toHaveBeenCalledWith("embedding", "preset-embed");
+    });
+  });
+
+  it("does not render a clear-default option", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ModelTaskDefaultsSection
+        presets={[
+          {
+            id: "preset-embed",
+            name: "Embed Default",
+            provider: "openai",
+            base_url: null,
+            key_hint: null,
+            model_name: "text-embedding-3-large",
+            preset_type: "embedding",
+            input_price_per_million: 0,
+            cached_input_price_per_million: 0,
+            output_price_per_million: 0,
+            is_valid: true,
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-01-01T00:00:00Z",
+          },
+        ]}
+        presetsVersion={0}
+      />,
+    );
+
+    const row = getTaskRow("taskTypes.embedding");
+    await user.click(within(row).getByRole("combobox"));
+
+    expect(screen.queryByRole("option", { name: "noDefault" })).not.toBeInTheDocument();
+  });
+});

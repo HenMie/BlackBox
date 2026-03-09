@@ -175,6 +175,8 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
     preset = _make_preset(id=PRESET_ID)
     mock_db.execute = AsyncMock(side_effect=[
         _make_scalar_result(preset),
+        _make_scalars_result([]),
+        _make_scalar_result(preset),
         _make_scalars_result([preset]),
         _make_scalars_result([]),
         _make_scalars_result([]),
@@ -182,6 +184,9 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
 
     with patch("app.services.admin.encrypt_api_key", return_value="cipher-updated"), patch(
         "app.services.admin.make_key_hint", return_value="sk-u...1234"
+    ), patch(
+        "app.services.admin.reprice_model_preset_usage",
+        new=AsyncMock(),
     ):
         resp = await admin_client.patch(
             f"/api/v1/admin/model-presets/{PRESET_ID}",
@@ -214,12 +219,42 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
 
 
 @pytest.mark.asyncio
+async def test_admin_update_model_preset_rejects_task_default_type_mismatch(admin_client, mock_db):
+    preset = _make_preset(
+        id=PRESET_ID,
+        model_name="text-embedding-3-large",
+        preset_type="embedding",
+    )
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result(["embedding"]))
+
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(return_value=preset),
+    ), patch(
+        "app.routers.admin_model_presets.admin_service.update_model_preset",
+        new=AsyncMock(),
+    ) as mock_update:
+        resp = await admin_client.patch(
+            f"/api/v1/admin/model-presets/{PRESET_ID}",
+            json={
+                "model_name": "gpt-4o-mini",
+                "preset_type": "text",
+            },
+        )
+
+    assert resp.status_code == 409
+    assert "task_type=embedding" in resp.json()["detail"]
+    mock_update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_admin_delete_model_preset_writes_delete_audit_log(admin_client, mock_db):
     """DELETE /admin/model-presets/{id} deletes preset and writes model_preset.delete audit."""
     preset = _make_preset(id=PRESET_ID)
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
+            _make_scalar_result(None),
             _make_scalar_result(None),
             _make_scalar_result(None),
             _make_scalar_result(preset),
@@ -287,6 +322,7 @@ async def test_admin_delete_model_preset_conflict_with_prompt_template(admin_cli
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
+            _make_scalar_result(None),
             _make_scalar_result(uuid.uuid4()),
         ]
     )
@@ -306,6 +342,7 @@ async def test_admin_delete_model_preset_conflict_with_prompt_scheme(admin_clien
         side_effect=[
             _make_scalar_result(preset),
             _make_scalar_result(None),
+            _make_scalar_result(None),
             _make_scalar_result(uuid.uuid4()),
         ]
     )
@@ -314,4 +351,22 @@ async def test_admin_delete_model_preset_conflict_with_prompt_scheme(admin_clien
 
     assert resp.status_code == 409
     assert "prompt schemes" in resp.json()["detail"]
+    mock_db.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_model_preset_conflict_with_task_default(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} returns 409 when admin task default references preset."""
+    preset = _make_preset(id=PRESET_ID)
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_result(preset),
+            _make_scalar_result("embedding"),
+        ]
+    )
+
+    resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 409
+    assert "admin task defaults" in resp.json()["detail"]
     mock_db.delete.assert_not_awaited()

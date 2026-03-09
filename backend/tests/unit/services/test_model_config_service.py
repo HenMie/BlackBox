@@ -1,0 +1,156 @@
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from app.exceptions import ValidationError
+from app.models.model_task_default import AdminModelTaskDefault
+from app.models.provider import ModelPreset, UserModelProfile
+from app.services.model_config import (
+    clear_custom_model_profile,
+    list_effective_model_profiles,
+    set_custom_model_profile,
+    validate_preset_matches_task,
+)
+from tests.conftest import USER_ID
+
+
+def _make_scalars_result(values):
+    result = MagicMock()
+    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=values)))
+    return result
+
+
+def _make_profile(**overrides) -> UserModelProfile:
+    profile = UserModelProfile()
+    profile.id = overrides.get("id")
+    profile.user_id = USER_ID
+    profile.task_type = overrides.get("task_type", "table_fill")
+    profile.provider = overrides.get("provider", "openai")
+    profile.model = overrides.get("model", "gpt-4o-mini")
+    profile.config = overrides.get("config")
+    profile.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    profile.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return profile
+
+
+def _make_admin_default(preset_id, *, task_type: str = "embedding") -> AdminModelTaskDefault:
+    item = AdminModelTaskDefault()
+    item.id = None
+    item.task_type = task_type
+    item.model_preset_id = preset_id
+    item.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    item.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return item
+
+
+def _make_preset(preset_id, **overrides) -> ModelPreset:
+    preset = ModelPreset()
+    preset.id = preset_id
+    preset.user_id = overrides.get("user_id")
+    preset.name = overrides.get("name", "Default Preset")
+    preset.provider = overrides.get("provider", "openai")
+    preset.base_url = overrides.get("base_url", "https://api.openai.com/v1")
+    preset.encrypted_key = overrides.get("encrypted_key", "encrypted")
+    preset.key_hint = overrides.get("key_hint", "sk-...abcd")
+    preset.model_name = overrides.get("model_name", "gpt-4o-mini")
+    preset.preset_type = overrides.get("preset_type", "text")
+    preset.input_price_per_million = 0.0
+    preset.cached_input_price_per_million = 0.0
+    preset.output_price_per_million = 0.0
+    preset.is_valid = True
+    return preset
+
+
+@pytest.mark.asyncio
+async def test_list_effective_model_profiles_follows_admin_default(mock_db):
+    preset_id = "00000000-0000-0000-0000-000000000097"
+    preset = _make_preset(
+        preset_id,
+        name="Embedding Default",
+        model_name="text-embedding-3-large",
+        preset_type="embedding",
+    )
+    admin_default = _make_admin_default(preset_id, task_type="embedding")
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([admin_default]),
+        _make_scalars_result([preset]),
+    ])
+
+    responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
+
+    embedding = next(item for item in responses if item.task_type == "embedding")
+    table_fill = next(item for item in responses if item.task_type == "table_fill")
+    assert embedding.assignment_mode == "follow_admin"
+    assert embedding.provider == "openai"
+    assert embedding.model == "text-embedding-3-large"
+    assert table_fill.is_admin_default_configured is False
+
+
+@pytest.mark.asyncio
+async def test_list_effective_model_profiles_marks_legacy_custom(mock_db):
+    profile = _make_profile(config=None)
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([profile]),
+        _make_scalars_result([]),
+    ])
+
+    responses = await list_effective_model_profiles(mock_db, user_id=USER_ID)
+
+    table_fill = next(item for item in responses if item.task_type == "table_fill")
+    assert table_fill.assignment_mode == "custom"
+    assert table_fill.is_legacy_custom_config is True
+    assert table_fill.provider == "openai"
+
+
+@pytest.mark.asyncio
+async def test_set_custom_model_profile_updates_existing_record(mock_db):
+    profile = _make_profile(config=None)
+    preset = _make_preset(
+        "00000000-0000-0000-0000-000000000099",
+        provider="gemini",
+        model_name="gemini-2.5-flash",
+    )
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=profile)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    returned = await set_custom_model_profile(
+        mock_db,
+        user_id=USER_ID,
+        task_type="table_fill",
+        preset=preset,
+    )
+
+    assert returned is profile
+    assert profile.provider == "gemini"
+    assert profile.model == "gemini-2.5-flash"
+    assert profile.config == {"model_preset_id": str(preset.id)}
+    mock_db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_clear_custom_model_profile_deletes_existing_record(mock_db):
+    profile = _make_profile(config=None)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=profile)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    await clear_custom_model_profile(
+        mock_db,
+        user_id=USER_ID,
+        task_type="table_fill",
+    )
+
+    mock_db.delete.assert_awaited_once_with(profile)
+
+
+def test_validate_preset_matches_task_rejects_mismatched_type():
+    preset = _make_preset(
+        "00000000-0000-0000-0000-000000000098",
+        preset_type="text",
+    )
+
+    with pytest.raises(ValidationError, match="requires a embedding preset"):
+        validate_preset_matches_task("embedding", preset)

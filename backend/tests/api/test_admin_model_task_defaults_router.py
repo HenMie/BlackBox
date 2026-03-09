@@ -1,0 +1,134 @@
+"""Admin model-task-defaults router tests."""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from app.constants import UserRole
+from app.constants import TaskType
+from app.models.user import User
+from app.schemas.model_task_default import AdminModelTaskDefaultResponse
+
+
+PRESET_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c1")
+ADMIN_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
+
+
+def _make_response(**overrides) -> AdminModelTaskDefaultResponse:
+    defaults = dict(
+        id=uuid.UUID("00000000-0000-0000-0000-0000000000d1"),
+        task_type=TaskType.EMBEDDING,
+        model_preset_id=PRESET_ID,
+        preset_name="Embedding Default",
+        provider="openai",
+        model_name="text-embedding-3-large",
+        preset_type="embedding",
+        is_configured=True,
+        created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    return AdminModelTaskDefaultResponse(**defaults)
+
+
+@pytest.fixture
+def admin_user() -> User:
+    user = User()
+    user.id = ADMIN_ID
+    user.email = "admin@example.com"
+    user.role = UserRole.ADMIN
+    user.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    user.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    return user
+
+
+@pytest.fixture
+async def admin_client(mock_db, admin_user):
+    from httpx import ASGITransport, AsyncClient
+
+    from app.db import get_db
+    from app.deps import get_admin_user
+    from app.main import app
+
+    async def _override_db():
+        yield mock_db
+
+    app.dependency_overrides[get_db] = _override_db
+    app.dependency_overrides[get_admin_user] = lambda: admin_user
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+        yield ac
+
+    app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_list_admin_model_task_defaults(admin_client):
+    responses = [
+        _make_response(task_type=TaskType.EMBEDDING),
+        _make_response(
+            id=None,
+            task_type=TaskType.TABLE_FILL,
+            model_preset_id=None,
+            preset_name=None,
+            provider=None,
+            model_name=None,
+            preset_type=None,
+            is_configured=False,
+            created_at=None,
+            updated_at=None,
+        ),
+    ]
+
+    with patch(
+        "app.routers.admin_model_task_defaults.list_admin_model_task_defaults",
+        new=AsyncMock(return_value=responses),
+    ):
+        resp = await admin_client.get("/api/v1/admin/model-task-defaults")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 2
+    assert data[0]["task_type"] == "embedding"
+    assert data[1]["is_configured"] is False
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default(admin_client):
+    response = _make_response(task_type=TaskType.TABLE_FILL)
+
+    with patch(
+        "app.routers.admin_model_task_defaults.set_admin_model_task_default",
+        new=AsyncMock(return_value=response),
+    ) as mock_set:
+        resp = await admin_client.patch(
+            "/api/v1/admin/model-task-defaults/table_fill",
+            json={"model_preset_id": str(PRESET_ID)},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["task_type"] == "table_fill"
+    mock_set.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default_invalid_task(admin_client):
+    resp = await admin_client.patch(
+        "/api/v1/admin/model-task-defaults/not_a_task",
+        json={"model_preset_id": str(PRESET_ID)},
+    )
+
+    assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default_rejects_null_preset_id(admin_client):
+    resp = await admin_client.patch(
+        "/api/v1/admin/model-task-defaults/embedding",
+        json={"model_preset_id": None},
+    )
+
+    assert resp.status_code == 422

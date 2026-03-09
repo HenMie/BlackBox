@@ -6,7 +6,9 @@ from collections.abc import Callable
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.model_task_default import AdminModelTaskDefault
 from app.models.provider import ModelPreset, UserModelProfile, UserProviderCredential
+from app.services.model_config import validate_preset_matches_task
 from app.services.llm.base import LLMAdapter, LLMRuntimePricing
 from app.services.llm.openai_adapter import OpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
@@ -78,7 +80,22 @@ class ModelPolicy:
         )
         profile = result.scalar_one_or_none()
         if not profile:
-            raise ValueError(f"No model configured for task_type={task_type}")
+            admin_default_result = await db.execute(
+                select(AdminModelTaskDefault).where(
+                    AdminModelTaskDefault.task_type == task_type,
+                )
+            )
+            admin_default = admin_default_result.scalar_one_or_none()
+            if admin_default:
+                return await ModelPolicy.resolve_from_preset(
+                    db,
+                    admin_default.model_preset_id,
+                    task_type=task_type,
+                )
+            raise ValueError(
+                f"No model configured for task_type={task_type}. "
+                "Admin default is not configured.",
+            )
 
         provider = profile.provider
         model = profile.model
@@ -94,7 +111,11 @@ class ModelPolicy:
         preset_id = config.get("model_preset_id")
         if preset_id:
             try:
-                return await ModelPolicy.resolve_from_preset(db, uuid.UUID(str(preset_id)))
+                return await ModelPolicy.resolve_from_preset(
+                    db,
+                    uuid.UUID(str(preset_id)),
+                    task_type=task_type,
+                )
             except ValueError:
                 pass  # Fall through to credential-based lookup
 
@@ -148,6 +169,7 @@ class ModelPolicy:
         preset_id: uuid.UUID,
         *,
         include_pricing: bool = True,
+        task_type: str | None = None,
     ) -> LLMAdapter:
         """Resolve an LLMAdapter from a ModelPreset record."""
         result = await db.execute(
@@ -156,6 +178,8 @@ class ModelPolicy:
         preset = result.scalar_one_or_none()
         if not preset:
             raise ValueError(f"ModelPreset not found: {preset_id}")
+        if task_type is not None:
+            validate_preset_matches_task(task_type, preset)
 
         from app.services.crypto import decrypt_api_key
         api_key = decrypt_api_key(preset.encrypted_key)

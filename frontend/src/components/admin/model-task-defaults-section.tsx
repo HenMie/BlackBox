@@ -1,0 +1,206 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { ApiError } from "@/lib/api";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  saveAdminModelTaskDefault,
+  useAdminModelTaskDefaults,
+  type AdminModelTaskDefault,
+} from "@/hooks/use-admin-model-task-defaults";
+import {
+  filterPresetsByType,
+  type CanonicalPresetType,
+  type NormalizedModelPreset,
+} from "@/hooks/use-model-presets";
+import { PROVIDERS } from "@/hooks/use-providers";
+
+const UNSELECTED_VALUE = "__unselected__";
+
+const TASK_TYPES: Array<{
+  key: string;
+  translationKey: string;
+  presetType: CanonicalPresetType;
+}> = [
+  { key: "main_chat", translationKey: "main_chat", presetType: "text" },
+  { key: "embedding", translationKey: "embedding", presetType: "embedding" },
+  { key: "memory_query", translationKey: "memory_query", presetType: "text" },
+  { key: "memory_rerank", translationKey: "memory_rerank", presetType: "rerank" },
+  {
+    key: "image_generation",
+    translationKey: "image_generation",
+    presetType: "image_generation",
+  },
+  { key: "vision", translationKey: "vision", presetType: "text" },
+  { key: "table_fill", translationKey: "table_fill", presetType: "text" },
+];
+
+interface ModelTaskDefaultsSectionProps {
+  presets: NormalizedModelPreset[];
+  presetsVersion: number;
+}
+
+export function ModelTaskDefaultsSection({
+  presets,
+  presetsVersion,
+}: ModelTaskDefaultsSectionProps) {
+  const { defaults, loading, error, refresh } = useAdminModelTaskDefaults();
+  const t = useTranslations("admin.modelPresets");
+  const tSettings = useTranslations("settings");
+
+  useEffect(() => {
+    if (presetsVersion > 0) {
+      refresh();
+    }
+  }, [presetsVersion, refresh]);
+
+  const defaultMap = useMemo(
+    () => new Map(defaults.map((item) => [item.task_type, item])),
+    [defaults],
+  );
+
+  return (
+    <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
+      <CardHeader>
+        <CardTitle>{t("assignmentTitle")}</CardTitle>
+        <CardDescription>{t("assignmentDescription")}</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {loading ? (
+          <div className="space-y-3">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="rounded-2xl border p-4">
+                <Skeleton className="mb-3 h-4 w-32" />
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <Skeleton className="h-10 flex-1" />
+                  <Skeleton className="h-10 w-20" />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          TASK_TYPES.map((task) => (
+            <AdminTaskDefaultRow
+              key={task.key}
+              current={defaultMap.get(task.key) ?? null}
+              label={tSettings(`taskTypes.${task.translationKey}`)}
+              taskType={task.key}
+              presets={filterPresetsByType(presets, task.presetType)}
+              onSaved={refresh}
+            />
+          ))
+        )}
+        {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function AdminTaskDefaultRow({
+  current,
+  label,
+  taskType,
+  presets,
+  onSaved,
+}: {
+  current: AdminModelTaskDefault | null;
+  label: string;
+  taskType: string;
+  presets: NormalizedModelPreset[];
+  onSaved: () => void;
+}) {
+  const t = useTranslations("admin.modelPresets");
+  const tc = useTranslations("common");
+  const [selectedPresetId, setSelectedPresetId] = useState<string>(
+    current?.model_preset_id ?? UNSELECTED_VALUE,
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setSelectedPresetId(current?.model_preset_id ?? UNSELECTED_VALUE);
+  }, [current?.model_preset_id]);
+
+  const dirty = selectedPresetId !== (current?.model_preset_id ?? UNSELECTED_VALUE);
+
+  async function handleSave() {
+    if (selectedPresetId === UNSELECTED_VALUE) {
+      return;
+    }
+    setError("");
+    setSaving(true);
+    try {
+      await saveAdminModelTaskDefault(taskType, selectedPresetId);
+      onSaved();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message || tc("saveFailed"));
+      } else {
+        setError(tc("saveFailed"));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="rounded-2xl border border-border/60 p-4">
+      <div className="mb-3 space-y-1">
+        <p className="text-sm font-medium">{label}</p>
+        <p className="text-xs text-muted-foreground">
+          {t("currentDefault")}
+          {"："}
+          {current?.is_configured && current.provider && current.model_name
+            ? `${current.preset_name ?? t("name")} · ${current.provider} / ${current.model_name}`
+            : t("noDefault")}
+        </p>
+      </div>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+        <div className="flex-1 space-y-1">
+          <Label className="text-xs">{t("name")}</Label>
+          <Select value={selectedPresetId} onValueChange={setSelectedPresetId}>
+            <SelectTrigger>
+              <SelectValue placeholder={tc("select")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={UNSELECTED_VALUE} disabled>
+                {tc("select")}
+              </SelectItem>
+              {presets.map((preset) => (
+                <SelectItem key={preset.id} value={preset.id}>
+                  {preset.name} (
+                  {PROVIDERS.find((provider) => provider.key === preset.provider)?.label ??
+                    preset.provider}
+                  {" / "}
+                  {preset.model_name})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <Button
+          size="sm"
+          onClick={handleSave}
+          disabled={saving || !dirty || selectedPresetId === UNSELECTED_VALUE}
+        >
+          {saving ? "..." : tc("save")}
+        </Button>
+      </div>
+      {presets.length === 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">{t("noMatchingPresets")}</p>
+      ) : null}
+      {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+    </div>
+  );
+}

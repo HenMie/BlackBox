@@ -93,10 +93,13 @@
         "user_delete": "User Deleted",
         "model_preset_create": "Model preset created",
         "model_preset_update": "Model preset updated",
-        "model_preset_delete": "Model preset deleted"
+        "model_preset_delete": "Model preset deleted",
+        "model_task_default_update": "Admin default assignment updated",
+        "model_task_default_clear": "Admin default assignment cleared"
       },
       "friendly": {
         "targetModelPreset": "Model Preset",
+        "targetModelTaskDefault": "Task Default",
         "targetUser": "User",
         "targetGeneric": "Target",
         "unknown": "-",
@@ -109,7 +112,8 @@
           "baseUrl": "Base URL",
           "model": "Model",
           "type": "Type",
-          "apiKey": "API Key"
+          "apiKey": "API Key",
+          "taskType": "Task"
         }
       }
     },
@@ -191,7 +195,12 @@
       "priceSummary": "Input {input} / 1M · Cached {cached} / 1M · Output {output} / 1M",
       "invalidPrice": "Prices must be non-negative numbers",
       "customModel": "Custom Model",
-      "customModelPlaceholder": "Enter custom model name"
+      "customModelPlaceholder": "Enter custom model name",
+      "assignmentTitle": "Default Model Assignment",
+      "assignmentDescription": "Choose the admin default model preset for each task type.",
+      "currentDefault": "Current default",
+      "noDefault": "Not configured",
+      "noMatchingPresets": "No matching presets are available for this task."
     }
   },
   "auth": {
@@ -837,12 +846,16 @@
     "failedToAddKey": "Failed to add key",
     "modelAssignment": "Model Assignment",
     "modelAssignmentDesc": "Select a model preset for each task type.",
-    "addPresetFirst": "Add a model preset above first.",
+    "addPresetFirst": "No matching model preset is available yet.",
     "selectPreset": "Model Preset",
     "loadingModelConfig": "Loading model config...",
     "model": "Model",
     "modelPlaceholder": "e.g. gpt-4o, gemini-2.0-flash",
     "current": "Current",
+    "followAdmin": "Follow admin setting",
+    "followingAdmin": "Using admin default",
+    "adminDefaultNotConfigured": "Admin has not configured a default preset for this task yet.",
+    "legacyCustomConfig": "Legacy custom config",
     "promptTemplates": "Prompt Templates",
     "promptTemplatesDesc": "Design and manage prompt templates with drag-and-drop blocks.",
     "manageTemplates": "Manage Templates",

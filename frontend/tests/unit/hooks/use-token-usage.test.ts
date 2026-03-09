@@ -1,11 +1,30 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { renderHook, waitFor, act } from "@testing-library/react";
 import { useTokenHistory, useTokenSummary } from "@/hooks/use-token-usage";
+
+const mocks = vi.hoisted(() => ({
+  api: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: (...args: unknown[]) => mocks.api(...args),
+}));
+
+function createDeferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
 
 describe("useTokenHistory", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
+    mocks.api.mockReset().mockResolvedValue([]);
   });
 
   it("fetches token history entries", async () => {
@@ -53,22 +72,27 @@ describe("useTokenHistory", () => {
 
   it("sets loading state during fetch", async () => {
     const { result } = renderHook(() => useTokenHistory());
+    const deferred = createDeferred<unknown[]>();
+    mocks.api.mockReset().mockImplementationOnce(() => deferred.promise);
 
-    let loadingDuringFetch = false;
-    const fetchPromise = act(async () => {
-      const promise = result.current.fetch();
-      // Check loading is set synchronously after the call
-      loadingDuringFetch = result.current.loading;
-      await promise;
+    act(() => {
+      void result.current.fetch();
     });
 
-    await fetchPromise;
+    await waitFor(() => {
+      expect(result.current.loading).toBe(true);
+    });
+
+    await act(async () => {
+      deferred.resolve([]);
+      await deferred.promise;
+    });
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
 
-    expect(loadingDuringFetch).toBe(true);
+    expect(result.current.entries).toEqual([]);
   });
 });
 
@@ -76,6 +100,7 @@ describe("useTokenSummary", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
+    mocks.api.mockReset().mockResolvedValue([]);
   });
 
   it("fetches token summary", async () => {

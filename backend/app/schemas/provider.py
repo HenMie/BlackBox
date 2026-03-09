@@ -3,8 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from app.constants import AssignmentMode
 from app.schemas.base import TimestampedResponse
 
 
@@ -29,14 +30,32 @@ class CredentialValidateResponse(BaseModel):
 
 # --- Model Profiles ---
 
-class ModelProfileUpsert(BaseModel):
-    provider: str = Field(..., min_length=1, max_length=50)
-    model: str = Field(..., min_length=1, max_length=100)
-    config: dict | None = None
+class ModelProfileAssignmentUpdate(BaseModel):
+    assignment_mode: AssignmentMode
+    model_preset_id: uuid.UUID | None = None
+
+    @model_validator(mode="after")
+    def validate_assignment(self) -> "ModelProfileAssignmentUpdate":
+        if self.assignment_mode == AssignmentMode.CUSTOM and self.model_preset_id is None:
+            raise ValueError("model_preset_id is required when assignment_mode=custom")
+        if self.assignment_mode == AssignmentMode.FOLLOW_ADMIN and self.model_preset_id is not None:
+            raise ValueError("model_preset_id must be null when assignment_mode=follow_admin")
+        return self
 
 
-class ModelProfileResponse(TimestampedResponse):
+class ModelProfileResponse(BaseModel):
+    id: uuid.UUID | None = None
     task_type: str
-    provider: str
-    model: str
+    assignment_mode: AssignmentMode
+    provider: str | None = None
+    model: str | None = None
     config: dict | None
+    effective_preset_id: uuid.UUID | None = None
+    effective_preset_name: str | None = None
+    admin_preset_id: uuid.UUID | None = None
+    admin_preset_name: str | None = None
+    is_admin_default_configured: bool = False
+    is_legacy_custom_config: bool = False
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    warning: str | None = None

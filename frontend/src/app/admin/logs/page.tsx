@@ -30,6 +30,8 @@ const ACTION_TYPES = [
   "model_preset.create",
   "model_preset.update",
   "model_preset.delete",
+  "model_task_default.update",
+  "model_task_default.clear",
 ] as const;
 
 const PRESET_TYPE_LABEL_KEYS = {
@@ -47,6 +49,8 @@ const ACTION_COLORS: Record<string, string> = {
   "model_preset.create": "border-green-500/30 text-green-600 dark:text-green-400",
   "model_preset.update": "border-blue-500/30 text-blue-600 dark:text-blue-400",
   "model_preset.delete": "border-red-500/30 text-red-600 dark:text-red-400",
+  "model_task_default.update": "border-blue-500/30 text-blue-600 dark:text-blue-400",
+  "model_task_default.clear": "border-red-500/30 text-red-600 dark:text-red-400",
 };
 
 export default function AdminLogsPage() {
@@ -55,6 +59,7 @@ export default function AdminLogsPage() {
   const tPag = useTranslations("admin.pagination");
   const tUser = useTranslations("admin.userTable");
   const tPreset = useTranslations("admin.modelPresets");
+  const tTask = useTranslations("settings.taskTypes");
   const actionMessages = tLog.raw("actions") as Record<string, unknown>;
 
   const [actionFilter, setActionFilter] = useState<string>("");
@@ -72,6 +77,7 @@ export default function AdminLogsPage() {
     () => ({
       labels: {
         targetModelPreset: tLog("friendly.targetModelPreset"),
+        targetModelTaskDefault: tLog("friendly.targetModelTaskDefault"),
         targetUser: tLog("friendly.targetUser"),
         targetGeneric: tLog("friendly.targetGeneric"),
         role: tLog("friendly.fields.role"),
@@ -82,6 +88,7 @@ export default function AdminLogsPage() {
         baseUrl: tLog("friendly.fields.baseUrl"),
         type: tLog("friendly.fields.type"),
         apiKey: tLog("friendly.fields.apiKey"),
+        taskType: tLog("friendly.fields.taskType"),
         updated: tLog("friendly.updated"),
         unknown: tLog("friendly.unknown"),
       },
@@ -100,8 +107,9 @@ export default function AdminLogsPage() {
         const key = PRESET_TYPE_LABEL_KEYS[value as keyof typeof PRESET_TYPE_LABEL_KEYS];
         return key ? tPreset(key) : value;
       },
+      mapTaskType: (value) => tTask(value),
     }),
-    [tLog, tPreset, tUser],
+    [tLog, tPreset, tTask, tUser],
   );
 
   return (

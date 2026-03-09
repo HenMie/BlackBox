@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
 import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
 import {
   deleteAdminModelPreset,
@@ -31,11 +32,17 @@ function formatPrice(value: number): string {
 export default function AdminModelPresetsPage() {
   const t = useTranslations("admin.modelPresets");
   const { presets, loading, error, refresh } = useAdminModelPresets();
+  const [presetsVersion, setPresetsVersion] = useState(0);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPreset, setEditingPreset] = useState<ModelPreset | null>(null);
   const [validatingId, setValidatingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function refreshPresets() {
+    await refresh();
+    setPresetsVersion((value) => value + 1);
+  }
 
   function handleAdd() {
     setEditingPreset(null);
@@ -75,7 +82,7 @@ export default function AdminModelPresetsPage() {
 
     try {
       await deleteAdminModelPreset(preset.id);
-      await refresh();
+      await refreshPresets();
       toast.success(t("deleteSuccess"));
     } catch {
       toast.error(t("deleteFailed"));
@@ -192,11 +199,16 @@ export default function AdminModelPresetsPage() {
 
       {error && <p className="text-xs text-destructive">{error}</p>}
 
+      <ModelTaskDefaultsSection
+        presets={presets}
+        presetsVersion={presetsVersion}
+      />
+
       <ModelPresetDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         preset={editingPreset}
-        onSaved={refresh}
+        onSaved={refreshPresets}
       />
     </div>
   );

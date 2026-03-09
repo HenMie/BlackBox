@@ -18,6 +18,7 @@ from app.models.social import AIDiaryEntry, AIMoment, AIMomentMedia, AIMomentInt
 from app.models.prompt import PromptTemplate, PromptBlock
 from app.models.token_usage import TokenUsageLedger, TokenUsageDaily, AsyncJob
 from app.models.provider import UserProviderCredential, UserModelProfile, ExternalDataSource
+from app.models.model_task_default import AdminModelTaskDefault
 from app.models.vector import ChatMemoryVector
 from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
 from app.models.table_scheme import TableScheme
@@ -58,6 +59,7 @@ __all__ = [
     "UserProviderCredential",
     "UserModelProfile",
     "ExternalDataSource",
+    "AdminModelTaskDefault",
     "ChatMemoryVector",
     "TableFillScheme",
     "TableFillSchemeBlock",

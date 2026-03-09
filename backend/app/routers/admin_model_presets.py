@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.deps import get_admin_user
 from app.exceptions import ConflictError
+from app.models.model_task_default import AdminModelTaskDefault
 from app.models.prompt import PromptTemplate
 from app.models.prompt_scheme import PromptScheme
 from app.models.user import User
@@ -18,7 +19,11 @@ from app.schemas.model_preset import (
     ModelPresetValidateResponse,
 )
 from app.services import admin as admin_service
+from app.services.admin_model_task_default import (
+    ensure_model_preset_update_compatible_with_task_defaults,
+)
 from app.services.crypto import decrypt_api_key
+from app.services.model_preset import _resolve_request_preset_type
 from app.services.provider_validation import validate_api_key
 
 router = APIRouter(
@@ -73,6 +78,21 @@ async def update_model_preset(
     user: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
+    preset = await admin_service.get_model_preset(db, preset_id)
+    final_provider = body.provider if body.provider is not None else preset.provider
+    final_model_name = body.model_name if body.model_name is not None else preset.model_name
+    final_preset_type = (
+        _resolve_request_preset_type(body.preset_type)
+        if body.preset_type is not None
+        else preset.preset_type
+    )
+    await ensure_model_preset_update_compatible_with_task_defaults(
+        db,
+        preset_id=preset_id,
+        provider=final_provider,
+        model_name=final_model_name,
+        preset_type=final_preset_type,
+    )
     return await admin_service.update_model_preset(
         db,
         preset_id=preset_id,
@@ -90,6 +110,14 @@ async def delete_model_preset(
     db: AsyncSession = Depends(get_db),
 ):
     await admin_service.get_model_preset(db, preset_id)
+
+    task_default_result = await db.execute(
+        select(AdminModelTaskDefault.task_type)
+        .where(AdminModelTaskDefault.model_preset_id == preset_id)
+        .limit(1)
+    )
+    if task_default_result.scalar_one_or_none():
+        raise ConflictError("Preset is referenced by one or more admin task defaults")
 
     template_ref_result = await db.execute(
         select(PromptTemplate.id)

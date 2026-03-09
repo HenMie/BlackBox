@@ -11,6 +11,7 @@ type ChangeRecord = {
 export type AuditDisplayOptions = {
   labels: {
     targetModelPreset: string;
+    targetModelTaskDefault: string;
     targetUser: string;
     targetGeneric: string;
     role: string;
@@ -21,6 +22,7 @@ export type AuditDisplayOptions = {
     model: string;
     type: string;
     apiKey: string;
+    taskType: string;
     updated: string;
     unknown: string;
   };
@@ -28,6 +30,7 @@ export type AuditDisplayOptions = {
   mapRole?: (value: string) => string;
   mapStatus?: (value: string) => string;
   mapPresetType?: (value: string) => string;
+  mapTaskType?: (value: string) => string;
 };
 
 function asRecord(value: unknown): AnyRecord | null {
@@ -102,6 +105,13 @@ function displayPresetType(value: string | undefined, options: AuditDisplayOptio
     return options.labels.unknown;
   }
   return options.mapPresetType?.(value) ?? value;
+}
+
+function displayTaskType(value: string | undefined, options: AuditDisplayOptions): string {
+  if (!value) {
+    return options.labels.unknown;
+  }
+  return options.mapTaskType?.(value) ?? value;
 }
 
 function modelPresetName(detail: AnyRecord | null): string | null {
@@ -185,6 +195,11 @@ export function formatAuditTarget(log: AdminAuditLog, options: AuditDisplayOptio
     }
 
     return `${options.labels.targetModelPreset} #${shortId(log.target_id) ?? options.labels.unknown}`;
+  }
+
+  if (log.action.startsWith("model_task_default.")) {
+    const taskType = asString(detail?.task_type) ?? log.target_id;
+    return `${options.labels.targetModelTaskDefault} ${displayTaskType(taskType ?? undefined, options)}`;
   }
 
   if (log.action.startsWith("user.")) {
@@ -280,6 +295,24 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
     }
 
     return changes.length > 0 ? changes.join(options.joiner ?? " | ") : options.labels.unknown;
+  }
+
+  if (log.action === "model_task_default.update" || log.action === "model_task_default.clear") {
+    const taskType = asString(detail.task_type);
+    const name = modelPresetName(detail);
+    const provider = modelPresetProvider(detail);
+    const model = modelPresetModel(detail);
+    const type = asString(detail.preset_type);
+
+    const parts = [
+      taskType ? `${options.labels.taskType}: ${displayTaskType(taskType, options)}` : null,
+      name ? `${options.labels.name}: ${name}` : null,
+      provider ? `${options.labels.provider}: ${provider}` : null,
+      model ? `${options.labels.model}: ${model}` : null,
+      type ? `${options.labels.type}: ${displayPresetType(type, options)}` : null,
+    ].filter(Boolean) as string[];
+
+    return parts.length > 0 ? parts.join(options.joiner ?? " | ") : options.labels.unknown;
   }
 
   return options.labels.unknown;

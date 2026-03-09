@@ -112,6 +112,24 @@ Object.defineProperty(window, "matchMedia", {
   })),
 });
 
+// ---------- Pointer capture polyfill ----------
+if (!Element.prototype.hasPointerCapture) {
+  Element.prototype.hasPointerCapture = () => false;
+}
+
+if (!Element.prototype.setPointerCapture) {
+  Element.prototype.setPointerCapture = () => {};
+}
+
+if (!Element.prototype.releasePointerCapture) {
+  Element.prototype.releasePointerCapture = () => {};
+}
+
+// ---------- scrollIntoView polyfill ----------
+if (!HTMLElement.prototype.scrollIntoView) {
+  HTMLElement.prototype.scrollIntoView = () => {};
+}
+
 // ---------- requestAnimationFrame polyfill ----------
 vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(cb, 0) as unknown as number);
 vi.stubGlobal('cancelAnimationFrame', (id: number) => clearTimeout(id));
