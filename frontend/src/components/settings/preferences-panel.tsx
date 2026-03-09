@@ -1,0 +1,159 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { useTranslations } from "next-intl";
+import { useTheme } from "next-themes";
+import { ApiError, api } from "@/lib/api";
+import { LocaleSwitcher } from "@/components/locale-switcher";
+import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+const FALLBACK_TIMEZONES = [
+  "UTC",
+  "Asia/Shanghai",
+  "Asia/Tokyo",
+  "America/Los_Angeles",
+  "Europe/London",
+] as const;
+
+type IntlWithSupportedValuesOf = typeof Intl & {
+  supportedValuesOf?: (key: "timeZone") => string[];
+};
+
+function getTimezoneOptions() {
+  const intlExt = Intl as IntlWithSupportedValuesOf;
+  if (typeof intlExt.supportedValuesOf === "function") {
+    return [...intlExt.supportedValuesOf("timeZone")].sort();
+  }
+  return [...FALLBACK_TIMEZONES];
+}
+
+export function PreferencesPanel() {
+  const t = useTranslations("settings");
+  const tc = useTranslations("common");
+  const { theme, setTheme } = useTheme();
+  const timezoneOptions = useMemo(getTimezoneOptions, []);
+  const defaultTimezone = "Asia/Shanghai";
+  const [timezone, setTimezone] = useState(defaultTimezone);
+  const [draftTimezone, setDraftTimezone] = useState(defaultTimezone);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const me = await api<{ timezone?: string }>("/v1/auth/me");
+        if (cancelled) return;
+        const currentTimezone = me.timezone || defaultTimezone;
+        setTimezone(currentTimezone);
+        setDraftTimezone(currentTimezone);
+      } catch {
+        if (!cancelled) {
+          setMessage(t("timezoneLoadFailed"));
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [t]);
+
+  async function handleSaveTimezone() {
+    if (!draftTimezone || draftTimezone === timezone) return;
+    setSaving(true);
+    setMessage("");
+    try {
+      await api("/v1/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({ timezone: draftTimezone }),
+      });
+      setTimezone(draftTimezone);
+      setMessage(t("timezoneSaved"));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 422) {
+        setMessage(t("timezoneInvalid"));
+      } else {
+        setMessage(t("timezoneSaveFailed"));
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <SettingsPanelIntro
+        title={t("preferencesPanel")}
+        description={t("preferencesPanelDesc")}
+      />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <SettingsPanelCard title={t("language")} description={t("languageDesc")}>
+          <LocaleSwitcher />
+        </SettingsPanelCard>
+
+        <SettingsPanelCard title={t("theme")} description={t("themeDesc")}>
+          <div className="grid grid-cols-3 gap-2">
+            {[
+              { value: "light", label: t("themeLight") },
+              { value: "dark", label: t("themeDark") },
+              { value: "system", label: t("themeSystem") },
+            ].map((option) => (
+              <Button
+                key={option.value}
+                variant={theme === option.value ? "default" : "outline"}
+                onClick={() => setTheme(option.value)}
+              >
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </SettingsPanelCard>
+
+        <SettingsPanelCard
+          className="xl:col-span-2"
+          title={t("timezone")}
+          description={t("timezoneDesc")}
+        >
+          <div className="space-y-3">
+            <div className="space-y-2">
+              <Label htmlFor="timezone-input">{t("timezone")}</Label>
+              <Input
+                id="timezone-input"
+                list="timezone-options"
+                value={draftTimezone}
+                disabled={loading || saving}
+                onChange={(event) => setDraftTimezone(event.target.value)}
+                placeholder={t("timezonePlaceholder")}
+              />
+              <datalist id="timezone-options">
+                {timezoneOptions.map((timezoneOption) => (
+                  <option key={timezoneOption} value={timezoneOption} />
+                ))}
+              </datalist>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={handleSaveTimezone}
+                disabled={loading || saving || draftTimezone === timezone}
+              >
+                {saving ? "..." : tc("save")}
+              </Button>
+              {message ? (
+                <p className="text-xs text-muted-foreground">{message}</p>
+              ) : null}
+            </div>
+          </div>
+        </SettingsPanelCard>
+      </div>
+    </div>
+  );
+}

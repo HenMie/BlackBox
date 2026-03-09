@@ -114,7 +114,7 @@ export function ConversationProfileSelector({
 
         <div className="border-t border-border mt-1 pt-1">
           <Link
-            href="/settings/profiles"
+            href="/settings?panel=profile"
             onClick={() => setOpen(false)}
             className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-primary transition-colors hover:bg-accent/50"
           >

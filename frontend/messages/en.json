@@ -188,7 +188,7 @@
       "cachedInputPrice": "Cached Input Price",
       "outputPrice": "Output Price",
       "priceHint": "Pricing unit is fixed at USD / 1M tokens.",
-      "priceSummary": "Input ${input} / 1M · Cached ${cached} / 1M · Output ${output} / 1M",
+      "priceSummary": "Input {input} / 1M · Cached {cached} / 1M · Output {output} / 1M",
       "invalidPrice": "Prices must be non-negative numbers",
       "customModel": "Custom Model",
       "customModelPlaceholder": "Enter custom model name"
@@ -813,11 +813,17 @@
     "typeEmbedding": "Embedding",
     "typeImageGeneration": "Image Gen",
     "typeRerank": "Rerank",
+    "priceSummary": "Input {input} / 1M · Cached {cached} / 1M · Output {output} / 1M",
     "loading": "Loading model presets...",
     "readOnlyHint": "Model presets are managed by admins and shown here as read-only."
   },
   "settings": {
     "title": "Settings",
+    "groupAccount": "Account & Preferences",
+    "groupAI": "AI Configuration",
+    "groupSystem": "Data & System",
+    "preferencesPanel": "Interface & Region",
+    "preferencesPanelDesc": "Manage language, timezone, and appearance together in one workspace.",
     "apiKeys": "API Keys",
     "apiKeysDesc": "Add your LLM provider API keys. Keys are encrypted (AES-256-GCM) before storage.",
     "loadingCredentials": "Loading credentials...",

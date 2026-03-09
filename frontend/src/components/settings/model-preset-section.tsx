@@ -67,6 +67,11 @@ function PresetCard({
   const t = useTranslations("modelPresets");
   const [validating, setValidating] = useState(false);
 
+  function formatPrice(value: number) {
+    if (!Number.isFinite(value)) return "0";
+    return value.toFixed(value >= 1 ? 2 : 4).replace(/\.?0+$/, "");
+  }
+
   async function handleValidate() {
     setValidating(true);
 
@@ -115,6 +120,13 @@ function PresetCard({
           </div>
           <p className="break-all text-xs text-muted-foreground">
             {t("modelName")}: <code>{preset.model_name}</code>
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {t("priceSummary", {
+              input: formatPrice(preset.input_price_per_million),
+              cached: formatPrice(preset.cached_input_price_per_million),
+              output: formatPrice(preset.output_price_per_million),
+            })}
           </p>
         </div>
 

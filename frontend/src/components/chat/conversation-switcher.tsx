@@ -206,7 +206,7 @@ export function ConversationSwitcher({
                   <Plus className="size-3 mr-1" />
                   {t("newConversation")}
                 </Button>
-                <Link href="/settings/profiles" className="text-xs text-primary hover:underline shrink-0">
+                <Link href="/settings?panel=profile" className="text-xs text-primary hover:underline shrink-0">
                   {t("createProfile")}
                 </Link>
               </div>

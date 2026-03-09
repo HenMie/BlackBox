@@ -1,0 +1,121 @@
+import React from "react";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  clearTokens: vi.fn(),
+  profileMounted: vi.fn(),
+  replace: vi.fn(),
+  searchParams: new URLSearchParams(),
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: mocks.replace,
+    back: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+  usePathname: () => "/settings",
+  useSearchParams: () => mocks.searchParams,
+  redirect: vi.fn(),
+}));
+
+vi.mock("next/dynamic", () => ({
+  default: (loader: () => Promise<unknown>, options?: { loading?: () => React.ReactNode }) => {
+    const LazyComponent = React.lazy(async () => {
+      const loaded = await loader();
+      return { default: (loaded as { default?: React.ComponentType; })?.default ?? loaded as React.ComponentType };
+    });
+
+    return function DynamicComponent(props: object) {
+      return (
+        <React.Suspense fallback={options?.loading?.() ?? null}>
+          <LazyComponent {...props} />
+        </React.Suspense>
+      );
+    };
+  },
+}));
+
+vi.mock("@/components/app-layout", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("@/hooks/use-auth-guard", () => ({
+  useAuthGuard: () => true,
+}));
+
+vi.mock("@/lib/auth", () => ({
+  clearTokens: mocks.clearTokens,
+  getUserRole: () => "user",
+}));
+
+vi.mock("@/components/settings/user-profiles-panel", () => ({
+  UserProfilesPanel: () => {
+    mocks.profileMounted();
+    return <div>profile-panel</div>;
+  },
+}));
+
+vi.mock("@/components/settings/preferences-panel", () => ({
+  PreferencesPanel: () => <div>preferences-panel</div>,
+}));
+
+vi.mock("@/components/settings/models-workspace-panel", () => ({
+  ModelsWorkspacePanel: () => <div>models-panel</div>,
+}));
+
+vi.mock("@/components/settings/prompt-templates-panel", () => ({
+  PromptTemplatesPanel: () => <div>prompts-panel</div>,
+}));
+
+vi.mock("@/components/settings/sticker-management-panel", () => ({
+  StickerManagementPanel: () => <div>stickers-panel</div>,
+}));
+
+vi.mock("@/components/settings/token-usage-panel", () => ({
+  TokenUsagePanel: () => <div>tokens-panel</div>,
+}));
+
+vi.mock("@/components/settings/backup-management-panel", () => ({
+  BackupManagementPanel: () => <div>backup-panel</div>,
+}));
+
+import { SettingsWorkspace } from "@/components/settings/settings-workspace";
+
+describe("SettingsWorkspace", () => {
+  beforeEach(() => {
+    mocks.searchParams = new URLSearchParams();
+    mocks.replace.mockReset();
+    mocks.clearTokens.mockReset();
+    mocks.profileMounted.mockReset();
+  });
+
+  it("renders the requested panel on first paint", async () => {
+    mocks.searchParams = new URLSearchParams("panel=tokens");
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    expect(await screen.findByText("tokens-panel")).toBeInTheDocument();
+    expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
+    expect(mocks.profileMounted).not.toHaveBeenCalled();
+  });
+
+  it("keeps a logout action in the mobile controls", async () => {
+    const user = userEvent.setup();
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    const logoutButtons = await screen.findAllByRole("button", {
+      name: "logout",
+    });
+
+    expect(logoutButtons).toHaveLength(2);
+    await user.click(logoutButtons[1]);
+    expect(mocks.clearTokens).toHaveBeenCalledTimes(1);
+    expect(mocks.replace).toHaveBeenCalledWith("/auth/login");
+  });
+});

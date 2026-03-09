@@ -188,7 +188,7 @@
       "cachedInputPrice": "缓存输入价格",
       "outputPrice": "输出价格",
       "priceHint": "价格单位固定为 USD / 1M tokens。",
-      "priceSummary": "输入 ${input} / 1M · 缓存 ${cached} / 1M · 输出 ${output} / 1M",
+      "priceSummary": "输入 {input} / 1M · 缓存 {cached} / 1M · 输出 {output} / 1M",
       "invalidPrice": "价格必须是非负数字",
       "customModel": "自定义模型",
       "customModelPlaceholder": "输入自定义模型名称"
@@ -813,11 +813,17 @@
     "typeEmbedding": "嵌入",
     "typeImageGeneration": "生图",
     "typeRerank": "重排",
+    "priceSummary": "输入 {input} / 1M · 缓存 {cached} / 1M · 输出 {output} / 1M",
     "loading": "加载模型方案中...",
     "readOnlyHint": "模型方案由管理员统一维护，此处仅展示与验证。"
   },
   "settings": {
     "title": "设置",
+    "groupAccount": "账户与偏好",
+    "groupAI": "AI 配置",
+    "groupSystem": "数据与系统",
+    "preferencesPanel": "界面与地区",
+    "preferencesPanelDesc": "将语言、时区与外观集中到一个工作区里统一管理。",
     "apiKeys": "API 密钥",
     "apiKeysDesc": "添加你的 LLM 提供商 API 密钥。密钥在存储前会进行加密（AES-256-GCM）。",
     "loadingCredentials": "加载凭证中...",
