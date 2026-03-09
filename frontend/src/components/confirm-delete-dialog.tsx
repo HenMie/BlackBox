@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { TriangleAlert } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -37,13 +37,15 @@ export function ConfirmDeleteDialog({
 
   const isMatch = typedName === name;
 
-  // Reset input when dialog opens/closes
-  useEffect(() => {
-    if (!open) setTypedName("");
-  }, [open]);
+  function handleOpenChange(nextOpen: boolean) {
+    if (!nextOpen) {
+      setTypedName("");
+    }
+    onOpenChange(nextOpen);
+  }
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-destructive/10 mb-2">

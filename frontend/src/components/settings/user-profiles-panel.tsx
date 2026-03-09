@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Info, Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { Pencil, Plus, Star, Trash2 } from "lucide-react";
 import { useChatStore } from "@/stores/chat-store";
 import { SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { EMPTY_USER_PROFILE_FORM, UserProfileEditorDialog, type UserProfileFormState } from "@/components/settings/user-profile-editor-dialog";
@@ -115,19 +115,6 @@ export function UserProfilesPanel() {
           </Button>
         }
       />
-
-      <div className="flex items-start gap-2 rounded-[24px] border border-blue-200 bg-blue-50 p-4 text-sm text-blue-800 dark:border-blue-800 dark:bg-blue-950/40 dark:text-blue-300">
-        <Info className="mt-0.5 size-4 shrink-0" />
-        <span>
-          {t("variableHint")}：<code className="text-xs">{"{{user.username}}"}</code>
-          {"、"}
-          <code className="text-xs">{"{{user.persona}}"}</code>
-          {"、"}
-          <code className="text-xs">{"{{user.signature}}"}</code>
-          {"、"}
-          <code className="text-xs">{"{{user.birthday}}"}</code>
-        </span>
-      </div>
 
       {message ? (
         <p className={message.type === "success" ? "text-sm text-green-600" : "text-sm text-destructive"}>

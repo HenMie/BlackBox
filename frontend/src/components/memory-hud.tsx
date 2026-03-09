@@ -57,20 +57,18 @@ interface MemoryHUDProps {
 }
 
 export function MemoryHUD({ characterId }: MemoryHUDProps) {
+  if (!characterId) return null;
+  return <MemoryHUDContent key={characterId} characterId={characterId} />;
+}
+
+function MemoryHUDContent({ characterId }: { characterId: string }) {
   const t = useTranslations("memory");
   const { schemes, refresh } = useTableSchemes();
-  const [pinned, setPinned] = useState<string[]>(DEFAULT_PINNED);
+  const [pinned, setPinned] = useState<string[]>(() => getHudPinned(characterId) ?? [...DEFAULT_PINNED]);
 
   useEffect(() => {
     if (schemes.length === 0) refresh();
   }, [schemes.length, refresh]);
-
-  useEffect(() => {
-    if (!characterId) return;
-    const saved = getHudPinned(characterId);
-    if (saved) setPinned(saved);
-    else setPinned(DEFAULT_PINNED);
-  }, [characterId]);
 
   const scheme = useMemo(
     () => schemes.find((s) => s.is_system) ?? schemes[0] ?? null,
@@ -105,7 +103,7 @@ export function MemoryHUD({ characterId }: MemoryHUDProps) {
     [characterId],
   );
 
-  if (!characterId || schemes.length === 0) return null;
+  if (schemes.length === 0) return null;
 
   return (
     <div className="flex items-center gap-1 border-b border-border px-3 py-1">

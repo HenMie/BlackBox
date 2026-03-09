@@ -932,14 +932,14 @@
     "memoryManagementDesc": "Manage and edit structured character memory data.",
     "manageMemory": "Manage Memory",
     "userProfiles": "User Profiles",
-    "userProfilesDesc": "Manage your persona profiles. AI will address you using the active role name.",
+    "userProfilesDesc": "Create and manage your profile cards. Each conversation can use a different profile, so AI understands how to address you and your background.",
     "manageProfiles": "Manage Profiles",
     "logout": "Logout",
     "version": "Version"
   },
   "userProfile": {
     "title": "User Profiles",
-    "desc": "Manage your persona profiles and reference them in prompts via user variables.",
+    "desc": "Save different profile cards here so you can switch your name, persona, signature, and birthday for each conversation.",
     "addProfile": "New Profile",
     "editProfile": "Edit Profile",
     "name": "Role Name",
@@ -963,8 +963,7 @@
     "deleteSuccess": "Deleted",
     "saveFailed": "Failed to save",
     "deleteFailed": "Failed to delete",
-    "noProfiles": "No personas yet",
-    "variableHint": "Available in prompts as user variables"
+    "noProfiles": "No personas yet"
   },
   "promptManagement": {
     "title": "Prompt Management",

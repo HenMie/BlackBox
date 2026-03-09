@@ -77,12 +77,6 @@ export function EditorHeader({
     };
   }, []);
 
-  // Sync name when template changes
-  useEffect(() => {
-    setNameValue(template.name);
-    setEditing(false);
-  }, [template.id, template.name]);
-
   // Auto-focus input when entering edit mode
   useEffect(() => {
     if (editing) {

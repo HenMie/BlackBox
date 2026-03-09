@@ -67,6 +67,8 @@ describe("useTokenHistory", () => {
     await waitFor(() => {
       expect(result.current.loading).toBe(false);
     });
+
+    expect(loadingDuringFetch).toBe(true);
   });
 });
 

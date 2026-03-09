@@ -147,16 +147,19 @@ const PromptCanvas = forwardRef<
 
   // Cleanup debounce timers and flush pending on unmount
   useEffect(() => {
+    const pendingEntries = pendingUpdates.current;
+    const debounceEntries = debounceTimers.current;
+
     return () => {
       // Flush all pending updates
-      for (const [blockId, data] of pendingUpdates.current.entries()) {
+      for (const [blockId, data] of pendingEntries.entries()) {
         updateBlock(blockId, data).catch(() => {});
       }
-      pendingUpdates.current.clear();
-      for (const timer of debounceTimers.current.values()) {
+      pendingEntries.clear();
+      for (const timer of debounceEntries.values()) {
         clearTimeout(timer);
       }
-      debounceTimers.current.clear();
+      debounceEntries.clear();
       if (previewTimer.current) clearTimeout(previewTimer.current);
     };
   }, []);

@@ -32,7 +32,8 @@ export function JsonFieldEditor({ value, onChange, disabled }: JsonFieldEditorPr
   }
 
   function handleRemove(key: string) {
-    const { [key]: _, ...rest } = value;
+    const rest = { ...value };
+    delete rest[key];
     onChange(rest);
   }
 

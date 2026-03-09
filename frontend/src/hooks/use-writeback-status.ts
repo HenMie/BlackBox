@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { subscribeSSE } from "@/lib/sse";
 
 export interface WritebackStep {
@@ -14,32 +14,30 @@ interface UseWritebackStatusOptions {
   enabled: boolean;
 }
 
+interface WritebackState {
+  messageId: string | null;
+  steps: WritebackStep[];
+  isDone: boolean;
+  hasError: boolean;
+}
+
+function createInitialState(messageId: string | null): WritebackState {
+  return {
+    messageId,
+    steps: [],
+    isDone: false,
+    hasError: false,
+  };
+}
+
 export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOptions) {
-  const [steps, setSteps] = useState<WritebackStep[]>([]);
-  const [isDone, setIsDone] = useState(false);
-  const [hasError, setHasError] = useState(false);
+  const [state, setState] = useState<WritebackState>(() => createInitialState(messageId));
   const abortRef = useRef<AbortController | null>(null);
-  const previousMessageIdRef = useRef<string | null>(null);
-
-  const resetState = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setSteps([]);
-    setIsDone(false);
-    setHasError(false);
-  }, []);
-
-  // Reset on messageId change
-  useEffect(() => {
-    if (previousMessageIdRef.current !== messageId) {
-      previousMessageIdRef.current = messageId;
-      resetState();
-    }
-  }, [messageId, resetState]);
+  const currentState = state.messageId === messageId ? state : createInitialState(messageId);
 
   // SSE subscription
   useEffect(() => {
-    if (!enabled || !messageId || isDone) return;
+    if (!enabled || !messageId || currentState.isDone) return;
 
     let cancelled = false;
 
@@ -52,27 +50,43 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
               if (cancelled) return;
               if (event.event === "writeback_progress") {
                 const data = event.data as unknown as WritebackStep;
-                setSteps((prev) => {
+                setState((prev) => {
+                  const nextState =
+                    prev.messageId === messageId ? prev : createInitialState(messageId);
+
                   // Deduplicate: replace existing step or append
-                  const idx = prev.findIndex((s) => s.step === data.step);
+                  const idx = nextState.steps.findIndex((s) => s.step === data.step);
                   if (idx >= 0) {
-                    const next = [...prev];
-                    next[idx] = data;
-                    return next;
+                    const nextSteps = [...nextState.steps];
+                    nextSteps[idx] = data;
+                    return {
+                      ...nextState,
+                      steps: nextSteps,
+                      isDone: nextState.isDone || data.step === "done",
+                      hasError: nextState.hasError || data.status === "error",
+                    };
                   }
-                  return [...prev, data];
+                  return {
+                    ...nextState,
+                    steps: [...nextState.steps, data],
+                    isDone: nextState.isDone || data.step === "done",
+                    hasError: nextState.hasError || data.status === "error",
+                  };
                 });
-                if (data.step === "done") {
-                  setIsDone(true);
-                }
-                if (data.status === "error") {
-                  setHasError(true);
-                }
               }
             },
             onError: () => {
               // SSE connection failed — non-fatal, UI just won't show live progress
-              if (!cancelled) setHasError(true);
+              if (!cancelled) {
+                setState((prev) => {
+                  const nextState =
+                    prev.messageId === messageId ? prev : createInitialState(messageId);
+                  if (nextState.hasError) {
+                    return nextState;
+                  }
+                  return { ...nextState, hasError: true };
+                });
+              }
             },
             onClose: () => {
               // Stream closed (server side done or timeout)
@@ -94,7 +108,7 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
       abortRef.current?.abort();
       abortRef.current = null;
     };
-  }, [enabled, messageId, isDone]);
+  }, [enabled, messageId, currentState.isDone]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -103,12 +117,15 @@ export function useWritebackStatus({ messageId, enabled }: UseWritebackStatusOpt
     };
   }, []);
 
-  const currentStep = steps.length > 0 ? steps[steps.length - 1] : null;
+  const currentStep =
+    currentState.steps.length > 0
+      ? currentState.steps[currentState.steps.length - 1]
+      : null;
 
   return {
-    steps,
+    steps: currentState.steps,
     currentStep,
-    isDone,
-    hasError,
+    isDone: currentState.isDone,
+    hasError: currentState.hasError,
   };
 }

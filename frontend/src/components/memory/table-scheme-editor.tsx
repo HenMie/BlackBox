@@ -36,7 +36,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { cn } from "@/lib/utils";
 import {
   useTableSchemes,
   updateTableScheme,
@@ -441,7 +440,6 @@ function TableSchemeDetail({
                   {isExpanded && (
                     <div className="border-t p-3">
                       <TableDefEditor
-                        tableKey={key}
                         tableDef={tableDef}
                         onUpdate={(updated) => handleTableUpdate(key, updated)}
                         readOnly={isSystem}
@@ -486,12 +484,10 @@ function TableSchemeDetail({
 /* ── Table Definition Editor ───────────────────────────── */
 
 function TableDefEditor({
-  tableKey,
   tableDef,
   onUpdate,
   readOnly = false,
 }: {
-  tableKey: string;
   tableDef: TableSchemeTableDef;
   onUpdate: (updated: TableSchemeTableDef) => void;
   readOnly?: boolean;

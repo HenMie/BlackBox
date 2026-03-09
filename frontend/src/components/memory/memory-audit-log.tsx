@@ -58,13 +58,14 @@ export function MemoryAuditLog({ characterId }: MemoryAuditLogProps) {
   const { config } = useAutoFillConfig(characterId);
 
   useEffect(() => { refreshSchemes(); }, [refreshSchemes]);
+  const activeSchemeId = config?.table_scheme_id ?? null;
 
   const activeScheme = useMemo(() => {
-    if (config?.table_scheme_id) {
-      return schemes.find((s) => s.id === config.table_scheme_id) ?? schemes[0] ?? null;
+    if (activeSchemeId) {
+      return schemes.find((s) => s.id === activeSchemeId) ?? schemes[0] ?? null;
     }
     return schemes[0] ?? null;
-  }, [config?.table_scheme_id, schemes]);
+  }, [activeSchemeId, schemes]);
 
   const schemeTables = useMemo(() => {
     if (!activeScheme) return [];

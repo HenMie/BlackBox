@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MomentCard } from "@/components/moment-card";
-import type { Moment, MomentInteraction } from "@/hooks/use-moments";
+import type { Moment } from "@/hooks/use-moments";
 
 // Mock framer-motion components
 vi.mock("@/components/motion", async (importOriginal) => {
@@ -77,7 +77,6 @@ describe("MomentCard", () => {
     // Find all native <button> elements (not shadcn Button) and click the
     // one that is a direct child of the actions bar.
     // The like button is the first <button> inside the actions div.
-    const actionsButtons = container.querySelectorAll("article > div button, article button");
     // We need the like button specifically. It wraps the Heart SVG.
     // The actions area buttons are direct <button> elements (not from shadcn).
     // Let's find them by the parent with the class "flex items-center gap-4"

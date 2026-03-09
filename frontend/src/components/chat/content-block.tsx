@@ -22,8 +22,6 @@ interface ContentBlockProps {
 }
 
 export function ContentBlock({ content, media, imageJobs, metadata, messageId, isStreaming, pendingEdits, characterId, onClearPendingEdits }: ContentBlockProps) {
-  const t = useTranslations("memory");
-
   const stickerMediaId = metadata?.sticker_id
     ? media?.[0]?.media_asset_id
     : null;

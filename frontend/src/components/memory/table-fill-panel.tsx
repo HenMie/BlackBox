@@ -35,6 +35,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   useAutoFillConfig,
+  type AutoFillConfig,
   type AutoFillConfigUpsert,
   type TableAutoFillConfig,
 } from "@/hooks/use-auto-fill-config";
@@ -81,6 +82,48 @@ function ensureRequiredTableConfig(
     enabled: true,
   };
   return normalized;
+}
+
+interface AutoFillConfigDraft {
+  sourceKey: string;
+  enabled: boolean;
+  schemeId: string | null;
+  tableSchemeId: string | null;
+  contextDepth: number;
+  updateFrequency: number;
+  tableConfigs: Record<string, TableAutoFillConfig>;
+  dirty: boolean;
+}
+
+function buildAutoFillConfigDraft(
+  sourceKey: string,
+  config: AutoFillConfig | null,
+): AutoFillConfigDraft {
+  return {
+    sourceKey,
+    enabled: config?.enabled ?? true,
+    schemeId: config?.scheme_id ?? null,
+    tableSchemeId: config?.table_scheme_id ?? null,
+    contextDepth: config?.context_depth ?? 3,
+    updateFrequency: config?.update_frequency ?? 1,
+    tableConfigs: ensureRequiredTableConfig(config?.table_configs),
+    dirty: false,
+  };
+}
+
+function resolveAutoFillConfigDraft(
+  draft: AutoFillConfigDraft | null,
+  sourceKey: string,
+  config: AutoFillConfig | null,
+): AutoFillConfigDraft {
+  if (draft?.sourceKey === sourceKey) {
+    return draft;
+  }
+  return buildAutoFillConfigDraft(sourceKey, config);
+}
+
+function buildInstructionSelection(count: number): Set<number> {
+  return new Set(Array.from({ length: count }, (_, index) => index));
 }
 
 const OP_STYLES: Record<
@@ -149,20 +192,21 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
   const { config, loading, saving, save } = useAutoFillConfig(characterId);
   const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
   const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
-
-  const [enabled, setEnabled] = useState(true);
-  const [schemeId, setSchemeId] = useState<string | null>(null);
-  const [tableSchemeId, setTableSchemeId] = useState<string | null>(null);
-  const [contextDepth, setContextDepth] = useState(3);
-  const [updateFrequency, setUpdateFrequency] = useState(1);
-  const [tableConfigs, setTableConfigs] = useState<Record<string, TableAutoFillConfig>>({});
-  const [dirty, setDirty] = useState(false);
+  const [draft, setDraft] = useState<AutoFillConfigDraft | null>(null);
+  const configSourceKey = config?.updated_at ?? `empty:${characterId}`;
+  const currentDraft = useMemo(
+    () => resolveAutoFillConfigDraft(draft, configSourceKey, config),
+    [draft, configSourceKey, config],
+  );
+  const activeSchemeId = currentDraft.schemeId ?? schemes[0]?.id ?? null;
+  const activeTableSchemeId =
+    currentDraft.tableSchemeId ?? tableSchemes[0]?.id ?? null;
 
   // Derive table list from active table scheme
   const activeTableScheme = useMemo(() => {
-    if (!tableSchemeId) return tableSchemes[0] ?? null;
-    return tableSchemes.find((s) => s.id === tableSchemeId) ?? null;
-  }, [tableSchemeId, tableSchemes]);
+    if (!activeTableSchemeId) return tableSchemes[0] ?? null;
+    return tableSchemes.find((s) => s.id === activeTableSchemeId) ?? null;
+  }, [activeTableSchemeId, tableSchemes]);
 
   const configTables = useMemo(() => {
     if (!activeTableScheme) return [];
@@ -179,43 +223,23 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     refreshTableSchemes();
   }, [refreshSchemes, refreshTableSchemes]);
 
-  // Sync local state from server config
-  useEffect(() => {
-    if (config) {
-      setEnabled(config.enabled);
-      setSchemeId(config.scheme_id);
-      setTableSchemeId(config.table_scheme_id);
-      setContextDepth(config.context_depth);
-      setUpdateFrequency(config.update_frequency);
-      setTableConfigs(ensureRequiredTableConfig(config.table_configs));
-      setDirty(false);
-    }
-  }, [config]);
-
-  // Auto-select first table scheme if none set (server config or fresh state)
-  useEffect(() => {
-    if (tableSchemes.length > 0 && !tableSchemeId) {
-      setTableSchemeId(tableSchemes[0].id);
-      setDirty(true);
-    }
-  }, [tableSchemes, tableSchemeId]);
-
-  function markDirty() {
-    setDirty(true);
+  function updateDraft(
+    updater: (draft: AutoFillConfigDraft) => AutoFillConfigDraft,
+  ) {
+    setDraft((prev) => updater(resolveAutoFillConfigDraft(prev, configSourceKey, config)));
   }
 
   async function handleSave() {
     const body: AutoFillConfigUpsert = {
-      enabled,
-      scheme_id: schemeId,
-      table_scheme_id: tableSchemeId,
-      context_depth: contextDepth,
-      update_frequency: updateFrequency,
-      table_configs: ensureRequiredTableConfig(tableConfigs),
+      enabled: currentDraft.enabled,
+      scheme_id: activeSchemeId,
+      table_scheme_id: activeTableSchemeId,
+      context_depth: currentDraft.contextDepth,
+      update_frequency: currentDraft.updateFrequency,
+      table_configs: ensureRequiredTableConfig(currentDraft.tableConfigs),
     };
     try {
       await save(body);
-      setDirty(false);
     } catch {
       toast.error(t("saveAutoFillConfigError"));
     }
@@ -225,26 +249,46 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
     if (key === REQUIRED_AUTOFILL_TABLE) {
       return;
     }
-    setTableConfigs((prev) => {
-      const current = prev[key] ?? { enabled: true, context_depth: null, update_frequency: null };
-      return { ...prev, [key]: { ...current, enabled: !current.enabled } };
+    updateDraft((prev) => {
+      const current = prev.tableConfigs[key] ?? {
+        enabled: true,
+        context_depth: null,
+        update_frequency: null,
+      };
+      return {
+        ...prev,
+        tableConfigs: {
+          ...prev.tableConfigs,
+          [key]: { ...current, enabled: !current.enabled },
+        },
+        dirty: true,
+      };
     });
-    markDirty();
   }
 
   function isTableEnabled(key: string) {
     if (key === REQUIRED_AUTOFILL_TABLE) {
       return true;
     }
-    return tableConfigs[key]?.enabled !== false;
+    return currentDraft.tableConfigs[key]?.enabled !== false;
   }
 
   function updateTableConfig(key: string, patch: Partial<TableAutoFillConfig>) {
-    setTableConfigs((prev) => {
-      const current = prev[key] ?? { enabled: true, context_depth: null, update_frequency: null };
-      return { ...prev, [key]: { ...current, ...patch } };
+    updateDraft((prev) => {
+      const current = prev.tableConfigs[key] ?? {
+        enabled: true,
+        context_depth: null,
+        update_frequency: null,
+      };
+      return {
+        ...prev,
+        tableConfigs: {
+          ...prev.tableConfigs,
+          [key]: { ...current, ...patch },
+        },
+        dirty: true,
+      };
     });
-    markDirty();
   }
 
   if (loading) {
@@ -264,10 +308,9 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           <p className="text-xs text-muted-foreground">{t("autoFillEnabledDesc")}</p>
         </div>
         <Switch
-          checked={enabled}
+          checked={currentDraft.enabled}
           onCheckedChange={(v) => {
-            setEnabled(v);
-            markDirty();
+            updateDraft((prev) => ({ ...prev, enabled: v, dirty: true }));
           }}
           className="cursor-pointer"
         />
@@ -283,14 +326,17 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         ) : (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {schemes.map((scheme) => {
-              const selected = schemeId === scheme.id;
+              const selected = activeSchemeId === scheme.id;
               return (
                 <button
                   key={scheme.id}
                   type="button"
                   onClick={() => {
-                    setSchemeId(scheme.id);
-                    markDirty();
+                    updateDraft((prev) => ({
+                      ...prev,
+                      schemeId: scheme.id,
+                      dirty: true,
+                    }));
                   }}
                   className={cn(
                     "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
@@ -319,14 +365,17 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
         ) : (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {tableSchemes.map((ts) => {
-              const selected = tableSchemeId === ts.id;
+              const selected = activeTableSchemeId === ts.id;
               return (
                 <button
                   key={ts.id}
                   type="button"
                   onClick={() => {
-                    setTableSchemeId(ts.id);
-                    markDirty();
+                    updateDraft((prev) => ({
+                      ...prev,
+                      tableSchemeId: ts.id,
+                      dirty: true,
+                    }));
                   }}
                   className={cn(
                     "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
@@ -352,14 +401,20 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             type="number"
             min={1}
             max={200}
-            value={contextDepth}
+            value={currentDraft.contextDepth}
             onChange={(e) => {
-              setContextDepth(Math.min(200, Math.max(1, parseInt(e.target.value) || 1)));
-              markDirty();
+              updateDraft((prev) => ({
+                ...prev,
+                contextDepth: Math.min(
+                  200,
+                  Math.max(1, parseInt(e.target.value) || 1),
+                ),
+                dirty: true,
+              }));
             }}
             className="w-20 h-8 text-sm"
           />
-          <span className="text-xs text-muted-foreground">{t("fillContextMessages", { count: contextDepth })}</span>
+          <span className="text-xs text-muted-foreground">{t("fillContextMessages", { count: currentDraft.contextDepth })}</span>
         </div>
         <p className="text-[10px] text-muted-foreground">{t("roundUnitHint")}</p>
       </div>
@@ -372,14 +427,20 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
             type="number"
             min={1}
             max={100}
-            value={updateFrequency}
+            value={currentDraft.updateFrequency}
             onChange={(e) => {
-              setUpdateFrequency(Math.min(100, Math.max(1, parseInt(e.target.value) || 1)));
-              markDirty();
+              updateDraft((prev) => ({
+                ...prev,
+                updateFrequency: Math.min(
+                  100,
+                  Math.max(1, parseInt(e.target.value) || 1),
+                ),
+                dirty: true,
+              }));
             }}
             className="w-20 h-8 text-sm"
           />
-          <span className="text-xs text-muted-foreground">{t("updateFrequencyMessages", { count: updateFrequency })}</span>
+          <span className="text-xs text-muted-foreground">{t("updateFrequencyMessages", { count: currentDraft.updateFrequency })}</span>
         </div>
         <p className="text-[10px] text-muted-foreground">{t("updateFrequencyDesc")}</p>
       </div>
@@ -393,7 +454,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
           {configTables.map((table) => {
             const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
             const tEnabled = isTableEnabled(table.key);
-            const tConfig = tableConfigs[table.key];
+            const tConfig = currentDraft.tableConfigs[table.key];
             const isRequiredTable = table.key === REQUIRED_AUTOFILL_TABLE;
             return (
               <div key={table.key} className="rounded-md border px-3 py-2 space-y-2">
@@ -426,7 +487,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         type="number"
                         min={1}
                         max={200}
-                        placeholder={String(contextDepth)}
+                        placeholder={String(currentDraft.contextDepth)}
                         value={tConfig?.context_depth ?? ""}
                         onChange={(e) => {
                           const val = e.target.value ? parseInt(e.target.value) : null;
@@ -442,7 +503,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
                         type="number"
                         min={1}
                         max={100}
-                        placeholder={String(updateFrequency)}
+                        placeholder={String(currentDraft.updateFrequency)}
                         value={tConfig?.update_frequency ?? ""}
                         onChange={(e) => {
                           const val = e.target.value ? parseInt(e.target.value) : null;
@@ -461,7 +522,7 @@ function AutoFillConfigTab({ characterId }: { characterId: string }) {
       </div>
 
       {/* Save button */}
-      {dirty && (
+      {currentDraft.dirty && (
         <Button
           onClick={handleSave}
           disabled={saving}
@@ -491,18 +552,26 @@ function ManualFillTab({
   const { schemes, loading: schemesLoading, refresh: refreshSchemes } = useTableFillSchemes(locale);
   const { schemes: tableSchemes, loading: tableSchemesLoading, refresh: refreshTableSchemes } = useTableSchemes();
 
-  const [selectedTables, setSelectedTables] = useState<string[]>([]);
   const [schemeId, setSchemeId] = useState<string | null>(null);
   const [tableSchemeId, setTableSchemeId] = useState<string | null>(null);
   const [contextDepth, setContextDepth] = useState(3);
-  const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
+  const [selectedTablesByScheme, setSelectedTablesByScheme] = useState<Record<string, string[]>>({});
+  const [selectionState, setSelectionState] = useState<{
+    responseKey: string;
+    selected: Set<number>;
+  }>({
+    responseKey: "",
+    selected: new Set(),
+  });
   const [applyMapping, setApplyMapping] = useState<number[]>([]);
+  const activeSchemeId = schemeId ?? schemes[0]?.id ?? null;
+  const activeTableSchemeId = tableSchemeId ?? tableSchemes[0]?.id ?? null;
 
   // Derive table list from selected table scheme
   const fillTableScheme = useMemo(() => {
-    if (!tableSchemeId) return tableSchemes[0] ?? null;
-    return tableSchemes.find((s) => s.id === tableSchemeId) ?? null;
-  }, [tableSchemeId, tableSchemes]);
+    if (!activeTableSchemeId) return tableSchemes[0] ?? null;
+    return tableSchemes.find((s) => s.id === activeTableSchemeId) ?? null;
+  }, [activeTableSchemeId, tableSchemes]);
 
   const fillTables = useMemo(() => {
     if (!fillTableScheme) return [];
@@ -529,36 +598,36 @@ function ManualFillTab({
     refreshTableSchemes();
   }, [refreshSchemes, refreshTableSchemes]);
 
-  // Sync selectedTables when fillTables changes
-  useEffect(() => {
-    if (fillTables.length > 0) {
-      setSelectedTables(fillTables.map((t) => t.key));
+  const selectedTables = useMemo(() => {
+    if (!activeTableSchemeId) return [];
+    const saved = selectedTablesByScheme[activeTableSchemeId];
+    if (!saved) {
+      return fillTables.map((table) => table.key);
     }
-  }, [fillTables]);
+    return saved.filter((key) => fillTables.some((table) => table.key === key));
+  }, [activeTableSchemeId, selectedTablesByScheme, fillTables]);
 
-  // Auto-select first scheme
-  useEffect(() => {
-    if (schemes.length > 0 && !schemeId) {
-      setSchemeId(schemes[0].id);
-    }
-  }, [schemes, schemeId]);
-
-  // Auto-select first table scheme
-  useEffect(() => {
-    if (tableSchemes.length > 0 && !tableSchemeId) {
-      setTableSchemeId(tableSchemes[0].id);
-    }
-  }, [tableSchemes, tableSchemeId]);
-
-  // Select all instructions when response arrives
-  useEffect(() => {
-    if (response?.instructions) {
-      setSelectedIndices(new Set(response.instructions.map((_, i) => i)));
-    }
-  }, [response]);
-
-  const instructions = response?.instructions ?? [];
+  const instructions = useMemo(
+    () => response?.instructions ?? [],
+    [response?.instructions],
+  );
   const thought = response?.thought;
+  const responseKey = useMemo(
+    () => instructions
+      .map(
+        (instruction, index) =>
+          `${index}:${instruction.table}:${instruction.op}:${instruction.record_id ?? ""}:${instruction.content_key ?? ""}`,
+      )
+      .join("|"),
+    [instructions],
+  );
+  const selectedIndices = useMemo(() => {
+    if (!responseKey) return new Set<number>();
+    if (selectionState.responseKey === responseKey) {
+      return selectionState.selected;
+    }
+    return buildInstructionSelection(instructions.length);
+  }, [instructions.length, responseKey, selectionState]);
 
   const grouped = useMemo(() => {
     return instructions.reduce<
@@ -586,21 +655,49 @@ function ManualFillTab({
     generate({
       conversationId,
       tableNames: selectedTables,
-      schemeId,
-      tableSchemeId,
+      schemeId: activeSchemeId,
+      tableSchemeId: activeTableSchemeId,
       contextDepth,
     });
   }
 
+  function updateSelectedTables(
+    updater: (current: string[]) => string[],
+  ) {
+    if (!activeTableSchemeId) return;
+    setSelectedTablesByScheme((prev) => {
+      const current = prev[activeTableSchemeId] ?? fillTables.map((table) => table.key);
+      return {
+        ...prev,
+        [activeTableSchemeId]: updater(current),
+      };
+    });
+  }
+
   function toggleTable(key: string) {
-    setSelectedTables((prev) =>
+    updateSelectedTables((prev) =>
       prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key],
     );
   }
 
+  function updateSelectedIndices(
+    updater: (current: Set<number>) => Set<number>,
+  ) {
+    setSelectionState((prev) => {
+      const current =
+        prev.responseKey === responseKey
+          ? new Set(prev.selected)
+          : buildInstructionSelection(instructions.length);
+      return {
+        responseKey,
+        selected: updater(current),
+      };
+    });
+  }
+
   function toggleInstruction(index: number) {
-    setSelectedIndices((prev) => {
-      const next = new Set(prev);
+    updateSelectedIndices((current) => {
+      const next = new Set(current);
       if (next.has(index)) next.delete(index);
       else next.add(index);
       return next;
@@ -640,7 +737,7 @@ function ManualFillTab({
             className="text-xs h-6 cursor-pointer"
             onClick={() => {
               const allSelected = selectedTables.length === fillTables.length;
-              setSelectedTables(
+              updateSelectedTables(() =>
                 allSelected ? [] : fillTables.map((tbl) => tbl.key),
               );
             }}
@@ -696,7 +793,7 @@ function ManualFillTab({
                 onClick={() => setSchemeId(scheme.id)}
                 className={cn(
                   "shrink-0 rounded-full border px-3 py-1.5 text-xs transition-colors flex items-center gap-1 cursor-pointer",
-                  schemeId === scheme.id
+                  activeSchemeId === scheme.id
                     ? "border-primary bg-primary/10 text-primary"
                     : "border-border text-muted-foreground hover:text-foreground",
                 )}
@@ -720,7 +817,7 @@ function ManualFillTab({
         ) : (
           <div className="flex gap-2 overflow-x-auto pb-1">
             {tableSchemes.map((ts) => {
-              const selected = tableSchemeId === ts.id;
+              const selected = activeTableSchemeId === ts.id;
               return (
                 <button
                   key={ts.id}

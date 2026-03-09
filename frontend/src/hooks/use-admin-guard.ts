@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { getUserRole } from "@/lib/auth";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
@@ -12,18 +12,13 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 export function useAdminGuard(): boolean {
   const authed = useAuthGuard();
   const router = useRouter();
-  const [isAdmin, setIsAdmin] = useState(false);
+  const isAdmin = authed && getUserRole() === "admin";
 
   useEffect(() => {
-    if (authed) {
-      const role = getUserRole();
-      if (role !== "admin") {
-        router.replace("/");
-      } else {
-        setIsAdmin(true);
-      }
+    if (authed && !isAdmin) {
+      router.replace("/");
     }
-  }, [authed, router]);
+  }, [authed, isAdmin, router]);
 
-  return authed && isAdmin;
+  return isAdmin;
 }

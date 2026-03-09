@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { RefreshCw, AlertTriangle, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -31,6 +31,10 @@ interface MemoryRebuildPanelProps {
 }
 
 export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
+  return <MemoryRebuildPanelContent key={characterId} characterId={characterId} />;
+}
+
+function MemoryRebuildPanelContent({ characterId }: MemoryRebuildPanelProps) {
   const t = useTranslations("memory");
   const {
     estimate,
@@ -46,11 +50,6 @@ export function MemoryRebuildPanel({ characterId }: MemoryRebuildPanelProps) {
   const [startFrom, setStartFrom] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
-
-  // Reset startFrom when character changes to avoid stale offset
-  useEffect(() => {
-    setStartFrom(0);
-  }, [characterId]);
 
   const isRunning =
     activeJob &&

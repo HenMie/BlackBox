@@ -32,7 +32,7 @@ export function DiaryCalendar({
   onSelectDate,
   onMonthChange,
 }: DiaryCalendarProps) {
-  const today = new Date();
+  const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
   const t = useTranslations("diary");
@@ -193,7 +193,7 @@ export function DiaryCalendar({
               tabIndex={day === focusedDay ? 0 : -1}
               onClick={() => onSelectDate(dateStr)}
               onKeyDown={(e) => handleDayKeyDown(e, day)}
-              aria-selected={isSelected}
+              aria-pressed={isSelected}
               aria-current={isToday ? "date" : undefined}
               aria-label={dateStr}
               className={cn(

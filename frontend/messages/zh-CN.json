@@ -932,14 +932,14 @@
     "memoryManagementDesc": "管理和编辑角色的结构化记忆数据。",
     "manageMemory": "管理记忆",
     "userProfiles": "人设管理",
-    "userProfilesDesc": "管理你的角色人设，AI 会根据当前启用的角色名称呼你",
+    "userProfilesDesc": "创建并管理你的身份资料。每个对话都可以绑定不同人设，AI 会据此理解你的称呼和背景。",
     "manageProfiles": "管理人设",
     "logout": "退出登录",
     "version": "版本"
   },
   "userProfile": {
     "title": "人设管理",
-    "desc": "管理你的角色人设，可在提示词模板中引用人设变量",
+    "desc": "在这里保存不同的人设资料，方便按对话切换你的称呼、设定、签名和生日。",
     "addProfile": "新增人设",
     "editProfile": "编辑人设",
     "name": "角色名",
@@ -963,8 +963,7 @@
     "deleteSuccess": "删除成功",
     "saveFailed": "保存失败",
     "deleteFailed": "删除失败",
-    "noProfiles": "暂无人设",
-    "variableHint": "可在提示词中使用人设变量"
+    "noProfiles": "暂无人设"
   },
   "promptManagement": {
     "title": "提示词管理",

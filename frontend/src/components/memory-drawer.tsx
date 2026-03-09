@@ -110,6 +110,25 @@ const TABLE_DISPLAY_ORDER: Record<string, number> = {
   chat_summaries: 5,
 };
 
+const SPECIAL_MEMORY_VIEWS = new Set([
+  "ai_fill",
+  "schemes",
+  "table_schemes",
+  "vectors",
+  "visibility",
+  "rebuild",
+  "recall_config",
+]);
+
+function resolveActiveMemoryView(
+  activeView: string,
+  dynamicTables: DynamicTable[],
+): string {
+  if (SPECIAL_MEMORY_VIEWS.has(activeView)) return activeView;
+  if (dynamicTables.some((table) => table.key === activeView)) return activeView;
+  return dynamicTables[0]?.key ?? "";
+}
+
 // ── Main Component ────────────────────────────────────────
 
 interface MemoryDrawerProps {
@@ -124,6 +143,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
 
   const { schemes, refresh: refreshSchemes } = useTableSchemes();
   const { config } = useAutoFillConfig(characterId);
+  const activeSchemeId = config?.table_scheme_id ?? null;
 
   useEffect(() => {
     if (open) refreshSchemes();
@@ -131,9 +151,9 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
 
   // Resolve active scheme from AutoFillConfig
   const activeScheme = useMemo(() => {
-    if (!config?.table_scheme_id) return null;
-    return schemes.find((s) => s.id === config.table_scheme_id) ?? null;
-  }, [config?.table_scheme_id, schemes]);
+    if (!activeSchemeId) return null;
+    return schemes.find((s) => s.id === activeSchemeId) ?? null;
+  }, [activeSchemeId, schemes]);
 
   // Build dynamic table list from scheme (fallback to first available scheme)
   const dynamicTables = useMemo((): DynamicTable[] => {
@@ -149,20 +169,15 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
       .sort((a, b) => (TABLE_DISPLAY_ORDER[a.key] ?? 99) - (TABLE_DISPLAY_ORDER[b.key] ?? 99));
   }, [activeScheme, schemes]);
 
-  // Reset activeView when dynamicTables changes and current view is no longer valid
-  useEffect(() => {
-    if (dynamicTables.length > 0) {
-      const isSpecialView = activeView === "ai_fill" || activeView === "schemes" || activeView === "table_schemes" || activeView === "vectors" || activeView === "visibility" || activeView === "rebuild" || activeView === "recall_config";
-      if (!isSpecialView && !dynamicTables.find((dt) => dt.key === activeView)) {
-        setActiveView(dynamicTables[0].key);
-      }
-    }
-  }, [dynamicTables, activeView]);
+  const resolvedActiveView = useMemo(
+    () => resolveActiveMemoryView(activeView, dynamicTables),
+    [activeView, dynamicTables],
+  );
 
   if (!characterId) return null;
 
   // Find current dynamic table for passing singleRow / columns to editor
-  const currentTable = dynamicTables.find((dt) => dt.key === activeView);
+  const currentTable = dynamicTables.find((dt) => dt.key === resolvedActiveView);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -189,7 +204,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
           <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
             {dynamicTables.map((table) => {
               const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
-              const isActive = activeView === table.key;
+              const isActive = resolvedActiveView === table.key;
               return (
                 <button
                   key={table.key}
@@ -212,7 +227,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("vectors")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "vectors"
+                resolvedActiveView === "vectors"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -225,7 +240,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("ai_fill")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "ai_fill"
+                resolvedActiveView === "ai_fill"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -238,7 +253,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("schemes")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "schemes"
+                resolvedActiveView === "schemes"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -251,7 +266,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("table_schemes")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "table_schemes"
+                resolvedActiveView === "table_schemes"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -264,7 +279,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("visibility")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "visibility"
+                resolvedActiveView === "visibility"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -277,7 +292,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("rebuild")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "rebuild"
+                resolvedActiveView === "rebuild"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -290,7 +305,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
               onClick={() => setActiveView("recall_config")}
               className={cn(
                 "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
-                activeView === "recall_config"
+                resolvedActiveView === "recall_config"
                   ? "bg-primary text-primary-foreground"
                   : "bg-muted/60 text-muted-foreground active:bg-muted"
               )}
@@ -308,7 +323,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
             <div className="flex-1 px-2 space-y-0.5">
               {dynamicTables.map((table) => {
                 const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
-                const isActive = activeView === table.key;
+                const isActive = resolvedActiveView === table.key;
                 return (
                   <button
                     key={table.key}
@@ -331,7 +346,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("vectors")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "vectors"
+                  resolvedActiveView === "vectors"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -347,7 +362,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("ai_fill")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "ai_fill"
+                  resolvedActiveView === "ai_fill"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -360,7 +375,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("schemes")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "schemes"
+                  resolvedActiveView === "schemes"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -373,7 +388,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("table_schemes")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "table_schemes"
+                  resolvedActiveView === "table_schemes"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -386,7 +401,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("visibility")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "visibility"
+                  resolvedActiveView === "visibility"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -399,7 +414,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("rebuild")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "rebuild"
+                  resolvedActiveView === "rebuild"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -412,7 +427,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
                 onClick={() => setActiveView("recall_config")}
                 className={cn(
                   "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
-                  activeView === "recall_config"
+                  resolvedActiveView === "recall_config"
                     ? "bg-accent text-accent-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
@@ -426,29 +441,29 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
           {/* Content area */}
           <div className="flex-1 min-w-0 overflow-y-auto">
             <div className="p-4 sm:p-5">
-              {activeView === "ai_fill" ? (
+              {resolvedActiveView === "ai_fill" ? (
                 <TableFillPanel characterId={characterId} />
-              ) : activeView === "schemes" ? (
+              ) : resolvedActiveView === "schemes" ? (
                 <SchemeEditor />
-              ) : activeView === "table_schemes" ? (
+              ) : resolvedActiveView === "table_schemes" ? (
                 <TableSchemeEditor />
-              ) : activeView === "vectors" ? (
+              ) : resolvedActiveView === "vectors" ? (
                 <MemoryVectorViewer characterId={characterId} />
-              ) : activeView === "visibility" ? (
+              ) : resolvedActiveView === "visibility" ? (
                 <MemoryVisibilityConfig characterId={characterId} />
-              ) : activeView === "rebuild" ? (
+              ) : resolvedActiveView === "rebuild" ? (
                 <MemoryRebuildPanel characterId={characterId} />
-              ) : activeView === "recall_config" ? (
+              ) : resolvedActiveView === "recall_config" ? (
                 <MemoryRecallConfig characterId={characterId} />
-              ) : (
+              ) : currentTable ? (
                 <MemoryTableEditor
-                  key={activeView}
-                  tableName={activeView}
+                  key={resolvedActiveView}
+                  tableName={resolvedActiveView}
                   characterId={characterId}
                   singleRow={currentTable?.singleRow ?? false}
                   columns={currentTable?.columns}
                 />
-              )}
+              ) : null}
             </div>
           </div>
         </div>
@@ -480,6 +495,31 @@ function getRecordValue(record: MemoryFormProps["record"], key: string, typedFie
   return "";
 }
 
+function buildGenericFormValues(
+  columns: TableSchemeColumnDef[],
+  record?: MemoryFormProps["record"],
+): Record<string, string> {
+  const init: Record<string, string> = {};
+  for (const col of columns) {
+    const rawValue = getRecordValue(record, col.key, col.typed_field);
+    init[col.key] = normalizeColumnInputValue(rawValue, col);
+  }
+  return init;
+}
+
+function getGenericFormKey(
+  columns: TableSchemeColumnDef[],
+  record?: MemoryFormProps["record"],
+): string {
+  const recordKey = record
+    ? `${record.id}:${record.version}:${record.updated_at ?? ""}`
+    : "new";
+  const columnsKey = columns
+    .map((column) => `${column.key}:${column.typed_field ?? ""}`)
+    .join("|");
+  return `${recordKey}:${columnsKey}`;
+}
+
 function GenericForm({
   columns,
   record,
@@ -496,24 +536,9 @@ function GenericForm({
   const tc = useTranslations("common");
 
   // Build initial values from record (top-level typed fields + content)
-  const [values, setValues] = useState<Record<string, string>>(() => {
-    const init: Record<string, string> = {};
-    for (const col of columns) {
-      const rawValue = getRecordValue(record, col.key, col.typed_field);
-      init[col.key] = normalizeColumnInputValue(rawValue, col);
-    }
-    return init;
-  });
-
-  // Reset when record changes
-  useEffect(() => {
-    const init: Record<string, string> = {};
-    for (const col of columns) {
-      const rawValue = getRecordValue(record, col.key, col.typed_field);
-      init[col.key] = normalizeColumnInputValue(rawValue, col);
-    }
-    setValues(init);
-  }, [record, columns]);
+  const [values, setValues] = useState<Record<string, string>>(
+    () => buildGenericFormValues(columns, record),
+  );
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -577,11 +602,6 @@ function MemoryTableEditor({
   const [pageSize, setPageSize] = useState(20);
   const [currentPage, setCurrentPage] = useState(0);
 
-  // Reset page when table changes
-  useEffect(() => {
-    setCurrentPage(0);
-  }, [tableName]);
-
   const pagination = useMemo(
     () => singleRow ? undefined : { limit: pageSize, offset: currentPage * pageSize },
     [singleRow, pageSize, currentPage],
@@ -590,13 +610,6 @@ function MemoryTableEditor({
     tableName, characterId, undefined, pagination,
   );
   const tc = useTranslations("common");
-
-  // Auto-decrement page when last record on a page is deleted
-  useEffect(() => {
-    if (!loading && records.length === 0 && currentPage > 0) {
-      setCurrentPage((p) => p - 1);
-    }
-  }, [loading, records.length, currentPage]);
 
   if (loading) {
     return (
@@ -686,7 +699,13 @@ function SingleRowEditor({
         </div>
       )}
       {columns?.length ? (
-        <GenericForm columns={columns} record={record} onSave={handleSave} saving={saving} />
+        <GenericForm
+          key={getGenericFormKey(columns, record)}
+          columns={columns}
+          record={record}
+          onSave={handleSave}
+          saving={saving}
+        />
       ) : (
         FormComponent && <FormComponent record={record} onSave={handleSave} saving={saving} />
       )}
@@ -757,6 +776,9 @@ function MultiRowEditor({
   async function handleConfirmDelete() {
     if (!pendingDeleteId) return;
     await onRemove(pendingDeleteId);
+    if (records.length === 1 && currentPage > 0) {
+      onPageChange(currentPage - 1);
+    }
     if (editingId === pendingDeleteId) setEditingId(null);
     setPendingDeleteId(null);
   }
@@ -765,6 +787,7 @@ function MultiRowEditor({
     if (columns?.length) {
       return (
         <GenericForm
+          key={getGenericFormKey(columns, props.record)}
           columns={columns}
           record={props.record}
           onSave={props.onSave}

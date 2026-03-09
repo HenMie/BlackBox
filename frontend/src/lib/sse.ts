@@ -90,7 +90,7 @@ export async function connectSSE(
             console.warn("[sse] Failed to parse SSE data:", event.event, event.data, e);
           }
         },
-        onComment(_comment: string) {
+        onComment() {
           // sse-starlette 的心跳注释 (: ping)，静默忽略
         },
       });
@@ -184,7 +184,7 @@ export async function subscribeSSE(
             console.warn("[sse] Failed to parse SSE data:", event.event, event.data, e);
           }
         },
-        onComment(_comment: string) {
+        onComment() {
           // heartbeat comments, silently ignore
         },
       });

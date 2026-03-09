@@ -6,7 +6,6 @@ import { LayoutDashboard, Users, FileText, ArrowLeft, Bot, AlertTriangle } from 
 import { useAdminGuard } from "@/hooks/use-admin-guard";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 const NAV_ITEMS = [
   { id: "dashboard", path: "/admin", icon: LayoutDashboard, labelKey: "dashboard" },

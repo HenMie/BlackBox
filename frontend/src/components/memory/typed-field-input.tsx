@@ -1,6 +1,5 @@
 "use client";
 
-import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -135,7 +134,7 @@ export function TypedFieldInput({
 }: TypedFieldInputProps) {
   const t = useTranslations("memory");
   const uiType = resolveColumnUiType(column);
-  const options = useMemo(() => resolveSelectOptions(column), [column.examples, column.ui_options]);
+  const options = resolveSelectOptions(column);
   const placeholder = column.ui_placeholder || column.description || column.name;
 
   if (uiType === "textarea") {

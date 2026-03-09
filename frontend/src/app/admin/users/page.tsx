@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,11 +48,6 @@ import {
   adminDeleteUser,
   type AdminUser,
 } from "@/hooks/use-admin";
-
-// Import Dialog from shadcn
-function DialogComponent({ children, ...props }: React.ComponentProps<typeof Dialog>) {
-  return <Dialog {...props}>{children}</Dialog>;
-}
 
 export default function AdminUsersPage() {
   const t = useTranslations("admin");
