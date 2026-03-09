@@ -49,6 +49,7 @@ class TestGenerateDiaryContent:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Today was a beautiful day..."
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with (
@@ -99,6 +100,7 @@ class TestGenerateDiaryContent:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Diary content"
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with (
@@ -132,6 +134,7 @@ class TestGenerateDiaryContent:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "A quiet day..."
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with (

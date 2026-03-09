@@ -27,6 +27,10 @@ import {
   type AdminModelPresetCreate,
   type AdminModelPresetUpdate,
 } from "@/hooks/use-admin-model-presets";
+import {
+  normalizePriceInput,
+  parsePriceInput,
+} from "@/lib/model-preset-pricing";
 import { type ModelPreset } from "@/hooks/use-model-presets";
 
 const PROVIDERS = [
@@ -93,6 +97,9 @@ export function ModelPresetDialog({
   const [modelName, setModelName] = useState("");
   const [isCustomModel, setIsCustomModel] = useState(false);
   const [presetType, setPresetType] = useState("text");
+  const [inputPrice, setInputPrice] = useState("0");
+  const [cachedInputPrice, setCachedInputPrice] = useState("0");
+  const [outputPrice, setOutputPrice] = useState("0");
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -116,6 +123,11 @@ export function ModelPresetDialog({
     setModelName(currentModel);
     setIsCustomModel(isCustom);
     setPresetType(preset?.preset_type ?? "text");
+    setInputPrice(normalizePriceInput(preset?.input_price_per_million));
+    setCachedInputPrice(
+      normalizePriceInput(preset?.cached_input_price_per_million),
+    );
+    setOutputPrice(normalizePriceInput(preset?.output_price_per_million));
     setShowKey(false);
     setError("");
     setDecrypted(false);
@@ -170,8 +182,19 @@ export function ModelPresetDialog({
     const nextProvider = provider.trim();
     const nextModelName = modelName.trim();
     const nextApiKey = apiKey.trim();
+    const nextInputPrice = parsePriceInput(inputPrice);
+    const nextCachedInputPrice = parsePriceInput(cachedInputPrice);
+    const nextOutputPrice = parsePriceInput(outputPrice);
 
-    if (!nextName || !nextProvider || !nextModelName) {
+    if (
+      !nextName
+      || !nextProvider
+      || !nextModelName
+      || nextInputPrice === null
+      || nextCachedInputPrice === null
+      || nextOutputPrice === null
+    ) {
+      setError(t("invalidPrice"));
       return;
     }
 
@@ -185,6 +208,9 @@ export function ModelPresetDialog({
           provider: nextProvider,
           model_name: nextModelName,
           preset_type: presetType,
+          input_price_per_million: nextInputPrice,
+          cached_input_price_per_million: nextCachedInputPrice,
+          output_price_per_million: nextOutputPrice,
         };
 
         if (baseUrl.trim()) {
@@ -206,6 +232,9 @@ export function ModelPresetDialog({
           api_key: nextApiKey,
           model_name: nextModelName,
           preset_type: presetType,
+          input_price_per_million: nextInputPrice,
+          cached_input_price_per_million: nextCachedInputPrice,
+          output_price_per_million: nextOutputPrice,
         };
 
         if (baseUrl.trim()) {
@@ -229,6 +258,9 @@ export function ModelPresetDialog({
     name.trim() &&
     provider.trim() &&
     modelName.trim() &&
+    parsePriceInput(inputPrice) !== null &&
+    parsePriceInput(cachedInputPrice) !== null &&
+    parsePriceInput(outputPrice) !== null &&
     (isEdit || apiKey.trim())
   );
   const providerModels = PROVIDER_MODELS[provider] ?? [];
@@ -342,6 +374,41 @@ export function ModelPresetDialog({
               </SelectContent>
             </Select>
           </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <Label className="text-xs">{t("inputPrice")}</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.000001"
+                value={inputPrice}
+                onChange={(e) => setInputPrice(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{t("cachedInputPrice")}</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.000001"
+                value={cachedInputPrice}
+                onChange={(e) => setCachedInputPrice(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">{t("outputPrice")}</Label>
+              <Input
+                type="number"
+                min="0"
+                step="0.000001"
+                value={outputPrice}
+                onChange={(e) => setOutputPrice(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">{t("priceHint")}</p>
 
           {error && <p className="text-xs text-destructive">{error}</p>}
         </div>

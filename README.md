@@ -166,6 +166,26 @@ pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/dev-orchestrator.ps1 Start
 - `Rebuild`：清理并重建
 - `Doctor`：诊断依赖、端口和 Docker 健康状态
 
+### macOS 开发脚本
+
+当前仓库也提供了适配 macOS 的启动 / 停止脚本：
+
+```bash
+chmod +x scripts/dev-start-mac.sh scripts/dev-stop-mac.sh
+./scripts/dev-start-mac.sh
+./scripts/dev-stop-mac.sh
+```
+
+脚本会复用仓库现有的 `make dev-*` 目标，并自动完成：
+
+- 检查 `docker`、`python3`、`npm`、`make`
+- 缺失依赖时执行 `make dev-setup`
+- 同步 `.env.dev` 到 `backend/.env`
+- 启动 Postgres / Redis、执行 Alembic 迁移
+- 拉起 backend、TaskIQ worker、TaskIQ scheduler、frontend
+
+运行日志会写入 `.zcf/run/`。
+
 ## 环境变量
 
 | 变量 | 默认值 | 必填 | 说明 |

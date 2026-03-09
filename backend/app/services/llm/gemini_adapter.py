@@ -13,6 +13,8 @@ from app.services.llm.base import (
     LLMAdapter,
     LLMMessage,
     LLMResponse,
+    LLMRuntimePricing,
+    LLMStreamEvent,
     UsageInfo,
 )
 
@@ -34,8 +36,15 @@ class GeminiAdapter(LLMAdapter):
         api_key: str,
         model: str = "gemini-2.0-flash",
         base_url: str | None = None,
+        *,
+        pricing: LLMRuntimePricing | None = None,
     ):
-        super().__init__(api_key, model, base_url or _GENERATE_URL)
+        super().__init__(
+            api_key,
+            model,
+            base_url or _GENERATE_URL,
+            pricing=pricing,
+        )
 
     def _build_contents(self, messages: list[LLMMessage]) -> tuple[list[dict], str | None]:
         """Convert messages to Gemini contents format. Returns (contents, system_instruction)."""
@@ -162,17 +171,21 @@ class GeminiAdapter(LLMAdapter):
             finish_reason=candidate.get("finishReason"),
         )
 
-    async def stream(
+    def _cached_prompt_tokens(self, raw_usage: dict) -> int:
+        return int(raw_usage.get("cachedContentTokenCount", 0) or 0)
+
+    async def _stream_events(
         self,
         messages: list[LLMMessage],
         *,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        top_p: float = 1.0,
-        reasoning_effort: str | None = None,
-        thinking: bool = False,
+        include_thinking: bool,
+        temperature: float,
+        max_tokens: int,
+        top_p: float,
+        reasoning_effort: str | None,
+        thinking: bool,
         **kwargs,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[LLMStreamEvent]:
         contents, system_instruction = self._build_contents(messages)
         payload = self._build_payload(
             contents=contents,
@@ -182,46 +195,9 @@ class GeminiAdapter(LLMAdapter):
             top_p=top_p,
             reasoning_effort=reasoning_effort,
             thinking=thinking,
+            include_thoughts=include_thinking and thinking,
         )
-
-        url = f"{self.base_url}/{self.model}:streamGenerateContent?alt=sse&key={self.api_key}"
-        async with httpx.AsyncClient(timeout=120) as client:
-            async with client.stream("POST", url, json=payload) as resp:
-                resp.raise_for_status()
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    chunk = json.loads(line[6:])
-                    candidates = chunk.get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        for part in parts:
-                            if text := part.get("text"):
-                                yield text
-
-    async def stream_with_thinking(
-        self,
-        messages: list[LLMMessage],
-        *,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        top_p: float = 1.0,
-        reasoning_effort: str | None = None,
-        thinking: bool = False,
-        **kwargs,
-    ) -> AsyncIterator[tuple[str, str]]:
-        contents, system_instruction = self._build_contents(messages)
-        payload = self._build_payload(
-            contents=contents,
-            system_instruction=system_instruction,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            top_p=top_p,
-            reasoning_effort=reasoning_effort,
-            thinking=thinking,
-            include_thoughts=thinking,
-        )
-
+        raw_usage: dict | None = None
         url = f"{self.base_url}/{self.model}:streamGenerateContent?alt=sse&key={self.api_key}"
         async with httpx.AsyncClient(timeout=120) as client:
             async with client.stream("POST", url, json=payload) as resp:
@@ -233,17 +209,69 @@ class GeminiAdapter(LLMAdapter):
                         chunk = json.loads(line[6:])
                     except json.JSONDecodeError:
                         continue
+                    if isinstance(chunk.get("usageMetadata"), dict):
+                        raw_usage = chunk["usageMetadata"]
                     candidates = chunk.get("candidates", [])
-                    if candidates:
-                        parts = candidates[0].get("content", {}).get("parts", [])
-                        for part in parts:
-                            text = part.get("text")
-                            if not isinstance(text, str) or not text:
-                                continue
-                            if part.get("thought") is True:
-                                yield ("thinking", text)
-                            else:
-                                yield ("content", text)
+                    if not candidates:
+                        continue
+                    parts = candidates[0].get("content", {}).get("parts", [])
+                    for part in parts:
+                        text = part.get("text")
+                        if not isinstance(text, str) or not text:
+                            continue
+                        if part.get("thought") is True:
+                            if include_thinking:
+                                yield LLMStreamEvent(type="thinking", text=text)
+                            continue
+                        yield LLMStreamEvent(type="content", text=text)
+        if raw_usage is not None:
+            yield LLMStreamEvent(type="usage", usage=self.normalize_usage(raw_usage))
+
+    async def stream(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[LLMStreamEvent]:
+        async for event in self._stream_events(
+            messages,
+            include_thinking=False,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            **kwargs,
+        ):
+            yield event
+
+    async def stream_with_thinking(
+        self,
+        messages: list[LLMMessage],
+        *,
+        temperature: float = 0.7,
+        max_tokens: int = 4096,
+        top_p: float = 1.0,
+        reasoning_effort: str | None = None,
+        thinking: bool = False,
+        **kwargs,
+    ) -> AsyncIterator[LLMStreamEvent]:
+        async for event in self._stream_events(
+            messages,
+            include_thinking=True,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            top_p=top_p,
+            reasoning_effort=reasoning_effort,
+            thinking=thinking,
+            **kwargs,
+        ):
+            yield event
 
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         embed_model = kwargs.get("embedding_model", "text-embedding-004")
@@ -255,19 +283,17 @@ class GeminiAdapter(LLMAdapter):
             data = resp.json()
 
         vector = data["embedding"]["values"]
-        usage = UsageInfo(
-            provider=self.provider,
-            model=embed_model,
+        usage = self._build_usage(
             task_type="embedding",
+            model=embed_model,
         )
         return EmbeddingResponse(vector=vector, usage=usage)
 
     def normalize_usage(self, raw_usage: dict) -> UsageInfo:
-        return UsageInfo(
-            provider=self.provider,
-            model=self.model,
+        return self._build_usage(
             task_type="",
             prompt_tokens=raw_usage.get("promptTokenCount", 0),
+            cached_prompt_tokens=self._cached_prompt_tokens(raw_usage),
             completion_tokens=raw_usage.get("candidatesTokenCount", 0),
             total_tokens=raw_usage.get("totalTokenCount", 0),
         )

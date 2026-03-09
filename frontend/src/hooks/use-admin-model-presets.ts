@@ -17,6 +17,9 @@ export interface AdminModelPresetCreate {
   api_key: string;
   model_name: string;
   preset_type?: string;
+  input_price_per_million?: number;
+  cached_input_price_per_million?: number;
+  output_price_per_million?: number;
 }
 
 export interface AdminModelPresetUpdate {
@@ -26,6 +29,9 @@ export interface AdminModelPresetUpdate {
   api_key?: string;
   model_name?: string;
   preset_type?: string;
+  input_price_per_million?: number;
+  cached_input_price_per_million?: number;
+  output_price_per_million?: number;
 }
 
 export function useAdminModelPresets() {

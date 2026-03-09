@@ -24,8 +24,11 @@ const PAGE_SIZE = 50;
 const TASK_TYPES = [
   "main_chat",
   "embedding",
+  "memory_query",
+  "memory_rerank",
   "image_generation",
   "vision",
+  "table_fill",
 ] as const;
 
 export default function TokenDetailPage() {

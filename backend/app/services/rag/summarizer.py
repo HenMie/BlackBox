@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.conversation import Message
 from app.models.memory import MemoryChatSummary
+from app.services.token_usage_runtime import safe_record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -169,4 +170,10 @@ async def _generate_summary_text(
 
     messages = [LLMMessage(role="user", content=prompt)]
     response = await adapter.generate(messages, temperature=0.3, max_tokens=300)
+    await safe_record_usage(
+        db,
+        user_id,
+        response.usage,
+        task_type="memory_query",
+    )
     return response.content.strip() if response.content else None

@@ -64,8 +64,8 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="What is the answer?")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((event.type, event.text))
 
         assert chunks == [
             ("thinking", "Let me think..."),
@@ -101,8 +101,8 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="Hi")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=False):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages, thinking=False):
+            chunks.append((event.type, event.text))
 
         assert chunks == [("content", "Hello")]
 
@@ -226,14 +226,30 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="Go")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((event.type, event.text))
 
         assert chunks == [
             ("thinking", "Plan:"),
             ("content", "Answer"),
             ("content", " done"),
         ]
+
+
+class TestNormalizeUsage:
+    def test_tracks_cache_read_tokens_separately(self):
+        adapter = ClaudeAdapter(api_key="test-key", model="claude-sonnet-4-20250514")
+
+        usage = adapter.normalize_usage({
+            "input_tokens": 100,
+            "cache_creation_input_tokens": 30,
+            "cache_read_input_tokens": 20,
+            "output_tokens": 50,
+        })
+
+        assert usage.prompt_tokens == 150
+        assert usage.cached_prompt_tokens == 20
+        assert usage.total_tokens == 200
 
     @pytest.mark.asyncio
     @patch("app.services.llm.claude_adapter.httpx.AsyncClient")

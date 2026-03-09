@@ -48,29 +48,25 @@ class TestSanitizeFilename:
 class TestValidateMimeType:
     def test_valid_image_allowed(self):
         """An image/png file should be allowed."""
-        with patch("app.services.media.magic") as mock_magic:
-            mock_magic.from_buffer.return_value = "image/png"
+        with patch("app.services.media._detect_mime_type", return_value="image/png"):
             result = validate_mime_type(b"\x89PNG\r\n\x1a\n" + b"\x00" * 100, "photo.png")
             assert result == "image/png"
 
     def test_dangerous_extension_rejected(self):
         """Files with dangerous extensions should be rejected regardless of content."""
-        with patch("app.services.media.magic") as mock_magic:
-            mock_magic.from_buffer.return_value = "application/octet-stream"
+        with patch("app.services.media._detect_mime_type", return_value="application/octet-stream"):
             with pytest.raises(ValueError, match="not allowed"):
                 validate_mime_type(b"\x00" * 100, "evil.exe")
 
     def test_all_dangerous_extensions_rejected(self):
         for ext in DANGEROUS_EXTENSIONS:
-            with patch("app.services.media.magic") as mock_magic:
-                mock_magic.from_buffer.return_value = "application/octet-stream"
+            with patch("app.services.media._detect_mime_type", return_value="application/octet-stream"):
                 with pytest.raises(ValueError):
                     validate_mime_type(b"\x00" * 100, f"file{ext}")
 
     def test_disallowed_mime_rejected(self):
         """A MIME type not in ALLOWED_MIME_PREFIXES should be rejected."""
-        with patch("app.services.media.magic") as mock_magic:
-            mock_magic.from_buffer.return_value = "application/x-shellscript"
+        with patch("app.services.media._detect_mime_type", return_value="application/x-shellscript"):
             mock_settings = MagicMock()
             mock_settings.ALLOWED_MIME_PREFIXES = ["image/", "video/", "audio/"]
             with patch("app.services.media.settings", mock_settings):
@@ -78,13 +74,17 @@ class TestValidateMimeType:
                     validate_mime_type(b"\x00" * 100, "script.sh")
 
     def test_pdf_allowed_when_configured(self):
-        with patch("app.services.media.magic") as mock_magic:
-            mock_magic.from_buffer.return_value = "application/pdf"
+        with patch("app.services.media._detect_mime_type", return_value="application/pdf"):
             mock_settings = MagicMock()
             mock_settings.ALLOWED_MIME_PREFIXES = ["image/", "application/pdf"]
             with patch("app.services.media.settings", mock_settings):
                 result = validate_mime_type(b"%PDF-1.4" + b"\x00" * 100, "doc.pdf")
                 assert result == "application/pdf"
+
+    def test_missing_libmagic_raises_explicit_error(self):
+        with patch("app.services.media._detect_mime_type", side_effect=RuntimeError("libmagic missing")):
+            with pytest.raises(RuntimeError, match="libmagic missing"):
+                validate_mime_type(b"\x00" * 100, "photo.png")
 
 
 # ---------------------------------------------------------------------------

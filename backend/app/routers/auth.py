@@ -11,7 +11,7 @@ from app.auth import (
     mark_refresh_token_used_once,
     verify_password,
 )
-from app.constants import UserRole, UserStatus
+from app.constants import DEFAULT_TIMEZONE, UserRole, UserStatus
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.user import User
@@ -35,7 +35,7 @@ def _to_user_response(user: User) -> UserResponse:
         id=str(user.id),
         email=user.email,
         username=user.username or "用户",
-        timezone=user.timezone or "UTC",
+        timezone=user.timezone or DEFAULT_TIMEZONE,
         status=str(user.status or UserStatus.ACTIVE),
         role=str(user.role or UserRole.USER),
     )
@@ -47,6 +47,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         email=body.email.lower(),
         password_hash=hash_password(body.password),
         username=body.username,
+        timezone=DEFAULT_TIMEZONE,
     )
     db.add(user)
     try:

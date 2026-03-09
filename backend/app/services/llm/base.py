@@ -1,8 +1,14 @@
 from __future__ import annotations
 
 import abc
+import uuid
 from dataclasses import dataclass, field
 from typing import AsyncIterator
+
+from app.services.llm.pricing import (
+    calculate_estimated_cost,
+    normalize_cached_prompt_tokens,
+)
 
 
 @dataclass
@@ -16,11 +22,28 @@ class LLMMessage:
 class UsageInfo:
     provider: str
     model: str
-    task_type: str
+    task_type: str | None
+    model_preset_id: uuid.UUID | None = None
     prompt_tokens: int = 0
+    cached_prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
     estimated_cost: float = 0.0
+
+
+@dataclass(frozen=True)
+class LLMRuntimePricing:
+    model_preset_id: uuid.UUID | None = None
+    input_price_per_million: float = 0.0
+    cached_input_price_per_million: float = 0.0
+    output_price_per_million: float = 0.0
+
+
+@dataclass
+class LLMStreamEvent:
+    type: str
+    text: str = ""
+    usage: UsageInfo | None = None
 
 
 @dataclass
@@ -48,10 +71,55 @@ class LLMAdapter(abc.ABC):
 
     provider: str
 
-    def __init__(self, api_key: str, model: str, base_url: str | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        base_url: str | None = None,
+        *,
+        pricing: LLMRuntimePricing | None = None,
+    ):
         self.api_key = api_key
         self.model = model
         self.base_url = base_url
+        self.pricing = pricing or LLMRuntimePricing()
+
+    def _build_usage(
+        self,
+        *,
+        task_type: str | None,
+        prompt_tokens: int = 0,
+        completion_tokens: int = 0,
+        total_tokens: int = 0,
+        cached_prompt_tokens: int = 0,
+        model: str | None = None,
+    ) -> UsageInfo:
+        normalized_total = total_tokens or (prompt_tokens + completion_tokens)
+        normalized_cached = normalize_cached_prompt_tokens(
+            prompt_tokens,
+            cached_prompt_tokens,
+        )
+        estimated_cost = 0.0
+        if self.pricing.model_preset_id is not None:
+            estimated_cost = calculate_estimated_cost(
+                prompt_tokens=prompt_tokens,
+                cached_prompt_tokens=normalized_cached,
+                completion_tokens=completion_tokens,
+                input_price_per_million=self.pricing.input_price_per_million,
+                cached_input_price_per_million=self.pricing.cached_input_price_per_million,
+                output_price_per_million=self.pricing.output_price_per_million,
+            )
+        return UsageInfo(
+            provider=self.provider,
+            model=model or self.model,
+            task_type=task_type,
+            model_preset_id=self.pricing.model_preset_id,
+            prompt_tokens=prompt_tokens,
+            cached_prompt_tokens=normalized_cached,
+            completion_tokens=completion_tokens,
+            total_tokens=normalized_total,
+            estimated_cost=estimated_cost,
+        )
 
     @abc.abstractmethod
     async def generate(
@@ -78,7 +146,7 @@ class LLMAdapter(abc.ABC):
         reasoning_effort: str | None = None,
         thinking: bool = False,
         **kwargs,
-    ) -> AsyncIterator[str]:
+    ) -> AsyncIterator[LLMStreamEvent]:
         ...
 
     async def stream_with_thinking(
@@ -91,12 +159,7 @@ class LLMAdapter(abc.ABC):
         reasoning_effort: str | None = None,
         thinking: bool = False,
         **kwargs,
-    ) -> AsyncIterator[tuple[str, str]]:
-        """Stream with thinking support. Yields (chunk_type, text) tuples.
-
-        chunk_type is "thinking" or "content".
-        Default implementation wraps stream() — all chunks are "content".
-        """
+    ) -> AsyncIterator[LLMStreamEvent]:
         async for chunk in self.stream(
             messages,
             temperature=temperature,
@@ -106,7 +169,7 @@ class LLMAdapter(abc.ABC):
             thinking=thinking,
             **kwargs,
         ):
-            yield ("content", chunk)
+            yield chunk
 
     @abc.abstractmethod
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:

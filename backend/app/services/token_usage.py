@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.token_usage import TokenUsageDaily, TokenUsageLedger
@@ -39,10 +39,12 @@ async def record_usage(
     entry = TokenUsageLedger(
         user_id=user_id,
         conversation_id=conversation_id,
+        model_preset_id=usage.model_preset_id,
         provider=usage.provider,
         model=usage.model,
         task_type=usage.task_type or "unknown",
         prompt_tokens=usage.prompt_tokens,
+        cached_prompt_tokens=usage.cached_prompt_tokens,
         completion_tokens=usage.completion_tokens,
         total_tokens=total,
         estimated_cost=usage.estimated_cost,
@@ -113,6 +115,7 @@ async def get_usage_summary(
             "date": str(row.usage_date),
             "task_type": row.task_type,
             "prompt_tokens": row.total_prompt_tokens,
+            "cached_prompt_tokens": row.total_cached_prompt_tokens,
             "completion_tokens": row.total_completion_tokens,
             "total_tokens": row.total_tokens,
             "estimated_cost": row.total_cost,
@@ -143,6 +146,7 @@ async def _aggregate_from_ledger(
             date_col,
             TokenUsageLedger.task_type,
             func.sum(TokenUsageLedger.prompt_tokens).label("prompt_tokens"),
+            func.sum(TokenUsageLedger.cached_prompt_tokens).label("cached_prompt_tokens"),
             func.sum(TokenUsageLedger.completion_tokens).label("completion_tokens"),
             func.sum(TokenUsageLedger.total_tokens).label("total_tokens"),
             func.sum(TokenUsageLedger.estimated_cost).label("estimated_cost"),
@@ -163,6 +167,7 @@ async def _aggregate_from_ledger(
             "date": str(row.usage_date),
             "task_type": row.task_type,
             "prompt_tokens": row.prompt_tokens or 0,
+            "cached_prompt_tokens": row.cached_prompt_tokens or 0,
             "completion_tokens": row.completion_tokens or 0,
             "total_tokens": row.total_tokens or 0,
             "estimated_cost": float(row.estimated_cost or 0),
@@ -176,6 +181,8 @@ async def aggregate_daily(
     target_date: date | None = None,
     *,
     user_id: uuid.UUID | None = None,
+    commit: bool = True,
+    replace_existing: bool = False,
 ) -> int:
     """Aggregate ledger entries into token_usage_daily for a given date.
 
@@ -189,6 +196,14 @@ async def aggregate_daily(
     start = _day_start(target_date)
     end = _day_end_exclusive(target_date)
 
+    if replace_existing:
+        delete_stmt = delete(TokenUsageDaily).where(
+            TokenUsageDaily.usage_date == target_date,
+        )
+        if user_id is not None:
+            delete_stmt = delete_stmt.where(TokenUsageDaily.user_id == user_id)
+        await db.execute(delete_stmt)
+
     # Aggregate from ledger
     date_col = func.date(TokenUsageLedger.created_at).label("usage_date")
     q = (
@@ -197,6 +212,7 @@ async def aggregate_daily(
             date_col,
             TokenUsageLedger.task_type,
             func.sum(TokenUsageLedger.prompt_tokens).label("prompt_tokens"),
+            func.sum(TokenUsageLedger.cached_prompt_tokens).label("cached_prompt_tokens"),
             func.sum(TokenUsageLedger.completion_tokens).label("completion_tokens"),
             func.sum(TokenUsageLedger.total_tokens).label("total_tokens"),
             func.sum(TokenUsageLedger.estimated_cost).label("estimated_cost"),
@@ -228,6 +244,7 @@ async def aggregate_daily(
 
         if daily:
             daily.total_prompt_tokens = row.prompt_tokens or 0
+            daily.total_cached_prompt_tokens = row.cached_prompt_tokens or 0
             daily.total_completion_tokens = row.completion_tokens or 0
             daily.total_tokens = row.total_tokens or 0
             daily.total_cost = float(row.estimated_cost or 0)
@@ -237,11 +254,13 @@ async def aggregate_daily(
                 usage_date=target_date,
                 task_type=row.task_type,
                 total_prompt_tokens=row.prompt_tokens or 0,
+                total_cached_prompt_tokens=row.cached_prompt_tokens or 0,
                 total_completion_tokens=row.completion_tokens or 0,
                 total_tokens=row.total_tokens or 0,
                 total_cost=float(row.estimated_cost or 0),
             ))
         count += 1
 
-    await db.commit()
+    if commit:
+        await db.commit()
     return count

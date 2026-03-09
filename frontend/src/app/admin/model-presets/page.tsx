@@ -23,6 +23,11 @@ const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   rerank: "typeRerank",
 };
 
+function formatPrice(value: number): string {
+  const formatted = Number(value).toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  return formatted || "0";
+}
+
 export default function AdminModelPresetsPage() {
   const t = useTranslations("admin.modelPresets");
   const { presets, loading, error, refresh } = useAdminModelPresets();
@@ -141,6 +146,13 @@ export default function AdminModelPresetsPage() {
                   </div>
                   <p className="break-all text-xs text-muted-foreground">
                     {t("modelName")}: <code>{preset.model_name}</code>
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {t("priceSummary", {
+                      input: formatPrice(preset.input_price_per_million),
+                      cached: formatPrice(preset.cached_input_price_per_million),
+                      output: formatPrice(preset.output_price_per_million),
+                    })}
                   </p>
                 </div>
 

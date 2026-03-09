@@ -31,6 +31,21 @@ def _make_credential(provider: str, encrypted_key: str = "enc-key-123"):
     return c
 
 
+def _make_preset(**overrides):
+    preset = MagicMock()
+    preset.id = uuid.uuid4()
+    preset.provider = "openai"
+    preset.model_name = "gpt-4o"
+    preset.base_url = "https://api.openai.com/v1"
+    preset.encrypted_key = "enc-key-123"
+    preset.input_price_per_million = 1.2
+    preset.cached_input_price_per_million = 0.2
+    preset.output_price_per_million = 4.8
+    for key, value in overrides.items():
+        setattr(preset, key, value)
+    return preset
+
+
 def _build_db(profile, credential):
     """Build a mock db whose execute() returns profile then credential."""
     db = AsyncMock()
@@ -158,3 +173,19 @@ class TestModelPolicyResolve:
         adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
 
         assert adapter.base_url == "https://custom.api.com/v1"
+
+    @pytest.mark.asyncio
+    async def test_resolve_from_preset_injects_pricing(self):
+        preset = _make_preset()
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = preset
+        db.execute = AsyncMock(return_value=result)
+
+        adapter = await ModelPolicy.resolve_from_preset(db, preset.id)
+
+        assert isinstance(adapter, OpenAIAdapter)
+        assert adapter.pricing.model_preset_id == preset.id
+        assert adapter.pricing.input_price_per_million == 1.2
+        assert adapter.pricing.cached_input_price_per_million == 0.2
+        assert adapter.pricing.output_price_per_million == 4.8

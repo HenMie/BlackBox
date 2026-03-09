@@ -19,6 +19,7 @@ from app.constants import TaskType
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
+from app.services.token_usage_runtime import safe_record_usage
 
 STICKER_MARKER_RE = re.compile(r"\[sticker:([^\]]+)\]")
 
@@ -166,6 +167,12 @@ async def auto_tag_sticker(
     )
 
     response = await adapter.generate([msg], temperature=0.3, max_tokens=200)
+    await safe_record_usage(
+        db,
+        user_id,
+        response.usage,
+        task_type=TaskType.VISION,
+    )
 
     # Robust response parsing
     raw = response.content.strip().strip('"').strip("'")

@@ -46,6 +46,8 @@ async def upload_file(
         mime_type = validate_mime_type(data, file.filename)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
 
     checksum = compute_checksum(data)
     width, height = get_image_dimensions(data, mime_type)

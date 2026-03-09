@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.token_usage_runtime import safe_record_usage
+
 logger = logging.getLogger(__name__)
 
 # Searchable multi-row tables (excludes single-row and chat_summaries)
@@ -86,6 +88,12 @@ async def rewrite_query(
             LLMMessage(role="user", content=user_prompt),
         ]
         response = await adapter.generate(messages, temperature=0, max_tokens=200)
+        await safe_record_usage(
+            db,
+            user_id,
+            response.usage,
+            task_type="memory_query",
+        )
         parsed = json.loads(response.content)
         return RewrittenQuery(
             queries=parsed.get("queries", [user_message]),

@@ -1,27 +1,17 @@
 import hashlib
+import importlib
+import importlib.util
 import io
 import os
 import re
 import sys
 import uuid
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 import aiofiles
 import aiofiles.os
-
-# python-magic-bin installs libmagic.dll into magic/libmagic/ but python-magic's
-# loader.py doesn't search that directory. Add it to DLL search paths on Windows.
-if sys.platform in ("win32", "cygwin"):
-    import importlib.util as _ilu
-    _spec = _ilu.find_spec("magic")
-    if _spec and _spec.submodule_search_locations:
-        _dll_dir = os.path.join(_spec.submodule_search_locations[0], "libmagic")
-        if os.path.isdir(_dll_dir):
-            os.add_dll_directory(_dll_dir)
-            os.environ["PATH"] = _dll_dir + os.pathsep + os.environ.get("PATH", "")
-
-import magic  # noqa: E402
 from fastapi import UploadFile
 from PIL import Image
 
@@ -44,9 +34,39 @@ def _sanitize_filename(filename: str) -> str:
     return name or "unnamed"
 
 
+def _configure_windows_magic_path() -> None:
+    if sys.platform not in ("win32", "cygwin"):
+        return
+    spec = importlib.util.find_spec("magic")
+    if not spec or not spec.submodule_search_locations:
+        return
+    dll_dir = os.path.join(spec.submodule_search_locations[0], "libmagic")
+    if not os.path.isdir(dll_dir):
+        return
+    os.add_dll_directory(dll_dir)
+    os.environ["PATH"] = dll_dir + os.pathsep + os.environ.get("PATH", "")
+
+
+@lru_cache
+def _load_magic_module():
+    _configure_windows_magic_path()
+    try:
+        return importlib.import_module("magic")
+    except ImportError as exc:
+        raise RuntimeError(
+            "libmagic is required for media MIME detection. "
+            "Install the system libmagic package before using media upload features."
+        ) from exc
+
+
+def _detect_mime_type(file_bytes: bytes) -> str:
+    magic_module = _load_magic_module()
+    return magic_module.from_buffer(file_bytes[:8192], mime=True)
+
+
 def validate_mime_type(file_bytes: bytes, filename: str) -> str:
     """Detect MIME type from file content (magic bytes) and validate."""
-    detected = magic.from_buffer(file_bytes[:8192], mime=True)
+    detected = _detect_mime_type(file_bytes)
 
     suffix = Path(_sanitize_filename(filename)).suffix.lower()
     if suffix in DANGEROUS_EXTENSIONS:

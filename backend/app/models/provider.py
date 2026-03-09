@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, String, Text
+from sqlalchemy import Boolean, Float, ForeignKey, String, Text
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -59,5 +59,7 @@ class ModelPreset(IDMixin, TimestampMixin, Base):
     key_hint: Mapped[str | None] = mapped_column(String(20))
     model_name: Mapped[str] = mapped_column(String(100), nullable=False)
     preset_type: Mapped[str] = mapped_column(String(30), nullable=False, server_default="text")
+    input_price_per_million: Mapped[float] = mapped_column(Float, default=0.0)
+    cached_input_price_per_million: Mapped[float] = mapped_column(Float, default=0.0)
+    output_price_per_million: Mapped[float] = mapped_column(Float, default=0.0)
     is_valid: Mapped[bool] = mapped_column(Boolean, default=False)
-

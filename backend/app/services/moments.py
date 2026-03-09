@@ -36,6 +36,7 @@ from app.services.prompt import (
 from app.services.prompt_variables import build_variable_context
 from app.services.rag.embedding import embed_texts
 from app.services.rag.trigger import load_memory_context
+from app.services.token_usage_runtime import safe_record_usage
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
@@ -302,6 +303,12 @@ async def generate_moment_content(
         reasoning_effort=tmpl_config.get("reasoning_effort"),
         thinking=tmpl_config.get("enable_thinking", False),
     )
+    await safe_record_usage(
+        db,
+        user_id,
+        resp.usage,
+        task_type="main_chat",
+    )
     return resp.content
 
 
@@ -418,6 +425,12 @@ async def generate_ai_reply(
         top_p=tmpl_config.get("top_p", 1.0),
         reasoning_effort=tmpl_config.get("reasoning_effort"),
         thinking=tmpl_config.get("enable_thinking", False),
+    )
+    await safe_record_usage(
+        db,
+        user_id,
+        resp.usage,
+        task_type="main_chat",
     )
     return resp.content
 

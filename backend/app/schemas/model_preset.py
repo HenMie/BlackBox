@@ -14,6 +14,9 @@ class ModelPresetCreate(BaseModel):
     api_key: str = Field(..., min_length=1)
     model_name: str = Field(..., min_length=1, max_length=100)
     preset_type: str = Field("text", max_length=30)
+    input_price_per_million: float = Field(0.0, ge=0)
+    cached_input_price_per_million: float = Field(0.0, ge=0)
+    output_price_per_million: float = Field(0.0, ge=0)
 
 
 class ModelPresetUpdate(BaseModel):
@@ -23,6 +26,9 @@ class ModelPresetUpdate(BaseModel):
     api_key: str | None = Field(None, min_length=1)
     model_name: str | None = Field(None, min_length=1, max_length=100)
     preset_type: str | None = Field(None, max_length=30)
+    input_price_per_million: float | None = Field(None, ge=0)
+    cached_input_price_per_million: float | None = Field(None, ge=0)
+    output_price_per_million: float | None = Field(None, ge=0)
 
 
 class ModelPresetResponse(TimestampedResponse):
@@ -33,6 +39,9 @@ class ModelPresetResponse(TimestampedResponse):
     key_hint: str | None
     model_name: str
     preset_type: str
+    input_price_per_million: float
+    cached_input_price_per_million: float
+    output_price_per_million: float
     is_valid: bool
 
     @computed_field

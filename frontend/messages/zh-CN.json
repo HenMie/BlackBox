@@ -184,6 +184,12 @@
       "typeEmbedding": "嵌入",
       "typeImageGeneration": "生图",
       "typeRerank": "重排",
+      "inputPrice": "输入价格",
+      "cachedInputPrice": "缓存输入价格",
+      "outputPrice": "输出价格",
+      "priceHint": "价格单位固定为 USD / 1M tokens。",
+      "priceSummary": "输入 ${input} / 1M · 缓存 ${cached} / 1M · 输出 ${output} / 1M",
+      "invalidPrice": "价格必须是非负数字",
       "customModel": "自定义模型",
       "customModelPlaceholder": "输入自定义模型名称"
     }

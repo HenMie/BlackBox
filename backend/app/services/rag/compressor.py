@@ -9,6 +9,7 @@ from app.models.memory import MemoryCharacter, MemoryWorldAnchor
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.memory import ai_cas_update_record, get_model_class
+from app.services.token_usage_runtime import safe_record_usage
 
 
 async def _summarize(
@@ -26,6 +27,12 @@ async def _summarize(
         [LLMMessage(role="user", content=prompt)],
         temperature=0.3,
         max_tokens=max_chars,
+    )
+    await safe_record_usage(
+        db,
+        user_id,
+        resp.usage,
+        task_type="main_chat",
     )
     return resp.content[:max_chars]
 

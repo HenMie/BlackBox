@@ -67,8 +67,8 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="Analyze this")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((event.type, event.text))
 
         assert chunks == [
             ("thinking", "Analyzing..."),
@@ -102,10 +102,26 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="Hi")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages):
+            chunks.append((event.type, event.text))
 
         assert chunks == [("content", "Hello")]
+
+
+class TestNormalizeUsage:
+    def test_reads_cached_content_tokens(self):
+        adapter = GeminiAdapter(api_key="test-key", model="gemini-2.0-flash")
+
+        usage = adapter.normalize_usage({
+            "promptTokenCount": 90,
+            "cachedContentTokenCount": 25,
+            "candidatesTokenCount": 10,
+            "totalTokenCount": 100,
+        })
+
+        assert usage.prompt_tokens == 90
+        assert usage.cached_prompt_tokens == 25
+        assert usage.total_tokens == 100
 
     @pytest.mark.asyncio
     @patch("app.services.llm.gemini_adapter.httpx.AsyncClient")

@@ -195,8 +195,9 @@ function TimezoneSection() {
   const t = useTranslations("settings");
   const tc = useTranslations("common");
   const timezoneOptions = useMemo(getTimezoneOptions, []);
-  const [timezone, setTimezone] = useState("UTC");
-  const [draftTimezone, setDraftTimezone] = useState("UTC");
+  const defaultTimezone = "Asia/Shanghai";
+  const [timezone, setTimezone] = useState(defaultTimezone);
+  const [draftTimezone, setDraftTimezone] = useState(defaultTimezone);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string>("");
@@ -207,7 +208,7 @@ function TimezoneSection() {
       try {
         const me = await api<{ timezone?: string }>("/v1/auth/me");
         if (cancelled) return;
-        const currentTimezone = me.timezone || "UTC";
+        const currentTimezone = me.timezone || defaultTimezone;
         setTimezone(currentTimezone);
         setDraftTimezone(currentTimezone);
       } catch {

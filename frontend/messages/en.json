@@ -184,6 +184,12 @@
       "typeEmbedding": "Embedding",
       "typeImageGeneration": "Image Gen",
       "typeRerank": "Rerank",
+      "inputPrice": "Input Price",
+      "cachedInputPrice": "Cached Input Price",
+      "outputPrice": "Output Price",
+      "priceHint": "Pricing unit is fixed at USD / 1M tokens.",
+      "priceSummary": "Input ${input} / 1M · Cached ${cached} / 1M · Output ${output} / 1M",
+      "invalidPrice": "Prices must be non-negative numbers",
       "customModel": "Custom Model",
       "customModelPlaceholder": "Enter custom model name"
     }

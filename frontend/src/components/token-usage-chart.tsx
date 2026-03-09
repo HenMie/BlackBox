@@ -22,10 +22,16 @@ export function TokenUsageChart() {
         return tTask("main_chat");
       case "embedding":
         return tTask("embedding");
+      case "memory_query":
+        return tTask("memory_query");
+      case "memory_rerank":
+        return tTask("memory_rerank");
       case "image_generation":
         return tTask("image_generation");
       case "vision":
         return tTask("vision");
+      case "table_fill":
+        return tTask("table_fill");
       default:
         return taskType;
     }

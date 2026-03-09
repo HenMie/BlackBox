@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services.embedding import validate_and_lock_embedding_dim
 from app.services.llm.gateway import ModelPolicy
+from app.services.token_usage_runtime import merge_usage_infos, safe_record_usage
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,12 @@ async def embed_text(
         embedding_dim=len(vector),
         embedding_model=adapter.model,
     )
+    await safe_record_usage(
+        db,
+        user_id,
+        resp.usage,
+        task_type="embedding",
+    )
 
     return vector
 
@@ -87,6 +94,12 @@ async def embed_texts(
         character_id,
         embedding_dim=len(results[0].vector),
         embedding_model=adapter.model,
+    )
+    await safe_record_usage(
+        db,
+        user_id,
+        merge_usage_infos((result.usage for result in results), task_type="embedding"),
+        task_type="embedding",
     )
 
     return [r.vector for r in results]

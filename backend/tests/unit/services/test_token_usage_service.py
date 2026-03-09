@@ -18,6 +18,8 @@ from app.services.llm.base import UsageInfo
 
 from tests.conftest import USER_ID, CONV_ID
 
+PRESET_ID = uuid.UUID("00000000-0000-0000-0000-000000000099")
+
 
 # ---------------------------------------------------------------------------
 # _day_start / _day_end_exclusive helpers
@@ -51,7 +53,9 @@ class TestRecordUsage:
             provider="openai",
             model="gpt-4",
             task_type="main_chat",
+            model_preset_id=PRESET_ID,
             prompt_tokens=100,
+            cached_prompt_tokens=20,
             completion_tokens=50,
             total_tokens=150,
             estimated_cost=0.01,
@@ -67,7 +71,9 @@ class TestRecordUsage:
         assert added_obj.provider == "openai"
         assert added_obj.model == "gpt-4"
         assert added_obj.task_type == "main_chat"
+        assert added_obj.model_preset_id == PRESET_ID
         assert added_obj.prompt_tokens == 100
+        assert added_obj.cached_prompt_tokens == 20
         assert added_obj.completion_tokens == 50
         assert added_obj.total_tokens == 150
         assert added_obj.estimated_cost == 0.01
@@ -179,6 +185,7 @@ class TestGetUsageSummary:
         daily_row.usage_date = date(2026, 2, 9)
         daily_row.task_type = "main_chat"
         daily_row.total_prompt_tokens = 500
+        daily_row.total_cached_prompt_tokens = 120
         daily_row.total_completion_tokens = 200
         daily_row.total_tokens = 700
         daily_row.total_cost = 0.05
@@ -200,6 +207,7 @@ class TestGetUsageSummary:
         assert result[0]["date"] == "2026-02-09"
         assert result[0]["task_type"] == "main_chat"
         assert result[0]["total_tokens"] == 700
+        assert result[0]["cached_prompt_tokens"] == 120
 
     @pytest.mark.asyncio
     async def test_supplements_with_ledger_for_uncovered_dates(self, mock_db):
@@ -213,6 +221,7 @@ class TestGetUsageSummary:
         ledger_row.usage_date = "2026-02-10"
         ledger_row.task_type = "main_chat"
         ledger_row.prompt_tokens = 100
+        ledger_row.cached_prompt_tokens = 25
         ledger_row.completion_tokens = 50
         ledger_row.total_tokens = 150
         ledger_row.estimated_cost = 0.01
@@ -226,6 +235,7 @@ class TestGetUsageSummary:
 
         assert len(result) == 1
         assert result[0]["date"] == "2026-02-10"
+        assert result[0]["cached_prompt_tokens"] == 25
 
     @pytest.mark.asyncio
     async def test_no_data_returns_empty(self, mock_db):
@@ -254,6 +264,7 @@ class TestAggregateDaily:
         agg_row.usage_date = date(2026, 2, 9)
         agg_row.task_type = "main_chat"
         agg_row.prompt_tokens = 1000
+        agg_row.cached_prompt_tokens = 250
         agg_row.completion_tokens = 500
         agg_row.total_tokens = 1500
         agg_row.estimated_cost = 0.10
@@ -279,6 +290,7 @@ class TestAggregateDaily:
         agg_row.usage_date = date(2026, 2, 9)
         agg_row.task_type = "main_chat"
         agg_row.prompt_tokens = 1000
+        agg_row.cached_prompt_tokens = 250
         agg_row.completion_tokens = 500
         agg_row.total_tokens = 1500
         agg_row.estimated_cost = 0.10
@@ -296,6 +308,7 @@ class TestAggregateDaily:
         # Should update the existing record, not add a new one
         mock_db.add.assert_not_called()
         assert existing_daily.total_prompt_tokens == 1000
+        assert existing_daily.total_cached_prompt_tokens == 250
         assert existing_daily.total_completion_tokens == 500
         assert existing_daily.total_tokens == 1500
 
@@ -332,3 +345,19 @@ class TestAggregateDaily:
 
         assert count == 0
         mock_db.execute.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_aggregate_replace_existing_deletes_before_rebuild(self, mock_db):
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            all=MagicMock(return_value=[]),
+        ))
+
+        count = await aggregate_daily(
+            mock_db,
+            date(2026, 2, 9),
+            user_id=USER_ID,
+            replace_existing=True,
+        )
+
+        assert count == 0
+        assert mock_db.execute.await_count == 2

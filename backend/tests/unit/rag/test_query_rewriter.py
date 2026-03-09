@@ -34,6 +34,7 @@ class TestRewriteQuery:
             mock_adapter = AsyncMock()
             mock_response = MagicMock()
             mock_response.content = '{"queries": ["q1", "q2"], "tables_hint": ["characters", "events"]}'
+            mock_response.usage = None
             mock_adapter.generate = AsyncMock(return_value=mock_response)
             MockPolicy.resolve = AsyncMock(return_value=mock_adapter)
 
@@ -49,6 +50,7 @@ class TestRewriteQuery:
             mock_adapter = AsyncMock()
             mock_response = MagicMock()
             mock_response.content = '{"queries": ["q1"], "tables_hint": ["characters", "invalid_table", "events"]}'
+            mock_response.usage = None
             mock_adapter.generate = AsyncMock(return_value=mock_response)
             MockPolicy.resolve = AsyncMock(return_value=mock_adapter)
 
@@ -76,6 +78,7 @@ class TestRewriteQuery:
             mock_adapter = AsyncMock()
             mock_response = MagicMock()
             mock_response.content = "this is not json at all"
+            mock_response.usage = None
             mock_adapter.generate = AsyncMock(return_value=mock_response)
             MockPolicy.resolve = AsyncMock(return_value=mock_adapter)
 
@@ -91,6 +94,7 @@ class TestRewriteQuery:
             mock_adapter = AsyncMock()
             mock_response = MagicMock()
             mock_response.content = '{"queries": [], "tables_hint": ["characters"]}'
+            mock_response.usage = None
             mock_adapter.generate = AsyncMock(return_value=mock_response)
             MockPolicy.resolve = AsyncMock(return_value=mock_adapter)
 
@@ -107,6 +111,7 @@ class TestRewriteQuery:
             mock_adapter = AsyncMock()
             mock_response = MagicMock()
             mock_response.content = '{"queries": ["q1"], "tables_hint": ["characters"]}'
+            mock_response.usage = None
             mock_adapter.generate = AsyncMock(return_value=mock_response)
             MockPolicy.resolve = AsyncMock(return_value=mock_adapter)
 

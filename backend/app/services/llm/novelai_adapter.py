@@ -12,6 +12,8 @@ from app.services.llm.base import (
     LLMAdapter,
     LLMMessage,
     LLMResponse,
+    LLMRuntimePricing,
+    LLMStreamEvent,
     UsageInfo,
 )
 
@@ -29,8 +31,15 @@ class NovelAIAdapter(LLMAdapter):
         api_key: str,
         model: str = _DEFAULT_MODEL,
         base_url: str | None = None,
+        *,
+        pricing: LLMRuntimePricing | None = None,
     ):
-        super().__init__(api_key, model, base_url or _BASE_URL)
+        super().__init__(
+            api_key,
+            model,
+            base_url or _BASE_URL,
+            pricing=pricing,
+        )
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -126,9 +135,13 @@ class NovelAIAdapter(LLMAdapter):
     async def generate(self, messages: list[LLMMessage], **kwargs) -> LLMResponse:
         raise NotImplementedError("NovelAI is image-generation only")
 
-    async def stream(self, messages: list[LLMMessage], **kwargs) -> AsyncIterator[str]:
+    async def stream(
+        self,
+        messages: list[LLMMessage],
+        **kwargs,
+    ) -> AsyncIterator[LLMStreamEvent]:
         raise NotImplementedError("NovelAI is image-generation only")
-        yield ""  # pragma: no cover
+        yield LLMStreamEvent(type="content")  # pragma: no cover
 
     async def embed(self, text: str, **kwargs) -> EmbeddingResponse:
         raise NotImplementedError("NovelAI is image-generation only")

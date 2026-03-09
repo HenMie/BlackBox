@@ -15,6 +15,7 @@ class TokenUsageEntry(OrmBase):
     model: str
     task_type: str
     prompt_tokens: int
+    cached_prompt_tokens: int
     completion_tokens: int
     total_tokens: int
     estimated_cost: float
@@ -25,6 +26,7 @@ class TokenUsageSummary(BaseModel):
     date: str
     task_type: str
     prompt_tokens: int
+    cached_prompt_tokens: int = 0
     completion_tokens: int
     total_tokens: int
     estimated_cost: float

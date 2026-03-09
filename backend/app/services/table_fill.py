@@ -22,6 +22,7 @@ from app.schemas.table_fill import (
 )
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
+from app.services.token_usage_runtime import safe_record_usage
 from app.services.memory import (
     BUILTIN_TABLE_NAMES,
     VALID_TABLE_NAMES,
@@ -1386,6 +1387,12 @@ async def generate_fill_instructions(
 
     adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
     response = await adapter.generate(llm_messages, temperature=temperature)
+    await safe_record_usage(
+        db,
+        user_id,
+        response.usage,
+        task_type="table_fill",
+    )
 
     # Build CoAT parse context
     table_index_map = {i: tn for i, tn in enumerate(target_tables)}

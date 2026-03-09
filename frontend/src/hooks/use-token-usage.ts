@@ -10,6 +10,7 @@ export interface TokenUsageEntry {
   model: string;
   task_type: string;
   prompt_tokens: number;
+  cached_prompt_tokens?: number;
   completion_tokens: number;
   total_tokens: number;
   estimated_cost: number;
@@ -20,6 +21,7 @@ export interface TokenUsageSummary {
   date: string;
   task_type: string;
   prompt_tokens: number;
+  cached_prompt_tokens?: number;
   completion_tokens: number;
   total_tokens: number;
   estimated_cost: number;

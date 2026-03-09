@@ -18,10 +18,15 @@ class TokenUsageLedger(IDMixin, CreatedAtMixin, Base):
     conversation_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"),
     )
+    model_preset_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("model_presets.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
     provider: Mapped[str] = mapped_column(String(50), nullable=False)
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     task_type: Mapped[str] = mapped_column(String(30), nullable=False)
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cached_prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
     estimated_cost: Mapped[float] = mapped_column(Float, default=0.0)
@@ -37,6 +42,7 @@ class TokenUsageDaily(IDMixin, TimestampMixin, Base):
     usage_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     task_type: Mapped[str] = mapped_column(String(30), nullable=False)
     total_prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_cached_prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     total_completion_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     total_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     total_cost: Mapped[float] = mapped_column(Float, default=0.0)

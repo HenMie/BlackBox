@@ -17,6 +17,7 @@ from app.services.model_preset import (
     _canonicalize_stored_preset_type,
     _resolve_request_preset_type,
 )
+from app.services.token_usage_pricing import reprice_model_preset_usage
 
 
 # ── Audit Logging ─────────────────────────────────────────────────
@@ -290,9 +291,13 @@ async def create_model_preset(
         key_hint=make_key_hint(body.api_key),
         model_name=body.model_name,
         preset_type=_resolve_request_preset_type(body.preset_type),
+        input_price_per_million=body.input_price_per_million,
+        cached_input_price_per_million=body.cached_input_price_per_million,
+        output_price_per_million=body.output_price_per_million,
     )
     db.add(preset)
     await db.flush()
+    await reprice_model_preset_usage(db, preset)
 
     await _audit(
         db,
@@ -305,6 +310,9 @@ async def create_model_preset(
             "provider": preset.provider,
             "model_name": preset.model_name,
             "preset_type": preset.preset_type,
+            "input_price_per_million": preset.input_price_per_million,
+            "cached_input_price_per_million": preset.cached_input_price_per_million,
+            "output_price_per_million": preset.output_price_per_million,
         },
         ip_address=ip_address,
     )
@@ -356,6 +364,33 @@ async def update_model_preset(
         if canonical_type != preset.preset_type:
             changes["preset_type"] = {"from": preset.preset_type, "to": canonical_type}
             preset.preset_type = canonical_type
+
+    if body.input_price_per_million is not None and body.input_price_per_million != preset.input_price_per_million:
+        changes["input_price_per_million"] = {
+            "from": preset.input_price_per_million,
+            "to": body.input_price_per_million,
+        }
+        preset.input_price_per_million = body.input_price_per_million
+
+    if (
+        body.cached_input_price_per_million is not None
+        and body.cached_input_price_per_million != preset.cached_input_price_per_million
+    ):
+        changes["cached_input_price_per_million"] = {
+            "from": preset.cached_input_price_per_million,
+            "to": body.cached_input_price_per_million,
+        }
+        preset.cached_input_price_per_million = body.cached_input_price_per_million
+
+    if body.output_price_per_million is not None and body.output_price_per_million != preset.output_price_per_million:
+        changes["output_price_per_million"] = {
+            "from": preset.output_price_per_million,
+            "to": body.output_price_per_million,
+        }
+        preset.output_price_per_million = body.output_price_per_million
+
+    await db.flush()
+    await reprice_model_preset_usage(db, preset)
 
     await _audit(
         db,

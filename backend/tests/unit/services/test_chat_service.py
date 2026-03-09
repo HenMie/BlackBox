@@ -12,7 +12,12 @@ from app.services.chat import (
     load_conversation_messages,
     build_llm_messages,
 )
-from app.services.llm.base import LLMMessage
+from app.services.llm.base import (
+    LLMMessage,
+    LLMRuntimePricing,
+    LLMStreamEvent,
+    UsageInfo,
+)
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation
 
@@ -258,7 +263,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
         adapter.model = "fake-model"
 
         async def _stream(*args, **kwargs):
-            yield "hello"
+            yield LLMStreamEvent(type="content", text="hello")
 
         adapter.stream = _stream
         return adapter
@@ -386,7 +391,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
         adapter.model = "fake-model"
 
         async def _stream(*args, **kwargs):
-            yield "ok"
+            yield LLMStreamEvent(type="content", text="ok")
 
         adapter.stream = _stream
         return adapter
@@ -526,7 +531,7 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
         adapter.model = "fake-model"
 
         async def _stream(*args, **kwargs):
-            yield "ok"
+            yield LLMStreamEvent(type="content", text="ok")
 
         adapter.stream = _stream
         return adapter
@@ -644,7 +649,7 @@ async def test_stream_chat_response_emits_memory_recall_progress_error_status(mo
         adapter.model = "fake-model"
 
         async def _stream(*args, **kwargs):
-            yield "hello"
+            yield LLMStreamEvent(type="content", text="hello")
 
         adapter.stream = _stream
         return adapter
@@ -736,8 +741,19 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
         adapter.model = "fake-model"
 
         async def _stream_with_thinking(*args, **kwargs):
-            yield ("thinking", "step 1")
-            yield ("content", "final")
+            yield LLMStreamEvent(type="thinking", text="step 1")
+            yield LLMStreamEvent(type="content", text="final")
+            yield LLMStreamEvent(
+                type="usage",
+                usage=UsageInfo(
+                    provider="fake",
+                    model="fake-model",
+                    task_type=None,
+                    prompt_tokens=12,
+                    completion_tokens=6,
+                    total_tokens=18,
+                ),
+            )
 
         async def _stream(*args, **kwargs):
             raise AssertionError("stream() should not be used when thinking is enabled")
@@ -795,6 +811,11 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     assert len(thinking_events) == 1
     assert thinking_events[0]["content"] == "step 1"
 
+    token_usage_payload = next(data for name, data in events if name == "token_usage")
+    assert token_usage_payload["prompt_tokens"] == 12
+    assert token_usage_payload["completion_tokens"] == 6
+    assert token_usage_payload["total_tokens"] == 18
+
     assistant_messages = [
         call.args[0]
         for call in mock_db.add.call_args_list
@@ -804,6 +825,84 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     assistant_msg = assistant_messages[0]
     assert assistant_msg.content == "final"
     assert assistant_msg.thinking == "step 1"
+
+
+@pytest.mark.asyncio
+async def test_stream_chat_response_estimates_usage_when_stream_omits_usage(monkeypatch, mock_db):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="estimate")
+    captured_usage: dict[str, UsageInfo] = {}
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+        adapter.pricing = LLMRuntimePricing()
+
+        async def _stream(*args, **kwargs):
+            yield LLMStreamEvent(type="content", text="123456789012")
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [_make_prompt_block(role="user", content="{{chat.current_input}}")]
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(db, user_id, usage, **kwargs):
+        captured_usage["usage"] = usage
+        return None
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    token_usage_payload = next(data for name, data in events if name == "token_usage")
+    assert token_usage_payload["completion_tokens"] == 3
+    assert token_usage_payload["total_tokens"] == 3
+    assert captured_usage["usage"].completion_tokens == 3
+    assert captured_usage["usage"].total_tokens == 3
 
 
 @pytest.mark.asyncio
@@ -834,7 +933,7 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
 
         async def _stream(messages, **kwargs):
             captured["messages"] = messages
-            yield "ok"
+            yield LLMStreamEvent(type="content", text="ok")
 
         adapter.stream = _stream
         return adapter
@@ -925,7 +1024,7 @@ async def test_stream_chat_response_errors_when_template_has_no_user_message(mon
         async def _stream(*args, **kwargs):
             nonlocal stream_called
             stream_called = True
-            yield "should-not-run"
+            yield LLMStreamEvent(type="content", text="should-not-run")
 
         adapter.stream = _stream
         return adapter
@@ -1004,7 +1103,7 @@ async def test_stream_chat_response_injects_sticker_context_into_chat_current_in
 
         async def _stream(messages, **kwargs):
             captured["messages"] = messages
-            yield "ok"
+            yield LLMStreamEvent(type="content", text="ok")
 
         adapter.stream = _stream
         return adapter

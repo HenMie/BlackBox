@@ -132,4 +132,5 @@ class ErrorSource(StrEnum):
 
 # ---- Numeric defaults ----
 
+DEFAULT_TIMEZONE: str = "Asia/Shanghai"
 DEFAULT_SCHEME_TEMPERATURE: float = 0.8

@@ -23,6 +23,7 @@ build/
 .cursor/
 
 # AI tools
+.agents/
 .claude/
 .ccg/
 .zcf/

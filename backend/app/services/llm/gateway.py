@@ -7,7 +7,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.provider import ModelPreset, UserModelProfile, UserProviderCredential
-from app.services.llm.base import LLMAdapter
+from app.services.llm.base import LLMAdapter, LLMRuntimePricing
 from app.services.llm.openai_adapter import OpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
 from app.services.llm.claude_adapter import ClaudeAdapter
@@ -42,6 +42,21 @@ def _normalize_base_url(provider: str, raw_url: str | None) -> str | None:
     if suffix and not url.endswith(suffix):
         url += suffix
     return url
+
+
+def _build_pricing(
+    preset: ModelPreset,
+    *,
+    include_pricing: bool,
+) -> LLMRuntimePricing:
+    if not include_pricing:
+        return LLMRuntimePricing()
+    return LLMRuntimePricing(
+        model_preset_id=preset.id,
+        input_price_per_million=preset.input_price_per_million,
+        cached_input_price_per_million=preset.cached_input_price_per_million,
+        output_price_per_million=preset.output_price_per_million,
+    )
 
 
 class ModelPolicy:
@@ -105,7 +120,11 @@ class ModelPolicy:
             )
             preset = result.scalar_one_or_none()
             if preset:
-                return await ModelPolicy.resolve_from_preset(db, preset.id)
+                return await ModelPolicy.resolve_from_preset(
+                    db,
+                    preset.id,
+                    include_pricing=False,
+                )
             raise ValueError(f"No valid API key for provider={provider}")
 
         # 6. Decrypt the API key
@@ -127,6 +146,8 @@ class ModelPolicy:
     async def resolve_from_preset(
         db: AsyncSession,
         preset_id: uuid.UUID,
+        *,
+        include_pricing: bool = True,
     ) -> LLMAdapter:
         """Resolve an LLMAdapter from a ModelPreset record."""
         result = await db.execute(
@@ -144,5 +165,9 @@ class ModelPolicy:
             raise ValueError(f"Unsupported provider: {preset.provider}")
 
         base_url = _normalize_base_url(preset.provider, preset.base_url)
-        return adapter_cls(api_key=api_key, model=preset.model_name, base_url=base_url)
-
+        return adapter_cls(
+            api_key=api_key,
+            model=preset.model_name,
+            base_url=base_url,
+            pricing=_build_pricing(preset, include_pricing=include_pricing),
+        )

@@ -27,6 +27,9 @@ def _make_preset(**overrides) -> ModelPreset:
         key_hint="sk-a...7890",
         model_name="gpt-4o-mini",
         preset_type="text",
+        input_price_per_million=1.25,
+        cached_input_price_per_million=0.15,
+        output_price_per_million=4.5,
         is_valid=False,
         created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
@@ -116,6 +119,9 @@ async def test_admin_create_model_preset_writes_create_audit_log(admin_client, m
                 "model_name": "dall-e-3",
                 "base_url": "https://api.openai.com/v1",
                 "preset_type": "image",
+                "input_price_per_million": 0.8,
+                "cached_input_price_per_million": 0.2,
+                "output_price_per_million": 1.4,
             },
         )
 
@@ -124,6 +130,9 @@ async def test_admin_create_model_preset_writes_create_audit_log(admin_client, m
     assert data["id"] == str(PRESET_ID)
     assert data["name"] == "Global Image"
     assert data["preset_type"] == "image_generation"
+    assert data["input_price_per_million"] == 0.8
+    assert data["cached_input_price_per_million"] == 0.2
+    assert data["output_price_per_million"] == 1.4
     assert data["is_global"] is True
 
     logs = _audit_logs(mock_db)
@@ -164,7 +173,12 @@ async def test_admin_get_model_preset(admin_client, mock_db):
 async def test_admin_update_model_preset_writes_update_audit_log(admin_client, mock_db):
     """PATCH /admin/model-presets/{id} updates preset and writes model_preset.update audit."""
     preset = _make_preset(id=PRESET_ID)
-    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalar_result(preset),
+        _make_scalars_result([preset]),
+        _make_scalars_result([]),
+        _make_scalars_result([]),
+    ])
 
     with patch("app.services.admin.encrypt_api_key", return_value="cipher-updated"), patch(
         "app.services.admin.make_key_hint", return_value="sk-u...1234"
@@ -176,6 +190,9 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
                 "api_key": "sk-updated",
                 "model_name": "dall-e-3",
                 "preset_type": "image_generation",
+                "input_price_per_million": 1.8,
+                "cached_input_price_per_million": 0.3,
+                "output_price_per_million": 2.1,
             },
         )
 
@@ -184,12 +201,16 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
     assert data["name"] == "Global Secondary"
     assert data["model_name"] == "dall-e-3"
     assert data["preset_type"] == "image_generation"
+    assert data["input_price_per_million"] == 1.8
+    assert data["cached_input_price_per_million"] == 0.3
+    assert data["output_price_per_million"] == 2.1
 
     logs = _audit_logs(mock_db)
     assert len(logs) == 1
     assert logs[0].action == "model_preset.update"
     assert logs[0].detail["name"] == {"from": "Global Primary", "to": "Global Secondary"}
     assert logs[0].detail["api_key"] == {"updated": True}
+    assert logs[0].detail["input_price_per_million"] == {"from": 1.25, "to": 1.8}
 
 
 @pytest.mark.asyncio

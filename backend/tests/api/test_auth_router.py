@@ -8,6 +8,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.exc import IntegrityError
 
+from app.constants import DEFAULT_TIMEZONE
 from app.main import app
 from app.db import get_db
 from app.models.user import User
@@ -63,7 +64,7 @@ def _make_user_for_login(**overrides) -> User:
         email="test@example.com",
         password_hash=hash_password("correct-password"),
         username="TestUser",
-        timezone="UTC",
+        timezone=DEFAULT_TIMEZONE,
         status="active",
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -82,11 +83,18 @@ def _make_user_for_login(**overrides) -> User:
 @pytest.mark.asyncio
 async def test_register_success(auth_client, mock_db_auth):
     """POST /api/v1/auth/register with valid data returns 201 and tokens."""
+    captured_user: User | None = None
 
     # After commit + refresh, the user object gets an id assigned.
     def _refresh_side_effect(obj):
         obj.id = USER_ID
 
+    def _add_side_effect(obj):
+        nonlocal captured_user
+        if isinstance(obj, User):
+            captured_user = obj
+
+    mock_db_auth.add = MagicMock(side_effect=_add_side_effect)
     mock_db_auth.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
     resp = await auth_client.post("/api/v1/auth/register", json={
@@ -100,6 +108,8 @@ async def test_register_success(auth_client, mock_db_auth):
     assert "access_token" in data
     assert "refresh_token" in data
     assert data["token_type"] == "bearer"
+    assert captured_user is not None
+    assert captured_user.timezone == DEFAULT_TIMEZONE
 
 
 @pytest.mark.asyncio

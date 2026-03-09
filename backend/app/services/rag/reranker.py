@@ -11,6 +11,8 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.token_usage_runtime import safe_record_usage
+
 logger = logging.getLogger(__name__)
 
 
@@ -89,6 +91,12 @@ async def _rerank_llm(
     try:
         messages = [LLMMessage(role="user", content=prompt)]
         response = await adapter.generate(messages, temperature=0, max_tokens=500)
+        await safe_record_usage(
+            db,
+            user_id,
+            response.usage,
+            task_type="memory_rerank",
+        )
         scores = json.loads(response.content)
         score_map = {s["index"]: s["score"] for s in scores}
 

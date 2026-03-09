@@ -13,6 +13,9 @@ export interface ModelPreset {
   key_hint: string | null;
   model_name: string;
   preset_type: string;
+  input_price_per_million: number;
+  cached_input_price_per_million: number;
+  output_price_per_million: number;
   is_valid: boolean;
   created_at: string;
   updated_at: string;

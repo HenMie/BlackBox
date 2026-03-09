@@ -148,10 +148,13 @@ class TestStream:
         msgs = [LLMMessage(role="user", content="Stream test")]
 
         collected = []
-        async for chunk in adapter.stream(msgs):
-            collected.append(chunk)
+        async for event in adapter.stream(msgs):
+            collected.append((event.type, event.text))
 
-        assert collected == ["Hello", " world"]
+        assert collected == [
+            ("content", "Hello"),
+            ("content", " world"),
+        ]
 
     @pytest.mark.asyncio
     @patch("app.services.llm.openai_adapter.httpx.AsyncClient")
@@ -184,10 +187,44 @@ class TestStream:
         msgs = [LLMMessage(role="user", content="Test")]
 
         collected = []
-        async for chunk in adapter.stream(msgs):
-            collected.append(chunk)
+        async for event in adapter.stream(msgs):
+            collected.append((event.type, event.text))
 
-        assert collected == ["ok"]
+        assert collected == [("content", "ok")]
+
+    @pytest.mark.asyncio
+    @patch("app.services.llm.openai_adapter.httpx.AsyncClient")
+    async def test_stream_emits_usage_event(self, MockAsyncClient):
+        sse_lines = [
+            'data: {"choices":[{"delta":{"content":"Hello"}}]}',
+            'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16,"prompt_tokens_details":{"cached_tokens":3}}}',
+            "data: [DONE]",
+        ]
+
+        async def _aiter_lines():
+            for line in sse_lines:
+                yield line
+
+        mock_stream_resp = MagicMock()
+        mock_stream_resp.raise_for_status = MagicMock()
+        mock_stream_resp.aiter_lines = _aiter_lines
+        mock_stream_resp.__aenter__ = AsyncMock(return_value=mock_stream_resp)
+        mock_stream_resp.__aexit__ = AsyncMock(return_value=False)
+
+        mock_client = AsyncMock()
+        mock_client.stream = MagicMock(return_value=mock_stream_resp)
+        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+        mock_client.__aexit__ = AsyncMock(return_value=False)
+        MockAsyncClient.return_value = mock_client
+
+        adapter = OpenAIAdapter(api_key="sk-test", model="gpt-4o")
+        events = []
+        async for event in adapter.stream([LLMMessage(role="user", content="Hi")]):
+            events.append(event)
+
+        assert [event.type for event in events] == ["content", "usage"]
+        assert events[1].usage is not None
+        assert events[1].usage.cached_prompt_tokens == 3
 
 
 # ── stream_with_thinking ─────────────────────────────────────────────
@@ -223,10 +260,26 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="Think hard")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((event.type, event.text))
 
         assert chunks == [
             ("thinking", "Reasoning step 1"),
             ("content", "Final answer"),
         ]
+
+
+class TestNormalizeUsage:
+    def test_reads_cached_prompt_tokens(self):
+        adapter = OpenAIAdapter(api_key="test-key", model="gpt-4o")
+
+        usage = adapter.normalize_usage({
+            "prompt_tokens": 100,
+            "completion_tokens": 20,
+            "total_tokens": 120,
+            "prompt_tokens_details": {"cached_tokens": 40},
+        })
+
+        assert usage.prompt_tokens == 100
+        assert usage.cached_prompt_tokens == 40
+        assert usage.completion_tokens == 20

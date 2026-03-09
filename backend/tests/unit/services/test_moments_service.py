@@ -109,6 +109,7 @@ class TestGenerateMomentContent:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Feeling happy today!"
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with (
@@ -136,6 +137,7 @@ class TestGenerateMomentContent:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Just a normal day."
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with (
@@ -167,6 +169,7 @@ class TestGenerateMomentContent:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Today is nice."
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with (
@@ -204,6 +207,7 @@ class TestGenerateAiReply:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Thank you for your comment!"
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with patch("app.services.moments.ModelPolicy") as mock_policy:
@@ -222,6 +226,7 @@ class TestGenerateAiReply:
         mock_adapter = AsyncMock()
         mock_resp = MagicMock()
         mock_resp.content = "Reply"
+        mock_resp.usage = None
         mock_adapter.generate = AsyncMock(return_value=mock_resp)
 
         with patch("app.services.moments.ModelPolicy") as mock_policy:

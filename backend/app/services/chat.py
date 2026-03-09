@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import logging
 import re
@@ -11,8 +12,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message, MessageMedia
-from app.services.llm.base import LLMAdapter, LLMMessage
+from app.services.llm.base import (
+    LLMAdapter,
+    LLMMessage,
+    LLMRuntimePricing,
+    UsageInfo,
+)
 from app.services.llm.gateway import ModelPolicy
+from app.services.llm.pricing import calculate_estimated_cost
 from app.services.prompt import (
     assemble_prompt,
     collect_template_params,
@@ -31,9 +38,64 @@ from app.services.user_profile import load_user_profile_context as _load_user_pr
 from app.services.image_gen import execute_image_job, parse_image_tags, process_image_tags
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
 from app.services.token_usage import record_usage
-from app.services.llm.base import UsageInfo
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_runtime_pricing(adapter: LLMAdapter) -> LLMRuntimePricing:
+    pricing = getattr(adapter, "pricing", None)
+    return pricing if isinstance(pricing, LLMRuntimePricing) else LLMRuntimePricing()
+
+
+def _estimate_stream_usage(adapter: LLMAdapter, content: str) -> UsageInfo:
+    estimated_completion = len(content) // 4
+    pricing = _resolve_runtime_pricing(adapter)
+    estimated_cost = calculate_estimated_cost(
+        prompt_tokens=0,
+        cached_prompt_tokens=0,
+        completion_tokens=estimated_completion,
+        input_price_per_million=0.0,
+        cached_input_price_per_million=0.0,
+        output_price_per_million=pricing.output_price_per_million,
+    )
+    return UsageInfo(
+        provider=adapter.provider,
+        model=adapter.model,
+        task_type="main_chat",
+        model_preset_id=pricing.model_preset_id,
+        completion_tokens=estimated_completion,
+        total_tokens=estimated_completion,
+        estimated_cost=estimated_cost,
+    )
+
+
+def _finalize_stream_usage(
+    adapter: LLMAdapter,
+    usage: UsageInfo | None,
+    content: str,
+) -> UsageInfo:
+    if usage is None:
+        estimated_usage = _estimate_stream_usage(adapter, content)
+        logger.warning(
+            "Stream provider %s/%s returned no usage; recording estimated completion tokens=%s",
+            adapter.provider,
+            adapter.model,
+            estimated_usage.completion_tokens,
+        )
+        return estimated_usage
+    return replace(usage, task_type="main_chat")
+
+
+def _serialize_token_usage(usage: UsageInfo) -> dict:
+    return {
+        "provider": usage.provider,
+        "model": usage.model,
+        "prompt_tokens": usage.prompt_tokens,
+        "cached_prompt_tokens": usage.cached_prompt_tokens,
+        "completion_tokens": usage.completion_tokens,
+        "total_tokens": usage.total_tokens,
+        "estimated_cost": usage.estimated_cost,
+    }
 
 
 async def load_user_profile_context(
@@ -625,6 +687,7 @@ async def stream_chat_response(
 
         # Thinking-aware streaming: use stream_with_thinking() when thinking is enabled
         collected_thinking: list[str] = []
+        stream_usage: UsageInfo | None = None
         enable_thinking = tmpl_config.get("enable_thinking", False)
         stream_kwargs = dict(
             temperature=tmpl_config.get("temperature", 0.7),
@@ -635,28 +698,36 @@ async def stream_chat_response(
         )
 
         if enable_thinking:
-            async for chunk_type, text in adapter.stream_with_thinking(llm_messages, **stream_kwargs):
-                if chunk_type == "thinking":
-                    collected_thinking.append(text)
+            async for event in adapter.stream_with_thinking(llm_messages, **stream_kwargs):
+                if event.type == "usage":
+                    stream_usage = event.usage
+                    continue
+                if event.type == "thinking":
+                    collected_thinking.append(event.text)
                     event_seq += 1
                     yield {"event": "thinking_chunk", "data": json.dumps({
                         "message_id": str(assistant_msg.id),
-                        "content": text,
+                        "content": event.text,
                     }, ensure_ascii=False), "id": str(event_seq)}
-                else:
-                    collected_content.append(text)
+                elif event.type == "content":
+                    collected_content.append(event.text)
                     event_seq += 1
                     yield {"event": "content_chunk", "data": json.dumps({
                         "message_id": str(assistant_msg.id),
-                        "content": text,
+                        "content": event.text,
                     }, ensure_ascii=False), "id": str(event_seq)}
         else:
-            async for chunk in adapter.stream(llm_messages, **stream_kwargs):
-                collected_content.append(chunk)
+            async for event in adapter.stream(llm_messages, **stream_kwargs):
+                if event.type == "usage":
+                    stream_usage = event.usage
+                    continue
+                if event.type != "content":
+                    continue
+                collected_content.append(event.text)
                 event_seq += 1
                 yield {"event": "content_chunk", "data": json.dumps({
                     "message_id": str(assistant_msg.id),
-                    "content": chunk,
+                    "content": event.text,
                 }, ensure_ascii=False), "id": str(event_seq)}
 
         assistant_msg.content = "".join(collected_content)
@@ -768,27 +839,24 @@ async def stream_chat_response(
                 logger.warning("Memory writeback enqueue failed (non-fatal): %s", e)
 
         # Record token usage to ledger (16.1)
-        content_len = len(assistant_msg.content or "")
-        est_completion = content_len // 4  # rough estimate for streaming
-        usage_info = UsageInfo(
-            provider=adapter.provider,
-            model=adapter.model,
-            task_type="main_chat",
-            completion_tokens=est_completion,
-            total_tokens=est_completion,  # prompt unknown in streaming; at least count completion
+        usage_info = _finalize_stream_usage(
+            adapter,
+            stream_usage,
+            assistant_msg.content or "",
         )
         try:
             await record_usage(db, user_id, usage_info, conversation_id=conversation.id)
             await db.commit()
         except Exception as e:
+            await db.rollback()
             logger.warning("Token usage recording failed (non-fatal): %s", e)
 
         event_seq += 1
-        yield {"event": "token_usage", "data": json.dumps({
-            "provider": adapter.provider,
-            "model": adapter.model,
-            "completion_tokens": est_completion,
-        }, ensure_ascii=False), "id": str(event_seq)}
+        yield {
+            "event": "token_usage",
+            "data": json.dumps(_serialize_token_usage(usage_info), ensure_ascii=False),
+            "id": str(event_seq),
+        }
 
         # Extract <tableEdit> blocks from AI response (inline table edit suggestion)
         if assistant_msg.content and "<tableEdit>" in assistant_msg.content:
