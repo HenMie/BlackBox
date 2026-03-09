@@ -3,6 +3,8 @@ import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { server } from "./mocks/server";
 
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
 // ---------- MSW ----------
 beforeAll(() => server.listen({ onUnhandledRequest: "warn" }));
 afterEach(() => {

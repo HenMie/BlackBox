@@ -201,7 +201,7 @@ async def create_conversation(
         title=conv.title,
         status=conv.status,
         user_profile_id=conv.user_profile_id,
-        user_profile_name=profile.name,
+        user_profile_name=profile.username,
         message_count=0,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
@@ -239,7 +239,7 @@ async def list_conversations(
 
     profile_name_map: dict[uuid.UUID, str] = {}
     profile_result = await db.execute(
-        select(UserProfile.id, UserProfile.name).where(
+        select(UserProfile.id, UserProfile.username).where(
             UserProfile.id.in_(profile_ids),
             UserProfile.user_id == user.id,
         )
@@ -321,7 +321,7 @@ async def get_conversation(
     conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
     count = await _get_message_count(db, conv.id)
     p_result = await db.execute(
-        select(UserProfile.name).where(
+        select(UserProfile.username).where(
             UserProfile.id == conv.user_profile_id,
             UserProfile.user_id == user.id,
         )
@@ -369,7 +369,7 @@ async def update_conversation(
     await db.refresh(conv)
     count = await _get_message_count(db, conv.id)
     p_result = await db.execute(
-        select(UserProfile.name).where(
+        select(UserProfile.username).where(
             UserProfile.id == conv.user_profile_id,
             UserProfile.user_id == user.id,
         )
@@ -757,5 +757,4 @@ async def delete_messages_from(
         except Exception:
             logger.exception("Memory cleanup failed for batch-deleted messages in conversation %s", conversation_id)
     return BatchDeleteResult(deleted_count=result.rowcount)
-
 

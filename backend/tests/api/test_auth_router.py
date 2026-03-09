@@ -84,15 +84,18 @@ def _make_user_for_login(**overrides) -> User:
 async def test_register_success(auth_client, mock_db_auth):
     """POST /api/v1/auth/register with valid data returns 201 and tokens."""
     captured_user: User | None = None
+    captured_profile = None
 
     # After commit + refresh, the user object gets an id assigned.
     def _refresh_side_effect(obj):
         obj.id = USER_ID
 
     def _add_side_effect(obj):
-        nonlocal captured_user
+        nonlocal captured_user, captured_profile
         if isinstance(obj, User):
             captured_user = obj
+        else:
+            captured_profile = obj
 
     mock_db_auth.add = MagicMock(side_effect=_add_side_effect)
     mock_db_auth.refresh = AsyncMock(side_effect=_refresh_side_effect)
@@ -109,7 +112,9 @@ async def test_register_success(auth_client, mock_db_auth):
     assert "refresh_token" in data
     assert data["token_type"] == "bearer"
     assert captured_user is not None
+    assert captured_profile is not None
     assert captured_user.timezone == DEFAULT_TIMEZONE
+    assert captured_profile.username == "NewUser"
 
 
 @pytest.mark.asyncio

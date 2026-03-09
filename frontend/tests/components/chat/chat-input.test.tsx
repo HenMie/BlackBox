@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import React from "react";
 import { ChatInput } from "@/components/chat/chat-input";
 
 type EditorOptions = {
@@ -40,7 +41,6 @@ vi.mock("@tiptap/extension-placeholder", () => ({
 
 // Mock next/dynamic to use React.lazy + Suspense (works with vitest async resolution)
 vi.mock("next/dynamic", () => {
-  const React = require("react");
   return {
     default: (loader: () => Promise<{ default: React.ComponentType }>) => {
       const LazyComp = React.lazy(loader);
@@ -121,6 +121,15 @@ function createStringItem(): ClipboardItemMock {
   };
 }
 
+async function triggerPaste(event: ClipboardEvent) {
+  const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
+  let handled = false;
+  await act(async () => {
+    handled = handlePaste?.({}, event) ?? false;
+  });
+  return handled;
+}
+
 describe("ChatInput", () => {
   beforeEach(() => {
     latestEditorOptions = null;
@@ -164,8 +173,7 @@ describe("ChatInput", () => {
     );
     render(<ChatInput onSend={vi.fn()} />);
 
-    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
-    expect(handlePaste).toBeTypeOf("function");
+    expect(latestEditorOptions?.editorProps?.handlePaste).toBeTypeOf("function");
 
     const pastedFile = new File(["hello"], "pasted-note.txt", {
       type: "text/plain",
@@ -175,7 +183,7 @@ describe("ChatInput", () => {
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent;
 
-    const handled = handlePaste?.({}, event);
+    const handled = await triggerPaste(event);
     expect(handled).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
 
@@ -191,7 +199,6 @@ describe("ChatInput", () => {
     );
     render(<ChatInput onSend={vi.fn()} />);
 
-    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
     const pastedFile = new File(["img"], "clip.png", { type: "image/png" });
     const event = {
       clipboardData: createClipboardData({
@@ -200,7 +207,7 @@ describe("ChatInput", () => {
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent;
 
-    const handled = handlePaste?.({}, event);
+    const handled = await triggerPaste(event);
     expect(handled).toBe(false);
     expect(event.preventDefault).not.toHaveBeenCalled();
 
@@ -213,14 +220,13 @@ describe("ChatInput", () => {
     mockUpload.mockResolvedValueOnce(null);
     render(<ChatInput onSend={vi.fn()} />);
 
-    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
     const pastedFile = new File(["bad"], "failed.txt", { type: "text/plain" });
     const event = {
       clipboardData: createClipboardData({ items: [createFileItem(pastedFile)] }),
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent;
 
-    const handled = handlePaste?.({}, event);
+    const handled = await triggerPaste(event);
     expect(handled).toBe(false);
 
     await waitFor(() => {
@@ -231,16 +237,15 @@ describe("ChatInput", () => {
     });
   });
 
-  it("ignores non-file paste content", () => {
+  it("ignores non-file paste content", async () => {
     render(<ChatInput onSend={vi.fn()} />);
 
-    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
     const event = {
       clipboardData: createClipboardData({ items: [createStringItem()] }),
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent;
 
-    const handled = handlePaste?.({}, event);
+    const handled = await triggerPaste(event);
     expect(handled).toBe(false);
     expect(mockUpload).not.toHaveBeenCalled();
     expect(event.preventDefault).not.toHaveBeenCalled();
@@ -252,7 +257,6 @@ describe("ChatInput", () => {
     );
     render(<ChatInput onSend={vi.fn()} />);
 
-    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
     const pastedFile = new File(["fallback"], "fallback.txt", {
       type: "text/plain",
     });
@@ -261,7 +265,7 @@ describe("ChatInput", () => {
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent;
 
-    const handled = handlePaste?.({}, event);
+    const handled = await triggerPaste(event);
     expect(handled).toBe(false);
 
     await waitFor(() => {
@@ -276,17 +280,16 @@ describe("ChatInput", () => {
       .mockResolvedValueOnce(createMediaAsset("asset-5", "second.txt", "text/plain"));
 
     render(<ChatInput onSend={vi.fn()} />);
-    const handlePaste = latestEditorOptions?.editorProps?.handlePaste;
     const attachButton = screen.getByRole("button", { name: "uploadFile" });
 
     const firstFile = new File(["first"], "first.txt", { type: "text/plain" });
     const secondFile = new File(["second"], "second.txt", { type: "text/plain" });
 
-    handlePaste?.({}, {
+    await triggerPaste({
       clipboardData: createClipboardData({ items: [createFileItem(firstFile)] }),
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent);
-    handlePaste?.({}, {
+    await triggerPaste({
       clipboardData: createClipboardData({ items: [createFileItem(secondFile)] }),
       preventDefault: vi.fn(),
     } as unknown as ClipboardEvent);

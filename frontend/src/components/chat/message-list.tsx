@@ -57,7 +57,7 @@ export function MessageList({
   const resolvedUserDisplayName =
     userProfileName ??
     currentConversation?.user_profile_name ??
-    activeUserProfile?.name ??
+    activeUserProfile?.username ??
     undefined;
   const t = useTranslations("chat");
   const tc = useTranslations("common");

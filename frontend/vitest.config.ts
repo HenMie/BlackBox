@@ -7,6 +7,7 @@ export default defineConfig({
     setupFiles: ["./tests/setup.ts"],
     globals: true,
     css: false,
+    execArgv: ["--no-experimental-webstorage"],
     include: ["tests/**/*.test.{ts,tsx}"],
     coverage: {
       provider: "v8",

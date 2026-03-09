@@ -169,7 +169,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
           {/* Bottom toolbar */}
           <div className="flex items-center justify-between border-t p-2">
             <Button variant="ghost" size="sm" asChild>
-              <Link href="/settings?panel=stickers">
+              <Link href="/settings/stickers">
                 <Settings className="size-4 mr-1" />
                 {t("manage")}
               </Link>

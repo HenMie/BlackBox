@@ -11,7 +11,6 @@ import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
 
 export interface UserProfileFormState {
-  name: string;
   username: string;
   avatar_url: string;
   persona: string;
@@ -20,7 +19,6 @@ export interface UserProfileFormState {
 }
 
 export const EMPTY_USER_PROFILE_FORM: UserProfileFormState = {
-  name: "",
   username: "",
   avatar_url: "",
   persona: "",
@@ -60,18 +58,10 @@ export function UserProfileEditorDialog({
           <div className="flex justify-center">
             <AvatarUploader
               currentAvatarUrl={form.avatar_url || null}
-              name={form.name}
+              name={form.username}
               onAvatarChange={(url) => setForm((value) => ({ ...value, avatar_url: url }))}
             />
           </div>
-          <FormField label={t("name")}>
-            <Input
-              value={form.name}
-              onChange={(event) => setForm((value) => ({ ...value, name: event.target.value }))}
-              placeholder={t("namePlaceholder")}
-              maxLength={50}
-            />
-          </FormField>
           <FormField label={t("username")}>
             <Input
               value={form.username}
@@ -79,7 +69,7 @@ export function UserProfileEditorDialog({
                 setForm((value) => ({ ...value, username: event.target.value }))
               }
               placeholder={t("usernamePlaceholder")}
-              maxLength={50}
+              maxLength={100}
             />
           </FormField>
           <FormField label={t("persona")}>
@@ -116,7 +106,7 @@ export function UserProfileEditorDialog({
           </Button>
           <Button
             onClick={onSave}
-            disabled={saving || !form.name.trim() || !form.username.trim()}
+            disabled={saving || !form.username.trim()}
           >
             {saving ? tc("saving") : editing ? tc("save") : tc("create")}
           </Button>

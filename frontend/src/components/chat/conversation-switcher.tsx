@@ -191,7 +191,7 @@ export function ConversationSwitcher({
                 <SelectContent>
                   {profiles.map((p) => (
                     <SelectItem key={p.id} value={p.id}>
-                      {p.name} ({p.username})
+                      {p.username}
                     </SelectItem>
                   ))}
                 </SelectContent>

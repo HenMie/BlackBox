@@ -932,19 +932,19 @@
     "memoryManagementDesc": "Manage and edit structured character memory data.",
     "manageMemory": "Manage Memory",
     "userProfiles": "User Profiles",
-    "userProfilesDesc": "Manage your persona profiles. AI will address you based on the active profile.",
+    "userProfilesDesc": "Manage your persona profiles. AI will address you using the active role name.",
     "manageProfiles": "Manage Profiles",
     "logout": "Logout",
     "version": "Version"
   },
   "userProfile": {
     "title": "User Profiles",
-    "desc": "Manage your persona profiles. Reference them in prompt templates via user variables.",
+    "desc": "Manage your persona profiles and reference them in prompts via user variables.",
     "addProfile": "New Profile",
     "editProfile": "Edit Profile",
-    "name": "Profile Name",
-    "namePlaceholder": "e.g., Daily, Work, RP",
-    "username": "Username",
+    "name": "Role Name",
+    "namePlaceholder": "e.g., Xiaoming, Project Manager, Adventurer",
+    "username": "Role Name",
     "usernamePlaceholder": "How should AI address you",
     "persona": "User Persona",
     "personaPlaceholder": "Describe your background, personality, etc...",
@@ -963,7 +963,7 @@
     "deleteSuccess": "Deleted",
     "saveFailed": "Failed to save",
     "deleteFailed": "Failed to delete",
-    "noProfiles": "No profiles yet",
+    "noProfiles": "No personas yet",
     "variableHint": "Available in prompts as user variables"
   },
   "promptManagement": {

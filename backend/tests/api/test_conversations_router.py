@@ -21,7 +21,7 @@ async def test_create_conversation(client, mock_db):
     """POST /api/v1/conversations creates a conversation and returns 201."""
     profile = MagicMock()
     profile.id = PROFILE_ID
-    profile.name = "Default Profile"
+    profile.username = "Default Profile"
 
     profile_result = MagicMock()
     profile_result.scalar_one_or_none = MagicMock(return_value=profile)
@@ -263,7 +263,7 @@ async def test_create_conversation_with_user_profile_id(client, mock_db):
     profile_id = uuid.uuid4()
     profile = MagicMock()
     profile.id = profile_id
-    profile.name = "My Profile"
+    profile.username = "My Profile"
 
     profile_result = MagicMock()
     profile_result.scalar_one_or_none = MagicMock(return_value=profile)

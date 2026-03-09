@@ -32,7 +32,6 @@ async def create_profile(
     profile = await create_user_profile(
         db,
         user.id,
-        name=body.name,
         username=body.username,
         avatar_url=body.avatar_url,
         persona=body.persona,

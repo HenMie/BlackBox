@@ -333,7 +333,7 @@ export function ContactList({
                         <SelectContent>
                           {profiles.map((p) => (
                             <SelectItem key={p.id} value={p.id}>
-                              {p.name} ({p.username})
+                              {p.username}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -416,7 +416,7 @@ function ConversationSubItem({
   isActive: boolean;
   fallbackLabel: string;
   noMessageLabel: string;
-  profiles: { id: string; name: string; avatar_url: string | null }[];
+  profiles: { id: string; username: string; avatar_url: string | null }[];
   onSelect: (id: string) => void;
 }) {
   const timeLabel = useRelativeTime(conv.updated_at);
@@ -447,7 +447,7 @@ function ConversationSubItem({
       <Avatar className="h-8 w-8 shrink-0">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
         <AvatarFallback className="bg-muted text-muted-foreground text-xs">
-          {profile ? profile.name[0]?.toUpperCase() : <User className="size-3.5" />}
+          {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
         </AvatarFallback>
       </Avatar>
 

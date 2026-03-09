@@ -171,6 +171,10 @@ describe("CharacterSettingsPanel", () => {
   });
 
   it("triggers auto-save after 600ms debounce when a switch is toggled", async () => {
+    const user = userEvent.setup({
+      advanceTimers: vi.advanceTimersByTime,
+    });
+
     render(
       <CharacterSettingsPanel
         characterId="char-test-1"
@@ -194,12 +198,10 @@ describe("CharacterSettingsPanel", () => {
     expect(switches.length).toBeGreaterThanOrEqual(4);
 
     // Toggle the first switch (memory recall)
-    await act(async () => {
-      await userEvent.click(switches[0]);
-    });
+    await user.click(switches[0]);
 
     // Advance timer past debounce
-    await act(async () => {
+    act(() => {
       vi.advanceTimersByTime(700);
     });
 

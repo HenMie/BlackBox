@@ -7,7 +7,6 @@ export interface UserProfile {
   id: string;
   created_at: string;
   updated_at: string;
-  name: string;
   username: string;
   avatar_url: string | null;
   persona: string | null;

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { PromptManagementDialog } from "@/components/prompt-management-dialog";
 
@@ -131,18 +132,30 @@ describe("PromptManagementDialog", () => {
     vi.clearAllMocks();
   });
 
-  it("renders tabs for all three scopes when open", async () => {
+  async function renderDialog(
+    props: Partial<ComponentProps<typeof PromptManagementDialog>> = {},
+  ) {
     render(
       <PromptManagementDialog
         open={true}
         onOpenChange={onOpenChange}
-        chatSchemeId="scheme-1"
-        onChatSchemeChange={onChatSchemeChange}
-        onDiarySchemeChange={onDiarySchemeChange}
-        onMomentSchemeChange={onMomentSchemeChange}
-        characterId="char-1"
+        {...props}
       />
     );
+
+    await waitFor(() => {
+      expect(screen.getByText("promptManagement.scopeChat")).toBeInTheDocument();
+    });
+  }
+
+  it("renders tabs for all three scopes when open", async () => {
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      onDiarySchemeChange,
+      onMomentSchemeChange,
+      characterId: "char-1",
+    });
 
     expect(screen.getByText("promptManagement.scopeChat")).toBeInTheDocument();
     expect(screen.getByText("promptManagement.scopeDiary")).toBeInTheDocument();
@@ -150,17 +163,13 @@ describe("PromptManagementDialog", () => {
   });
 
   it("shows template editor when a scheme with template is selected", async () => {
-    render(
-      <PromptManagementDialog
-        open={true}
-        onOpenChange={onOpenChange}
-        chatSchemeId="scheme-1"
-        onChatSchemeChange={onChatSchemeChange}
-        onDiarySchemeChange={onDiarySchemeChange}
-        onMomentSchemeChange={onMomentSchemeChange}
-        characterId="char-1"
-      />
-    );
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      onDiarySchemeChange,
+      onMomentSchemeChange,
+      characterId: "char-1",
+    });
 
     await waitFor(() => {
       expect(screen.getByTestId("editor-header")).toBeInTheDocument();
@@ -171,19 +180,15 @@ describe("PromptManagementDialog", () => {
   it("switches between tabs", async () => {
     const user = userEvent.setup();
 
-    render(
-      <PromptManagementDialog
-        open={true}
-        onOpenChange={onOpenChange}
-        chatSchemeId="scheme-1"
-        diarySchemeId={null}
-        momentSchemeId={null}
-        onChatSchemeChange={onChatSchemeChange}
-        onDiarySchemeChange={onDiarySchemeChange}
-        onMomentSchemeChange={onMomentSchemeChange}
-        characterId="char-1"
-      />
-    );
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      diarySchemeId: null,
+      momentSchemeId: null,
+      onChatSchemeChange,
+      onDiarySchemeChange,
+      onMomentSchemeChange,
+      characterId: "char-1",
+    });
 
     // Click diary tab
     await user.click(screen.getByText("promptManagement.scopeDiary"));
@@ -195,27 +200,18 @@ describe("PromptManagementDialog", () => {
   });
 
   it("renders in global mode without character props", async () => {
-    render(
-      <PromptManagementDialog
-        open={true}
-        onOpenChange={onOpenChange}
-      />
-    );
+    await renderDialog();
 
     // Should render tabs
     expect(screen.getByText("promptManagement.scopeChat")).toBeInTheDocument();
   });
 
   it("shows create scheme button", async () => {
-    render(
-      <PromptManagementDialog
-        open={true}
-        onOpenChange={onOpenChange}
-        chatSchemeId="scheme-1"
-        onChatSchemeChange={onChatSchemeChange}
-        characterId="char-1"
-      />
-    );
+    await renderDialog({
+      chatSchemeId: "scheme-1",
+      onChatSchemeChange,
+      characterId: "char-1",
+    });
 
     expect(screen.getByText("promptManagement.createScheme")).toBeInTheDocument();
   });

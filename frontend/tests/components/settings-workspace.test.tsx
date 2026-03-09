@@ -68,14 +68,6 @@ vi.mock("@/components/settings/models-workspace-panel", () => ({
   ModelsWorkspacePanel: () => <div>models-panel</div>,
 }));
 
-vi.mock("@/components/settings/prompt-templates-panel", () => ({
-  PromptTemplatesPanel: () => <div>prompts-panel</div>,
-}));
-
-vi.mock("@/components/settings/sticker-management-panel", () => ({
-  StickerManagementPanel: () => <div>stickers-panel</div>,
-}));
-
 vi.mock("@/components/settings/token-usage-panel", () => ({
   TokenUsagePanel: () => <div>tokens-panel</div>,
 }));
@@ -117,5 +109,13 @@ describe("SettingsWorkspace", () => {
     await user.click(logoutButtons[1]);
     expect(mocks.clearTokens).toHaveBeenCalledTimes(1);
     expect(mocks.replace).toHaveBeenCalledWith("/auth/login");
+  });
+
+  it("does not show prompt or sticker panels in settings nav", async () => {
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    expect(screen.queryByText("promptTemplates")).not.toBeInTheDocument();
+    expect(screen.queryByText("managementTitle")).not.toBeInTheDocument();
+    expect(await screen.findByText("profile-panel")).toBeInTheDocument();
   });
 });

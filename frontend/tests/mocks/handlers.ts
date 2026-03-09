@@ -26,7 +26,7 @@ export const mockConversation = {
   title: "Test Conversation",
   status: "active",
   user_profile_id: "00000000-0000-0000-0000-000000000020",
-  user_profile_name: "默认人设",
+  user_profile_name: "TestUser",
   message_count: 0,
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
@@ -82,7 +82,6 @@ export const mockMoment = {
 export const mockUserProfile = {
   id: "00000000-0000-0000-0000-000000000020",
   user_id: "00000000-0000-0000-0000-000000000001",
-  name: "默认人设",
   username: "TestUser",
   avatar_url: null,
   persona: null,
@@ -128,6 +127,9 @@ export const handlers = [
       refresh_token: "mock-new-refresh-token",
     })
   ),
+  http.post(`${API}/v1/error-reports`, () =>
+    HttpResponse.json({ ok: true }, { status: 201 })
+  ),
 
   // Characters
   http.get(`${API}/v1/characters`, () =>
@@ -156,6 +158,9 @@ export const handlers = [
       limit: 9999,
       offset: 0,
     })
+  ),
+  http.get(`${API}/v1/memory/rebuild/:characterId/active`, () =>
+    HttpResponse.json(null)
   ),
 
   // Media
@@ -240,7 +245,7 @@ export const handlers = [
   http.post(`${API}/v1/user-profiles`, async ({ request }) => {
     const body = await request.json() as Record<string, unknown>;
     return HttpResponse.json(
-      { ...mockUserProfile, id: "00000000-0000-0000-0000-000000000021", name: body.name, username: body.username, is_default: false },
+      { ...mockUserProfile, id: "00000000-0000-0000-0000-000000000021", username: body.username, is_default: false },
       { status: 201 },
     );
   }),

@@ -60,7 +60,7 @@ export function ConversationProfileSelector({
             <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
             <AvatarFallback className="bg-muted text-[8px]">
               {currentProfile
-                ? currentProfile.name[0]?.toUpperCase()
+                ? currentProfile.username[0]?.toUpperCase()
                 : <User className="size-2.5" />}
             </AvatarFallback>
           </Avatar>
@@ -95,14 +95,11 @@ export function ConversationProfileSelector({
                 <Avatar className="h-7 w-7 shrink-0">
                   <AvatarImage src={p.avatar_url ?? undefined} />
                   <AvatarFallback className="bg-primary/10 text-primary text-[10px] font-medium">
-                    {p.name[0]?.toUpperCase()}
+                    {p.username[0]?.toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex-1 min-w-0">
-                  <span className="text-sm truncate block">{p.name}</span>
-                  <span className="text-[11px] text-muted-foreground truncate block">
-                    {p.username}
-                  </span>
+                  <span className="text-sm truncate block">{p.username}</span>
                 </div>
                 {isSelected && (
                   <Check className="size-3.5 shrink-0 text-primary" />

@@ -4,8 +4,6 @@ export const SETTINGS_PANEL_KEYS = [
   "profile",
   "preferences",
   "models",
-  "prompts",
-  "stickers",
   "tokens",
   "backup",
 ] as const;
@@ -24,8 +22,4 @@ export function normalizeSettingsPanel(
   value: string | null | undefined,
 ): SettingsPanelKey {
   return isSettingsPanel(value) ? value : DEFAULT_SETTINGS_PANEL;
-}
-
-export function settingsPanelHref(panel: SettingsPanelKey): string {
-  return `/settings?${SETTINGS_PANEL_QUERY_PARAM}=${panel}`;
 }

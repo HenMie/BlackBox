@@ -18,7 +18,7 @@ describe("useUserProfiles", () => {
     });
 
     expect(result.current.profiles).toHaveLength(1);
-    expect(result.current.profiles[0].name).toBe("默认人设");
+    expect(result.current.profiles[0].username).toBe("TestUser");
     expect(result.current.error).toBeNull();
   });
 
@@ -41,7 +41,6 @@ describe("useUserProfiles", () => {
 
     const profile = result.current.profiles[0];
     expect(profile.id).toBe("00000000-0000-0000-0000-000000000020");
-    expect(profile.name).toBe("默认人设");
     expect(profile.username).toBe("TestUser");
     expect(profile.is_default).toBe(true);
   });
@@ -72,7 +71,7 @@ describe("useUserProfiles", () => {
     });
 
     await act(async () => {
-      await result.current.create({ name: "新人设", username: "新用户" });
+      await result.current.create({ username: "新用户" });
     });
 
     await waitFor(() => {

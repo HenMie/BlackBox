@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useCredentials } from "@/hooks/use-providers";
 
 describe("useCredentials", () => {
@@ -35,7 +35,9 @@ describe("useCredentials", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    await result.current.refresh();
+    await act(async () => {
+      await result.current.refresh();
+    });
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);

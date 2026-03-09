@@ -45,7 +45,6 @@ export function UserProfilesPanel() {
   function openEdit(profile: UserProfile) {
     setEditingId(profile.id);
     setForm({
-      name: profile.name,
       username: profile.username,
       avatar_url: profile.avatar_url ?? "",
       persona: profile.persona ?? "",
@@ -60,7 +59,6 @@ export function UserProfilesPanel() {
     setSaving(true);
     setMessage(null);
     const body: Record<string, unknown> = {
-      name: form.name,
       username: form.username,
       avatar_url: form.avatar_url || null,
       persona: form.persona || null,
@@ -174,7 +172,7 @@ export function UserProfilesPanel() {
           <AlertDialogHeader>
             <AlertDialogTitle>{t("deleteProfile")}</AlertDialogTitle>
             <AlertDialogDescription>
-              {t("deleteConfirm", { name: deleteTarget?.name ?? "" })}
+              {t("deleteConfirm", { name: deleteTarget?.username ?? "" })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -220,14 +218,13 @@ function ProfileCard({
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex items-center gap-2">
-              <span className="truncate font-medium">{profile.name}</span>
+              <span className="truncate font-medium">{profile.username}</span>
               {profile.is_default ? (
                 <Badge variant="secondary" className="text-xs">
                   {t("default")}
                 </Badge>
               ) : null}
             </div>
-            <p className="text-sm text-muted-foreground">{profile.username}</p>
             {profile.signature ? (
               <p className="truncate text-xs text-muted-foreground">
                 {profile.signature}

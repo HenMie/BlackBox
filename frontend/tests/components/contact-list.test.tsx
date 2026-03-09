@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { ContactList } from "@/components/contact-list";
 import type { Character } from "@/hooks/use-characters";
@@ -116,8 +117,21 @@ describe("ContactList", () => {
     vi.clearAllMocks();
   });
 
-  it("renders character list", () => {
-    render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />);
+  async function renderContactList(props: Partial<ComponentProps<typeof ContactList>> = {}) {
+    render(
+      <ContactList
+        characters={mockCharacters}
+        refreshCharacters={mockRefreshCharacters}
+        {...props}
+      />
+    );
+    await waitFor(() => {
+      expect(mockLoadConversations).toHaveBeenCalledTimes(1);
+    });
+  }
+
+  it("renders character list", async () => {
+    await renderContactList();
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Bob")).toBeInTheDocument();
@@ -128,7 +142,7 @@ describe("ContactList", () => {
     const onSelect = vi.fn();
     mockSelectConversation.mockResolvedValue(undefined);
 
-    render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} onSelectConversation={onSelect} />);
+    await renderContactList({ onSelectConversation: onSelect });
 
     // Click on the conversation sub-item "Chat with Alice" (not the character name)
     await user.click(screen.getByText("Chat with Alice"));
@@ -137,8 +151,8 @@ describe("ContactList", () => {
     expect(onSelect).toHaveBeenCalledWith("conv-1");
   });
 
-  it("shows conversation title as preview text", () => {
-    render(<ContactList characters={mockCharacters} refreshCharacters={mockRefreshCharacters} />);
+  it("shows conversation title as preview text", async () => {
+    await renderContactList();
 
     expect(screen.getByText("Chat with Alice")).toBeInTheDocument();
   });
@@ -147,13 +161,7 @@ describe("ContactList", () => {
     const user = userEvent.setup();
     const onEditCharacter = vi.fn();
 
-    render(
-      <ContactList
-        characters={mockCharacters}
-        refreshCharacters={mockRefreshCharacters}
-        onEditCharacter={onEditCharacter}
-      />
-    );
+    await renderContactList({ onEditCharacter });
 
     const editButton = screen.getAllByLabelText("Edit character")[0];
     await user.click(editButton);

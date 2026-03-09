@@ -17,7 +17,6 @@ def make_profile(**overrides) -> UserProfile:
     defaults = dict(
         id=PROFILE_ID,
         user_id=USER_ID,
-        name="默认人设",
         username="用户",
         avatar_url=None,
         persona=None,
@@ -37,7 +36,7 @@ def make_profile(**overrides) -> UserProfile:
 @pytest.mark.asyncio
 async def test_create_profile(client, mock_db):
     """POST /api/v1/user-profiles creates a profile -> 201."""
-    created = make_profile(name="日常", username="小明", is_default=False)
+    created = make_profile(username="小明", is_default=False)
 
     with patch(
         "app.routers.user_profiles.create_user_profile",
@@ -46,12 +45,11 @@ async def test_create_profile(client, mock_db):
     ):
         resp = await client.post(
             "/api/v1/user-profiles",
-            json={"name": "日常", "username": "小明"},
+            json={"username": "小明"},
         )
 
     assert resp.status_code == 201
     data = resp.json()
-    assert data["name"] == "日常"
     assert data["username"] == "小明"
     assert data["is_default"] is False
     assert "id" in data
@@ -61,8 +59,8 @@ async def test_create_profile(client, mock_db):
 async def test_list_profiles(client, mock_db):
     """GET /api/v1/user-profiles returns a list of profiles."""
     profiles = [
-        make_profile(name="人设A", username="用户A"),
-        make_profile(name="人设B", username="用户B", id=uuid.uuid4()),
+        make_profile(username="用户A"),
+        make_profile(username="用户B", id=uuid.uuid4()),
     ]
 
     with patch(
@@ -75,8 +73,8 @@ async def test_list_profiles(client, mock_db):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 2
-    assert data[0]["name"] == "人设A"
-    assert data[1]["name"] == "人设B"
+    assert data[0]["username"] == "用户A"
+    assert data[1]["username"] == "用户B"
 
 
 @pytest.mark.asyncio
@@ -93,7 +91,6 @@ async def test_get_profile(client, mock_db):
 
     assert resp.status_code == 200
     data = resp.json()
-    assert data["name"] == "默认人设"
     assert data["username"] == "用户"
 
 

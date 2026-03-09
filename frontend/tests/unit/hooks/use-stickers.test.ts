@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useStickerPacks } from "@/hooks/use-stickers";
 
 describe("useStickerPacks", () => {
@@ -48,7 +48,9 @@ describe("useStickerPacks", () => {
       expect(result.current.loading).toBe(false);
     });
 
-    await result.current.refresh();
+    await act(async () => {
+      await result.current.refresh();
+    });
 
     await waitFor(() => {
       expect(result.current.loading).toBe(false);

@@ -59,7 +59,6 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     # Create default user profile in the same transaction
     default_profile = UserProfile(
         user_id=user.id,
-        name="默认人设",
         username=body.username,
         is_default=True,
     )

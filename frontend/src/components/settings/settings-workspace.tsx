@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { BarChart3, Bot, ChevronRight, DatabaseBackup, FileText, ImageIcon, LogOut, Settings2, Shield, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronRight, DatabaseBackup, LogOut, Settings2, Shield, UserRound } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
 import { SETTINGS_PANEL_QUERY_PARAM, normalizeSettingsPanel, type SettingsPanelKey } from "@/components/settings/settings-panels";
 import { Button } from "@/components/ui/button";
@@ -18,8 +18,6 @@ import { useAuthGuard } from "@/hooks/use-auth-guard";
 const UserProfilesPanel = dynamic(() => import("./user-profiles-panel").then((mod) => mod.UserProfilesPanel), { loading: () => <PanelLoadingState /> });
 const PreferencesPanel = dynamic(() => import("./preferences-panel").then((mod) => mod.PreferencesPanel), { loading: () => <PanelLoadingState /> });
 const ModelsWorkspacePanel = dynamic(() => import("./models-workspace-panel").then((mod) => mod.ModelsWorkspacePanel), { loading: () => <PanelLoadingState /> });
-const PromptTemplatesPanel = dynamic(() => import("./prompt-templates-panel").then((mod) => mod.PromptTemplatesPanel), { loading: () => <PanelLoadingState /> });
-const StickerManagementPanel = dynamic(() => import("./sticker-management-panel").then((mod) => mod.StickerManagementPanel), { loading: () => <PanelLoadingState /> });
 const TokenUsagePanel = dynamic(() => import("./token-usage-panel").then((mod) => mod.TokenUsagePanel), { loading: () => <PanelLoadingState /> });
 const BackupManagementPanel = dynamic(() => import("./backup-management-panel").then((mod) => mod.BackupManagementPanel), { loading: () => <PanelLoadingState /> });
 type NavItem = {
@@ -33,7 +31,6 @@ interface SettingsWorkspaceProps {
 }
 export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
   const t = useTranslations("settings");
-  const ts = useTranslations("stickers");
   const ta = useTranslations("admin");
   const authed = useAuthGuard();
   const router = useRouter();
@@ -60,8 +57,6 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
         label: t("groupAI"),
         items: [
           { label: t("modelAssignment"), panel: "models", icon: Bot },
-          { label: t("promptTemplates"), panel: "prompts", icon: FileText },
-          { label: ts("managementTitle"), panel: "stickers", icon: ImageIcon },
           { label: t("tokenUsage"), panel: "tokens", icon: BarChart3 },
         ],
       },
@@ -70,7 +65,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
         items: [{ label: t("dataBackups"), panel: "backup", icon: DatabaseBackup }],
       },
     ],
-    [t, ts],
+    [t],
   );
 
   const activeGroup = navGroups.find((group) =>
@@ -269,10 +264,6 @@ function PanelRenderer({ activePanel }: { activePanel: SettingsPanelKey }) {
       return <PreferencesPanel />;
     case "models":
       return <ModelsWorkspacePanel />;
-    case "prompts":
-      return <PromptTemplatesPanel />;
-    case "stickers":
-      return <StickerManagementPanel />;
     case "tokens":
       return <TokenUsagePanel />;
     case "backup":

@@ -45,7 +45,6 @@ async def create_user_profile(
     db: AsyncSession,
     user_id: uuid.UUID,
     *,
-    name: str,
     username: str,
     avatar_url: str | None = None,
     persona: str | None = None,
@@ -58,7 +57,6 @@ async def create_user_profile(
 
     profile = UserProfile(
         user_id=user_id,
-        name=name,
         username=username,
         avatar_url=avatar_url,
         persona=persona,

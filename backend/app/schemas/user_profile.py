@@ -7,7 +7,6 @@ from app.schemas.base import TimestampedResponse
 
 
 class UserProfileCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=50)
     username: str = Field(..., min_length=1, max_length=100)
     avatar_url: str | None = None
     persona: str | None = None
@@ -16,7 +15,6 @@ class UserProfileCreate(BaseModel):
 
 
 class UserProfileUpdate(BaseModel):
-    name: str | None = Field(None, min_length=1, max_length=50)
     username: str | None = Field(None, min_length=1, max_length=100)
     avatar_url: str | None = None
     persona: str | None = None
@@ -25,7 +23,6 @@ class UserProfileUpdate(BaseModel):
 
 
 class UserProfileResponse(TimestampedResponse):
-    name: str
     username: str
     avatar_url: str | None
     persona: str | None
