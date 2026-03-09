@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Pencil, Plus, Star, Trash2 } from "lucide-react";
+import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { useChatStore } from "@/stores/chat-store";
 import { SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { EMPTY_USER_PROFILE_FORM, UserProfileEditorDialog, type UserProfileFormState } from "@/components/settings/user-profile-editor-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -198,60 +199,131 @@ function ProfileCard({
   const deleteTitle = canDelete
     ? t("deleteProfile")
     : t("cannotDeleteBound", { count: bindCount });
+  const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
 
   return (
-    <Card className="rounded-[24px] border-border/60 shadow-sm">
-      <CardContent className="p-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1 space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="truncate font-medium">{profile.username}</span>
-              {profile.is_default ? (
-                <Badge variant="secondary" className="text-xs">
-                  {t("default")}
-                </Badge>
+    <Card className="overflow-hidden rounded-[28px] border-border/60 bg-gradient-to-br from-background via-background to-muted/20 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
+      <CardContent className="relative p-5">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.16),transparent_58%)]" />
+        <div className="relative space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-4">
+              <Avatar className="size-14 rounded-2xl border border-border/70 shadow-sm">
+                <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
+                <AvatarFallback className="rounded-2xl bg-primary/10 text-sm font-semibold text-primary">
+                  {avatarFallback}
+                </AvatarFallback>
+              </Avatar>
+
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-base font-semibold tracking-[0.01em]">
+                      {profile.username}
+                    </span>
+                    {profile.is_default ? (
+                      <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+                        {t("default")}
+                      </Badge>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Badge variant="outline" className="rounded-full border-border/70 bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground">
+                      {t("boundCount", { count: bindCount })}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onEdit}>
+                <Pencil className="size-3.5" />
+              </Button>
+              {!profile.is_default ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 rounded-full"
+                  onClick={onSetDefault}
+                  title={t("setDefault")}
+                >
+                  <Star className="size-3.5" />
+                </Button>
+              ) : null}
+              {!profile.is_default && profilesCount > 1 ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 rounded-full text-destructive hover:text-destructive"
+                  onClick={() => canDelete && onDelete()}
+                  disabled={!canDelete}
+                  title={deleteTitle}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
               ) : null}
             </div>
-            {profile.signature ? (
-              <p className="truncate text-xs text-muted-foreground">
-                {profile.signature}
-              </p>
-            ) : null}
-            {profile.birthday ? (
-              <p className="text-xs text-muted-foreground">{profile.birthday}</p>
-            ) : null}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1">
-            <Button variant="ghost" size="icon" className="h-8 w-8" onClick={onEdit}>
-              <Pencil className="size-3.5" />
-            </Button>
-            {!profile.is_default ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8"
-                onClick={onSetDefault}
-                title={t("setDefault")}
-              >
-                <Star className="size-3.5" />
-              </Button>
-            ) : null}
-            {!profile.is_default && profilesCount > 1 ? (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-8 w-8 text-destructive hover:text-destructive"
-                onClick={() => canDelete && onDelete()}
-                disabled={!canDelete}
-                title={deleteTitle}
-              >
-                <Trash2 className="size-3.5" />
-              </Button>
-            ) : null}
+          <div className="grid gap-3 md:grid-cols-2">
+            <ProfileSection
+              icon={<MessageSquareQuote className="size-3.5" />}
+              label={t("signature")}
+              content={profile.signature}
+              emptyText={t("notProvided")}
+            />
+            <ProfileSection
+              icon={<CalendarDays className="size-3.5" />}
+              label={t("birthday")}
+              content={profile.birthday}
+              emptyText={t("notProvided")}
+            />
           </div>
+
+          <ProfileSection
+            icon={<UserRound className="size-3.5" />}
+            label={t("persona")}
+            content={profile.persona}
+            emptyText={t("notProvided")}
+            multiline
+          />
         </div>
       </CardContent>
     </Card>
+  );
+}
+
+function ProfileSection({
+  icon,
+  label,
+  content,
+  emptyText,
+  multiline = false,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  content: string | null;
+  emptyText: string;
+  multiline?: boolean;
+}) {
+  const hasContent = !!content?.trim();
+
+  return (
+    <div className="rounded-2xl border border-border/60 bg-background/80 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-sm">
+      <div className="mb-2 flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">
+        {icon}
+        <span>{label}</span>
+      </div>
+      <div
+        className={
+          multiline
+            ? "whitespace-pre-wrap break-words text-sm leading-6 text-foreground"
+            : "break-words text-sm leading-6 text-foreground"
+        }
+      >
+        {hasContent ? content : <span className="italic text-muted-foreground">{emptyText}</span>}
+      </div>
+    </div>
   );
 }

@@ -953,6 +953,7 @@
     "birthday": "Birthday",
     "default": "Default",
     "setDefault": "Set as Default",
+    "boundCount": "Used in {count} conversation(s)",
     "deleteProfile": "Delete Profile",
     "deleteConfirm": "Delete profile \"{name}\"? This cannot be undone.",
     "cannotDeleteDefault": "Cannot delete the default profile",
@@ -963,7 +964,8 @@
     "deleteSuccess": "Deleted",
     "saveFailed": "Failed to save",
     "deleteFailed": "Failed to delete",
-    "noProfiles": "No personas yet"
+    "noProfiles": "No personas yet",
+    "notProvided": "Not set"
   },
   "promptManagement": {
     "title": "Prompt Management",

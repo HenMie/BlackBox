@@ -953,6 +953,7 @@
     "birthday": "生日",
     "default": "默认",
     "setDefault": "设为默认",
+    "boundCount": "已绑定 {count} 个对话",
     "deleteProfile": "删除人设",
     "deleteConfirm": "确定删除人设「{name}」吗？此操作不可撤回。",
     "cannotDeleteDefault": "无法删除默认人设",
@@ -963,7 +964,8 @@
     "deleteSuccess": "删除成功",
     "saveFailed": "保存失败",
     "deleteFailed": "删除失败",
-    "noProfiles": "暂无人设"
+    "noProfiles": "暂无人设",
+    "notProvided": "未填写"
   },
   "promptManagement": {
     "title": "提示词管理",
