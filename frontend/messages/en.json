@@ -57,6 +57,7 @@
       "role": "Role",
       "status": "Status",
       "createdAt": "Registered",
+      "lastOnlineAt": "Last Online",
       "actions": "Actions",
       "search": "Search users...",
       "noUsers": "No users found",

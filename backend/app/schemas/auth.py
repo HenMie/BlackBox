@@ -1,3 +1,5 @@
+from datetime import datetime
+
 import zoneinfo
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -33,6 +35,7 @@ class UserResponse(OrmBase):
     timezone: str
     status: str
     role: str
+    last_online_at: datetime | None = None
 
 
 class UserUpdate(BaseModel):

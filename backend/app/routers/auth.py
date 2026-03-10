@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -38,6 +40,7 @@ def _to_user_response(user: User) -> UserResponse:
         timezone=user.timezone or DEFAULT_TIMEZONE,
         status=str(user.status or UserStatus.ACTIVE),
         role=str(user.role or UserRole.USER),
+        last_online_at=user.last_online_at,
     )
 
 
@@ -48,6 +51,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         password_hash=hash_password(body.password),
         username=body.username,
         timezone=DEFAULT_TIMEZONE,
+        last_online_at=datetime.now(timezone.utc),
     )
     db.add(user)
     try:
@@ -91,6 +95,9 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     if user.status != UserStatus.ACTIVE:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account disabled")
 
+    user.last_online_at = datetime.now(timezone.utc)
+    await db.commit()
+
     role = user.role or UserRole.USER
     return TokenResponse(
         access_token=create_access_token(str(user.id), role),
@@ -118,6 +125,9 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
     user = result.scalar_one_or_none()
     if not user or user.status not in (UserStatus.ACTIVE, UserStatus.RESTORING):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or disabled")
+
+    user.last_online_at = datetime.now(timezone.utc)
+    await db.commit()
 
     role = user.role or UserRole.USER
     return TokenResponse(

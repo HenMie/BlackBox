@@ -57,6 +57,7 @@
       "role": "角色",
       "status": "状态",
       "createdAt": "注册时间",
+      "lastOnlineAt": "最后在线时间",
       "actions": "操作",
       "search": "搜索用户...",
       "noUsers": "暂无用户",

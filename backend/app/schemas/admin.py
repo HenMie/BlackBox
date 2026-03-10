@@ -50,6 +50,7 @@ class AdminUserResponse(OrmBase):
     role: str
     status: str
     timezone: str
+    last_online_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

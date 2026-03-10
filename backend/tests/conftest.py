@@ -101,6 +101,7 @@ def mock_user():
     user.username = "TestUser"
     user.timezone = "UTC"
     user.status = "active"
+    user.last_online_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     user.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     user.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
     return user

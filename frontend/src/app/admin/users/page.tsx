@@ -49,6 +49,11 @@ import {
   type AdminUser,
 } from "@/hooks/use-admin";
 
+function formatTimestamp(value: string | null): string {
+  if (!value) return "-";
+  return new Date(value).toLocaleString();
+}
+
 export default function AdminUsersPage() {
   const t = useTranslations("admin");
   const tUser = useTranslations("admin.userTable");
@@ -200,6 +205,7 @@ export default function AdminUsersPage() {
                       <th className="text-left font-medium text-muted-foreground px-4 py-3">{tUser("role")}</th>
                       <th className="text-left font-medium text-muted-foreground px-4 py-3">{tUser("status")}</th>
                       <th className="text-left font-medium text-muted-foreground px-4 py-3">{tUser("createdAt")}</th>
+                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tUser("lastOnlineAt")}</th>
                       <th className="text-right font-medium text-muted-foreground px-4 py-3">{tUser("actions")}</th>
                     </tr>
                   </thead>
@@ -226,6 +232,9 @@ export default function AdminUsersPage() {
                         </td>
                         <td className="px-4 py-3 text-muted-foreground text-xs">
                           {new Date(user.created_at).toLocaleDateString()}
+                        </td>
+                        <td className="px-4 py-3 text-muted-foreground text-xs">
+                          {formatTimestamp(user.last_online_at)}
                         </td>
                         <td className="px-4 py-3 text-right">
                           <UserActions user={user} onToggleRole={handleToggleRole} onToggleStatus={handleToggleStatus} onDelete={setDeleteTarget} />
@@ -261,6 +270,9 @@ export default function AdminUsersPage() {
                         {user.status === "active" ? tUser("statusActive") : tUser("statusDisabled")}
                       </Badge>
                     </div>
+                    <p className="text-xs text-muted-foreground">
+                      {tUser("lastOnlineAt")}: {formatTimestamp(user.last_online_at)}
+                    </p>
                   </div>
                 ))}
               </div>

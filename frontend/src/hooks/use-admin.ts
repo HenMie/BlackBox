@@ -12,6 +12,7 @@ export interface AdminUser {
   role: string;
   status: string;
   timezone: string;
+  last_online_at: string | null;
   created_at: string;
   updated_at: string;
 }

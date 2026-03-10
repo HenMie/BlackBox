@@ -1,4 +1,6 @@
-from sqlalchemy import String
+from datetime import datetime
+
+from sqlalchemy import DateTime, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.constants import DEFAULT_TIMEZONE
@@ -16,3 +18,7 @@ class User(IDMixin, TimestampMixin, Base):
     timezone: Mapped[str] = mapped_column(String(50), default=DEFAULT_TIMEZONE)
     status: Mapped[str] = mapped_column(String(20), default="active")
     role: Mapped[str] = mapped_column(String(20), default="user")
+    last_online_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )

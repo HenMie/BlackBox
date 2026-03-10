@@ -114,6 +114,7 @@ async def test_register_success(auth_client, mock_db_auth):
     assert captured_user is not None
     assert captured_profile is not None
     assert captured_user.timezone == DEFAULT_TIMEZONE
+    assert captured_user.last_online_at is not None
     assert captured_profile.username == "NewUser"
 
 
@@ -162,6 +163,8 @@ async def test_login_success(auth_client, mock_db_auth):
     data = resp.json()
     assert "access_token" in data
     assert "refresh_token" in data
+    assert user.last_online_at is not None
+    mock_db_auth.commit.assert_awaited()
 
 
 @pytest.mark.asyncio
@@ -193,6 +196,40 @@ async def test_login_nonexistent_user(auth_client, mock_db_auth):
 
     assert resp.status_code == 401
     assert resp.json()["detail"] == "Invalid credentials"
+
+
+@pytest.mark.asyncio
+async def test_refresh_success_updates_last_online(auth_client, mock_db_auth):
+    user = _make_user_for_login()
+
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db_auth.execute = AsyncMock(return_value=result)
+
+    with patch(
+        "app.routers.auth.decode_token",
+        return_value={"type": "refresh", "sub": str(USER_ID), "jti": "rt-jti"},
+    ), patch(
+        "app.routers.auth.mark_refresh_token_used_once",
+        new=AsyncMock(return_value=True),
+    ):
+        resp = await auth_client.post("/api/v1/auth/refresh", json={"refresh_token": "valid-rt"})
+
+    assert resp.status_code == 200
+    assert user.last_online_at is not None
+    mock_db_auth.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_me_includes_last_online_at(client, mock_user):
+    mock_user.last_online_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+    resp = await client.get("/api/v1/auth/me")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["id"] == str(mock_user.id)
+    assert data["last_online_at"] == "2026-01-02T00:00:00Z"
 
 
 @pytest.mark.asyncio
