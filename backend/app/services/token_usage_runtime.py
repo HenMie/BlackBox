@@ -45,8 +45,8 @@ async def safe_record_usage(
 ) -> None:
     if usage is None:
         return
-    tracked_usage = replace(usage, task_type=task_type)
     try:
+        tracked_usage = replace(usage, task_type=task_type)
         await record_usage(
             db,
             user_id,

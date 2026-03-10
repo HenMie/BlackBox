@@ -107,8 +107,8 @@ class TestStreamReasoningCompat:
 
         messages = [LLMMessage(role="user", content="Think")]
         chunks = []
-        async for chunk_type, text in adapter.stream_with_thinking(messages, thinking=True):
-            chunks.append((chunk_type, text))
+        async for event in adapter.stream_with_thinking(messages, thinking=True):
+            chunks.append((event.type, event.text))
 
         assert chunks == [
             ("thinking", "step A"),

@@ -62,6 +62,7 @@ class TestRerank:
             mock_adapter = AsyncMock()
             mock_response = MagicMock()
             mock_response.content = '[{"index": 0, "score": 3}, {"index": 1, "score": 9}]'
+            mock_response.usage = None
             mock_adapter.generate = AsyncMock(return_value=mock_response)
             MockPolicy.resolve = AsyncMock(return_value=mock_adapter)
 

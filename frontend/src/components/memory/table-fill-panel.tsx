@@ -616,7 +616,7 @@ function ManualFillTab({
     () => instructions
       .map(
         (instruction, index) =>
-          `${index}:${instruction.table}:${instruction.op}:${instruction.record_id ?? ""}:${instruction.content_key ?? ""}`,
+          `${index}:${instruction.table}:${instruction.op}:${instruction.record_id ?? ""}:${JSON.stringify(instruction.data ?? null)}`,
       )
       .join("|"),
     [instructions],
