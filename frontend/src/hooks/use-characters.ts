@@ -26,6 +26,10 @@ export interface MomentAutoRule {
   random_window: MomentRandomWindowConfig;
 }
 
+export interface DiaryAutoRule {
+  time: string;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -44,6 +48,7 @@ export interface Character {
   diary_scheme_id: string | null;
   moment_scheme_id: string | null;
   diary_enabled: boolean;
+  diary_auto_rule?: DiaryAutoRule | null;
   moment_enabled: boolean;
   moment_auto_rule?: MomentAutoRule | null;
   festivals_enabled: boolean;

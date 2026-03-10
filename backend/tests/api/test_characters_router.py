@@ -32,6 +32,7 @@ async def test_create_character(client, mock_db):
         obj.memory_write_visible_in_chat = True
         obj.embedding_model = None
         obj.embedding_dim = 4096
+        obj.diary_auto_rule = {"time": "23:00"}
         obj.moment_auto_rule = {
             "mode": "fixed_time",
             "daily_max_posts": 1,
@@ -73,6 +74,7 @@ async def test_create_character(client, mock_db):
     assert data["chat_scheme_id"] == str(chat_sid)
     assert data["diary_scheme_id"] == str(diary_sid)
     assert data["moment_scheme_id"] == str(moment_sid)
+    assert data["diary_auto_rule"]["time"] == "23:00"
     assert data["moment_auto_rule"]["mode"] == "fixed_time"
     # Verify AutoFillConfig was created with default schemes
     mock_upsert.assert_awaited_once()

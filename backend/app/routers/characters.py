@@ -14,6 +14,7 @@ from app.schemas.character import (
     CharacterCreate,
     CharacterResponse,
     CharacterUpdate,
+    DEFAULT_DIARY_AUTO_RULE,
     DEFAULT_MOMENT_AUTO_RULE,
 )
 from app.schemas.memory import MemoryToggleUpdate
@@ -44,6 +45,8 @@ async def create_character(
     await ensure_default_prompt_schemes(db, user.id)
 
     create_data = body.model_dump()
+    if create_data.get("diary_auto_rule") is None:
+        create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
     if create_data.get("moment_auto_rule") is None:
         create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
     await fill_default_scheme_ids(db, user.id, create_data)
@@ -63,6 +66,7 @@ async def create_character(
         diary_scheme_id=create_data.get("diary_scheme_id"),
         moment_scheme_id=create_data.get("moment_scheme_id"),
         diary_enabled=create_data.get("diary_enabled", True),
+        diary_auto_rule=create_data.get("diary_auto_rule", DEFAULT_DIARY_AUTO_RULE),
         moment_enabled=create_data.get("moment_enabled", True),
         moment_auto_rule=create_data.get("moment_auto_rule", DEFAULT_MOMENT_AUTO_RULE),
     )
@@ -119,6 +123,8 @@ async def update_character(
     character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
 
     update_data = body.model_dump(exclude_unset=True)
+    if "diary_auto_rule" in update_data and update_data["diary_auto_rule"] is None:
+        update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
     if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:
         update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
     await validate_template_bindings(db, user.id, update_data)

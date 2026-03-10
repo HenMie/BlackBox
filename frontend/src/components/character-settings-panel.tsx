@@ -16,9 +16,12 @@ import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { type Character } from "@/hooks/use-characters";
-import type { MomentAutoRule } from "@/hooks/use-characters";
+import { type Character, type DiaryAutoRule, type MomentAutoRule } from "@/hooks/use-characters";
 import { usePromptSchemes } from "@/hooks/use-prompt-schemes";
+import {
+  DEFAULT_DIARY_AUTO_RULE,
+  normalizeDiaryAutoRule,
+} from "@/lib/diary-auto-rule";
 import {
   DEFAULT_MOMENT_AUTO_RULE,
   normalizeMomentAutoRule,
@@ -58,6 +61,9 @@ export function CharacterSettingsPanel({
   const [diarySchemeId, setDiarySchemeId] = useState<string | null>(null);
   const [momentSchemeId, setMomentSchemeId] = useState<string | null>(null);
   const [diaryEnabled, setDiaryEnabled] = useState(true);
+  const [diaryAutoRule, setDiaryAutoRule] = useState<DiaryAutoRule>(
+    DEFAULT_DIARY_AUTO_RULE
+  );
   const [momentEnabled, setMomentEnabled] = useState(true);
   const [momentAutoRule, setMomentAutoRule] = useState<MomentAutoRule>(
     DEFAULT_MOMENT_AUTO_RULE
@@ -91,6 +97,7 @@ export function CharacterSettingsPanel({
       setDiarySchemeId(data.diary_scheme_id ?? null);
       setMomentSchemeId(data.moment_scheme_id ?? null);
       setDiaryEnabled(data.diary_enabled ?? true);
+      setDiaryAutoRule(normalizeDiaryAutoRule(data.diary_auto_rule));
       setMomentEnabled(data.moment_enabled ?? true);
       setMomentAutoRule(normalizeMomentAutoRule(data.moment_auto_rule));
     } catch {
@@ -218,6 +225,12 @@ export function CharacterSettingsPanel({
     if (diaryEnabled !== (character.diary_enabled ?? true)) body.diary_enabled = diaryEnabled;
     if (momentEnabled !== (character.moment_enabled ?? true)) body.moment_enabled = momentEnabled;
     if (
+      JSON.stringify(diaryAutoRule) !==
+      JSON.stringify(normalizeDiaryAutoRule(character.diary_auto_rule))
+    ) {
+      body.diary_auto_rule = diaryAutoRule;
+    }
+    if (
       JSON.stringify(momentAutoRule) !==
       JSON.stringify(normalizeMomentAutoRule(character.moment_auto_rule))
     ) {
@@ -230,7 +243,7 @@ export function CharacterSettingsPanel({
     memoryRecall, memoryWrite,
     memoryRecallVisibleInChat, memoryWriteVisibleInChat,
     chatSchemeId, diarySchemeId, momentSchemeId,
-    diaryEnabled, momentEnabled, momentAutoRule,
+    diaryEnabled, diaryAutoRule, momentEnabled, momentAutoRule,
   ]);
 
   // ── Save handler (split memory toggles vs other fields) ───
@@ -471,6 +484,22 @@ export function CharacterSettingsPanel({
               checked={diaryEnabled}
               onCheckedChange={handleDiaryEnabledChange}
             />
+            {diaryEnabled && (
+              <div className="ml-1 space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">{tc("diaryFixedTime")}</Label>
+                  <Input
+                    type="time"
+                    value={diaryAutoRule.time}
+                    onChange={(e) => setDiaryAutoRule({ time: e.target.value })}
+                    className="h-8 text-xs"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {tc("diaryFixedTimeDesc")}
+                  </p>
+                </div>
+              </div>
+            )}
             <SettingSwitch
               label={tc("momentEnabled")}
               description={tc("momentEnabledDesc")}

@@ -366,6 +366,8 @@
     "featureSettings": "功能设置",
     "diaryEnabled": "日记功能",
     "diaryEnabledDesc": "启用后，AI 角色会自动撰写日记",
+    "diaryFixedTime": "日记固定时间",
+    "diaryFixedTimeDesc": "每天在该本地时间生成日记",
     "momentEnabled": "动态功能",
     "momentEnabledDesc": "启用后，AI 角色会自动发布动态",
     "momentAutoRuleMode": "自动发布规则",

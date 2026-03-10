@@ -252,9 +252,8 @@ async def generate_moment_content(
     memory_ctx = await load_memory_context(
         db, user_id, character_id,
         user_message="发一条朋友圈动态",
-        token_budget=memory_token_budget,
     )
-    memory_text = memory_ctx.to_prompt_text()
+    memory_text = memory_ctx.to_prompt_text(max_tokens=memory_token_budget)
 
     user_prompt = f"记忆上下文：\n{memory_text}" if memory_text else "（没有特别的记忆记录，发一条日常的朋友圈）"
 

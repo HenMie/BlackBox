@@ -51,6 +51,13 @@ class MomentAutoRule(BaseModel):
 DEFAULT_MOMENT_AUTO_RULE = MomentAutoRule().model_dump()
 
 
+class DiaryAutoRule(BaseModel):
+    time: str = Field("23:00", pattern=TIME_OF_DAY_PATTERN)
+
+
+DEFAULT_DIARY_AUTO_RULE = DiaryAutoRule().model_dump()
+
+
 class MemoryRecallConfig(BaseModel):
     """Configurable parameters for memory recall during chat."""
     vector_top_k: int = Field(5, ge=1, le=50, description="Top-K for chat vector retrieval")
@@ -76,6 +83,7 @@ class CharacterCreate(BaseModel):
     diary_scheme_id: uuid.UUID | None = None
     moment_scheme_id: uuid.UUID | None = None
     diary_enabled: bool = True
+    diary_auto_rule: DiaryAutoRule | None = None
     moment_enabled: bool = True
     moment_auto_rule: MomentAutoRule | None = None
     festivals_enabled: bool = True
@@ -93,6 +101,7 @@ class CharacterUpdate(BaseModel):
     diary_scheme_id: uuid.UUID | None = None
     moment_scheme_id: uuid.UUID | None = None
     diary_enabled: bool | None = None
+    diary_auto_rule: DiaryAutoRule | None = None
     moment_enabled: bool | None = None
     moment_auto_rule: MomentAutoRule | None = None
     festivals_enabled: bool | None = None
@@ -117,6 +126,7 @@ class CharacterResponse(TimestampedResponse):
     diary_scheme_id: uuid.UUID | None
     moment_scheme_id: uuid.UUID | None
     diary_enabled: bool
+    diary_auto_rule: DiaryAutoRule
     moment_enabled: bool
     moment_auto_rule: MomentAutoRule
     festivals_enabled: bool

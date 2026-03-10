@@ -168,6 +168,7 @@ def make_character(**overrides) -> AICharacter:
         moment_scheme_id=None,
         memory_rerank_method="disabled",
         diary_enabled=True,
+        diary_auto_rule={"time": "23:00"},
         moment_enabled=True,
         moment_auto_rule={
             "mode": "fixed_time",

@@ -366,6 +366,8 @@
     "featureSettings": "Feature Settings",
     "diaryEnabled": "Diary",
     "diaryEnabledDesc": "When enabled, the AI character will write diary entries automatically",
+    "diaryFixedTime": "Diary Time",
+    "diaryFixedTimeDesc": "Generate diary at this local time each day",
     "momentEnabled": "Moments",
     "momentEnabledDesc": "When enabled, the AI character will post moments automatically",
     "momentAutoRuleMode": "Auto-post Rule",

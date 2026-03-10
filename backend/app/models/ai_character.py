@@ -20,6 +20,8 @@ DEFAULT_MOMENT_AUTO_RULE = {
     },
 }
 MOMENT_AUTO_RULE_SERVER_DEFAULT = json.dumps(DEFAULT_MOMENT_AUTO_RULE, ensure_ascii=False)
+DEFAULT_DIARY_AUTO_RULE = {"time": "23:00"}
+DIARY_AUTO_RULE_SERVER_DEFAULT = json.dumps(DEFAULT_DIARY_AUTO_RULE, ensure_ascii=False)
 
 
 class AICharacter(IDMixin, TimestampMixin, Base):
@@ -71,6 +73,11 @@ class AICharacter(IDMixin, TimestampMixin, Base):
     memory_rerank_method: Mapped[str] = mapped_column(String(20), default="disabled")
     memory_recall_config: Mapped[dict | None] = mapped_column(JSONB, default=dict, server_default="{}")
     diary_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    diary_auto_rule: Mapped[dict] = mapped_column(
+        JSONB,
+        default=lambda: copy.deepcopy(DEFAULT_DIARY_AUTO_RULE),
+        server_default=text(f"'{DIARY_AUTO_RULE_SERVER_DEFAULT}'::jsonb"),
+    )
     moment_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     moment_auto_rule: Mapped[dict] = mapped_column(
         JSONB,

@@ -79,6 +79,14 @@ class TestMemoryContextPrompt:
         assert "User discussed weekend plans" in text
         assert "User asked about the weather" in text
 
+    def test_prompt_text_trims_non_cjk_by_quarter_tokens(self):
+        ctx = MemoryContext(tasks=[{"title": "abcd", "status": ""}])
+        assert ctx.to_prompt_text(max_tokens=3) == "[Tasks]\nabcd"
+
+    def test_prompt_text_trims_cjk_by_single_tokens(self):
+        ctx = MemoryContext(tasks=[{"title": "你好世界", "status": "pending"}])
+        assert ctx.to_prompt_text(max_tokens=3) == "[Tasks]\n你"
+
 
 # ── load_memory_context ──────────────────────────────────────────────────
 

@@ -22,6 +22,30 @@ from app.models.memory import (
 from app.models.memory_config import MemoryVisibilityConfig
 
 
+def _is_cjk_char(value: str) -> bool:
+    code = ord(value)
+    return (
+        0x4E00 <= code <= 0x9FFF  # CJK Unified Ideographs
+        or 0x3400 <= code <= 0x4DBF  # CJK Extension A
+        or 0xF900 <= code <= 0xFAFF  # CJK Compatibility Ideographs
+        or 0x3040 <= code <= 0x309F  # Hiragana
+        or 0x30A0 <= code <= 0x30FF  # Katakana
+        or 0xAC00 <= code <= 0xD7AF  # Hangul syllables
+    )
+
+
+def _trim_to_token_budget(text: str, max_tokens: int) -> str:
+    if max_tokens <= 0:
+        return ""
+    budget = max_tokens * 4
+    used = 0
+    for idx, char in enumerate(text):
+        used += 4 if _is_cjk_char(char) else 1
+        if used > budget:
+            return text[:idx]
+    return text
+
+
 @dataclass
 class MemoryContext:
     """Holds loaded memory data for prompt injection."""
@@ -33,7 +57,7 @@ class MemoryContext:
     events: list[dict] = field(default_factory=list)
     chat_summaries: list[dict] = field(default_factory=list)
 
-    def to_prompt_text(self) -> str:
+    def to_prompt_text(self, max_tokens: int | None = None) -> str:
         """Render loaded memory into a text block for the system prompt."""
         sections: list[str] = []
 
@@ -69,7 +93,10 @@ class MemoryContext:
             if lines:
                 sections.append("[Chat History Summary]\n" + "\n".join(lines))
 
-        return "\n\n".join(sections)
+        text = "\n\n".join(sections)
+        if max_tokens is None:
+            return text
+        return _trim_to_token_budget(text, max_tokens)
 
 
 async def _load_visibility_map(
