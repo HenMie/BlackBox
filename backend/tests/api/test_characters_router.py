@@ -1,10 +1,9 @@
-"""Tests for the characters router."""
-
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
 from tests.conftest import USER_ID, CHAR_ID, make_character
 
 
@@ -45,7 +44,7 @@ async def test_create_character(client, mock_db):
             },
         }
         obj.festivals_enabled = True
-        obj.memory_rerank_method = "disabled"
+        obj.memory_recall_config = {**MEMORY_RECALL_CONFIG_DEFAULTS}
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
@@ -76,6 +75,7 @@ async def test_create_character(client, mock_db):
     assert data["moment_scheme_id"] == str(moment_sid)
     assert data["diary_auto_rule"]["time"] == "23:00"
     assert data["moment_auto_rule"]["mode"] == "fixed_time"
+    assert data["memory_recall_config"] == MEMORY_RECALL_CONFIG_DEFAULTS
     # Verify AutoFillConfig was created with default schemes
     mock_upsert.assert_awaited_once()
     call_kwargs = mock_upsert.call_args.kwargs

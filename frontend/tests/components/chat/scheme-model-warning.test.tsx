@@ -10,6 +10,22 @@ import type { ModelProfile } from "@/hooks/use-providers";
 let mockSchemes: PromptScheme[] = [];
 let mockTemplates: PromptTemplate[] = [];
 let mockProfiles: ModelProfile[] = [];
+const mockMemoryRecallConfig = {
+  vector_max_distance: 0.85,
+  characters_recall_k: 8,
+  events_recall_k: 12,
+  tasks_recall_k: 8,
+  characters_keep_k: 4,
+  events_keep_k: 7,
+  tasks_keep_k: 4,
+  chat_recall_k: 10,
+  chat_keep_k: 5,
+  chunk_context_enabled: true,
+  chunk_context_keep_k: 4,
+  recent_summary_skip_turns: 10,
+  recent_summary_load_turns: 12,
+  recent_summary_keep_k: 6,
+};
 
 vi.mock("@/hooks/use-prompt-schemes", () => ({
   usePromptSchemes: () => ({ schemes: mockSchemes, loading: false, refresh: vi.fn() }),
@@ -52,8 +68,7 @@ function buildCharacter(overrides: Partial<Character> = {}): Character {
       random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
     },
     festivals_enabled: true,
-    memory_rerank_method: "disabled",
-    memory_recall_config: null,
+    memory_recall_config: mockMemoryRecallConfig,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
     ...overrides,

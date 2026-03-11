@@ -442,7 +442,6 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
     character.memory_write_enabled = True
     character.memory_recall_visible_in_chat = True
     character.memory_write_visible_in_chat = False
-    character.memory_rerank_method = "disabled"
 
     mock_db.execute = AsyncMock(side_effect=[
         _make_scalars_result([]),
@@ -547,7 +546,10 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
         def to_prompt_text(self):
             return ""
 
+    memory_context_kwargs: dict = {}
+
     async def _fake_load_memory_context(*args, **kwargs):
+        memory_context_kwargs.update(kwargs)
         return _MemCtx()
 
     retrieve_kwargs: dict = {}
@@ -582,11 +584,12 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
     character.memory_write_enabled = False
     character.memory_recall_visible_in_chat = False
     character.memory_write_visible_in_chat = False
-    character.memory_rerank_method = "disabled"
     character.memory_recall_config = {
-        "vector_top_k": 7,
+        "chat_recall_k": 7,
         "vector_max_distance": 0.123,
-        "structured_top_k": 4,
+        "characters_recall_k": 4,
+        "events_recall_k": 7,
+        "tasks_recall_k": 4,
     }
 
     mock_db.execute = AsyncMock(side_effect=[
@@ -628,6 +631,11 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
     assert retrieve_kwargs["top_k"] == 7
     assert retrieve_kwargs["max_distance"] == 0.123
     assert retrieve_kwargs["user_profile_id"] == conversation.user_profile_id
+    assert memory_context_kwargs["recall_limits"] == {
+        "characters": 4,
+        "events": 7,
+        "tasks": 4,
+    }
 
 
 @pytest.mark.asyncio
@@ -672,7 +680,6 @@ async def test_stream_chat_response_emits_memory_recall_progress_error_status(mo
     character.memory_write_enabled = False
     character.memory_recall_visible_in_chat = True
     character.memory_write_visible_in_chat = False
-    character.memory_rerank_method = "disabled"
 
     mock_db.execute = AsyncMock(side_effect=[
         _make_scalars_result([]),
@@ -1000,6 +1007,31 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     assert "template_messages" in section_keys
     assert "chat_history" not in section_keys
     assert prompt_inspect["messages"][1]["content"] == "current question"
+
+
+def test_format_related_memories_merges_chunk_context_into_chunk_order():
+    from app.services.chat import _format_related_memories
+
+    chunk_b = MagicMock(content="B 原文")
+    chunk_g = MagicMock(content="G 原文")
+
+    merged = _format_related_memories(
+        [chunk_b, chunk_g],
+        [
+            {"summary": "A 摘要", "position": "before", "chunk_index": 0},
+            {"summary": "C 摘要", "position": "after", "chunk_index": 0},
+            {"summary": "F 摘要", "position": "before", "chunk_index": 1},
+            {"summary": "H 摘要", "position": "after", "chunk_index": 1},
+        ],
+    )
+
+    assert "[Context Summary] A 摘要" in merged
+    assert "[Matched Chat] B 原文" in merged
+    assert "[Context Summary] C 摘要" in merged
+    assert merged.index("[Context Summary] A 摘要") < merged.index("[Matched Chat] B 原文")
+    assert merged.index("[Matched Chat] B 原文") < merged.index("[Context Summary] C 摘要")
+    assert merged.index("[Context Summary] F 摘要") < merged.index("[Matched Chat] G 原文")
+    assert merged.index("[Matched Chat] G 原文") < merged.index("[Context Summary] H 摘要")
 
 
 @pytest.mark.asyncio

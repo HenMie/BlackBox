@@ -1,11 +1,13 @@
 import uuid
-from datetime import datetime
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.base import TimestampedResponse
 
 TIME_OF_DAY_PATTERN = r"^(?:[01]\d|2[0-3]):[0-5]\d$"
+
+
+LEGACY_STRUCTURED_TABLES = ("characters", "events", "tasks")
 
 
 def _time_to_minutes(value: str) -> int:
@@ -60,15 +62,73 @@ DEFAULT_DIARY_AUTO_RULE = DiaryAutoRule().model_dump()
 
 class MemoryRecallConfig(BaseModel):
     """Configurable parameters for memory recall during chat."""
-    vector_top_k: int = Field(5, ge=1, le=50, description="Top-K for chat vector retrieval")
-    structured_top_k: int = Field(10, ge=1, le=50, description="Top-K for structured table vector search")
-    vector_max_distance: float = Field(0.85, ge=0.1, le=1.0, description="Cosine distance threshold")
-    chunk_context_enabled: bool = Field(True, description="Load summaries for vector-hit chunks")
-    summary_skip_turns: int = Field(5, ge=0, le=100, description="Number of recent turns to skip when loading summaries (these turns are already in full-text context)")
-    summary_load_turns: int = Field(20, ge=1, le=200, description="Number of turns of compressed summaries to load beyond the skipped range")
+
+    vector_max_distance: float = Field(0.85, ge=0.1, le=1.0)
+    characters_recall_k: int = Field(8, ge=1, le=50)
+    events_recall_k: int = Field(12, ge=1, le=50)
+    tasks_recall_k: int = Field(8, ge=1, le=50)
+    characters_keep_k: int = Field(4, ge=1, le=50)
+    events_keep_k: int = Field(7, ge=1, le=50)
+    tasks_keep_k: int = Field(4, ge=1, le=50)
+    chat_recall_k: int = Field(10, ge=1, le=50)
+    chat_keep_k: int = Field(5, ge=1, le=50)
+    chunk_context_enabled: bool = True
+    chunk_context_keep_k: int = Field(4, ge=1, le=20)
+    recent_summary_skip_turns: int = Field(10, ge=0, le=100)
+    recent_summary_load_turns: int = Field(12, ge=1, le=200)
+    recent_summary_keep_k: int = Field(6, ge=1, le=50)
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_legacy_shape(cls, value):
+        if value is None:
+            return {}
+        if isinstance(value, cls):
+            return value.model_dump()
+        if not isinstance(value, dict):
+            return value
+
+        normalized = {**value}
+
+        if "vector_top_k" in value and "chat_recall_k" not in normalized:
+            normalized["chat_recall_k"] = value["vector_top_k"]
+
+        structured_top_k = value.get("structured_top_k")
+        if structured_top_k is not None:
+            for table_name in LEGACY_STRUCTURED_TABLES:
+                key = f"{table_name}_recall_k"
+                normalized.setdefault(key, structured_top_k)
+
+        if "summary_skip_turns" in value and "recent_summary_skip_turns" not in normalized:
+            normalized["recent_summary_skip_turns"] = value["summary_skip_turns"]
+
+        if "summary_load_turns" in value and "recent_summary_load_turns" not in normalized:
+            normalized["recent_summary_load_turns"] = value["summary_load_turns"]
+
+        return normalized
+
+    @model_validator(mode="after")
+    def validate_relationships(self) -> "MemoryRecallConfig":
+        per_table_limits = (
+            ("characters", self.characters_keep_k, self.characters_recall_k),
+            ("events", self.events_keep_k, self.events_recall_k),
+            ("tasks", self.tasks_keep_k, self.tasks_recall_k),
+        )
+        for label, keep_k, recall_k in per_table_limits:
+            if keep_k > recall_k:
+                raise ValueError(f"{label}_keep_k cannot exceed {label}_recall_k")
+        if self.chat_keep_k > self.chat_recall_k:
+            raise ValueError("chat_keep_k cannot exceed chat_recall_k")
+        if self.recent_summary_keep_k > self.recent_summary_load_turns:
+            raise ValueError("recent_summary_keep_k cannot exceed recent_summary_load_turns")
+        return self
 
 
 MEMORY_RECALL_CONFIG_DEFAULTS = MemoryRecallConfig().model_dump()
+
+
+def normalize_memory_recall_config(raw: MemoryRecallConfig | dict | None) -> MemoryRecallConfig:
+    return MemoryRecallConfig.model_validate(raw or {})
 
 
 class CharacterCreate(BaseModel):
@@ -87,8 +147,7 @@ class CharacterCreate(BaseModel):
     moment_enabled: bool = True
     moment_auto_rule: MomentAutoRule | None = None
     festivals_enabled: bool = True
-    memory_rerank_method: str = "disabled"
-    memory_recall_config: dict | None = None
+    memory_recall_config: MemoryRecallConfig | None = None
 
 
 class CharacterUpdate(BaseModel):
@@ -105,8 +164,7 @@ class CharacterUpdate(BaseModel):
     moment_enabled: bool | None = None
     moment_auto_rule: MomentAutoRule | None = None
     festivals_enabled: bool | None = None
-    memory_rerank_method: str | None = Field(None, pattern=r"^(disabled|llm|cross_encoder)$")
-    memory_recall_config: dict | None = None
+    memory_recall_config: MemoryRecallConfig | None = None
 
 
 class CharacterResponse(TimestampedResponse):
@@ -130,5 +188,9 @@ class CharacterResponse(TimestampedResponse):
     moment_enabled: bool
     moment_auto_rule: MomentAutoRule
     festivals_enabled: bool
-    memory_rerank_method: str
-    memory_recall_config: dict | None = None
+    memory_recall_config: MemoryRecallConfig = Field(default_factory=MemoryRecallConfig)
+
+    @field_validator("memory_recall_config", mode="before")
+    @classmethod
+    def default_memory_recall_config(cls, value):
+        return value or {}

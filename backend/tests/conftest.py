@@ -44,6 +44,7 @@ import pytest
 
 from app.models.user import User
 from app.models.ai_character import AICharacter
+from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
 from app.models.conversation import Conversation, Message
 from app.models.memory import (
     MemoryWorldAnchor,
@@ -167,7 +168,7 @@ def make_character(**overrides) -> AICharacter:
         chat_scheme_id=None,
         diary_scheme_id=None,
         moment_scheme_id=None,
-        memory_rerank_method="disabled",
+        memory_recall_config={**MEMORY_RECALL_CONFIG_DEFAULTS},
         diary_enabled=True,
         diary_auto_rule={"time": "23:00"},
         moment_enabled=True,

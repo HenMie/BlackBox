@@ -10,6 +10,7 @@ from app.services.rag.trigger import (
     load_memory_context,
     load_recent_summaries,
     load_summaries_for_chunks,
+    load_summaries_for_vector_hits,
 )
 
 # Re-use conftest constants
@@ -267,11 +268,13 @@ class TestLoadRecentSummaries:
         mock_summary_1.summary = "Discussed weekend plans"
         mock_summary_1.turn_start = 5
         mock_summary_1.turn_end = 8
+        mock_summary_1.conversation_id = CONV_ID
 
         mock_summary_2 = MagicMock()
         mock_summary_2.summary = "Talked about hobbies"
         mock_summary_2.turn_start = 1
         mock_summary_2.turn_end = 4
+        mock_summary_2.conversation_id = CONV_ID
 
         db = AsyncMock()
         result = MagicMock()
@@ -289,6 +292,7 @@ class TestLoadRecentSummaries:
         assert summaries[0]["summary"] == "Discussed weekend plans"
         assert summaries[0]["turn_start"] == 5
         assert summaries[0]["turn_end"] == 8
+        assert summaries[0]["conversation_id"] == str(CONV_ID)
         assert summaries[1]["summary"] == "Talked about hobbies"
         assert summaries[1]["turn_start"] == 1
         assert summaries[1]["turn_end"] == 4
@@ -352,3 +356,115 @@ class TestLoadSummariesForChunks:
         assert summaries[0]["turn_start"] == 3
         assert summaries[0]["turn_end"] == 7
         db.execute.assert_called_once()
+
+
+class TestLoadSummariesForVectorHits:
+    @pytest.mark.asyncio
+    async def test_returns_neighbor_summaries_in_chunk_order(self):
+        chunk_b = MagicMock()
+        chunk_b.source_message_ids = ["00000000-0000-0000-0000-00000000000b"]
+        chunk_g = MagicMock()
+        chunk_g.source_message_ids = ["00000000-0000-0000-0000-000000000001"]
+
+        msg_b = uuid.UUID("00000000-0000-0000-0000-00000000000b")
+        msg_g = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+        def _summary(summary_id: str, text: str, start: int, end: int):
+            item = MagicMock()
+            item.id = uuid.UUID(summary_id)
+            item.summary = text
+            item.turn_start = start
+            item.turn_end = end
+            item.conversation_id = CONV_ID
+            return item
+
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[
+            MagicMock(all=MagicMock(return_value=[
+                (msg_b, CONV_ID, 10),
+                (msg_g, CONV_ID, 70),
+            ])),
+            MagicMock(scalar=MagicMock(return_value=2)),
+            MagicMock(scalar=MagicMock(return_value=4)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=_summary(
+                "10000000-0000-0000-0000-000000000001", "A", 1, 1,
+            ))),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=_summary(
+                "10000000-0000-0000-0000-000000000002", "C", 3, 3,
+            ))),
+            MagicMock(scalar=MagicMock(return_value=12)),
+            MagicMock(scalar=MagicMock(return_value=14)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=_summary(
+                "10000000-0000-0000-0000-000000000003", "F", 6, 6,
+            ))),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=_summary(
+                "10000000-0000-0000-0000-000000000004", "H", 8, 8,
+            ))),
+        ])
+
+        summaries = await load_summaries_for_vector_hits(
+            db, USER_ID, CHAR_ID, [chunk_b, chunk_g],
+        )
+
+        assert [(item["summary"], item["position"], item["chunk_index"]) for item in summaries] == [
+            ("A", "before", 0),
+            ("C", "after", 0),
+            ("F", "before", 1),
+            ("H", "after", 1),
+        ]
+
+    @pytest.mark.asyncio
+    async def test_deduplicates_neighbor_summaries_across_adjacent_chunks(self):
+        chunk_b = MagicMock()
+        chunk_b.source_message_ids = ["00000000-0000-0000-0000-00000000000b"]
+        chunk_c = MagicMock()
+        chunk_c.source_message_ids = ["00000000-0000-0000-0000-00000000000c"]
+
+        msg_b = uuid.UUID("00000000-0000-0000-0000-00000000000b")
+        msg_c = uuid.UUID("00000000-0000-0000-0000-00000000000c")
+
+        shared = MagicMock()
+        shared.id = uuid.UUID("10000000-0000-0000-0000-000000000010")
+        shared.summary = "C"
+        shared.turn_start = 3
+        shared.turn_end = 3
+        shared.conversation_id = CONV_ID
+
+        def _summary(summary_id: str, text: str, start: int, end: int):
+            item = MagicMock()
+            item.id = uuid.UUID(summary_id)
+            item.summary = text
+            item.turn_start = start
+            item.turn_end = end
+            item.conversation_id = CONV_ID
+            return item
+
+        db = AsyncMock()
+        db.execute = AsyncMock(side_effect=[
+            MagicMock(all=MagicMock(return_value=[
+                (msg_b, CONV_ID, 10),
+                (msg_c, CONV_ID, 20),
+            ])),
+            MagicMock(scalar=MagicMock(return_value=2)),
+            MagicMock(scalar=MagicMock(return_value=4)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=_summary(
+                "10000000-0000-0000-0000-000000000011", "A", 1, 1,
+            ))),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=shared)),
+            MagicMock(scalar=MagicMock(return_value=4)),
+            MagicMock(scalar=MagicMock(return_value=6)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=shared)),
+            MagicMock(scalar_one_or_none=MagicMock(return_value=_summary(
+                "10000000-0000-0000-0000-000000000012", "D", 4, 4,
+            ))),
+        ])
+
+        summaries = await load_summaries_for_vector_hits(
+            db, USER_ID, CHAR_ID, [chunk_b, chunk_c],
+        )
+
+        assert [(item["summary"], item["position"], item["chunk_index"]) for item in summaries] == [
+            ("A", "before", 0),
+            ("C", "after", 0),
+            ("D", "after", 1),
+        ]

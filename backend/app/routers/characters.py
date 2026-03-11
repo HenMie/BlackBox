@@ -16,6 +16,7 @@ from app.schemas.character import (
     CharacterUpdate,
     DEFAULT_DIARY_AUTO_RULE,
     DEFAULT_MOMENT_AUTO_RULE,
+    MEMORY_RECALL_CONFIG_DEFAULTS,
 )
 from app.schemas.memory import MemoryToggleUpdate
 from app.services.character import (
@@ -49,6 +50,8 @@ async def create_character(
         create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
     if create_data.get("moment_auto_rule") is None:
         create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
+    if create_data.get("memory_recall_config") is None:
+        create_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
     await fill_default_scheme_ids(db, user.id, create_data)
     await validate_template_bindings(db, user.id, create_data)
     await validate_scheme_bindings(db, user.id, create_data)
@@ -69,6 +72,7 @@ async def create_character(
         diary_auto_rule=create_data.get("diary_auto_rule", DEFAULT_DIARY_AUTO_RULE),
         moment_enabled=create_data.get("moment_enabled", True),
         moment_auto_rule=create_data.get("moment_auto_rule", DEFAULT_MOMENT_AUTO_RULE),
+        memory_recall_config=create_data.get("memory_recall_config", MEMORY_RECALL_CONFIG_DEFAULTS),
     )
     db.add(character)
     await db.commit()
@@ -127,6 +131,8 @@ async def update_character(
         update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
     if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:
         update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
+    if "memory_recall_config" in update_data and update_data["memory_recall_config"] is None:
+        update_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
     await validate_template_bindings(db, user.id, update_data)
     await validate_scheme_bindings(db, user.id, update_data)
 

@@ -13,8 +13,10 @@ vi.mock("next-intl", () => ({
       recallStepEmbedding: "Embedding",
       recallStepStructuredRetrieval: "Structured Retrieval",
       recallStepVectorRetrieval: "Vector Retrieval",
+      recallStepStructuredRerank: "Structured Rerank",
+      recallStepChatRerank: "Chat Rerank",
       recallStepChunkContext: "Chunk Context",
-      recallStepRerank: "Reranking",
+      recallStepRecentSummary: "Recent Summary",
       recallStepDone: "Done",
     };
     return translations[key] || key;
@@ -65,12 +67,16 @@ describe("MemoryRecallProgress", () => {
   it("renders steps when provided", () => {
     const steps: MemoryRecallStep[] = [
       { step: "query_rewrite", status: "completed", timestamp: new Date().toISOString() },
-      { step: "embedding", status: "running", timestamp: new Date().toISOString() },
+      { step: "structured_rerank", status: "completed", timestamp: new Date().toISOString() },
+      { step: "chat_rerank", status: "running", timestamp: new Date().toISOString() },
+      { step: "recent_summary", status: "skipped", timestamp: new Date().toISOString() },
     ];
     render(<MemoryRecallProgress steps={steps} isComplete={false} />);
     expect(screen.getByText("Recalling memories...")).toBeInTheDocument();
     expect(screen.getByText("Query Rewrite")).toBeInTheDocument();
-    expect(screen.getByText("Embedding")).toBeInTheDocument();
+    expect(screen.getByText("Structured Rerank")).toBeInTheDocument();
+    expect(screen.getByText("Chat Rerank")).toBeInTheDocument();
+    expect(screen.getByText("Recent Summary")).toBeInTheDocument();
   });
 
   it("shows complete label when isComplete is true", () => {

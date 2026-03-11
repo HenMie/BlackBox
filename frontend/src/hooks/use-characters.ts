@@ -30,6 +30,23 @@ export interface DiaryAutoRule {
   time: string;
 }
 
+export interface MemoryRecallConfig {
+  vector_max_distance: number;
+  characters_recall_k: number;
+  events_recall_k: number;
+  tasks_recall_k: number;
+  characters_keep_k: number;
+  events_keep_k: number;
+  tasks_keep_k: number;
+  chat_recall_k: number;
+  chat_keep_k: number;
+  chunk_context_enabled: boolean;
+  chunk_context_keep_k: number;
+  recent_summary_skip_turns: number;
+  recent_summary_load_turns: number;
+  recent_summary_keep_k: number;
+}
+
 export interface Character {
   id: string;
   name: string;
@@ -52,8 +69,7 @@ export interface Character {
   moment_enabled: boolean;
   moment_auto_rule?: MomentAutoRule | null;
   festivals_enabled: boolean;
-  memory_rerank_method: string;
-  memory_recall_config: Record<string, unknown> | null;
+  memory_recall_config: MemoryRecallConfig;
   created_at: string;
   updated_at: string;
 }

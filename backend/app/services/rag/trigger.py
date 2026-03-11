@@ -172,7 +172,7 @@ async def load_memory_context(
     *,
     query_vector: list[float] | None = None,
     tables_hint: list[str] | None = None,
-    top_k: int = 10,
+    recall_limits: dict[str, int] | None = None,
     max_distance: float = 0.85,
 ) -> MemoryContext:
     """Load memory tables using vector search for multi-row tables.
@@ -180,8 +180,8 @@ async def load_memory_context(
     Single-row tables (world_anchor, mental_state) are loaded fully
     when visible is true (default).
 
-    Multi-row tables (characters, events, tasks) use vector search
-    driven by query_vector and tables_hint from LLM query rewriter.
+    Multi-row tables (characters, events, tasks) use per-table vector search
+    driven by query_vector and tables_hint from the LLM query rewriter.
 
     chat_summaries are NOT loaded here -- they use time-indexed loading
     via load_recent_summaries() and load_summaries_for_chunks().
@@ -219,25 +219,26 @@ async def load_memory_context(
     # 3-5. Multi-row tables: vector search (requires query_vector + tables_hint)
     if query_vector is not None:
         searchable = set(tables_hint or [])
+        limits = recall_limits or {}
 
         if "characters" in searchable and vis_map.get("characters", True):
             results = await _vector_search_table(
                 db, MemoryCharacter, user_id, character_id,
-                query_vector, top_k, max_distance,
+                query_vector, limits.get("characters", 10), max_distance,
             )
             ctx.characters = [_character_to_dict(c) for c in results]
 
         if "events" in searchable and vis_map.get("events", True):
             results = await _vector_search_table(
                 db, MemoryEvent, user_id, character_id,
-                query_vector, top_k, max_distance,
+                query_vector, limits.get("events", 10), max_distance,
             )
             ctx.events = [_event_to_dict(e) for e in results]
 
         if "tasks" in searchable and vis_map.get("tasks", True):
             results = await _vector_search_table(
                 db, MemoryTask, user_id, character_id,
-                query_vector, top_k, max_distance,
+                query_vector, limits.get("tasks", 10), max_distance,
             )
             ctx.tasks = [_task_to_dict(t) for t in results]
 
@@ -280,6 +281,7 @@ async def load_recent_summaries(
             "summary": s.summary,
             "turn_start": s.turn_start,
             "turn_end": s.turn_end,
+            "conversation_id": str(s.conversation_id),
         }
         for s in result.scalars().all()
     ]
@@ -343,58 +345,55 @@ async def load_summaries_for_vector_hits(
     character_id: uuid.UUID,
     chunks: list,
 ) -> list[dict]:
-    """Load summaries that provide context for retrieved ChatMemoryVector chunks.
-
-    For each retrieved chunk, extracts source_message_ids, determines which
-    conversations they belong to and their approximate turn positions, then
-    finds overlapping summaries per conversation.
-
-    Returns deduplicated summaries sorted by turn_start.
-    """
+    """Load neighboring summaries for retrieved chunks in ranked-chunk order."""
     from app.models.conversation import Message
-    from sqlalchemy import or_, func
+    from sqlalchemy import func
 
     if not chunks:
         return []
 
-    # 1. Collect all source message IDs from chunks
     all_msg_ids: set[uuid.UUID] = set()
-    for chunk in chunks:
-        src_ids = chunk.source_message_ids
-        if not src_ids:
-            continue
-        for mid in src_ids:
+    for chunk_index, chunk in enumerate(chunks):
+        for mid in chunk.source_message_ids or []:
             try:
                 all_msg_ids.add(uuid.UUID(mid) if isinstance(mid, str) else mid)
             except (ValueError, AttributeError):
                 continue
-
     if not all_msg_ids:
         return []
 
-    # 2. Query messages to get conversation_id and created_at
     msg_result = await db.execute(
         select(Message.id, Message.conversation_id, Message.created_at)
         .where(Message.id.in_(all_msg_ids))
     )
-    msg_rows = msg_result.all()
-
+    msg_rows = {
+        msg_id: (conv_id, created_at)
+        for msg_id, conv_id, created_at in msg_result.all()
+    }
     if not msg_rows:
         return []
 
-    # 3. Group by conversation_id, collect created_at for position estimation
-    from collections import defaultdict
-    conv_msg_times: dict[uuid.UUID, list] = defaultdict(list)
-    for msg_id, conv_id, created_at in msg_rows:
-        conv_msg_times[conv_id].append(created_at)
+    summaries: list[dict] = []
+    seen_summary_ids: set[uuid.UUID] = set()
+    for chunk_index, chunk in enumerate(chunks):
+        rows = []
+        for mid in chunk.source_message_ids or []:
+            try:
+                row = msg_rows.get(uuid.UUID(mid) if isinstance(mid, str) else mid)
+            except (ValueError, AttributeError):
+                row = None
+            if row is not None:
+                rows.append(row)
+        if not rows:
+            continue
 
-    # 4. For each conversation, estimate turn positions of chunk messages
-    conv_turn_ranges: list[tuple[uuid.UUID, int, int]] = []
-    for conv_id, timestamps in conv_msg_times.items():
+        conv_id = rows[0][0]
+        timestamps = [created_at for row_conv_id, created_at in rows if row_conv_id == conv_id]
+        if not timestamps:
+            continue
         earliest = min(timestamps)
         latest = max(timestamps)
 
-        # Count messages before earliest to estimate turn position
         before_count_result = await db.execute(
             select(func.count(Message.id)).where(
                 Message.conversation_id == conv_id,
@@ -403,60 +402,57 @@ async def load_summaries_for_vector_hits(
             )
         )
         before_count = before_count_result.scalar() or 0
-
-        after_count_result = await db.execute(
+        through_count_result = await db.execute(
             select(func.count(Message.id)).where(
                 Message.conversation_id == conv_id,
                 Message.is_deleted == False,  # noqa: E712
                 Message.created_at <= latest,
             )
         )
-        after_count = after_count_result.scalar() or 0
+        turn_start = before_count // 2 + 1
+        turn_end = max(turn_start, ((through_count_result.scalar() or 0) + 1) // 2)
 
-        # Approximate turn positions (2 messages per turn)
-        turn_start = max(0, before_count // 2 - 2)  # expand context by 2 turns
-        turn_end = after_count // 2 + 2
-        conv_turn_ranges.append((conv_id, turn_start, turn_end))
-
-    if not conv_turn_ranges:
-        return []
-
-    # 5. Query summaries that overlap these per-conversation turn ranges
-    conditions = []
-    for conv_id, t_start, t_end in conv_turn_ranges:
-        conditions.append(
-            and_(
+        prev_result = await db.execute(
+            select(MemoryChatSummary)
+            .where(
+                MemoryChatSummary.user_id == user_id,
+                MemoryChatSummary.character_id == character_id,
                 MemoryChatSummary.conversation_id == conv_id,
-                MemoryChatSummary.turn_start <= t_end,
-                MemoryChatSummary.turn_end >= t_start,
+                MemoryChatSummary.turn_start.isnot(None),
+                MemoryChatSummary.turn_end.isnot(None),
+                MemoryChatSummary.turn_end < turn_start,
             )
+            .order_by(MemoryChatSummary.turn_end.desc())
+            .limit(1)
+        )
+        next_result = await db.execute(
+            select(MemoryChatSummary)
+            .where(
+                MemoryChatSummary.user_id == user_id,
+                MemoryChatSummary.character_id == character_id,
+                MemoryChatSummary.conversation_id == conv_id,
+                MemoryChatSummary.turn_start.isnot(None),
+                MemoryChatSummary.turn_end.isnot(None),
+                MemoryChatSummary.turn_start > turn_end,
+            )
+            .order_by(MemoryChatSummary.turn_start)
+            .limit(1)
         )
 
-    stmt = (
-        select(MemoryChatSummary)
-        .where(
-            MemoryChatSummary.user_id == user_id,
-            MemoryChatSummary.character_id == character_id,
-            MemoryChatSummary.turn_start.isnot(None),
-            MemoryChatSummary.turn_end.isnot(None),
-            or_(*conditions),
-        )
-        .order_by(MemoryChatSummary.turn_start)
-    )
-    result = await db.execute(stmt)
-
-    # Deduplicate by summary id
-    seen: set[uuid.UUID] = set()
-    summaries = []
-    for s in result.scalars().all():
-        if s.id in seen:
-            continue
-        seen.add(s.id)
-        summaries.append({
-            "summary": s.summary,
-            "turn_start": s.turn_start,
-            "turn_end": s.turn_end,
-            "conversation_id": str(s.conversation_id),
-        })
+        for position, summary in (
+            ("before", prev_result.scalar_one_or_none()),
+            ("after", next_result.scalar_one_or_none()),
+        ):
+            if summary is None or summary.id in seen_summary_ids:
+                continue
+            seen_summary_ids.add(summary.id)
+            summaries.append({
+                "summary": summary.summary,
+                "position": position,
+                "chunk_index": chunk_index,
+                "turn_start": summary.turn_start,
+                "turn_end": summary.turn_end,
+                "conversation_id": str(summary.conversation_id),
+            })
 
     return summaries

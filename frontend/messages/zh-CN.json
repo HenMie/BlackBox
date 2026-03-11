@@ -336,7 +336,10 @@
     "conversationManagement": "对话管理",
     "chatImport": "聊天记录导入",
     "online": "在线",
-    "displaySettings": "显示设置"
+    "displaySettings": "显示设置",
+    "recallStepStructuredRerank": "结构化重排",
+    "recallStepChatRerank": "聊天原文重排",
+    "recallStepRecentSummary": "历史摘要"
   },
   "character": {
     "title": "角色",
@@ -678,7 +681,7 @@
     "stageCompressing": "压缩记忆中",
     "stageClearing_tables": "清空记忆表中",
     "recallConfig": "召回参数",
-    "recallConfigHint": "调整记忆召回时的检索参数。修改后立即生效，影响后续所有聊天。",
+    "recallConfigHint": "调整分层召回、重排和摘要保留数量。修改后立即生效，影响该角色后续所有聊天。",
     "recallVectorTopK": "聊天向量 Top-K",
     "recallVectorTopKDesc": "每次聊天检索的聊天原文向量数量",
     "recallStructuredTopK": "结构化表 Top-K",
@@ -693,7 +696,39 @@
     "recallSummaryLoadTurnsDesc": "在跳过范围之外，加载多少轮的压缩摘要作为历史上下文",
     "recallSaved": "召回参数已保存",
     "recallSaveFailed": "保存失败",
-    "recallResetDefaults": "恢复默认"
+    "recallResetDefaults": "恢复默认",
+    "recallSectionStructured": "结构化记忆",
+    "recallSectionChat": "聊天原文证据",
+    "recallSectionSummary": "摘要上下文",
+    "recallCharactersRecall": "人物召回数",
+    "recallCharactersRecallDesc": "结构化重排前，最多召回多少条人物记忆",
+    "recallCharactersKeep": "人物保留数",
+    "recallCharactersKeepDesc": "结构化重排后，目标保留多少条人物记忆",
+    "recallEventsRecall": "事件召回数",
+    "recallEventsRecallDesc": "结构化重排前，最多召回多少条事件记忆",
+    "recallEventsKeep": "事件保留数",
+    "recallEventsKeepDesc": "结构化重排后，目标保留多少条事件记忆",
+    "recallTasksRecall": "任务召回数",
+    "recallTasksRecallDesc": "结构化重排前，最多召回多少条任务记忆",
+    "recallTasksKeep": "任务保留数",
+    "recallTasksKeepDesc": "结构化重排后，目标保留多少条任务记忆",
+    "recallChatRecall": "聊天原文召回数",
+    "recallChatRecallDesc": "聊天原文重排前，最多召回多少个聊天片段",
+    "recallChatKeep": "聊天原文保留数",
+    "recallChatKeepDesc": "聊天原文重排后，最终保留多少个聊天片段",
+    "recallChunkContextKeep": "片段摘要保留数",
+    "recallChunkContextKeepDesc": "围绕最终保留聊天片段，最多补充多少条时段摘要",
+    "recallRecentSummarySkipTurns": "近期摘要跳过轮数",
+    "recallRecentSummarySkipTurnsDesc": "最近 N 轮已有原文上下文时，跳过其摘要",
+    "recallRecentSummaryLoadTurns": "近期摘要回看轮数",
+    "recallRecentSummaryLoadTurnsDesc": "向前回看多少轮压缩摘要作为历史背景",
+    "recallRecentSummaryKeep": "近期摘要保留数",
+    "recallRecentSummaryKeepDesc": "去重后，最多保留多少条历史摘要",
+    "recallCharactersKeepError": "人物保留数不能大于人物召回数。",
+    "recallEventsKeepError": "事件保留数不能大于事件召回数。",
+    "recallTasksKeepError": "任务保留数不能大于任务召回数。",
+    "recallChatKeepError": "聊天原文保留数不能大于聊天原文召回数。",
+    "recallRecentSummaryKeepError": "近期摘要保留数不能大于近期摘要回看轮数。"
   },
   "diary": {
     "weekdays": [
@@ -1108,8 +1143,8 @@
       "provider": "当前提供商"
     },
     "memory": {
-      "structuredHits": "命中的结构化记忆",
-      "chatHits": "命中的聊天原文与上下文摘要"
+      "structuredHits": "相关的结构化记忆（人物、事件、任务）",
+      "chatHits": "相关聊天证据：命中的聊天原文；开启相关摘要时也会带前后摘要"
     },
     "chat": {
       "recentMessages": "最近聊天消息",

@@ -1,13 +1,11 @@
-"""Optional reranker for memory retrieval results.
-
-Supports LLM-based scoring and cross-encoder reranking (reserved).
-Configured per-character via AICharacter.memory_rerank_method.
-"""
+"""LLM reranking helpers for memory recall results."""
 from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from dataclasses import dataclass, field
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,68 +16,87 @@ logger = logging.getLogger(__name__)
 
 @dataclass
 class RankedItem:
-    source: str          # "events" | "characters" | "tasks" | "chat_vector"
-    content: str         # Text representation for scoring
-    score: float = 0.0   # Rerank score 0-1
-    metadata: dict = field(default_factory=dict)  # Original record data
+    source: str
+    content: str
+    score: float = 0.0
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
-async def rerank(
+async def _resolve_rerank_adapter(
     db: AsyncSession,
     user_id,
-    character_id,
-    query: str,
-    candidates: list[RankedItem],
-    top_k: int = 10,
-    method: str = "llm",
-) -> list[RankedItem]:
-    """Rerank candidate memory items by relevance to the query.
-
-    method:
-    - "disabled": skip reranking, return original order (default)
-    - "llm": LLM-based scoring using dedicated memory_rerank task_type (C2 fix)
-    - "cross_encoder": external rerank API (Cohere/Jina, reserved)
-    """
-    if method == "disabled" or not candidates:
-        return candidates[:top_k]
-
-    if method == "cross_encoder":
-        return await _rerank_cross_encoder(db, user_id, query, candidates, top_k)
-
-    return await _rerank_llm(db, user_id, character_id, query, candidates, top_k)
-
-
-async def _rerank_llm(
-    db: AsyncSession,
-    user_id,
-    character_id,
-    query: str,
-    candidates: list[RankedItem],
-    top_k: int,
-) -> list[RankedItem]:
-    """LLM scoring rerank: ask LLM to rate each candidate 0-10."""
+):
     from app.services.llm.gateway import ModelPolicy
-    from app.services.llm.base import LLMMessage
 
     try:
-        adapter = await ModelPolicy.resolve(db, user_id, "memory_rerank")
+        return await ModelPolicy.resolve(db, user_id, "memory_rerank")
     except Exception:
-        # Fallback to memory_query or main_chat
         try:
-            adapter = await ModelPolicy.resolve(db, user_id, "memory_query")
+            return await ModelPolicy.resolve(db, user_id, "memory_query")
         except Exception:
             try:
-                adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
+                return await ModelPolicy.resolve(db, user_id, "main_chat")
             except Exception:
-                return candidates[:top_k]
+                return None
 
-    # Build scoring prompt
+
+async def rerank_candidates(
+    db: AsyncSession,
+    user_id,
+    character_id,
+    query: str,
+    candidates: list[RankedItem],
+    *,
+    top_k: int,
+) -> list[RankedItem]:
+    """Score candidates with the configured rerank model and return the best items."""
+    if not candidates:
+        return []
+
+    from app.services.llm.base import LLMMessage
+
+    adapter = await _resolve_rerank_adapter(db, user_id)
+    if adapter is None:
+        return candidates[:top_k]
+
+    prompt = _build_rerank_prompt(query, candidates)
+    try:
+        response = await adapter.generate(
+            [LLMMessage(role="user", content=prompt)],
+            temperature=0,
+            max_tokens=500,
+        )
+        await safe_record_usage(
+            db,
+            user_id,
+            response.usage,
+            task_type="memory_rerank",
+        )
+        score_map = _parse_score_map(response.content)
+    except Exception as exc:
+        logger.warning("LLM rerank failed (fallback to original order): %s", exc)
+        return candidates[:top_k]
+
+    ranked = []
+    for idx, candidate in enumerate(candidates):
+        ranked.append(
+            RankedItem(
+                source=candidate.source,
+                content=candidate.content,
+                score=score_map.get(idx, 0) / 10.0,
+                metadata=candidate.metadata,
+            )
+        )
+    ranked.sort(key=lambda item: item.score, reverse=True)
+    return ranked[:top_k]
+
+
+def _build_rerank_prompt(query: str, candidates: list[RankedItem]) -> str:
     items_text = "\n".join(
-        f"[{i}] ({c.source}) {c.content[:200]}"
-        for i, c in enumerate(candidates)
+        f"[{index}] ({candidate.source}) {candidate.content[:200]}"
+        for index, candidate in enumerate(candidates)
     )
-
-    prompt = f"""\
+    return f"""\
 对以下记忆片段与查询的相关性打分（0-10分）。
 只返回 JSON 数组，格式：[{{"index": 0, "score": 8}}, ...]
 
@@ -88,91 +105,148 @@ async def _rerank_llm(
 候选片段：
 {items_text}"""
 
-    try:
-        messages = [LLMMessage(role="user", content=prompt)]
-        response = await adapter.generate(messages, temperature=0, max_tokens=500)
-        await safe_record_usage(
-            db,
-            user_id,
-            response.usage,
-            task_type="memory_rerank",
-        )
-        scores = json.loads(response.content)
-        score_map = {s["index"]: s["score"] for s in scores}
 
-        for i, c in enumerate(candidates):
-            c.score = score_map.get(i, 0) / 10.0
-
-        candidates.sort(key=lambda x: x.score, reverse=True)
-        return candidates[:top_k]
-    except Exception as e:
-        logger.warning("LLM rerank failed (fallback to original order): %s", e)
-        return candidates[:top_k]
+def _parse_score_map(raw_content: str) -> dict[int, int]:
+    scores = json.loads(raw_content)
+    if not isinstance(scores, list):
+        return {}
+    score_map: dict[int, int] = {}
+    for item in scores:
+        if not isinstance(item, dict):
+            continue
+        index = item.get("index")
+        score = item.get("score")
+        if isinstance(index, int) and isinstance(score, (int, float)):
+            score_map[index] = int(score)
+    return score_map
 
 
-async def _rerank_cross_encoder(
-    db: AsyncSession,
-    user_id,
-    query: str,
-    candidates: list[RankedItem],
-    top_k: int,
-) -> list[RankedItem]:
-    """Cross-encoder rerank via external API (Cohere/Jina/BGE).
-
-    Reserved interface -- not yet implemented.
-    """
-    logger.info("Cross-encoder rerank not yet implemented, returning original order")
-    return candidates[:top_k]
-
-
-def build_ranked_candidates(
-    mem_ctx,
-    retrieved_chunks: list,
-) -> list[RankedItem]:
-    """Convert structured memory context and chat vectors into RankedItems."""
+def build_structured_candidates(mem_ctx) -> list[RankedItem]:
     candidates: list[RankedItem] = []
 
     for item in (mem_ctx.characters or []):
         name = item.get("name", "")
-        rel = item.get("relationship", "")
-        desc = item.get("description", "")
-        candidates.append(RankedItem(
-            source="characters",
-            content=f"{name} ({rel}) {desc}".strip(),
-            metadata=item,
-        ))
+        relationship = item.get("relationship", "")
+        description = item.get("description", "")
+        recent_dynamics = item.get("recent_dynamics", "")
+        candidates.append(
+            RankedItem(
+                source="characters",
+                content=" ".join(part for part in [name, f"({relationship})" if relationship else "", description, recent_dynamics] if part).strip(),
+                metadata=item,
+            )
+        )
 
     for item in (mem_ctx.events or []):
         title = item.get("title", "")
-        date = item.get("event_date", "")
-        desc = item.get("description", "")
-        candidates.append(RankedItem(
-            source="events",
-            content=f"{title} ({date}) {desc}".strip(),
-            metadata=item,
-        ))
+        event_date = item.get("event_date", "")
+        description = item.get("description", "")
+        candidates.append(
+            RankedItem(
+                source="events",
+                content=" ".join(part for part in [title, f"({event_date})" if event_date else "", description] if part).strip(),
+                metadata=item,
+            )
+        )
 
     for item in (mem_ctx.tasks or []):
         title = item.get("title", "")
         status = item.get("status", "")
-        candidates.append(RankedItem(
-            source="tasks",
-            content=f"{title} [{status}]",
-            metadata=item,
-        ))
-
-    for chunk in retrieved_chunks:
-        candidates.append(RankedItem(
-            source="chat_vector",
-            content=chunk.content,
-            metadata={"id": str(chunk.id)},
-        ))
+        candidates.append(
+            RankedItem(
+                source="tasks",
+                content=f"{title} [{status}]".strip(),
+                metadata=item,
+            )
+        )
 
     return candidates
 
 
+def build_chat_candidates(chunks: list) -> list[RankedItem]:
+    candidates: list[RankedItem] = []
+    for chunk in chunks:
+        candidates.append(
+            RankedItem(
+                source="chat_vector",
+                content=chunk.content,
+                metadata={"chunk": chunk},
+            )
+        )
+    return candidates
+
+
+async def rerank_structured_candidates(
+    db: AsyncSession,
+    user_id,
+    character_id,
+    query: str,
+    candidates: list[RankedItem],
+    *,
+    keep_by_source: dict[str, int],
+) -> list[RankedItem]:
+    total_keep = sum(keep_by_source.values())
+    ranked = await rerank_candidates(
+        db,
+        user_id,
+        character_id,
+        query,
+        candidates,
+        top_k=len(candidates),
+    )
+    return apply_keep_limits(ranked, keep_by_source, total_keep)
+
+
+async def rerank_chat_candidates(
+    db: AsyncSession,
+    user_id,
+    character_id,
+    query: str,
+    candidates: list[RankedItem],
+    *,
+    keep_k: int,
+) -> list[RankedItem]:
+    return await rerank_candidates(
+        db,
+        user_id,
+        character_id,
+        query,
+        candidates,
+        top_k=keep_k,
+    )
+
+
+def apply_keep_limits(
+    ranked: list[RankedItem],
+    keep_by_source: dict[str, int],
+    total_keep: int,
+) -> list[RankedItem]:
+    if total_keep <= 0:
+        return []
+
+    kept: list[RankedItem] = []
+    overflow: list[RankedItem] = []
+    kept_counts: Counter[str] = Counter()
+
+    for item in ranked:
+        source_limit = keep_by_source.get(item.source, 0)
+        if kept_counts[item.source] < source_limit:
+            kept.append(item)
+            kept_counts[item.source] += 1
+        else:
+            overflow.append(item)
+
+    if len(kept) < total_keep:
+        for item in overflow:
+            kept.append(item)
+            if len(kept) >= total_keep:
+                break
+
+    return kept[:total_keep]
+
+
 def rebuild_memory_context_from_ranked(ranked: list[RankedItem], mem_ctx):
-    """Rebuild MemoryContext fields from reranked items, preserving single-row data."""
+    """Rebuild MemoryContext fields from reranked structured items."""
     from app.services.rag.trigger import MemoryContext
 
     new_ctx = MemoryContext(
@@ -190,3 +264,16 @@ def rebuild_memory_context_from_ranked(ranked: list[RankedItem], mem_ctx):
             new_ctx.tasks.append(item.metadata)
 
     return new_ctx
+
+
+def rebuild_chat_chunks_from_ranked(ranked: list[RankedItem]) -> list:
+    chunks = []
+    for item in ranked:
+        chunk = item.metadata.get("chunk")
+        if chunk is not None:
+            chunks.append(chunk)
+    return chunks
+
+
+def summarize_ranked_sources(items: list[RankedItem]) -> dict[str, int]:
+    return dict(Counter(item.source for item in items))

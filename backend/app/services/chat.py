@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation, Message, MessageMedia
+from app.schemas.character import normalize_memory_recall_config
 from app.services.llm.base import (
     LLMAdapter,
     LLMMessage,
@@ -158,6 +159,72 @@ def _build_current_user_input(message: Message) -> str:
     return content.strip()
 
 
+def _summary_identity(summary: dict) -> tuple[str, int | None, int | None, str]:
+    return (
+        str(summary.get("conversation_id") or ""),
+        summary.get("turn_start"),
+        summary.get("turn_end"),
+        str(summary.get("summary") or ""),
+    )
+
+
+def _dedupe_summaries(
+    summaries: list[dict],
+    *,
+    limit: int | None = None,
+    seen: set[tuple[str, int | None, int | None, str]] | None = None,
+) -> list[dict]:
+    known = seen if seen is not None else set()
+    unique: list[dict] = []
+    for summary in summaries:
+        identity = _summary_identity(summary)
+        if identity in known:
+            continue
+        known.add(identity)
+        unique.append(summary)
+        if limit is not None and len(unique) >= limit:
+            break
+    return unique
+
+
+def _append_chat_section(sections: list[str], title: str, lines: list[str]) -> None:
+    filtered = [line for line in lines if line]
+    if filtered:
+        sections.append(f"{title}\n" + "\n".join(filtered))
+
+
+def _format_related_memories(chunks: list, contextual_summaries: list[dict] | None = None) -> str:
+    if not chunks:
+        return ""
+    if not contextual_summaries:
+        return format_retrieved_context(chunks)
+
+    summary_map: dict[int, dict[str, list[str]]] = {}
+    for item in contextual_summaries:
+        chunk_index = item.get("chunk_index")
+        position = item.get("position")
+        summary_text = str(item.get("summary") or "").strip()
+        if not isinstance(chunk_index, int) or position not in {"before", "after"} or not summary_text:
+            continue
+        slots = summary_map.setdefault(chunk_index, {"before": [], "after": []})
+        slots[position].append(summary_text)
+
+    groups: list[str] = []
+    for chunk_index, chunk in enumerate(chunks):
+        slots = summary_map.get(chunk_index, {"before": [], "after": []})
+        lines: list[str] = []
+        for summary_text in slots["before"]:
+            lines.append(f"[Context Summary] {summary_text}")
+        if chunk.content:
+            lines.append(f"[Matched Chat] {chunk.content}")
+        for summary_text in slots["after"]:
+            lines.append(f"[Context Summary] {summary_text}")
+        if lines:
+            groups.append("\n".join(lines))
+
+    return "\n\n".join(groups) if groups else format_retrieved_context(chunks)
+
+
 async def stream_chat_response(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -224,10 +291,9 @@ async def stream_chat_response(
             character.memory_write_visible_in_chat if character else False
         )
 
-        # Extract configurable recall parameters (with defaults)
-        from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
-        _rc = (character.memory_recall_config if character else None) or {}
-        recall_cfg = {**MEMORY_RECALL_CONFIG_DEFAULTS, **{k: v for k, v in _rc.items() if v is not None}}
+        recall_cfg = normalize_memory_recall_config(
+            character.memory_recall_config if character else None
+        ).model_dump()
 
         # Load template config for preset-based adapter resolution
         tmpl_config = await load_template_config(
@@ -260,6 +326,7 @@ async def stream_chat_response(
         chat_hit_sections: list[str] = []
         loaded_tables: list[str] = []
         vector_hit_count = 0
+        chat_kept_count = 0
         vector_status = "ready"
         mem_ctx = None
         retrieved: list = []
@@ -352,18 +419,26 @@ async def stream_chat_response(
 
             # Step 3: Structured memory via vector search
             structured_status = "completed"
-            structured_detail = {"loaded_tables": loaded_tables}
+            structured_limits = {
+                "characters": recall_cfg["characters_recall_k"],
+                "events": recall_cfg["events_recall_k"],
+                "tasks": recall_cfg["tasks_recall_k"],
+            }
+            structured_keep_by_source = {
+                "characters": recall_cfg["characters_keep_k"],
+                "events": recall_cfg["events_keep_k"],
+                "tasks": recall_cfg["tasks_keep_k"],
+            }
+            structured_detail = {"loaded_tables": loaded_tables, "candidate_counts": {}}
             try:
                 mem_ctx = await load_memory_context(
                     db, user_id, conversation.character_id, user_text,
                     query_vector=query_vector,
                     tables_hint=rewritten.tables_hint,
-                    top_k=recall_cfg["structured_top_k"],
+                    recall_limits=structured_limits,
                     max_distance=recall_cfg["vector_max_distance"],
                 )
-                structured_text = mem_ctx.to_prompt_text()
-                if structured_text:
-                    structured_hits_text = structured_text
+                structured_hits_text = mem_ctx.to_prompt_text()
                 if mem_ctx.world_anchor is not None:
                     loaded_tables.append("world_anchor")
                 if mem_ctx.mental_state is not None:
@@ -374,12 +449,20 @@ async def stream_chat_response(
                     loaded_tables.append("characters")
                 if mem_ctx.events:
                     loaded_tables.append("events")
-                structured_detail = {"loaded_tables": loaded_tables}
+                structured_detail = {
+                    "loaded_tables": loaded_tables,
+                    "candidate_counts": {
+                        "characters": len(mem_ctx.characters),
+                        "events": len(mem_ctx.events),
+                        "tasks": len(mem_ctx.tasks),
+                    },
+                }
             except Exception as e:
                 logger.warning("Memory context load failed (non-fatal): %s", e)
                 structured_status = "error"
                 structured_detail = {
                     "loaded_tables": loaded_tables,
+                    "candidate_counts": {},
                     "error": type(e).__name__,
                 }
 
@@ -394,24 +477,24 @@ async def stream_chat_response(
 
             # Step 4: Chat vector retrieval (reuse query_vector)
             vector_retrieval_status = "skipped"
-            vector_retrieval_detail = {"hit_count": vector_hit_count, "vector_status": vector_status}
+            vector_retrieval_detail = {
+                "retrieved_count": vector_hit_count,
+                "vector_status": vector_status,
+            }
             if query_vector is not None and vector_status == "ready":
                 try:
                     retrieved = await retrieve(
                         db, user_id, conversation.character_id,
                         query_vector,
-                        top_k=recall_cfg["vector_top_k"],
+                        top_k=recall_cfg["chat_recall_k"],
                         max_distance=recall_cfg["vector_max_distance"],
                         source_type="chat",
                         user_profile_id=conversation.user_profile_id,
                     )
                     vector_hit_count = len(retrieved)
-                    rag_text = format_retrieved_context(retrieved)
-                    if rag_text:
-                        chat_hit_sections.append(f"[Related Memories]\n{rag_text}")
                     vector_retrieval_status = "completed" if vector_hit_count > 0 else "skipped"
                     vector_retrieval_detail = {
-                        "hit_count": vector_hit_count,
+                        "retrieved_count": vector_hit_count,
                         "vector_status": vector_status,
                     }
                 except Exception as e:
@@ -419,7 +502,7 @@ async def stream_chat_response(
                     vector_status = "error"
                     vector_retrieval_status = "error"
                     vector_retrieval_detail = {
-                        "hit_count": vector_hit_count,
+                        "retrieved_count": vector_hit_count,
                         "vector_status": vector_status,
                         "error": type(e).__name__,
                     }
@@ -433,28 +516,137 @@ async def stream_chat_response(
                     "detail": vector_retrieval_detail,
                 }, ensure_ascii=False), "id": str(event_seq)}
 
-            # Step 4.5: Load contextual summaries for vector-hit chunks
-            chunk_context_status = "skipped"
-            chunk_context_detail = {"summary_count": 0}
-            if retrieved and recall_cfg["chunk_context_enabled"]:
+            from app.services.rag.reranker import (
+                build_chat_candidates,
+                build_structured_candidates,
+                rebuild_chat_chunks_from_ranked,
+                rebuild_memory_context_from_ranked,
+                rerank_chat_candidates,
+                rerank_structured_candidates,
+                summarize_ranked_sources,
+            )
+
+            # Step 5: Structured reranking
+            structured_rerank_status = "skipped"
+            structured_rerank_detail = {"candidate_counts": {}, "kept_counts": {}, "total_kept": 0}
+            structured_candidates = build_structured_candidates(mem_ctx) if mem_ctx else []
+            if structured_candidates:
                 try:
-                    chunk_context_summaries = await load_summaries_for_vector_hits(
-                        db, user_id, conversation.character_id, retrieved,
+                    ranked_structured = await rerank_structured_candidates(
+                        db,
+                        user_id,
+                        conversation.character_id,
+                        user_text,
+                        structured_candidates,
+                        keep_by_source=structured_keep_by_source,
                     )
-                    if chunk_context_summaries:
-                        ctx_lines = [s["summary"] for s in chunk_context_summaries if s.get("summary")]
-                        if ctx_lines:
-                            chunk_ctx_text = "[Chunk Context]\n" + "\n".join(ctx_lines)
-                            chat_hit_sections.append(chunk_ctx_text)
-                    chunk_context_status = "completed" if chunk_context_summaries else "skipped"
-                    chunk_context_detail = {"summary_count": len(chunk_context_summaries)}
+                    mem_ctx = rebuild_memory_context_from_ranked(ranked_structured, mem_ctx)
+                    structured_hits_text = mem_ctx.to_prompt_text()
+                    structured_rerank_status = "completed"
+                    structured_rerank_detail = {
+                        "candidate_counts": summarize_ranked_sources(structured_candidates),
+                        "kept_counts": summarize_ranked_sources(ranked_structured),
+                        "total_kept": len(ranked_structured),
+                    }
                 except Exception as e:
-                    logger.warning("Chunk context summary loading failed (non-fatal): %s", e)
-                    chunk_context_status = "error"
-                    chunk_context_detail = {
-                        "summary_count": len(chunk_context_summaries),
+                    logger.warning("Structured reranking failed (non-fatal): %s", e)
+                    structured_rerank_status = "error"
+                    structured_rerank_detail = {
+                        "candidate_counts": summarize_ranked_sources(structured_candidates),
+                        "kept_counts": {},
+                        "total_kept": 0,
                         "error": type(e).__name__,
                     }
+
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "structured_rerank",
+                    "status": structured_rerank_status,
+                    "detail": structured_rerank_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
+
+            # Step 6: Chat chunk reranking
+            chat_rerank_status = "skipped"
+            chat_rerank_detail = {
+                "candidate_count": len(retrieved),
+                "kept_count": chat_kept_count,
+            }
+            chat_candidates = build_chat_candidates(retrieved)
+            if chat_candidates:
+                try:
+                    ranked_chat = await rerank_chat_candidates(
+                        db,
+                        user_id,
+                        conversation.character_id,
+                        user_text,
+                        chat_candidates,
+                        keep_k=recall_cfg["chat_keep_k"],
+                    )
+                    retrieved = rebuild_chat_chunks_from_ranked(ranked_chat)
+                    chat_kept_count = len(retrieved)
+                    chat_rerank_status = "completed"
+                    chat_rerank_detail = {
+                        "candidate_count": len(chat_candidates),
+                        "kept_count": chat_kept_count,
+                    }
+                except Exception as e:
+                    logger.warning("Chat reranking failed (non-fatal): %s", e)
+                    chat_rerank_status = "error"
+                    chat_rerank_detail = {
+                        "candidate_count": len(chat_candidates),
+                        "kept_count": 0,
+                        "error": type(e).__name__,
+                    }
+
+            if recall_visible_in_chat:
+                event_seq += 1
+                yield {"event": "memory_recall_progress", "data": json.dumps({
+                    "message_id": str(assistant_msg.id),
+                    "step": "chat_rerank",
+                    "status": chat_rerank_status,
+                    "detail": chat_rerank_detail,
+                }, ensure_ascii=False), "id": str(event_seq)}
+
+            # Step 7: Load contextual summaries for final chat chunks
+            chunk_context_status = "skipped"
+            chunk_context_detail = {"summary_count": 0}
+            related_memories_text = ""
+            seen_summaries: set[tuple[str, int | None, int | None, str]] = set()
+            if retrieved:
+                if recall_cfg["chunk_context_enabled"]:
+                    try:
+                        loaded_chunk_summaries = await load_summaries_for_vector_hits(
+                            db, user_id, conversation.character_id, retrieved,
+                        )
+                        chunk_context_summaries = _dedupe_summaries(
+                            loaded_chunk_summaries,
+                            limit=recall_cfg["chunk_context_keep_k"],
+                            seen=seen_summaries,
+                        )
+                        related_memories_text = _format_related_memories(
+                            retrieved,
+                            chunk_context_summaries,
+                        )
+                        chunk_context_status = "completed" if chunk_context_summaries else "skipped"
+                        chunk_context_detail = {"summary_count": len(chunk_context_summaries)}
+                    except Exception as e:
+                        logger.warning("Chunk context summary loading failed (non-fatal): %s", e)
+                        related_memories_text = _format_related_memories(retrieved)
+                        chunk_context_status = "error"
+                        chunk_context_detail = {
+                            "summary_count": len(chunk_context_summaries),
+                            "error": type(e).__name__,
+                        }
+                else:
+                    related_memories_text = _format_related_memories(retrieved)
+
+            _append_chat_section(
+                chat_hit_sections,
+                "[Related Memories]",
+                [related_memories_text] if related_memories_text else [],
+            )
 
             if recall_visible_in_chat:
                 event_seq += 1
@@ -465,57 +657,34 @@ async def stream_chat_response(
                     "detail": chunk_context_detail,
                 }, ensure_ascii=False), "id": str(event_seq)}
 
-            # Step 5: Load recent summaries for context extension
+            # Step 8: Load recent summaries for context extension
+            recent_summary_status = "skipped"
+            recent_summary_detail = {"summary_count": 0}
             try:
-                recent_summaries = await load_recent_summaries(
+                loaded_recent_summaries = await load_recent_summaries(
                     db, user_id, conversation.character_id,
                     conversation.id,
-                    skip_turns=max(recall_cfg["summary_skip_turns"], recent_msg_count),
-                    load_turns=recall_cfg["summary_load_turns"],
+                    skip_turns=max(recall_cfg["recent_summary_skip_turns"], recent_msg_count),
+                    load_turns=recall_cfg["recent_summary_load_turns"],
+                )
+                recent_summaries = _dedupe_summaries(
+                    loaded_recent_summaries,
+                    limit=recall_cfg["recent_summary_keep_k"],
+                    seen=seen_summaries,
                 )
                 if recent_summaries:
                     loaded_tables.append("chat_summaries")
                     summary_lines = [s["summary"] for s in recent_summaries if s.get("summary")]
-                    if summary_lines:
-                        summary_text = "[Chat History Summary]\n" + "\n".join(summary_lines)
-                        chat_hit_sections.append(summary_text)
+                    _append_chat_section(chat_hit_sections, "[Chat History Summary]", summary_lines)
+                    recent_summary_status = "completed"
+                    recent_summary_detail = {"summary_count": len(recent_summaries)}
             except Exception as e:
                 logger.warning("Summary loading failed (non-fatal): %s", e)
-
-            # Step 6: Optional reranking (per-character config)
-            rerank_method = getattr(character, "memory_rerank_method", "disabled")
-            rerank_status = "skipped"
-            rerank_detail = {"method": rerank_method}
-            if rerank_method != "disabled" and (mem_ctx or retrieved):
-                try:
-                    from app.services.rag.reranker import (
-                        build_ranked_candidates,
-                        rerank,
-                        rebuild_memory_context_from_ranked,
-                    )
-                    ranked_candidates = build_ranked_candidates(mem_ctx, retrieved)
-                    if ranked_candidates:
-                        ranked = await rerank(
-                            db, user_id, conversation.character_id,
-                            user_text, ranked_candidates,
-                            top_k=10, method=rerank_method,
-                        )
-                        # Rebuild structured memory from reranked results
-                        mem_ctx = rebuild_memory_context_from_ranked(ranked, mem_ctx)
-                        reranked_text = mem_ctx.to_prompt_text()
-                        if reranked_text:
-                            structured_hits_text = reranked_text
-                        rerank_status = "completed"
-                        rerank_detail = {"method": rerank_method, "candidate_count": len(ranked_candidates)}
-                    else:
-                        rerank_detail = {"method": rerank_method, "candidate_count": 0}
-                except Exception as e:
-                    logger.warning("Reranking failed (non-fatal): %s", e)
-                    rerank_status = "error"
-                    rerank_detail = {
-                        "method": rerank_method,
-                        "error": type(e).__name__,
-                    }
+                recent_summary_status = "error"
+                recent_summary_detail = {
+                    "summary_count": len(recent_summaries),
+                    "error": type(e).__name__,
+                }
 
             chat_hits_text = "\n\n".join(chat_hit_sections)
 
@@ -523,9 +692,9 @@ async def stream_chat_response(
                 event_seq += 1
                 yield {"event": "memory_recall_progress", "data": json.dumps({
                     "message_id": str(assistant_msg.id),
-                    "step": "rerank",
-                    "status": rerank_status,
-                    "detail": rerank_detail,
+                    "step": "recent_summary",
+                    "status": recent_summary_status,
+                    "detail": recent_summary_detail,
                 }, ensure_ascii=False), "id": str(event_seq)}
 
                 event_seq += 1
@@ -534,7 +703,9 @@ async def stream_chat_response(
                     "tables_loaded": bool(loaded_tables),
                     "loaded_tables": loaded_tables,
                     "vector_hit_count": vector_hit_count,
+                    "chat_kept_count": chat_kept_count,
                     "chunk_context_count": len(chunk_context_summaries),
+                    "recent_summary_count": len(recent_summaries),
                     "vector_status": vector_status,
                     "query_rewritten": bool(rewritten.queries),
                 }, ensure_ascii=False), "id": str(event_seq)}
@@ -544,7 +715,11 @@ async def stream_chat_response(
                     "message_id": str(assistant_msg.id),
                     "step": "done",
                     "status": "completed",
-                    "detail": {"total_tables": len(loaded_tables), "total_vectors": vector_hit_count},
+                    "detail": {
+                        "total_tables": len(loaded_tables),
+                        "total_vectors": vector_hit_count,
+                        "chat_kept_count": chat_kept_count,
+                    },
                 }, ensure_ascii=False), "id": str(event_seq)}
 
         # Build context and assemble prompt with all variable data

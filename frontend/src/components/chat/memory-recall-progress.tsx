@@ -28,8 +28,10 @@ const STEP_ICONS: Record<string, React.ReactNode> = {
   embedding: <Zap className="h-3.5 w-3.5" />,
   structured_retrieval: <Database className="h-3.5 w-3.5" />,
   vector_retrieval: <Target className="h-3.5 w-3.5" />,
+  structured_rerank: <ArrowUpDown className="h-3.5 w-3.5" />,
+  chat_rerank: <ArrowUpDown className="h-3.5 w-3.5" />,
   chunk_context: <FileText className="h-3.5 w-3.5" />,
-  rerank: <ArrowUpDown className="h-3.5 w-3.5" />,
+  recent_summary: <FileText className="h-3.5 w-3.5" />,
   done: <Check className="h-3.5 w-3.5" />,
 };
 
@@ -38,8 +40,10 @@ const STEP_KEYS: Record<string, string> = {
   embedding: "recallStepEmbedding",
   structured_retrieval: "recallStepStructuredRetrieval",
   vector_retrieval: "recallStepVectorRetrieval",
+  structured_rerank: "recallStepStructuredRerank",
+  chat_rerank: "recallStepChatRerank",
   chunk_context: "recallStepChunkContext",
-  rerank: "recallStepRerank",
+  recent_summary: "recallStepRecentSummary",
   done: "recallStepDone",
 };
 

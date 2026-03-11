@@ -336,7 +336,10 @@
     "conversationManagement": "Conversation Management",
     "chatImport": "Chat Import",
     "online": "Online",
-    "displaySettings": "Display"
+    "displaySettings": "Display",
+    "recallStepStructuredRerank": "Structured Rerank",
+    "recallStepChatRerank": "Chat Rerank",
+    "recallStepRecentSummary": "Recent Summary"
   },
   "character": {
     "title": "Character",
@@ -678,7 +681,7 @@
     "stageCompressing": "Compressing memory",
     "stageClearing_tables": "Clearing memory tables",
     "recallConfig": "Recall Config",
-    "recallConfigHint": "Adjust memory recall parameters. Changes take effect immediately for all subsequent chats.",
+    "recallConfigHint": "Adjust layered recall, rerank, and summary counts. Changes apply to all future chats for this character.",
     "recallVectorTopK": "Chat Vector Top-K",
     "recallVectorTopKDesc": "Number of chat text vectors to retrieve per query",
     "recallStructuredTopK": "Structured Table Top-K",
@@ -693,7 +696,39 @@
     "recallSummaryLoadTurnsDesc": "Number of turns of compressed summaries to load beyond the skipped range",
     "recallSaved": "Recall config saved",
     "recallSaveFailed": "Save failed",
-    "recallResetDefaults": "Reset Defaults"
+    "recallResetDefaults": "Reset Defaults",
+    "recallSectionStructured": "Structured Memories",
+    "recallSectionChat": "Chat Evidence",
+    "recallSectionSummary": "Summary Context",
+    "recallCharactersRecall": "Characters Recall Count",
+    "recallCharactersRecallDesc": "Maximum character memories retrieved before structured reranking",
+    "recallCharactersKeep": "Characters Keep Count",
+    "recallCharactersKeepDesc": "Target number of character memories kept after structured reranking",
+    "recallEventsRecall": "Events Recall Count",
+    "recallEventsRecallDesc": "Maximum event memories retrieved before structured reranking",
+    "recallEventsKeep": "Events Keep Count",
+    "recallEventsKeepDesc": "Target number of event memories kept after structured reranking",
+    "recallTasksRecall": "Tasks Recall Count",
+    "recallTasksRecallDesc": "Maximum task memories retrieved before structured reranking",
+    "recallTasksKeep": "Tasks Keep Count",
+    "recallTasksKeepDesc": "Target number of task memories kept after structured reranking",
+    "recallChatRecall": "Chat Recall Count",
+    "recallChatRecallDesc": "Maximum chat chunks retrieved before chat reranking",
+    "recallChatKeep": "Chat Keep Count",
+    "recallChatKeepDesc": "Final number of chat chunks kept after chat reranking",
+    "recallChunkContextKeep": "Chunk Context Keep Count",
+    "recallChunkContextKeepDesc": "Maximum chunk-context summaries attached around kept chat chunks",
+    "recallRecentSummarySkipTurns": "Recent Summary Skip Turns",
+    "recallRecentSummarySkipTurnsDesc": "Skip summaries for the most recent N turns because raw messages already cover them",
+    "recallRecentSummaryLoadTurns": "Recent Summary Load Turns",
+    "recallRecentSummaryLoadTurnsDesc": "Look back this many turns when loading compressed history summaries",
+    "recallRecentSummaryKeep": "Recent Summary Keep Count",
+    "recallRecentSummaryKeepDesc": "Maximum recent-history summaries kept after deduplication",
+    "recallCharactersKeepError": "Characters keep count cannot exceed characters recall count.",
+    "recallEventsKeepError": "Events keep count cannot exceed events recall count.",
+    "recallTasksKeepError": "Tasks keep count cannot exceed tasks recall count.",
+    "recallChatKeepError": "Chat keep count cannot exceed chat recall count.",
+    "recallRecentSummaryKeepError": "Recent summary keep count cannot exceed recent summary load turns."
   },
   "diary": {
     "weekdays": [
@@ -1108,8 +1143,8 @@
       "provider": "Current provider"
     },
     "memory": {
-      "structuredHits": "Matched structured memories",
-      "chatHits": "Matched chat excerpts with surrounding summaries"
+      "structuredHits": "Relevant structured memories (people, events, tasks)",
+      "chatHits": "Relevant chat evidence: matched excerpts, plus nearby summaries when enabled"
     },
     "chat": {
       "recentMessages": "Recent chat messages",
