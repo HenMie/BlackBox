@@ -693,21 +693,20 @@ async def test_list_variables_parameterized(client):
     assert resp.status_code == 200
     data = resp.json()
 
-    # Find memory.structured_hits which has parameters
-    memory_structured_hits = None
+    recent_messages = None
     for ns in data["namespaces"]:
         for v in ns["variables"]:
-            if v["full_key"] == "memory.structured_hits":
-                memory_structured_hits = v
+            if v["full_key"] == "chat.recent_messages":
+                recent_messages = v
                 break
 
-    assert memory_structured_hits is not None
-    assert memory_structured_hits["parameters"] is not None
-    assert len(memory_structured_hits["parameters"]) == 1
-    p = memory_structured_hits["parameters"][0]
-    assert p["name"] == "max_tokens"
+    assert recent_messages is not None
+    assert recent_messages["parameters"] is not None
+    assert len(recent_messages["parameters"]) == 1
+    p = recent_messages["parameters"][0]
+    assert p["name"] == "count"
     assert p["type"] == "int"
-    assert p["default"] == "2000"
+    assert p["default"] == "10"
 
 
 @pytest.mark.asyncio
