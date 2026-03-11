@@ -224,7 +224,8 @@ class TestStream:
 
         assert [event.type for event in events] == ["content", "usage"]
         assert events[1].usage is not None
-        assert events[1].usage.cached_prompt_tokens == 3
+        assert events[1].usage.cache_read_prompt_tokens == 3
+        assert events[1].usage.cache_write_prompt_tokens == 0
 
 
 # ── stream_with_thinking ─────────────────────────────────────────────
@@ -270,7 +271,7 @@ class TestStreamWithThinking:
 
 
 class TestNormalizeUsage:
-    def test_reads_cached_prompt_tokens(self):
+    def test_reads_cache_read_prompt_tokens(self):
         adapter = OpenAIAdapter(api_key="test-key", model="gpt-4o")
 
         usage = adapter.normalize_usage({
@@ -281,5 +282,6 @@ class TestNormalizeUsage:
         })
 
         assert usage.prompt_tokens == 100
-        assert usage.cached_prompt_tokens == 40
+        assert usage.cache_write_prompt_tokens == 0
+        assert usage.cache_read_prompt_tokens == 40
         assert usage.completion_tokens == 20

@@ -290,7 +290,8 @@ class ClaudeAdapter(LLMAdapter):
         return self._build_usage(
             task_type="",
             prompt_tokens=prompt_tokens,
-            cached_prompt_tokens=cache_read_tokens,
+            cache_write_prompt_tokens=cache_creation_tokens,
+            cache_read_prompt_tokens=cache_read_tokens,
             completion_tokens=output_tokens,
             total_tokens=prompt_tokens + output_tokens,
         )

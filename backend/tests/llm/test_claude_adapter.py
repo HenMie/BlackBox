@@ -237,7 +237,7 @@ class TestStreamWithThinking:
 
 
 class TestNormalizeUsage:
-    def test_tracks_cache_read_tokens_separately(self):
+    def test_tracks_cache_write_and_read_tokens_separately(self):
         adapter = ClaudeAdapter(api_key="test-key", model="claude-sonnet-4-20250514")
 
         usage = adapter.normalize_usage({
@@ -248,7 +248,8 @@ class TestNormalizeUsage:
         })
 
         assert usage.prompt_tokens == 150
-        assert usage.cached_prompt_tokens == 20
+        assert usage.cache_write_prompt_tokens == 30
+        assert usage.cache_read_prompt_tokens == 20
         assert usage.total_tokens == 200
 
     @pytest.mark.asyncio

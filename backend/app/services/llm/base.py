@@ -7,7 +7,7 @@ from typing import AsyncIterator
 
 from app.services.llm.pricing import (
     calculate_estimated_cost,
-    normalize_cached_prompt_tokens,
+    normalize_cache_prompt_tokens,
 )
 
 
@@ -25,7 +25,8 @@ class UsageInfo:
     task_type: str | None
     model_preset_id: uuid.UUID | None = None
     prompt_tokens: int = 0
-    cached_prompt_tokens: int = 0
+    cache_write_prompt_tokens: int = 0
+    cache_read_prompt_tokens: int = 0
     completion_tokens: int = 0
     total_tokens: int = 0
     estimated_cost: float = 0.0
@@ -35,7 +36,8 @@ class UsageInfo:
 class LLMRuntimePricing:
     model_preset_id: uuid.UUID | None = None
     input_price_per_million: float = 0.0
-    cached_input_price_per_million: float = 0.0
+    cache_write_input_price_per_million: float = 0.0
+    cache_read_input_price_per_million: float = 0.0
     output_price_per_million: float = 0.0
 
 
@@ -91,22 +93,26 @@ class LLMAdapter(abc.ABC):
         prompt_tokens: int = 0,
         completion_tokens: int = 0,
         total_tokens: int = 0,
-        cached_prompt_tokens: int = 0,
+        cache_write_prompt_tokens: int = 0,
+        cache_read_prompt_tokens: int = 0,
         model: str | None = None,
     ) -> UsageInfo:
         normalized_total = total_tokens or (prompt_tokens + completion_tokens)
-        normalized_cached = normalize_cached_prompt_tokens(
+        normalized_write, normalized_read = normalize_cache_prompt_tokens(
             prompt_tokens,
-            cached_prompt_tokens,
+            cache_write_prompt_tokens,
+            cache_read_prompt_tokens,
         )
         estimated_cost = 0.0
         if self.pricing.model_preset_id is not None:
             estimated_cost = calculate_estimated_cost(
                 prompt_tokens=prompt_tokens,
-                cached_prompt_tokens=normalized_cached,
+                cache_write_prompt_tokens=normalized_write,
+                cache_read_prompt_tokens=normalized_read,
                 completion_tokens=completion_tokens,
                 input_price_per_million=self.pricing.input_price_per_million,
-                cached_input_price_per_million=self.pricing.cached_input_price_per_million,
+                cache_write_input_price_per_million=self.pricing.cache_write_input_price_per_million,
+                cache_read_input_price_per_million=self.pricing.cache_read_input_price_per_million,
                 output_price_per_million=self.pricing.output_price_per_million,
             )
         return UsageInfo(
@@ -115,7 +121,8 @@ class LLMAdapter(abc.ABC):
             task_type=task_type,
             model_preset_id=self.pricing.model_preset_id,
             prompt_tokens=prompt_tokens,
-            cached_prompt_tokens=normalized_cached,
+            cache_write_prompt_tokens=normalized_write,
+            cache_read_prompt_tokens=normalized_read,
             completion_tokens=completion_tokens,
             total_tokens=normalized_total,
             estimated_cost=estimated_cost,

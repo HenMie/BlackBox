@@ -55,7 +55,8 @@ class TestRecordUsage:
             task_type="main_chat",
             model_preset_id=PRESET_ID,
             prompt_tokens=100,
-            cached_prompt_tokens=20,
+            cache_write_prompt_tokens=10,
+            cache_read_prompt_tokens=20,
             completion_tokens=50,
             total_tokens=150,
             estimated_cost=0.01,
@@ -73,11 +74,13 @@ class TestRecordUsage:
         assert added_obj.task_type == "main_chat"
         assert added_obj.model_preset_id == PRESET_ID
         assert added_obj.prompt_tokens == 100
-        assert added_obj.cached_prompt_tokens == 20
+        assert added_obj.cache_write_prompt_tokens == 10
+        assert added_obj.cache_read_prompt_tokens == 20
         assert added_obj.completion_tokens == 50
         assert added_obj.total_tokens == 150
         assert added_obj.estimated_cost == 0.01
         assert added_obj.conversation_id == CONV_ID
+        assert added_obj.has_split_cache_tokens is True
 
     @pytest.mark.asyncio
     async def test_record_calculates_total_if_missing(self, mock_db):
@@ -185,7 +188,8 @@ class TestGetUsageSummary:
         daily_row.usage_date = date(2026, 2, 9)
         daily_row.task_type = "main_chat"
         daily_row.total_prompt_tokens = 500
-        daily_row.total_cached_prompt_tokens = 120
+        daily_row.total_cache_write_prompt_tokens = 80
+        daily_row.total_cache_read_prompt_tokens = 120
         daily_row.total_completion_tokens = 200
         daily_row.total_tokens = 700
         daily_row.total_cost = 0.05
@@ -207,7 +211,8 @@ class TestGetUsageSummary:
         assert result[0]["date"] == "2026-02-09"
         assert result[0]["task_type"] == "main_chat"
         assert result[0]["total_tokens"] == 700
-        assert result[0]["cached_prompt_tokens"] == 120
+        assert result[0]["cache_write_prompt_tokens"] == 80
+        assert result[0]["cache_read_prompt_tokens"] == 120
 
     @pytest.mark.asyncio
     async def test_supplements_with_ledger_for_uncovered_dates(self, mock_db):
@@ -221,7 +226,8 @@ class TestGetUsageSummary:
         ledger_row.usage_date = "2026-02-10"
         ledger_row.task_type = "main_chat"
         ledger_row.prompt_tokens = 100
-        ledger_row.cached_prompt_tokens = 25
+        ledger_row.cache_write_prompt_tokens = 10
+        ledger_row.cache_read_prompt_tokens = 25
         ledger_row.completion_tokens = 50
         ledger_row.total_tokens = 150
         ledger_row.estimated_cost = 0.01
@@ -235,7 +241,8 @@ class TestGetUsageSummary:
 
         assert len(result) == 1
         assert result[0]["date"] == "2026-02-10"
-        assert result[0]["cached_prompt_tokens"] == 25
+        assert result[0]["cache_write_prompt_tokens"] == 10
+        assert result[0]["cache_read_prompt_tokens"] == 25
 
     @pytest.mark.asyncio
     async def test_no_data_returns_empty(self, mock_db):
@@ -264,7 +271,8 @@ class TestAggregateDaily:
         agg_row.usage_date = date(2026, 2, 9)
         agg_row.task_type = "main_chat"
         agg_row.prompt_tokens = 1000
-        agg_row.cached_prompt_tokens = 250
+        agg_row.cache_write_prompt_tokens = 100
+        agg_row.cache_read_prompt_tokens = 250
         agg_row.completion_tokens = 500
         agg_row.total_tokens = 1500
         agg_row.estimated_cost = 0.10
@@ -290,7 +298,8 @@ class TestAggregateDaily:
         agg_row.usage_date = date(2026, 2, 9)
         agg_row.task_type = "main_chat"
         agg_row.prompt_tokens = 1000
-        agg_row.cached_prompt_tokens = 250
+        agg_row.cache_write_prompt_tokens = 100
+        agg_row.cache_read_prompt_tokens = 250
         agg_row.completion_tokens = 500
         agg_row.total_tokens = 1500
         agg_row.estimated_cost = 0.10
@@ -308,7 +317,8 @@ class TestAggregateDaily:
         # Should update the existing record, not add a new one
         mock_db.add.assert_not_called()
         assert existing_daily.total_prompt_tokens == 1000
-        assert existing_daily.total_cached_prompt_tokens == 250
+        assert existing_daily.total_cache_write_prompt_tokens == 100
+        assert existing_daily.total_cache_read_prompt_tokens == 250
         assert existing_daily.total_completion_tokens == 500
         assert existing_daily.total_tokens == 1500
 

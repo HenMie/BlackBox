@@ -292,7 +292,8 @@ async def create_model_preset(
         model_name=body.model_name,
         preset_type=_resolve_request_preset_type(body.preset_type),
         input_price_per_million=body.input_price_per_million,
-        cached_input_price_per_million=body.cached_input_price_per_million,
+        cache_write_input_price_per_million=body.cache_write_input_price_per_million,
+        cache_read_input_price_per_million=body.cache_read_input_price_per_million,
         output_price_per_million=body.output_price_per_million,
     )
     db.add(preset)
@@ -311,7 +312,8 @@ async def create_model_preset(
             "model_name": preset.model_name,
             "preset_type": preset.preset_type,
             "input_price_per_million": preset.input_price_per_million,
-            "cached_input_price_per_million": preset.cached_input_price_per_million,
+            "cache_write_input_price_per_million": preset.cache_write_input_price_per_million,
+            "cache_read_input_price_per_million": preset.cache_read_input_price_per_million,
             "output_price_per_million": preset.output_price_per_million,
         },
         ip_address=ip_address,
@@ -373,14 +375,29 @@ async def update_model_preset(
         preset.input_price_per_million = body.input_price_per_million
 
     if (
-        body.cached_input_price_per_million is not None
-        and body.cached_input_price_per_million != preset.cached_input_price_per_million
+        body.cache_write_input_price_per_million is not None
+        and body.cache_write_input_price_per_million
+        != preset.cache_write_input_price_per_million
     ):
-        changes["cached_input_price_per_million"] = {
-            "from": preset.cached_input_price_per_million,
-            "to": body.cached_input_price_per_million,
+        changes["cache_write_input_price_per_million"] = {
+            "from": preset.cache_write_input_price_per_million,
+            "to": body.cache_write_input_price_per_million,
         }
-        preset.cached_input_price_per_million = body.cached_input_price_per_million
+        preset.cache_write_input_price_per_million = (
+            body.cache_write_input_price_per_million
+        )
+    if (
+        body.cache_read_input_price_per_million is not None
+        and body.cache_read_input_price_per_million
+        != preset.cache_read_input_price_per_million
+    ):
+        changes["cache_read_input_price_per_million"] = {
+            "from": preset.cache_read_input_price_per_million,
+            "to": body.cache_read_input_price_per_million,
+        }
+        preset.cache_read_input_price_per_million = (
+            body.cache_read_input_price_per_million
+        )
 
     if body.output_price_per_million is not None and body.output_price_per_million != preset.output_price_per_million:
         changes["output_price_per_million"] = {

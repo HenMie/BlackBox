@@ -53,10 +53,12 @@ def _estimate_stream_usage(adapter: LLMAdapter, content: str) -> UsageInfo:
     pricing = _resolve_runtime_pricing(adapter)
     estimated_cost = calculate_estimated_cost(
         prompt_tokens=0,
-        cached_prompt_tokens=0,
+        cache_write_prompt_tokens=0,
+        cache_read_prompt_tokens=0,
         completion_tokens=estimated_completion,
         input_price_per_million=0.0,
-        cached_input_price_per_million=0.0,
+        cache_write_input_price_per_million=0.0,
+        cache_read_input_price_per_million=0.0,
         output_price_per_million=pricing.output_price_per_million,
     )
     return UsageInfo(
@@ -64,6 +66,8 @@ def _estimate_stream_usage(adapter: LLMAdapter, content: str) -> UsageInfo:
         model=adapter.model,
         task_type="main_chat",
         model_preset_id=pricing.model_preset_id,
+        cache_write_prompt_tokens=0,
+        cache_read_prompt_tokens=0,
         completion_tokens=estimated_completion,
         total_tokens=estimated_completion,
         estimated_cost=estimated_cost,
@@ -92,7 +96,8 @@ def _serialize_token_usage(usage: UsageInfo) -> dict:
         "provider": usage.provider,
         "model": usage.model,
         "prompt_tokens": usage.prompt_tokens,
-        "cached_prompt_tokens": usage.cached_prompt_tokens,
+        "cache_write_prompt_tokens": usage.cache_write_prompt_tokens,
+        "cache_read_prompt_tokens": usage.cache_read_prompt_tokens,
         "completion_tokens": usage.completion_tokens,
         "total_tokens": usage.total_tokens,
         "estimated_cost": usage.estimated_cost,

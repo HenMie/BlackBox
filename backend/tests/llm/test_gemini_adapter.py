@@ -120,7 +120,8 @@ class TestNormalizeUsage:
         })
 
         assert usage.prompt_tokens == 90
-        assert usage.cached_prompt_tokens == 25
+        assert usage.cache_write_prompt_tokens == 0
+        assert usage.cache_read_prompt_tokens == 25
         assert usage.total_tokens == 100
 
     @pytest.mark.asyncio

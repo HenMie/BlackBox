@@ -18,14 +18,13 @@ vi.mock("@/hooks/use-token-usage", () => ({
 }));
 
 describe("TokenUsageChart", () => {
-  it("renders chart container (Card)", () => {
+  it("renders chart container", () => {
     mockSummary = [];
     mockLoading = false;
     mockError = null;
 
     render(<TokenUsageChart />);
 
-    // The component renders a Card with CardTitle showing t("title") => "title"
     expect(screen.getByText("title")).toBeInTheDocument();
   });
 
@@ -36,7 +35,6 @@ describe("TokenUsageChart", () => {
 
     render(<TokenUsageChart />);
 
-    // t("noData") => "noData"
     expect(screen.getByText("noData")).toBeInTheDocument();
   });
 
@@ -47,7 +45,6 @@ describe("TokenUsageChart", () => {
 
     render(<TokenUsageChart />);
 
-    // tc("loading") => "loading"
     expect(screen.getByText("loading")).toBeInTheDocument();
   });
 
@@ -57,6 +54,8 @@ describe("TokenUsageChart", () => {
         date: "2026-02-01",
         task_type: "main_chat",
         prompt_tokens: 100,
+        cache_write_prompt_tokens: 20,
+        cache_read_prompt_tokens: 10,
         completion_tokens: 50,
         total_tokens: 150,
         estimated_cost: 0.002,
@@ -65,6 +64,8 @@ describe("TokenUsageChart", () => {
         date: "2026-02-02",
         task_type: "main_chat",
         prompt_tokens: 200,
+        cache_write_prompt_tokens: 30,
+        cache_read_prompt_tokens: 40,
         completion_tokens: 100,
         total_tokens: 300,
         estimated_cost: 0.004,
@@ -75,11 +76,8 @@ describe("TokenUsageChart", () => {
 
     render(<TokenUsageChart />);
 
-    // Date range labels should be visible at bottom
     expect(screen.getByText("2026-02-01")).toBeInTheDocument();
     expect(screen.getByText("2026-02-02")).toBeInTheDocument();
-
-    // The "noData" text should NOT be shown
     expect(screen.queryByText("noData")).not.toBeInTheDocument();
   });
 

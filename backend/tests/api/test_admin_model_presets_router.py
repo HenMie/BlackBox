@@ -28,7 +28,8 @@ def _make_preset(**overrides) -> ModelPreset:
         model_name="gpt-4o-mini",
         preset_type="text",
         input_price_per_million=1.25,
-        cached_input_price_per_million=0.15,
+        cache_write_input_price_per_million=0.15,
+        cache_read_input_price_per_million=0.0,
         output_price_per_million=4.5,
         is_valid=False,
         created_at=datetime(2026, 2, 1, tzinfo=timezone.utc),
@@ -120,7 +121,8 @@ async def test_admin_create_model_preset_writes_create_audit_log(admin_client, m
                 "base_url": "https://api.openai.com/v1",
                 "preset_type": "image",
                 "input_price_per_million": 0.8,
-                "cached_input_price_per_million": 0.2,
+                "cache_write_input_price_per_million": 0.2,
+                "cache_read_input_price_per_million": 0.05,
                 "output_price_per_million": 1.4,
             },
         )
@@ -131,7 +133,8 @@ async def test_admin_create_model_preset_writes_create_audit_log(admin_client, m
     assert data["name"] == "Global Image"
     assert data["preset_type"] == "image_generation"
     assert data["input_price_per_million"] == 0.8
-    assert data["cached_input_price_per_million"] == 0.2
+    assert data["cache_write_input_price_per_million"] == 0.2
+    assert data["cache_read_input_price_per_million"] == 0.05
     assert data["output_price_per_million"] == 1.4
     assert data["is_global"] is True
 
@@ -196,7 +199,8 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
                 "model_name": "dall-e-3",
                 "preset_type": "image_generation",
                 "input_price_per_million": 1.8,
-                "cached_input_price_per_million": 0.3,
+                "cache_write_input_price_per_million": 0.3,
+                "cache_read_input_price_per_million": 0.12,
                 "output_price_per_million": 2.1,
             },
         )
@@ -207,7 +211,8 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
     assert data["model_name"] == "dall-e-3"
     assert data["preset_type"] == "image_generation"
     assert data["input_price_per_million"] == 1.8
-    assert data["cached_input_price_per_million"] == 0.3
+    assert data["cache_write_input_price_per_million"] == 0.3
+    assert data["cache_read_input_price_per_million"] == 0.12
     assert data["output_price_per_million"] == 2.1
 
     logs = _audit_logs(mock_db)
@@ -216,6 +221,14 @@ async def test_admin_update_model_preset_writes_update_audit_log(admin_client, m
     assert logs[0].detail["name"] == {"from": "Global Primary", "to": "Global Secondary"}
     assert logs[0].detail["api_key"] == {"updated": True}
     assert logs[0].detail["input_price_per_million"] == {"from": 1.25, "to": 1.8}
+    assert logs[0].detail["cache_write_input_price_per_million"] == {
+        "from": 0.15,
+        "to": 0.3,
+    }
+    assert logs[0].detail["cache_read_input_price_per_million"] == {
+        "from": 0.0,
+        "to": 0.12,
+    }
 
 
 @pytest.mark.asyncio

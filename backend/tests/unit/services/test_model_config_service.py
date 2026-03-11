@@ -56,7 +56,8 @@ def _make_preset(preset_id, **overrides) -> ModelPreset:
     preset.model_name = overrides.get("model_name", "gpt-4o-mini")
     preset.preset_type = overrides.get("preset_type", "text")
     preset.input_price_per_million = 0.0
-    preset.cached_input_price_per_million = 0.0
+    preset.cache_write_input_price_per_million = 0.0
+    preset.cache_read_input_price_per_million = 0.0
     preset.output_price_per_million = 0.0
     preset.is_valid = True
     return preset

@@ -56,7 +56,8 @@ def _build_pricing(
     return LLMRuntimePricing(
         model_preset_id=preset.id,
         input_price_per_million=preset.input_price_per_million,
-        cached_input_price_per_million=preset.cached_input_price_per_million,
+        cache_write_input_price_per_million=preset.cache_write_input_price_per_million,
+        cache_read_input_price_per_million=preset.cache_read_input_price_per_million,
         output_price_per_million=preset.output_price_per_million,
     )
 
