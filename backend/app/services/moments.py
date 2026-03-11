@@ -242,9 +242,6 @@ async def generate_moment_content(
     """Generate moment content using LLM with memory context and templates."""
     blocks = await load_bound_template_blocks(db, user_id, character_id, scope="moment")
     tmpl_params = collect_template_params(blocks) if blocks else {}
-    memory_token_budget = get_int_param(
-        tmpl_params, "memory.structured_hits", "max_tokens", 2000, min_val=1,
-    )
     recent_msg_count = get_int_param(
         tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
     )
@@ -253,7 +250,7 @@ async def generate_moment_content(
         db, user_id, character_id,
         user_message="发一条朋友圈动态",
     )
-    memory_text = memory_ctx.to_prompt_text(max_tokens=memory_token_budget)
+    memory_text = memory_ctx.to_prompt_text()
 
     user_prompt = f"记忆上下文：\n{memory_text}" if memory_text else "（没有特别的记忆记录，发一条日常的朋友圈）"
 

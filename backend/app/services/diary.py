@@ -178,21 +178,16 @@ async def generate_diary_content(
     # Load diary-scope template blocks
     blocks = await load_bound_template_blocks(db, user_id, character_id, scope="diary")
 
-    # Extract template variable parameters (e.g. max_tokens for memory.structured_hits)
     tmpl_params = collect_template_params(blocks) if blocks else {}
-    memory_token_budget = get_int_param(
-        tmpl_params, "memory.structured_hits", "max_tokens", 3000, min_val=1,
-    )
     recent_msg_count = get_int_param(
         tmpl_params, "chat.recent_messages", "count", 10, min_val=1, max_val=100,
     )
 
-    # Load memory context with parameterized token budget
     memory_ctx = await load_memory_context(
         db, user_id, character_id,
         user_message=f"写一篇{target_date}的日记",
     )
-    memory_text = memory_ctx.to_prompt_text(max_tokens=memory_token_budget)
+    memory_text = memory_ctx.to_prompt_text()
 
     tmpl_config = await load_template_config(db, user_id, character_id, scope="diary")
     adapter = await ModelPolicy.resolve(db, user_id, "main_chat")

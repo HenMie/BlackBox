@@ -69,9 +69,6 @@ VARIABLE_DEFINITIONS: list[VariableDefinition] = [
     # --- memory ---
     VariableDefinition(
         "memory", "structured_hits", "variables.memory.structuredHits", _UNIFIED_SCOPES,
-        parameters=(
-            ParameterDefinition("max_tokens", "int", "2000", "variables.params.maxTokens", None, None),
-        ),
     ),
     VariableDefinition("memory", "chat_hits", "variables.memory.chatHits", _UNIFIED_SCOPES),
     # --- chat ---

@@ -37,22 +37,16 @@ class TestVariableDefinitions:
 
     def test_parameterized_variables_exist(self):
         with_params = [v for v in VARIABLE_DEFINITIONS if v.parameters]
-        assert len(with_params) == 2
+        assert len(with_params) == 1
         keys = {f"{v.namespace}.{v.key}" for v in with_params}
-        assert keys == {"memory.structured_hits", "chat.recent_messages"}
+        assert keys == {"chat.recent_messages"}
 
-    def test_parameter_definitions(self):
+    def test_memory_structured_hits_has_no_parameters(self):
         memory_structured_hits = next(
             v for v in VARIABLE_DEFINITIONS
             if v.namespace == "memory" and v.key == "structured_hits"
         )
-        assert len(memory_structured_hits.parameters) == 1
-        p = memory_structured_hits.parameters[0]
-        assert p.name == "max_tokens"
-        assert p.type == "int"
-        assert p.default == "2000"
-        assert p.min_value is None
-        assert p.max_value is None
+        assert memory_structured_hits.parameters == ()
 
     def test_recent_messages_parameter_definitions(self):
         recent_msgs = next(
