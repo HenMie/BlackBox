@@ -190,10 +190,11 @@
       "typeImageGeneration": "Image Gen",
       "typeRerank": "Rerank",
       "inputPrice": "Input Price",
-      "cachedInputPrice": "Cached Input Price",
+      "cacheWriteInputPrice": "Cache Write Price",
+      "cacheReadInputPrice": "Cache Read Price",
       "outputPrice": "Output Price",
       "priceHint": "Pricing unit is fixed at USD / 1M tokens.",
-      "priceSummary": "Input {input} / 1M · Cached {cached} / 1M · Output {output} / 1M",
+      "priceSummary": "Input {input} / 1M · Cache write {cacheWrite} / 1M · Cache read {cacheRead} / 1M · Output {output} / 1M",
       "invalidPrice": "Prices must be non-negative numbers",
       "customModel": "Custom Model",
       "customModelPlaceholder": "Enter custom model name",
@@ -201,7 +202,11 @@
       "assignmentDescription": "Choose the admin default model preset for each task type.",
       "currentDefault": "Current default",
       "noDefault": "Not configured",
-      "noMatchingPresets": "No matching presets are available for this task."
+      "noMatchingPresets": "No matching presets are available for this task.",
+      "pricingTitle": "Pricing",
+      "pricingDescription": "Configure standard input, cache write, cache read, and output pricing in USD per 1M tokens.",
+      "cacheWriteInputPriceHelp": "Applies when input tokens are written into the provider cache for future reuse.",
+      "cacheReadInputPriceHelp": "Applies when previously cached input tokens are reused from the provider cache."
     }
   },
   "auth": {
@@ -860,9 +865,13 @@
     "typeEmbedding": "Embedding",
     "typeImageGeneration": "Image Gen",
     "typeRerank": "Rerank",
-    "priceSummary": "Input {input} / 1M · Cached {cached} / 1M · Output {output} / 1M",
     "loading": "Loading model presets...",
-    "readOnlyHint": "Model presets are managed by admins and shown here as read-only."
+    "readOnlyHint": "Model presets are managed by admins and shown here as read-only.",
+    "pricingTitle": "Pricing",
+    "inputPrice": "Input Price",
+    "cacheWriteInputPrice": "Cache Write Price",
+    "cacheReadInputPrice": "Cache Read Price",
+    "outputPrice": "Output Price"
   },
   "settings": {
     "title": "Settings",
@@ -905,7 +914,7 @@
       "noData": "No usage data yet.",
       "loadFailed": "Failed to load token usage. Please try again later.",
       "byTaskType": "By Task Type",
-      "barTitle": "{date}: {tokens} tokens"
+      "barTitle": "{date}: {tokens} total · Regular {regularInput} · Cache write {cacheWrite} · Cache read {cacheRead} · Completion {completion}"
     },
     "tokenDetail": {
       "title": "Token Usage Detail",
@@ -913,7 +922,7 @@
       "stats": {
         "totalTokens": "Total Tokens",
         "totalCost": "Total Cost",
-        "promptTokens": "Prompt Tokens",
+        "promptTokens": "Total Input Tokens",
         "completionTokens": "Completion Tokens"
       },
       "filters": {
@@ -931,14 +940,25 @@
         "provider": "Provider",
         "model": "Model",
         "taskType": "Task Type",
-        "promptTokens": "Prompt",
+        "promptTokens": "Total Input",
         "completionTokens": "Completion",
         "totalTokens": "Total",
         "cost": "Cost",
         "noData": "No usage records found.",
         "page": "Page {current} of {total}",
         "prev": "Previous",
-        "next": "Next"
+        "next": "Next",
+        "regularInputTokens": "Regular Input",
+        "cacheWriteTokens": "Cache Write",
+        "cacheReadTokens": "Cache Read"
+      },
+      "breakdown": {
+        "title": "Input Breakdown",
+        "regularInput": "Regular Input Tokens",
+        "cacheWrite": "Cache Write Tokens",
+        "cacheRead": "Cache Read Tokens",
+        "prompt": "Total Input Tokens",
+        "completion": "Completion Tokens"
       }
     },
     "dataBackups": "Data & Backups",

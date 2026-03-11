@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Eye, EyeOff } from "lucide-react";
 import {
+  DialogDescription,
   Dialog,
   DialogContent,
   DialogFooter,
@@ -32,6 +33,7 @@ import {
   parsePriceInput,
 } from "@/lib/model-preset-pricing";
 import { type ModelPreset } from "@/hooks/use-model-presets";
+import { ModelPresetPricingEditor } from "@/components/settings/model-preset-pricing-editor";
 
 const PROVIDERS = [
   { key: "openai", label: "OpenAI" },
@@ -98,7 +100,8 @@ export function ModelPresetDialog({
   const [isCustomModel, setIsCustomModel] = useState(false);
   const [presetType, setPresetType] = useState("text");
   const [inputPrice, setInputPrice] = useState("0");
-  const [cachedInputPrice, setCachedInputPrice] = useState("0");
+  const [cacheWriteInputPrice, setCacheWriteInputPrice] = useState("0");
+  const [cacheReadInputPrice, setCacheReadInputPrice] = useState("0");
   const [outputPrice, setOutputPrice] = useState("0");
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -124,14 +127,54 @@ export function ModelPresetDialog({
     setIsCustomModel(isCustom);
     setPresetType(preset?.preset_type ?? "text");
     setInputPrice(normalizePriceInput(preset?.input_price_per_million));
-    setCachedInputPrice(
-      normalizePriceInput(preset?.cached_input_price_per_million),
+    setCacheWriteInputPrice(
+      normalizePriceInput(preset?.cache_write_input_price_per_million),
+    );
+    setCacheReadInputPrice(
+      normalizePriceInput(preset?.cache_read_input_price_per_million),
     );
     setOutputPrice(normalizePriceInput(preset?.output_price_per_million));
     setShowKey(false);
     setError("");
     setDecrypted(false);
   }, [open, preset]);
+
+  const pricingPreviewPreset = useMemo(
+    () => ({
+      input_price_per_million: parsePriceInput(inputPrice) ?? 0,
+      cache_write_input_price_per_million:
+        parsePriceInput(cacheWriteInputPrice) ?? 0,
+      cache_read_input_price_per_million:
+        parsePriceInput(cacheReadInputPrice) ?? 0,
+      output_price_per_million: parsePriceInput(outputPrice) ?? 0,
+    }),
+    [
+      cacheReadInputPrice,
+      cacheWriteInputPrice,
+      inputPrice,
+      outputPrice,
+    ],
+  );
+
+  function handlePricingChange(
+    key: "inputPrice" | "cacheWriteInputPrice" | "cacheReadInputPrice" | "outputPrice",
+    value: string,
+  ) {
+    switch (key) {
+      case "inputPrice":
+        setInputPrice(value);
+        return;
+      case "cacheWriteInputPrice":
+        setCacheWriteInputPrice(value);
+        return;
+      case "cacheReadInputPrice":
+        setCacheReadInputPrice(value);
+        return;
+      case "outputPrice":
+        setOutputPrice(value);
+        return;
+    }
+  }
 
   function handleProviderChange(nextProvider: string) {
     setProvider(nextProvider);
@@ -145,10 +188,11 @@ export function ModelPresetDialog({
     if (models.length > 0) {
       setModelName(models[0]);
       setIsCustomModel(false);
-    } else {
-      setModelName("");
-      setIsCustomModel(true);
+      return;
     }
+
+    setModelName("");
+    setIsCustomModel(true);
   }
 
   function handleModelSelect(value: string) {
@@ -183,7 +227,8 @@ export function ModelPresetDialog({
     const nextModelName = modelName.trim();
     const nextApiKey = apiKey.trim();
     const nextInputPrice = parsePriceInput(inputPrice);
-    const nextCachedInputPrice = parsePriceInput(cachedInputPrice);
+    const nextCacheWriteInputPrice = parsePriceInput(cacheWriteInputPrice);
+    const nextCacheReadInputPrice = parsePriceInput(cacheReadInputPrice);
     const nextOutputPrice = parsePriceInput(outputPrice);
 
     if (
@@ -191,7 +236,8 @@ export function ModelPresetDialog({
       || !nextProvider
       || !nextModelName
       || nextInputPrice === null
-      || nextCachedInputPrice === null
+      || nextCacheWriteInputPrice === null
+      || nextCacheReadInputPrice === null
       || nextOutputPrice === null
     ) {
       setError(t("invalidPrice"));
@@ -209,7 +255,8 @@ export function ModelPresetDialog({
           model_name: nextModelName,
           preset_type: presetType,
           input_price_per_million: nextInputPrice,
-          cached_input_price_per_million: nextCachedInputPrice,
+          cache_write_input_price_per_million: nextCacheWriteInputPrice,
+          cache_read_input_price_per_million: nextCacheReadInputPrice,
           output_price_per_million: nextOutputPrice,
         };
 
@@ -233,7 +280,8 @@ export function ModelPresetDialog({
           model_name: nextModelName,
           preset_type: presetType,
           input_price_per_million: nextInputPrice,
-          cached_input_price_per_million: nextCachedInputPrice,
+          cache_write_input_price_per_million: nextCacheWriteInputPrice,
+          cache_read_input_price_per_million: nextCacheReadInputPrice,
           output_price_per_million: nextOutputPrice,
         };
 
@@ -255,13 +303,14 @@ export function ModelPresetDialog({
 
   const isEdit = !!preset;
   const canSave = !!(
-    name.trim() &&
-    provider.trim() &&
-    modelName.trim() &&
-    parsePriceInput(inputPrice) !== null &&
-    parsePriceInput(cachedInputPrice) !== null &&
-    parsePriceInput(outputPrice) !== null &&
-    (isEdit || apiKey.trim())
+    name.trim()
+    && provider.trim()
+    && modelName.trim()
+    && parsePriceInput(inputPrice) !== null
+    && parsePriceInput(cacheWriteInputPrice) !== null
+    && parsePriceInput(cacheReadInputPrice) !== null
+    && parsePriceInput(outputPrice) !== null
+    && (isEdit || apiKey.trim())
   );
   const providerModels = PROVIDER_MODELS[provider] ?? [];
   const defaultUrl = PROVIDER_DEFAULT_URLS[provider] ?? "";
@@ -271,6 +320,7 @@ export function ModelPresetDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("edit") : t("add")}</DialogTitle>
+          <DialogDescription>{t("pricingDescription")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -375,40 +425,16 @@ export function ModelPresetDialog({
             </Select>
           </div>
 
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1">
-              <Label className="text-xs">{t("inputPrice")}</Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.000001"
-                value={inputPrice}
-                onChange={(e) => setInputPrice(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{t("cachedInputPrice")}</Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.000001"
-                value={cachedInputPrice}
-                onChange={(e) => setCachedInputPrice(e.target.value)}
-              />
-            </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{t("outputPrice")}</Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.000001"
-                value={outputPrice}
-                onChange={(e) => setOutputPrice(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <p className="text-[11px] text-muted-foreground">{t("priceHint")}</p>
+          <ModelPresetPricingEditor
+            values={{
+              inputPrice,
+              cacheWriteInputPrice,
+              cacheReadInputPrice,
+              outputPrice,
+            }}
+            onChange={handlePricingChange}
+            previewPreset={pricingPreviewPreset}
+          />
 
           {error && <p className="text-xs text-destructive">{error}</p>}
         </div>

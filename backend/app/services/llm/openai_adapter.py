@@ -144,7 +144,7 @@ class OpenAIAdapter(LLMAdapter):
             finish_reason=choice.get("finish_reason"),
         )
 
-    def _cached_prompt_tokens(self, raw_usage: dict[str, Any]) -> int:
+    def _cache_read_prompt_tokens(self, raw_usage: dict[str, Any]) -> int:
         details = raw_usage.get("prompt_tokens_details")
         if not isinstance(details, dict):
             return 0
@@ -280,7 +280,7 @@ class OpenAIAdapter(LLMAdapter):
             prompt_tokens=raw_usage.get("prompt_tokens", 0),
             completion_tokens=0,
             total_tokens=raw_usage.get("total_tokens", 0),
-            cached_prompt_tokens=self._cached_prompt_tokens(raw_usage),
+            cache_read_prompt_tokens=self._cache_read_prompt_tokens(raw_usage),
         )
         return EmbeddingResponse(vector=vector, usage=usage)
 
@@ -290,5 +290,5 @@ class OpenAIAdapter(LLMAdapter):
             prompt_tokens=raw_usage.get("prompt_tokens", 0),
             completion_tokens=raw_usage.get("completion_tokens", 0),
             total_tokens=raw_usage.get("total_tokens", 0),
-            cached_prompt_tokens=self._cached_prompt_tokens(raw_usage),
+            cache_read_prompt_tokens=self._cache_read_prompt_tokens(raw_usage),
         )

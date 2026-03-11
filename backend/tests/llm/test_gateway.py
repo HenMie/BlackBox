@@ -41,7 +41,8 @@ def _make_preset(**overrides):
     preset.base_url = "https://api.openai.com/v1"
     preset.encrypted_key = "enc-key-123"
     preset.input_price_per_million = 1.2
-    preset.cached_input_price_per_million = 0.2
+    preset.cache_write_input_price_per_million = 0.2
+    preset.cache_read_input_price_per_million = 0.0
     preset.output_price_per_million = 4.8
     for key, value in overrides.items():
         setattr(preset, key, value)
@@ -196,7 +197,8 @@ class TestModelPolicyResolve:
         assert isinstance(adapter, OpenAIAdapter)
         assert adapter.pricing.model_preset_id == preset.id
         assert adapter.pricing.input_price_per_million == 1.2
-        assert adapter.pricing.cached_input_price_per_million == 0.2
+        assert adapter.pricing.cache_write_input_price_per_million == 0.2
+        assert adapter.pricing.cache_read_input_price_per_million == 0.0
         assert adapter.pricing.output_price_per_million == 4.8
 
     @pytest.mark.asyncio

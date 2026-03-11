@@ -60,6 +60,13 @@ class ModelPreset(IDMixin, TimestampMixin, Base):
     model_name: Mapped[str] = mapped_column(String(100), nullable=False)
     preset_type: Mapped[str] = mapped_column(String(30), nullable=False, server_default="text")
     input_price_per_million: Mapped[float] = mapped_column(Float, default=0.0)
-    cached_input_price_per_million: Mapped[float] = mapped_column(Float, default=0.0)
+    cache_write_input_price_per_million: Mapped[float] = mapped_column(
+        Float,
+        default=0.0,
+    )
+    cache_read_input_price_per_million: Mapped[float] = mapped_column(
+        Float,
+        default=0.0,
+    )
     output_price_per_million: Mapped[float] = mapped_column(Float, default=0.0)
     is_valid: Mapped[bool] = mapped_column(Boolean, default=False)

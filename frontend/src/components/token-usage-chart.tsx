@@ -4,11 +4,8 @@ import { useEffect, useMemo } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTokenSummary } from "@/hooks/use-token-usage";
+import { sumTokenUsageBreakdowns } from "@/lib/token-usage-breakdown";
 
-/**
- * Token usage history chart for the settings page.
- * Shows daily token usage as a simple bar chart (no external chart library).
- */
 export function TokenUsageChart() {
   const { summary, loading, error, fetch } = useTokenSummary();
   const t = useTranslations("settings.tokenChart");
@@ -38,7 +35,6 @@ export function TokenUsageChart() {
   };
 
   useEffect(() => {
-    // Load last 30 days
     const to = new Date();
     const from = new Date();
     from.setDate(from.getDate() - 30);
@@ -48,31 +44,56 @@ export function TokenUsageChart() {
     });
   }, [fetch]);
 
-  // Aggregate by date (combine all task_types per day)
   const dailyData = useMemo(() => {
-    const map = new Map<string, { tokens: number; cost: number }>();
+    const map = new Map<
+      string,
+      {
+        tokens: number;
+        cost: number;
+        prompt: number;
+        regularInput: number;
+        cacheWrite: number;
+        cacheRead: number;
+        completion: number;
+      }
+    >();
+
     for (const row of summary) {
-      const existing = map.get(row.date) ?? { tokens: 0, cost: 0 };
-      existing.tokens += row.total_tokens;
-      existing.cost += row.estimated_cost;
+      const breakdown = sumTokenUsageBreakdowns([row]);
+      const existing = map.get(row.date) ?? {
+        tokens: 0,
+        cost: 0,
+        prompt: 0,
+        regularInput: 0,
+        cacheWrite: 0,
+        cacheRead: 0,
+        completion: 0,
+      };
+      existing.tokens += breakdown.total;
+      existing.cost += breakdown.cost;
+      existing.prompt += breakdown.prompt;
+      existing.regularInput += breakdown.regularInput;
+      existing.cacheWrite += breakdown.cacheWrite;
+      existing.cacheRead += breakdown.cacheRead;
+      existing.completion += breakdown.completion;
       map.set(row.date, existing);
     }
+
     return Array.from(map.entries())
       .map(([date, data]) => ({ date, ...data }))
       .sort((a, b) => a.date.localeCompare(b.date));
   }, [summary]);
 
+  const totals = useMemo(() => sumTokenUsageBreakdowns(summary), [summary]);
   const maxTokens = Math.max(1, ...dailyData.map((d) => d.tokens));
-  const totalTokens = dailyData.reduce((s, d) => s + d.tokens, 0);
-  const totalCost = dailyData.reduce((s, d) => s + d.cost, 0);
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="text-sm">{t("title")}</CardTitle>
         <CardDescription className="text-xs">
-          {t("total", { tokens: totalTokens.toLocaleString(locale) })}
-          {totalCost > 0 && ` / $${totalCost.toFixed(4)}`}
+          {t("total", { tokens: totals.total.toLocaleString(locale) })}
+          {totals.cost > 0 && ` / $${totals.cost.toFixed(4)}`}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -82,35 +103,44 @@ export function TokenUsageChart() {
           <p className="text-sm text-muted-foreground">{t("noData")}</p>
         )}
         {dailyData.length > 0 && (
-          <div className="flex items-end gap-px h-32">
+          <div className="flex h-32 items-end gap-px">
             {dailyData.map((d) => (
               <div
                 key={d.date}
-                className="flex-1 min-w-[4px] group relative"
-                title={t("barTitle", { date: d.date, tokens: d.tokens.toLocaleString(locale) })}
+                className="group relative min-w-[4px] flex-1"
+                title={t("barTitle", {
+                  date: d.date,
+                  tokens: d.tokens.toLocaleString(locale),
+                  regularInput: d.regularInput.toLocaleString(locale),
+                  cacheWrite: d.cacheWrite.toLocaleString(locale),
+                  cacheRead: d.cacheRead.toLocaleString(locale),
+                  completion: d.completion.toLocaleString(locale),
+                })}
               >
                 <div
                   className="w-full rounded-t-sm bg-primary/70 transition-colors group-hover:bg-primary"
-                  style={{ height: `${(d.tokens / maxTokens) * 100}%`, minHeight: d.tokens > 0 ? "2px" : "0" }}
+                  style={{
+                    height: `${(d.tokens / maxTokens) * 100}%`,
+                    minHeight: d.tokens > 0 ? "2px" : "0",
+                  }}
                 />
               </div>
             ))}
           </div>
         )}
         {dailyData.length > 0 && (
-          <div className="flex justify-between mt-1 text-[10px] text-muted-foreground">
+          <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
             <span>{dailyData[0]?.date}</span>
             <span>{dailyData[dailyData.length - 1]?.date}</span>
           </div>
         )}
 
-        {/* Breakdown by task type */}
         {summary.length > 0 && (
           <div className="mt-4 space-y-1">
             <p className="text-xs font-medium text-muted-foreground">{t("byTaskType")}</p>
             {Object.entries(
-              summary.reduce<Record<string, number>>((acc, r) => {
-                acc[r.task_type] = (acc[r.task_type] || 0) + r.total_tokens;
+              summary.reduce<Record<string, number>>((acc, row) => {
+                acc[row.task_type] = (acc[row.task_type] || 0) + row.total_tokens;
                 return acc;
               }, {}),
             ).map(([type, tokens]) => (

@@ -171,7 +171,7 @@ class GeminiAdapter(LLMAdapter):
             finish_reason=candidate.get("finishReason"),
         )
 
-    def _cached_prompt_tokens(self, raw_usage: dict) -> int:
+    def _cache_read_prompt_tokens(self, raw_usage: dict) -> int:
         return int(raw_usage.get("cachedContentTokenCount", 0) or 0)
 
     async def _stream_events(
@@ -293,7 +293,7 @@ class GeminiAdapter(LLMAdapter):
         return self._build_usage(
             task_type="",
             prompt_tokens=raw_usage.get("promptTokenCount", 0),
-            cached_prompt_tokens=self._cached_prompt_tokens(raw_usage),
+            cache_read_prompt_tokens=self._cache_read_prompt_tokens(raw_usage),
             completion_tokens=raw_usage.get("candidatesTokenCount", 0),
             total_tokens=raw_usage.get("totalTokenCount", 0),
         )

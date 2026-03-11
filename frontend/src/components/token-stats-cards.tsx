@@ -3,51 +3,67 @@
 import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import type { TokenUsageSummary } from "@/hooks/use-token-usage";
+import { sumTokenUsageBreakdowns } from "@/lib/token-usage-breakdown";
+import { TokenUsageBreakdownSummary } from "@/components/token-usage-breakdown-summary";
 
 interface Props {
   summary: TokenUsageSummary[];
 }
 
+function formatNumber(
+  value: number,
+  locale: string,
+): { display: string; exact: string } {
+  const exact = value.toLocaleString(locale);
+  if (value >= 1_000_000) {
+    return { display: `${(value / 1_000_000).toFixed(1)}M`, exact };
+  }
+  if (value >= 1_000) {
+    return { display: `${(value / 1_000).toFixed(1)}k`, exact };
+  }
+  return { display: exact, exact };
+}
+
 export function TokenStatsCards({ summary }: Props) {
   const t = useTranslations("settings.tokenDetail.stats");
+  const tBreakdown = useTranslations("settings.tokenDetail.breakdown");
   const locale = useLocale();
-
-  const totals = summary.reduce(
-    (acc, r) => ({
-      prompt: acc.prompt + r.prompt_tokens,
-      completion: acc.completion + r.completion_tokens,
-      total: acc.total + r.total_tokens,
-      cost: acc.cost + r.estimated_cost,
-    }),
-    { prompt: 0, completion: 0, total: 0, cost: 0 }
-  );
-
-  function formatNumber(n: number): { display: string; exact: string } {
-    const exact = n.toLocaleString(locale);
-    if (n >= 1_000_000) return { display: `${(n / 1_000_000).toFixed(1)}M`, exact };
-    if (n >= 1_000) return { display: `${(n / 1_000).toFixed(1)}k`, exact };
-    return { display: exact, exact };
-  }
+  const totals = sumTokenUsageBreakdowns(summary);
 
   const cards = [
-    { label: t("totalTokens"), ...formatNumber(totals.total) },
-    { label: t("totalCost"), display: `$${totals.cost.toFixed(4)}`, exact: `$${totals.cost.toFixed(6)}` },
-    { label: t("promptTokens"), ...formatNumber(totals.prompt) },
-    { label: t("completionTokens"), ...formatNumber(totals.completion) },
+    { label: t("totalTokens"), ...formatNumber(totals.total, locale) },
+    {
+      label: t("totalCost"),
+      display: `$${totals.cost.toFixed(4)}`,
+      exact: `$${totals.cost.toFixed(6)}`,
+    },
+    { label: t("promptTokens"), ...formatNumber(totals.prompt, locale) },
+    {
+      label: t("completionTokens"),
+      ...formatNumber(totals.completion, locale),
+    },
   ];
 
   return (
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      {cards.map((card) => (
-        <Card key={card.label}>
-          <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">{card.label}</p>
-            <p className="text-xl font-bold mt-1 font-mono" title={card.exact}>
-              {card.display}
-            </p>
-          </CardContent>
-        </Card>
-      ))}
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        {cards.map((card) => (
+          <Card key={card.label}>
+            <CardContent className="p-4">
+              <p className="text-xs text-muted-foreground">{card.label}</p>
+              <p className="mt-1 font-mono text-xl font-bold" title={card.exact}>
+                {card.display}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-muted-foreground">
+          {tBreakdown("title")}
+        </p>
+        <TokenUsageBreakdownSummary breakdown={totals} />
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 
-from sqlalchemy import BigInteger, Date, Float, ForeignKey, Integer, String
+from sqlalchemy import BigInteger, Boolean, Date, Float, ForeignKey, Integer, String
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -26,10 +26,12 @@ class TokenUsageLedger(IDMixin, CreatedAtMixin, Base):
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     task_type: Mapped[str] = mapped_column(String(30), nullable=False)
     prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
-    cached_prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write_prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_prompt_tokens: Mapped[int] = mapped_column(Integer, default=0)
     completion_tokens: Mapped[int] = mapped_column(Integer, default=0)
     total_tokens: Mapped[int] = mapped_column(Integer, default=0)
     estimated_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    has_split_cache_tokens: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class TokenUsageDaily(IDMixin, TimestampMixin, Base):
@@ -42,7 +44,8 @@ class TokenUsageDaily(IDMixin, TimestampMixin, Base):
     usage_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     task_type: Mapped[str] = mapped_column(String(30), nullable=False)
     total_prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
-    total_cached_prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_cache_write_prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
+    total_cache_read_prompt_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     total_completion_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     total_tokens: Mapped[int] = mapped_column(BigInteger, default=0)
     total_cost: Mapped[float] = mapped_column(Float, default=0.0)

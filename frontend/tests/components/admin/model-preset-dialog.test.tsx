@@ -1,0 +1,84 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
+
+const mocks = vi.hoisted(() => ({
+  create: vi.fn(),
+  decrypt: vi.fn(),
+  update: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-admin-model-presets", () => ({
+  createAdminModelPreset: (...args: unknown[]) => mocks.create(...args),
+  decryptAdminPresetKey: (...args: unknown[]) => mocks.decrypt(...args),
+  updateAdminModelPreset: (...args: unknown[]) => mocks.update(...args),
+}));
+
+const preset = {
+  id: "preset-1",
+  name: "Primary",
+  provider: "openai",
+  base_url: "https://api.openai.com/v1",
+  key_hint: "sk-...1234",
+  model_name: "gpt-4o-mini",
+  preset_type: "text",
+  input_price_per_million: 1.25,
+  cache_write_input_price_per_million: 0.15,
+  cache_read_input_price_per_million: 0.05,
+  output_price_per_million: 4.5,
+  is_valid: true,
+  created_at: "2026-02-01T00:00:00Z",
+  updated_at: "2026-02-01T00:00:00Z",
+} as const;
+
+describe("ModelPresetDialog", () => {
+  beforeEach(() => {
+    mocks.create.mockReset();
+    mocks.decrypt.mockReset();
+    mocks.update.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("backfills and submits four pricing fields for an existing preset", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+
+    render(
+      <ModelPresetDialog
+        open={true}
+        onOpenChange={onOpenChange}
+        preset={preset}
+        onSaved={onSaved}
+      />,
+    );
+
+    await waitFor(() => {
+      const priceInputs = screen.getAllByRole("spinbutton");
+      expect(priceInputs).toHaveLength(4);
+      expect(priceInputs[0]).toHaveValue(1.25);
+      expect(priceInputs[1]).toHaveValue(0.15);
+      expect(priceInputs[2]).toHaveValue(0.05);
+      expect(priceInputs[3]).toHaveValue(4.5);
+    });
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => {
+      expect(mocks.update).toHaveBeenCalledWith("preset-1", {
+        name: "Primary",
+        provider: "openai",
+        model_name: "gpt-4o-mini",
+        preset_type: "text",
+        input_price_per_million: 1.25,
+        cache_write_input_price_per_million: 0.15,
+        cache_read_input_price_per_million: 0.05,
+        output_price_per_million: 4.5,
+        base_url: "https://api.openai.com/v1",
+      });
+    });
+    expect(onSaved).toHaveBeenCalledTimes(1);
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+});

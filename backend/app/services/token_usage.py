@@ -44,10 +44,12 @@ async def record_usage(
         model=usage.model,
         task_type=usage.task_type or "unknown",
         prompt_tokens=usage.prompt_tokens,
-        cached_prompt_tokens=usage.cached_prompt_tokens,
+        cache_write_prompt_tokens=usage.cache_write_prompt_tokens,
+        cache_read_prompt_tokens=usage.cache_read_prompt_tokens,
         completion_tokens=usage.completion_tokens,
         total_tokens=total,
         estimated_cost=usage.estimated_cost,
+        has_split_cache_tokens=True,
     )
     db.add(entry)
     await db.flush()
@@ -115,7 +117,8 @@ async def get_usage_summary(
             "date": str(row.usage_date),
             "task_type": row.task_type,
             "prompt_tokens": row.total_prompt_tokens,
-            "cached_prompt_tokens": row.total_cached_prompt_tokens,
+            "cache_write_prompt_tokens": row.total_cache_write_prompt_tokens,
+            "cache_read_prompt_tokens": row.total_cache_read_prompt_tokens,
             "completion_tokens": row.total_completion_tokens,
             "total_tokens": row.total_tokens,
             "estimated_cost": row.total_cost,
@@ -146,7 +149,8 @@ async def _aggregate_from_ledger(
             date_col,
             TokenUsageLedger.task_type,
             func.sum(TokenUsageLedger.prompt_tokens).label("prompt_tokens"),
-            func.sum(TokenUsageLedger.cached_prompt_tokens).label("cached_prompt_tokens"),
+            func.sum(TokenUsageLedger.cache_write_prompt_tokens).label("cache_write_prompt_tokens"),
+            func.sum(TokenUsageLedger.cache_read_prompt_tokens).label("cache_read_prompt_tokens"),
             func.sum(TokenUsageLedger.completion_tokens).label("completion_tokens"),
             func.sum(TokenUsageLedger.total_tokens).label("total_tokens"),
             func.sum(TokenUsageLedger.estimated_cost).label("estimated_cost"),
@@ -167,7 +171,8 @@ async def _aggregate_from_ledger(
             "date": str(row.usage_date),
             "task_type": row.task_type,
             "prompt_tokens": row.prompt_tokens or 0,
-            "cached_prompt_tokens": row.cached_prompt_tokens or 0,
+            "cache_write_prompt_tokens": row.cache_write_prompt_tokens or 0,
+            "cache_read_prompt_tokens": row.cache_read_prompt_tokens or 0,
             "completion_tokens": row.completion_tokens or 0,
             "total_tokens": row.total_tokens or 0,
             "estimated_cost": float(row.estimated_cost or 0),
@@ -212,7 +217,8 @@ async def aggregate_daily(
             date_col,
             TokenUsageLedger.task_type,
             func.sum(TokenUsageLedger.prompt_tokens).label("prompt_tokens"),
-            func.sum(TokenUsageLedger.cached_prompt_tokens).label("cached_prompt_tokens"),
+            func.sum(TokenUsageLedger.cache_write_prompt_tokens).label("cache_write_prompt_tokens"),
+            func.sum(TokenUsageLedger.cache_read_prompt_tokens).label("cache_read_prompt_tokens"),
             func.sum(TokenUsageLedger.completion_tokens).label("completion_tokens"),
             func.sum(TokenUsageLedger.total_tokens).label("total_tokens"),
             func.sum(TokenUsageLedger.estimated_cost).label("estimated_cost"),
@@ -244,7 +250,8 @@ async def aggregate_daily(
 
         if daily:
             daily.total_prompt_tokens = row.prompt_tokens or 0
-            daily.total_cached_prompt_tokens = row.cached_prompt_tokens or 0
+            daily.total_cache_write_prompt_tokens = row.cache_write_prompt_tokens or 0
+            daily.total_cache_read_prompt_tokens = row.cache_read_prompt_tokens or 0
             daily.total_completion_tokens = row.completion_tokens or 0
             daily.total_tokens = row.total_tokens or 0
             daily.total_cost = float(row.estimated_cost or 0)
@@ -254,7 +261,8 @@ async def aggregate_daily(
                 usage_date=target_date,
                 task_type=row.task_type,
                 total_prompt_tokens=row.prompt_tokens or 0,
-                total_cached_prompt_tokens=row.cached_prompt_tokens or 0,
+                total_cache_write_prompt_tokens=row.cache_write_prompt_tokens or 0,
+                total_cache_read_prompt_tokens=row.cache_read_prompt_tokens or 0,
                 total_completion_tokens=row.completion_tokens or 0,
                 total_tokens=row.total_tokens or 0,
                 total_cost=float(row.estimated_cost or 0),

@@ -16,6 +16,7 @@ import {
   validateAdminPreset,
 } from "@/hooks/use-admin-model-presets";
 import { type ModelPreset } from "@/hooks/use-model-presets";
+import { ModelPresetPricingSummary } from "@/components/model-preset-pricing-summary";
 
 const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   text: "typeText",
@@ -23,11 +24,6 @@ const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
   image_generation: "typeImageGeneration",
   rerank: "typeRerank",
 };
-
-function formatPrice(value: number): string {
-  const formatted = Number(value).toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
-  return formatted || "0";
-}
 
 export default function AdminModelPresetsPage() {
   const t = useTranslations("admin.modelPresets");
@@ -111,7 +107,7 @@ export default function AdminModelPresetsPage() {
               <CardContent className="px-4 py-3">
                 <Skeleton className="mb-2 h-5 w-56" />
                 <Skeleton className="mb-3 h-4 w-72" />
-                <Skeleton className="h-8 w-40" />
+                <Skeleton className="h-20 w-full" />
               </CardContent>
             </Card>
           ))}
@@ -127,7 +123,7 @@ export default function AdminModelPresetsPage() {
           {presets.map((preset) => (
             <Card key={preset.id} className="border-border/50 bg-card/50 backdrop-blur-sm">
               <CardContent className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="min-w-0 space-y-2">
+                <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-medium">{preset.name}</span>
                     <Badge variant="secondary" className="shrink-0 text-xs">
@@ -154,13 +150,7 @@ export default function AdminModelPresetsPage() {
                   <p className="break-all text-xs text-muted-foreground">
                     {t("modelName")}: <code>{preset.model_name}</code>
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    {t("priceSummary", {
-                      input: formatPrice(preset.input_price_per_million),
-                      cached: formatPrice(preset.cached_input_price_per_million),
-                      output: formatPrice(preset.output_price_per_million),
-                    })}
-                  </p>
+                  <ModelPresetPricingSummary preset={preset} />
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1">

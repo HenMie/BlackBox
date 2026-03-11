@@ -15,10 +15,12 @@ from app.services.token_usage import aggregate_daily
 def _estimate_ledger_cost(entry: TokenUsageLedger, preset: ModelPreset) -> float:
     return calculate_estimated_cost(
         prompt_tokens=entry.prompt_tokens or 0,
-        cached_prompt_tokens=entry.cached_prompt_tokens or 0,
+        cache_write_prompt_tokens=entry.cache_write_prompt_tokens or 0,
+        cache_read_prompt_tokens=entry.cache_read_prompt_tokens or 0,
         completion_tokens=entry.completion_tokens or 0,
         input_price_per_million=preset.input_price_per_million,
-        cached_input_price_per_million=preset.cached_input_price_per_million,
+        cache_write_input_price_per_million=preset.cache_write_input_price_per_million,
+        cache_read_input_price_per_million=preset.cache_read_input_price_per_million,
         output_price_per_million=preset.output_price_per_million,
     )
 
@@ -44,7 +46,9 @@ async def reprice_model_preset_usage(
     affected_days: set[tuple[uuid.UUID, date]] = set()
 
     linked_result = await db.execute(
-        select(TokenUsageLedger).where(TokenUsageLedger.model_preset_id == preset.id)
+        select(TokenUsageLedger).where(
+            TokenUsageLedger.model_preset_id == preset.id,
+        )
     )
     for entry in linked_result.scalars().all():
         entry.estimated_cost = _estimate_ledger_cost(entry, preset)

@@ -12,6 +12,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { TokenUsageEntry } from "@/hooks/use-token-usage";
+import { createTokenUsageBreakdown } from "@/lib/token-usage-breakdown";
 
 interface Props {
   entries: TokenUsageEntry[];
@@ -21,7 +22,13 @@ interface Props {
   onPageChange: (page: number) => void;
 }
 
-export function TokenLedgerTable({ entries, loading, page, pageSize, onPageChange }: Props) {
+export function TokenLedgerTable({
+  entries,
+  loading,
+  page,
+  pageSize,
+  onPageChange,
+}: Props) {
   const t = useTranslations("settings.tokenDetail.ledger");
   const tTask = useTranslations("settings.taskTypes");
   const tc = useTranslations("common");
@@ -49,11 +56,11 @@ export function TokenLedgerTable({ entries, loading, page, pageSize, onPageChang
   };
 
   if (loading) {
-    return <p className="text-sm text-muted-foreground text-center py-8">{tc("loading")}</p>;
+    return <p className="py-8 text-center text-sm text-muted-foreground">{tc("loading")}</p>;
   }
 
   if (entries.length === 0) {
-    return <p className="text-sm text-muted-foreground text-center py-8">{t("noData")}</p>;
+    return <p className="py-8 text-center text-sm text-muted-foreground">{t("noData")}</p>;
   }
 
   return (
@@ -65,41 +72,56 @@ export function TokenLedgerTable({ entries, loading, page, pageSize, onPageChang
             <TableHead>{t("provider")}</TableHead>
             <TableHead>{t("model")}</TableHead>
             <TableHead>{t("taskType")}</TableHead>
-            <TableHead className="hidden md:table-cell">{t("promptTokens")}</TableHead>
+            <TableHead className="hidden lg:table-cell">{t("promptTokens")}</TableHead>
+            <TableHead className="hidden xl:table-cell">{t("regularInputTokens")}</TableHead>
+            <TableHead className="hidden xl:table-cell">{t("cacheWriteTokens")}</TableHead>
+            <TableHead className="hidden xl:table-cell">{t("cacheReadTokens")}</TableHead>
             <TableHead className="hidden md:table-cell">{t("completionTokens")}</TableHead>
             <TableHead>{t("totalTokens")}</TableHead>
             <TableHead>{t("cost")}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {entries.map((entry) => (
-            <TableRow key={entry.id}>
-              <TableCell className="text-xs">
-                {new Date(entry.created_at).toLocaleString(locale)}
-              </TableCell>
-              <TableCell>{entry.provider}</TableCell>
-              <TableCell className="text-xs">{entry.model}</TableCell>
-              <TableCell>
-                <Badge variant="secondary">{getTaskTypeLabel(entry.task_type)}</Badge>
-              </TableCell>
-              <TableCell className="hidden md:table-cell font-mono">
-                {entry.prompt_tokens.toLocaleString(locale)}
-              </TableCell>
-              <TableCell className="hidden md:table-cell font-mono">
-                {entry.completion_tokens.toLocaleString(locale)}
-              </TableCell>
-              <TableCell className="font-mono">
-                {entry.total_tokens.toLocaleString(locale)}
-              </TableCell>
-              <TableCell className="font-mono">
-                ${entry.estimated_cost.toFixed(4)}
-              </TableCell>
-            </TableRow>
-          ))}
+          {entries.map((entry) => {
+            const breakdown = createTokenUsageBreakdown(entry);
+            return (
+              <TableRow key={entry.id}>
+                <TableCell className="text-xs">
+                  {new Date(entry.created_at).toLocaleString(locale)}
+                </TableCell>
+                <TableCell>{entry.provider}</TableCell>
+                <TableCell className="text-xs">{entry.model}</TableCell>
+                <TableCell>
+                  <Badge variant="secondary">{getTaskTypeLabel(entry.task_type)}</Badge>
+                </TableCell>
+                <TableCell className="hidden font-mono lg:table-cell">
+                  {breakdown.prompt.toLocaleString(locale)}
+                </TableCell>
+                <TableCell className="hidden font-mono xl:table-cell">
+                  {breakdown.regularInput.toLocaleString(locale)}
+                </TableCell>
+                <TableCell className="hidden font-mono xl:table-cell">
+                  {breakdown.cacheWrite.toLocaleString(locale)}
+                </TableCell>
+                <TableCell className="hidden font-mono xl:table-cell">
+                  {breakdown.cacheRead.toLocaleString(locale)}
+                </TableCell>
+                <TableCell className="hidden font-mono md:table-cell">
+                  {breakdown.completion.toLocaleString(locale)}
+                </TableCell>
+                <TableCell className="font-mono">
+                  {breakdown.total.toLocaleString(locale)}
+                </TableCell>
+                <TableCell className="font-mono">
+                  ${entry.estimated_cost.toFixed(4)}
+                </TableCell>
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
 
-      <div className="flex items-center justify-between mt-4">
+      <div className="mt-4 flex items-center justify-between">
         <Button
           variant="outline"
           size="sm"

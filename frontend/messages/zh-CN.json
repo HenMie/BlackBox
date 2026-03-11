@@ -190,10 +190,11 @@
       "typeImageGeneration": "生图",
       "typeRerank": "重排",
       "inputPrice": "输入价格",
-      "cachedInputPrice": "缓存输入价格",
+      "cacheWriteInputPrice": "缓存写入价格",
+      "cacheReadInputPrice": "缓存读取价格",
       "outputPrice": "输出价格",
       "priceHint": "价格单位固定为 USD / 1M tokens。",
-      "priceSummary": "输入 {input} / 1M · 缓存 {cached} / 1M · 输出 {output} / 1M",
+      "priceSummary": "输入 {input} / 1M · 缓存写入 {cacheWrite} / 1M · 缓存读取 {cacheRead} / 1M · 输出 {output} / 1M",
       "invalidPrice": "价格必须是非负数字",
       "customModel": "自定义模型",
       "customModelPlaceholder": "输入自定义模型名称",
@@ -201,7 +202,11 @@
       "assignmentDescription": "为每种任务类型选择一条管理员默认模型方案。",
       "currentDefault": "当前默认",
       "noDefault": "未配置",
-      "noMatchingPresets": "当前没有适用于该任务的模型方案。"
+      "noMatchingPresets": "当前没有适用于该任务的模型方案。",
+      "pricingTitle": "价格结构",
+      "pricingDescription": "统一配置常规输入、缓存写入、缓存读取和输出价格，单位均为 USD / 1M tokens。",
+      "cacheWriteInputPriceHelp": "用于输入 token 首次写入提供商缓存的场景。",
+      "cacheReadInputPriceHelp": "用于命中提供商缓存、复用已有输入 token 的场景。"
     }
   },
   "auth": {
@@ -849,6 +854,10 @@
     "name": "方案名称",
     "provider": "提供商",
     "modelName": "模型名称",
+    "inputPrice": "输入价格",
+    "cacheWriteInputPrice": "缓存写入价格",
+    "cacheReadInputPrice": "缓存读取价格",
+    "outputPrice": "输出价格",
     "validate": "验证",
     "validating": "验证中...",
     "valid": "有效",
@@ -860,9 +869,13 @@
     "typeEmbedding": "嵌入",
     "typeImageGeneration": "生图",
     "typeRerank": "重排",
-    "priceSummary": "输入 {input} / 1M · 缓存 {cached} / 1M · 输出 {output} / 1M",
     "loading": "加载模型方案中...",
-    "readOnlyHint": "模型方案由管理员统一维护，此处仅展示与验证。"
+    "readOnlyHint": "模型方案由管理员统一维护，此处仅展示与验证。",
+    "pricingTitle": "价格结构",
+    "inputPrice": "输入价格",
+    "cacheWriteInputPrice": "缓存写入价格",
+    "cacheReadInputPrice": "缓存读取价格",
+    "outputPrice": "输出价格"
   },
   "settings": {
     "title": "设置",
@@ -905,7 +918,7 @@
       "noData": "暂无用量数据。",
       "loadFailed": "加载 Token 用量失败，请稍后重试",
       "byTaskType": "按任务类型",
-      "barTitle": "{date}：{tokens} tokens"
+      "barTitle": "{date}：总计 {tokens} · 常规输入 {regularInput} · 缓存写入 {cacheWrite} · 缓存读取 {cacheRead} · 输出 {completion}"
     },
     "tokenDetail": {
       "title": "Token 用量详情",
@@ -913,7 +926,7 @@
       "stats": {
         "totalTokens": "总 Token",
         "totalCost": "总费用",
-        "promptTokens": "提示 Token",
+        "promptTokens": "总输入 Token",
         "completionTokens": "补全 Token"
       },
       "filters": {
@@ -931,14 +944,25 @@
         "provider": "提供商",
         "model": "模型",
         "taskType": "任务类型",
-        "promptTokens": "提示",
+        "promptTokens": "总输入",
         "completionTokens": "补全",
         "totalTokens": "总计",
         "cost": "费用",
         "noData": "暂无用量记录。",
         "page": "第 {current} 页 / 共 {total} 页",
         "prev": "上一页",
-        "next": "下一页"
+        "next": "下一页",
+        "regularInputTokens": "常规输入",
+        "cacheWriteTokens": "缓存写入",
+        "cacheReadTokens": "缓存读取"
+      },
+      "breakdown": {
+        "title": "输入拆解",
+        "regularInput": "常规输入 Token",
+        "cacheWrite": "缓存写入 Token",
+        "cacheRead": "缓存读取 Token",
+        "prompt": "总输入 Token",
+        "completion": "输出 Token"
       }
     },
     "dataBackups": "数据与备份",
