@@ -89,6 +89,7 @@ export default function AdminLogsPage() {
         type: tLog("friendly.fields.type"),
         apiKey: tLog("friendly.fields.apiKey"),
         taskType: tLog("friendly.fields.taskType"),
+        publicRegistration: tLog("friendly.fields.publicRegistration"),
         updated: tLog("friendly.updated"),
         unknown: tLog("friendly.unknown"),
       },

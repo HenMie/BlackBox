@@ -20,12 +20,14 @@ from app.models.user import User
 from app.models.user_profile import UserProfile
 from app.schemas.auth import (
     LoginRequest,
+    RegistrationStatusResponse,
     RefreshRequest,
     RegisterRequest,
     TokenResponse,
     UserResponse,
     UserUpdate,
 )
+from app.services.system_settings import get_system_settings
 
 DUMMY_HASH = hash_password("dummy-password-for-timing")
 
@@ -46,6 +48,13 @@ def _to_user_response(user: User) -> UserResponse:
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
+    system_settings = await get_system_settings(db)
+    if not system_settings.allow_public_registration:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public registration is disabled",
+        )
+
     user = User(
         email=body.email.lower(),
         password_hash=hash_password(body.password),
@@ -74,6 +83,14 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     return TokenResponse(
         access_token=create_access_token(str(user.id), role),
         refresh_token=create_refresh_token(str(user.id), role),
+    )
+
+
+@router.get("/register-status", response_model=RegistrationStatusResponse)
+async def get_register_status(db: AsyncSession = Depends(get_db)):
+    system_settings = await get_system_settings(db)
+    return RegistrationStatusResponse(
+        allow_public_registration=system_settings.allow_public_registration
     )
 
 

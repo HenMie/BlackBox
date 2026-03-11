@@ -26,6 +26,7 @@ from app.models.auto_fill_config import AutoFillConfig
 from app.models.prompt_scheme import PromptScheme
 from app.models.calendar import FestivalPreference
 from app.models.error_log import ErrorLog
+from app.models.system_settings import SystemSetting
 
 __all__ = [
     "User",
@@ -68,4 +69,5 @@ __all__ = [
     "PromptScheme",
     "FestivalPreference",
     "ErrorLog",
+    "SystemSetting",
 ]

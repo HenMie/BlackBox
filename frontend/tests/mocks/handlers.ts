@@ -154,12 +154,32 @@ export const handlers = [
       user: { id: "00000000-0000-0000-0000-000000000001", email: "test@example.com", username: "test-user" },
     })
   ),
+  http.get(`${API}/v1/auth/register-status`, () =>
+    HttpResponse.json({
+      allow_public_registration: true,
+    })
+  ),
   http.post(`${API}/v1/auth/refresh`, () =>
     HttpResponse.json({
       access_token: "mock-new-access-token",
       refresh_token: "mock-new-refresh-token",
     })
   ),
+  http.get(`${API}/v1/admin/system-settings`, () =>
+    HttpResponse.json({
+      allow_public_registration: true,
+      created_at: "2026-03-01T00:00:00Z",
+      updated_at: "2026-03-01T00:00:00Z",
+    })
+  ),
+  http.patch(`${API}/v1/admin/system-settings`, async ({ request }) => {
+    const body = await request.json() as { allow_public_registration?: boolean };
+    return HttpResponse.json({
+      allow_public_registration: body.allow_public_registration ?? true,
+      created_at: "2026-03-01T00:00:00Z",
+      updated_at: "2026-03-01T00:00:00Z",
+    });
+  }),
   http.post(`${API}/v1/error-reports`, () =>
     HttpResponse.json({ ok: true }, { status: 201 })
   ),

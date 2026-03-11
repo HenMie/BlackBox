@@ -96,7 +96,8 @@
         "model_preset_update": "更新模型方案",
         "model_preset_delete": "删除模型方案",
         "model_task_default_update": "更新管理员默认分配",
-        "model_task_default_clear": "清空管理员默认分配"
+        "model_task_default_clear": "清空管理员默认分配",
+        "system_settings_update": "更新系统设置"
       },
       "friendly": {
         "targetModelPreset": "模型方案",
@@ -114,7 +115,8 @@
           "model": "模型",
           "type": "类型",
           "apiKey": "API 密钥",
-          "taskType": "任务"
+          "taskType": "任务",
+          "publicRegistration": "公开注册"
         }
       }
     },
@@ -207,6 +209,14 @@
       "pricingDescription": "统一配置常规输入、缓存写入、缓存读取和输出价格，单位均为 USD / 1M tokens。",
       "cacheWriteInputPriceHelp": "用于输入 token 首次写入提供商缓存的场景。",
       "cacheReadInputPriceHelp": "用于命中提供商缓存、复用已有输入 token 的场景。"
+    },
+    "registrationControl": {
+      "title": "公开注册",
+      "description": "控制新用户是否可以通过注册页自行创建账号。",
+      "impact": "关闭后仅影响公开注册，不影响管理员在后台创建用户。",
+      "enabled": "已开启",
+      "disabled": "已关闭",
+      "switchLabel": "允许注册"
     }
   },
   "auth": {
@@ -233,7 +243,12 @@
     "invalidRegistration": "注册信息有误，请检查后重试",
     "registerFailed": "注册失败，请稍后重试",
     "heroTagline": "拥有长久记忆的 AI 陪伴",
-    "heroSubtitle": "私密 · 个性 · 强大"
+    "heroSubtitle": "私密 · 个性 · 强大",
+    "registrationDisabled": "当前已关闭公开注册",
+    "registrationClosedTitle": "当前已关闭公开注册",
+    "registrationClosedDesc": "管理员暂时关闭了新用户自助注册，请联系管理员获取账号。",
+    "registrationClosedNotice": "当前已关闭公开注册，请联系管理员获取账号。",
+    "registrationClosedLoginHint": "已有账号可直接登录。"
   },
   "chat": {
     "inputPlaceholder": "输入消息...",
@@ -871,11 +886,7 @@
     "typeRerank": "重排",
     "loading": "加载模型方案中...",
     "readOnlyHint": "模型方案由管理员统一维护，此处仅展示与验证。",
-    "pricingTitle": "价格结构",
-    "inputPrice": "输入价格",
-    "cacheWriteInputPrice": "缓存写入价格",
-    "cacheReadInputPrice": "缓存读取价格",
-    "outputPrice": "输出价格"
+    "pricingTitle": "价格结构"
   },
   "settings": {
     "title": "设置",

@@ -8,6 +8,7 @@ export type LoginErrorKey =
 export type RegisterErrorKey =
   | "emailAlreadyRegistered"
   | "invalidRegistration"
+  | "registrationDisabled"
   | "registerFailed";
 
 export function resolveLoginErrorKey(error: ApiError): LoginErrorKey {
@@ -33,6 +34,13 @@ export function resolveRegisterErrorKey(error: ApiError): RegisterErrorKey {
 
   if (error.status === 400 || error.status === 422) {
     return "invalidRegistration";
+  }
+
+  if (
+    error.status === 403 ||
+    detail === "public registration is disabled"
+  ) {
+    return "registrationDisabled";
   }
 
   return "registerFailed";

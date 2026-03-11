@@ -8,7 +8,31 @@ from app.constants import UserRole
 from app.db import async_session
 from app.exceptions import AppError
 from app.models.user import User
-from app.routers import admin, admin_model_presets, admin_model_task_defaults, auth, backup, calendar, characters, chat_import, conversations, diary, media, memory, model_config, model_presets, moments, prompt_schemes, prompts, providers, stickers, token_usage, user_profiles, error_reports
+from app.routers import (
+    admin,
+    admin_model_presets,
+    admin_model_task_defaults,
+    auth,
+    backup,
+    calendar,
+    characters,
+    chat_import,
+    conversations,
+    diary,
+    error_reports,
+    media,
+    memory,
+    model_config,
+    model_presets,
+    moments,
+    prompt_schemes,
+    prompts,
+    providers,
+    stickers,
+    token_usage,
+    user_profiles,
+)
+from app.routers import admin_system_settings
 from app.middleware import RequestContextMiddleware, request_id_var, _persist_error_inline
 from app.taskiq_broker import broker
 
@@ -39,6 +63,7 @@ app.include_router(auth.router)
 app.include_router(admin.router)
 app.include_router(admin_model_presets.router)
 app.include_router(admin_model_task_defaults.router)
+app.include_router(admin_system_settings.router)
 app.include_router(backup.router)
 app.include_router(calendar.router)
 app.include_router(characters.router)

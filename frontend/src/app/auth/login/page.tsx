@@ -20,11 +20,14 @@ import {
 import { MOTION_DURATION, MOTION_EASE, collapseVariants } from "@/components/motion";
 import { api, ApiError } from "@/lib/api";
 import { setTokens } from "@/lib/auth";
+import { useRegistrationStatus } from "@/hooks/use-registration-status";
 import { resolveLoginErrorKey } from "@/lib/login-error";
 
 export default function LoginPage() {
   const router = useRouter();
   const t = useTranslations("auth");
+  const { allowPublicRegistration, loading: registrationStatusLoading } =
+    useRegistrationStatus();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -138,12 +141,20 @@ export default function LoginPage() {
           >
             {loading ? t("signingIn") : t("signIn")}
           </Button>
-          <p className="text-sm text-muted-foreground">
-            {t("noAccount")}{" "}
-            <Link href="/auth/register" className="text-primary font-medium hover:underline">
-              {t("register")}
-            </Link>
-          </p>
+          {!registrationStatusLoading ? (
+            allowPublicRegistration ? (
+              <p className="text-sm text-muted-foreground">
+                {t("noAccount")}{" "}
+                <Link href="/auth/register" className="text-primary font-medium hover:underline">
+                  {t("register")}
+                </Link>
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                {t("registrationClosedNotice")}
+              </p>
+            )
+          ) : null}
         </CardFooter>
       </form>
     </Card>

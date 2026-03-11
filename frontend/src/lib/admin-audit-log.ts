@@ -23,6 +23,7 @@ export type AuditDisplayOptions = {
     type: string;
     apiKey: string;
     taskType: string;
+    publicRegistration: string;
     updated: string;
     unknown: string;
   };
@@ -295,6 +296,17 @@ export function formatAuditDetail(log: AdminAuditLog, options: AuditDisplayOptio
     }
 
     return changes.length > 0 ? changes.join(options.joiner ?? " | ") : options.labels.unknown;
+  }
+
+  if (log.action === "system_settings.update") {
+    const registrationChange = parseChange(detail, "allow_public_registration");
+    return registrationChange
+      ? (formatChange(
+          options.labels.publicRegistration,
+          registrationChange,
+          options,
+        ) ?? options.labels.unknown)
+      : options.labels.unknown;
   }
 
   if (log.action === "model_task_default.update" || log.action === "model_task_default.clear") {

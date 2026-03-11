@@ -28,6 +28,10 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
 
 
+class RegistrationStatusResponse(BaseModel):
+    allow_public_registration: bool
+
+
 class UserResponse(OrmBase):
     id: str
     email: str

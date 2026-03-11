@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from app.constants import DEFAULT_TIMEZONE
 from app.main import app
 from app.db import get_db
+from app.models.system_settings import GLOBAL_SYSTEM_SETTINGS_SCOPE, SystemSetting
 from app.models.user import User
 
 from tests.conftest import USER_ID
@@ -76,6 +77,26 @@ def _make_user_for_login(**overrides) -> User:
     return user
 
 
+def _make_system_settings(**overrides) -> SystemSetting:
+    defaults = dict(
+        scope=GLOBAL_SYSTEM_SETTINGS_SCOPE,
+        allow_public_registration=True,
+        created_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+    )
+    defaults.update(overrides)
+    settings = SystemSetting()
+    for key, value in defaults.items():
+        setattr(settings, key, value)
+    return settings
+
+
+def _make_scalar_result(value):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=value)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -85,6 +106,7 @@ async def test_register_success(auth_client, mock_db_auth):
     """POST /api/v1/auth/register with valid data returns 201 and tokens."""
     captured_user: User | None = None
     captured_profile = None
+    mock_db_auth.execute = AsyncMock(return_value=_make_scalar_result(_make_system_settings()))
 
     # After commit + refresh, the user object gets an id assigned.
     def _refresh_side_effect(obj):
@@ -121,6 +143,7 @@ async def test_register_success(auth_client, mock_db_auth):
 @pytest.mark.asyncio
 async def test_register_duplicate_email(auth_client, mock_db_auth):
     """POST /api/v1/auth/register with duplicate email returns 409."""
+    mock_db_auth.execute = AsyncMock(return_value=_make_scalar_result(_make_system_settings()))
     mock_db_auth.flush = AsyncMock(side_effect=IntegrityError("dup", {}, None))
 
     resp = await auth_client.post("/api/v1/auth/register", json={
@@ -143,6 +166,38 @@ async def test_register_short_password(auth_client):
     })
 
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_register_blocked_when_public_registration_disabled(auth_client, mock_db_auth):
+    mock_db_auth.execute = AsyncMock(
+        return_value=_make_scalar_result(
+            _make_system_settings(allow_public_registration=False)
+        )
+    )
+
+    resp = await auth_client.post("/api/v1/auth/register", json={
+        "email": "new@example.com",
+        "password": "strongpassword123",
+        "username": "NewUser",
+    })
+
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "Public registration is disabled"
+
+
+@pytest.mark.asyncio
+async def test_register_status_returns_current_public_registration_flag(auth_client, mock_db_auth):
+    mock_db_auth.execute = AsyncMock(
+        return_value=_make_scalar_result(
+            _make_system_settings(allow_public_registration=False)
+        )
+    )
+
+    resp = await auth_client.get("/api/v1/auth/register-status")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"allow_public_registration": False}
 
 
 @pytest.mark.asyncio

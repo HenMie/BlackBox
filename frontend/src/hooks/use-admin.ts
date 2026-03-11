@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -49,6 +49,12 @@ export interface AdminStats {
   admin_users: number;
   total_conversations: number;
   total_messages: number;
+}
+
+export interface AdminSystemSettings {
+  allow_public_registration: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 // ── Hooks ────────────────────────────────────────────────────────
@@ -129,6 +135,39 @@ export function useAdminStats() {
   return { data, loading };
 }
 
+export function useAdminSystemSettings() {
+  const [data, setData] = useState<AdminSystemSettings | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const fetch = useCallback(async () => {
+    setLoading(true);
+    setError("");
+
+    try {
+      const res = await api<AdminSystemSettings>("/v1/admin/system-settings");
+      if (res) {
+        setData(res);
+      }
+    } catch (err) {
+      setData(null);
+      if (err instanceof ApiError) {
+        setError(err.message || "Request failed");
+      } else {
+        setError("Request failed");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetch();
+  }, [fetch]);
+
+  return { data, loading, error, refetch: fetch };
+}
+
 // ── Mutations ────────────────────────────────────────────────────
 
 export async function adminCreateUser(body: {
@@ -155,4 +194,13 @@ export async function adminUpdateUser(
 
 export async function adminDeleteUser(userId: string): Promise<void> {
   await api(`/v1/admin/users/${userId}`, { method: "DELETE" });
+}
+
+export async function updateAdminSystemSettings(body: {
+  allow_public_registration: boolean;
+}): Promise<AdminSystemSettings> {
+  return (await api<AdminSystemSettings>("/v1/admin/system-settings", {
+    method: "PATCH",
+    body: JSON.stringify(body),
+  }))!;
 }

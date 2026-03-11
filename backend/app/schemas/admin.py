@@ -87,3 +87,13 @@ class AdminStatsResponse(BaseModel):
     admin_users: int
     total_conversations: int
     total_messages: int
+
+
+class AdminSystemSettingsUpdate(BaseModel):
+    allow_public_registration: bool | None = None
+
+
+class AdminSystemSettingsResponse(OrmBase):
+    allow_public_registration: bool
+    created_at: datetime
+    updated_at: datetime

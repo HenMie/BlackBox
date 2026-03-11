@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import { Plus, Search, MoreHorizontal, ChevronLeft, ChevronRight } from "lucide-react";
+import { PublicRegistrationCard } from "@/components/admin/public-registration-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +47,8 @@ import {
   adminCreateUser,
   adminUpdateUser,
   adminDeleteUser,
+  useAdminSystemSettings,
+  updateAdminSystemSettings,
   type AdminUser,
 } from "@/hooks/use-admin";
 
@@ -73,11 +76,18 @@ export default function AdminUsersPage() {
     role: roleFilter || undefined,
     status: statusFilter || undefined,
   });
+  const {
+    data: systemSettings,
+    loading: systemSettingsLoading,
+    error: systemSettingsError,
+    refetch: refetchSystemSettings,
+  } = useAdminSystemSettings();
 
   // Create user dialog
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState({ email: "", password: "", username: "", role: "user" });
   const [creating, setCreating] = useState(false);
+  const [savingRegistration, setSavingRegistration] = useState(false);
 
   // Delete confirmation
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
@@ -134,6 +144,21 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function handleTogglePublicRegistration(checked: boolean) {
+    setSavingRegistration(true);
+    try {
+      await updateAdminSystemSettings({
+        allow_public_registration: checked,
+      });
+      await refetchSystemSettings();
+      toast.success(tCommon("save"));
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : tCommon("saveFailed"));
+    } finally {
+      setSavingRegistration(false);
+    }
+  }
+
   return (
     <div className="p-4 md:p-6 space-y-4 max-w-6xl mx-auto">
       {/* Header */}
@@ -144,6 +169,14 @@ export default function AdminUsersPage() {
           {tUser("createUser")}
         </Button>
       </div>
+
+      <PublicRegistrationCard
+        error={systemSettingsError}
+        loading={systemSettingsLoading}
+        onToggle={handleTogglePublicRegistration}
+        saving={savingRegistration}
+        settings={systemSettings}
+      />
 
       {/* Filters */}
       <Card className="border-border/50 bg-card/50 backdrop-blur-sm">

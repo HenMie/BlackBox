@@ -62,6 +62,12 @@ describe("resolveRegisterErrorKey", () => {
     expect(resolveRegisterErrorKey(err)).toBe("invalidRegistration");
   });
 
+  it("maps public-registration-disabled to registrationDisabled", () => {
+    const err = new ApiError(403, "Public registration is disabled");
+
+    expect(resolveRegisterErrorKey(err)).toBe("registrationDisabled");
+  });
+
   it("falls back to registerFailed for unknown errors", () => {
     const err = new ApiError(500, "Server error");
 

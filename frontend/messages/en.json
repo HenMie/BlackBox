@@ -96,7 +96,8 @@
         "model_preset_update": "Model preset updated",
         "model_preset_delete": "Model preset deleted",
         "model_task_default_update": "Admin default assignment updated",
-        "model_task_default_clear": "Admin default assignment cleared"
+        "model_task_default_clear": "Admin default assignment cleared",
+        "system_settings_update": "System settings updated"
       },
       "friendly": {
         "targetModelPreset": "Model Preset",
@@ -114,7 +115,8 @@
           "model": "Model",
           "type": "Type",
           "apiKey": "API Key",
-          "taskType": "Task"
+          "taskType": "Task",
+          "publicRegistration": "Public Registration"
         }
       }
     },
@@ -207,6 +209,14 @@
       "pricingDescription": "Configure standard input, cache write, cache read, and output pricing in USD per 1M tokens.",
       "cacheWriteInputPriceHelp": "Applies when input tokens are written into the provider cache for future reuse.",
       "cacheReadInputPriceHelp": "Applies when previously cached input tokens are reused from the provider cache."
+    },
+    "registrationControl": {
+      "title": "Public Registration",
+      "description": "Control whether new users can create accounts from the public signup page.",
+      "impact": "Disabling this only blocks public signup. Admin-created users continue to work.",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "switchLabel": "Allow signup"
     }
   },
   "auth": {
@@ -233,7 +243,12 @@
     "invalidRegistration": "Registration info is invalid. Please check and try again.",
     "registerFailed": "Registration failed. Please try again later.",
     "heroTagline": "Your AI companion with memories that last.",
-    "heroSubtitle": "Private · Personal · Powerful"
+    "heroSubtitle": "Private · Personal · Powerful",
+    "registrationDisabled": "Public registration is currently disabled.",
+    "registrationClosedTitle": "Public registration is disabled",
+    "registrationClosedDesc": "New self-service signups are currently disabled by an administrator. Please contact an admin for access.",
+    "registrationClosedNotice": "Public registration is currently disabled. Please contact an administrator for access.",
+    "registrationClosedLoginHint": "If you already have an account, sign in below."
   },
   "chat": {
     "inputPlaceholder": "Type a message...",
