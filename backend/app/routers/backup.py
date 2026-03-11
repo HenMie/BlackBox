@@ -14,6 +14,8 @@ from app.models.token_usage import AsyncJob
 from app.models.user import User
 from app.schemas.backup import (
     BackupListResponse,
+    ExportHistoryItem,
+    ExportHistoryResponse,
     ExportResponse,
     ImportResponse,
     JobStatusResponse,
@@ -22,14 +24,30 @@ from app.schemas.backup import (
 )
 from app.shortcuts import get_or_404, get_or_404_by
 from app.services.backup import (
+    export_file_path,
+    list_export_records,
     import_user_data,
     list_backups,
+    public_job_result,
     restore_user_task,
     export_user_task,
 )
 
 router = APIRouter(prefix="/api/v1/data", tags=["backup"])
 settings = get_settings()
+MAX_IMPORT_SIZE_BYTES = 500 * 1024 * 1024
+
+
+def _export_not_ready_detail(status_value: str) -> str:
+    return f"Export not ready, status: {status_value}"
+
+
+def _import_too_large_detail() -> str:
+    return "Archive too large (max 500MB)"
+
+
+def _import_failed_detail(result: dict) -> str:
+    return result.get("error", "Import failed")
 
 
 @router.get("/backups", response_model=BackupListResponse)
@@ -98,6 +116,30 @@ async def trigger_export(
     )
 
 
+@router.get("/exports", response_model=ExportHistoryResponse)
+async def get_export_history(
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List recent manual export jobs for the current user."""
+    exports = await list_export_records(db, user.id)
+    return ExportHistoryResponse(
+        exports=[
+            ExportHistoryItem(
+                job_id=item.job_id,
+                status=item.status,
+                filename=item.filename,
+                size_bytes=item.size_bytes,
+                created_at=item.created_at,
+                updated_at=item.updated_at,
+                error_message=item.error_message,
+                download_ready=item.download_ready,
+            )
+            for item in exports
+        ]
+    )
+
+
 @router.get("/export/{job_id}/download")
 async def download_export(
     job_id: uuid.UUID,
@@ -109,16 +151,19 @@ async def download_export(
         db, AsyncJob, id=job_id, user_id=user.id, job_type=JobType.EXPORT,
     )
     if job.status != JobStatus.COMPLETED:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Export not ready, status: {job.status}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=_export_not_ready_detail(job.status),
+        )
 
-    file_path = Path(job.result["path"])
+    file_path = export_file_path(user.id, job_id)
     if not file_path.exists():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export file not found on disk")
 
     return FileResponse(
         path=str(file_path),
         media_type="application/gzip",
-        filename=f"blackbox-export-{user.id}.tar.gz",
+        filename=file_path.name,
     )
 
 
@@ -140,12 +185,14 @@ async def trigger_import(
 
     try:
         total_size = 0
-        max_size = 500 * 1024 * 1024  # 500MB
         with open(str(tmp_path), "wb") as f:
             while chunk := await file.read(1024 * 1024):
                 total_size += len(chunk)
-                if total_size > max_size:
-                    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Archive too large (max 500MB)")
+                if total_size > MAX_IMPORT_SIZE_BYTES:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=_import_too_large_detail(),
+                    )
                 f.write(chunk)
 
         # Create async job for tracking
@@ -174,12 +221,16 @@ async def trigger_import(
         await db.commit()
 
         if result["status"] != "ok":
-            raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=result.get("error", "Import failed"))
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=_import_failed_detail(result),
+            )
 
         return ImportResponse(
             job_id=job.id,
             status="completed",
             message=result.get("message", "Import completed"),
+            warnings=result.get("warnings"),
         )
 
     finally:
@@ -200,7 +251,7 @@ async def get_job_status(
         id=job.id,
         job_type=job.job_type,
         status=job.status,
-        result=job.result,
+        result=public_job_result(job),
         error_message=job.error_message,
         created_at=job.created_at,
         updated_at=job.updated_at,

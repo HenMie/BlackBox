@@ -1,6 +1,7 @@
 """Unit tests for app.services.backup -- _export_user_data structure, _delete_user_data."""
 
 import io
+import json
 import tarfile
 import uuid
 from pathlib import Path
@@ -23,7 +24,7 @@ class _FakePath:
         s.st_size = self._size
         return s
 
-    def unlink(self):
+    def unlink(self, missing_ok=False):
         self._unlinked = True
 
     def __lt__(self, other):
@@ -44,6 +45,10 @@ from app.services.backup import (
     _INDIRECT_TABLES,
     _IMPORT_ORDER,
     BACKUP_RETENTION_DAYS,
+    EXPORT_RETENTION_COUNT,
+    backup_date_from_filename,
+    cleanup_old_exports,
+    export_file_path,
     import_user_data,
     list_backups,
     cleanup_old_backups,
@@ -131,6 +136,9 @@ class TestRowToDict:
 class TestBackupConfig:
     def test_retention_days(self):
         assert BACKUP_RETENTION_DAYS == 7
+
+    def test_export_retention_count(self):
+        assert EXPORT_RETENTION_COUNT == 10
 
     def test_user_tables_not_empty(self):
         assert len(_USER_TABLES) > 0
@@ -223,7 +231,7 @@ class TestDeleteUserData:
 
 class TestListBackups:
     def test_no_backup_dir_returns_empty(self):
-        with patch("app.services.backup._backup_dir") as mock_dir:
+        with patch("app.services.backup_catalog._backup_dir") as mock_dir:
             path_mock = MagicMock()
             path_mock.exists.return_value = False
             mock_dir.return_value = path_mock
@@ -232,7 +240,7 @@ class TestListBackups:
             assert result == []
 
     def test_lists_existing_backups(self):
-        with patch("app.services.backup._backup_dir") as mock_dir:
+        with patch("app.services.backup_catalog._backup_dir") as mock_dir:
             path_mock = MagicMock()
             path_mock.exists.return_value = True
 
@@ -249,10 +257,13 @@ class TestListBackups:
             assert result[0]["date"] == "2026-02-09"
             assert result[1]["date"] == "2026-02-08"
 
+    def test_backup_date_from_filename_handles_tar_gz(self):
+        assert backup_date_from_filename("2026-02-09.tar.gz") == "2026-02-09"
+
 
 class TestCleanupOldBackups:
     def test_no_dir_returns_zero(self):
-        with patch("app.services.backup._backup_dir") as mock_dir:
+        with patch("app.services.backup_catalog._backup_dir") as mock_dir:
             path_mock = MagicMock()
             path_mock.exists.return_value = False
             mock_dir.return_value = path_mock
@@ -261,7 +272,7 @@ class TestCleanupOldBackups:
             assert result == 0
 
     def test_within_retention_no_cleanup(self):
-        with patch("app.services.backup._backup_dir") as mock_dir:
+        with patch("app.services.backup_catalog._backup_dir") as mock_dir:
             path_mock = MagicMock()
             path_mock.exists.return_value = True
 
@@ -274,7 +285,7 @@ class TestCleanupOldBackups:
             assert result == 0
 
     def test_excess_files_cleaned(self):
-        with patch("app.services.backup._backup_dir") as mock_dir:
+        with patch("app.services.backup_catalog._backup_dir") as mock_dir:
             path_mock = MagicMock()
             path_mock.exists.return_value = True
 
@@ -290,6 +301,33 @@ class TestCleanupOldBackups:
                 assert f._unlinked is True
             for f in files[3:]:
                 assert f._unlinked is False
+
+
+class TestCleanupOldExports:
+    def test_no_dir_returns_zero(self):
+        with patch("app.services.backup_catalog._exports_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = False
+            mock_dir.return_value = path_mock
+
+            result = cleanup_old_exports(USER_ID)
+            assert result == 0
+
+    def test_excess_files_cleaned(self):
+        with patch("app.services.backup_catalog._exports_dir") as mock_dir:
+            path_mock = MagicMock()
+            path_mock.exists.return_value = True
+            files = [_FakePath(f"{i}.tar.gz") for i in range(12)]
+            for idx, file in enumerate(files):
+                file.stat = MagicMock(return_value=MagicMock(st_mtime=idx))
+            path_mock.glob.return_value = files
+            mock_dir.return_value = path_mock
+
+            result = cleanup_old_exports(USER_ID, keep=10)
+
+            assert result == 2
+            assert files[0]._unlinked is True
+            assert files[1]._unlinked is True
 
 
 # ---------------------------------------------------------------------------
@@ -342,7 +380,7 @@ class TestImportUserData:
         mock_db.execute = AsyncMock(return_value=result)
 
         with patch(
-            "app.services.backup._wipe_and_import",
+            "app.services.backup_restore._wipe_and_import",
             new_callable=AsyncMock,
             side_effect=RuntimeError("boom"),
         ):
@@ -357,6 +395,39 @@ class TestImportUserData:
         assert "boom" in response["error"]
         mock_db.rollback.assert_awaited_once()
         assert user.status == "active"
+
+    @pytest.mark.asyncio
+    async def test_returns_rebuild_warning_when_queue_fails(self, mock_db):
+        work_dir = Path("tmp") / f"backup-import-warning-{uuid.uuid4().hex}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        tar_path = work_dir / "import.tar.gz"
+        payload = {
+            "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
+            "ai_characters": [{"id": "00000000-0000-0000-0000-000000000010"}],
+        }
+        with tarfile.open(tar_path, "w:gz") as tar:
+            encoded = json.dumps(payload).encode("utf-8")
+            info = tarfile.TarInfo(name="data.json")
+            info.size = len(encoded)
+            tar.addfile(info, io.BytesIO(encoded))
+
+        user = MagicMock()
+        user.status = "active"
+        result = MagicMock()
+        result.scalar_one = MagicMock(return_value=user)
+        mock_db.execute = AsyncMock(return_value=result)
+
+        with patch("app.services.backup_restore._wipe_and_import", new_callable=AsyncMock), patch(
+            "app.services.backup_restore.enqueue_vector_rebuilds",
+            new_callable=AsyncMock,
+            return_value=MagicMock(queued_jobs=[], warnings=["warn"]),
+        ):
+            response = await import_user_data(mock_db, USER_ID, str(tar_path), mode="replace")
+
+        assert response["status"] == "ok"
+        assert response["warnings"] == ["warn"]
+        assert user.username == "Recovered"
+        assert user.timezone == "Asia/Shanghai"
 
 
 # ---------------------------------------------------------------------------

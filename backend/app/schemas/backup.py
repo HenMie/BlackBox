@@ -23,6 +23,7 @@ class RestoreResponse(BaseModel):
     job_id: uuid.UUID
     status: str
     message: str
+    warnings: list[str] | None = None
 
 
 class ExportResponse(BaseModel):
@@ -31,10 +32,26 @@ class ExportResponse(BaseModel):
     message: str
 
 
+class ExportHistoryItem(BaseModel):
+    job_id: uuid.UUID
+    status: str
+    filename: str | None = None
+    size_bytes: int | None = None
+    created_at: datetime
+    updated_at: datetime
+    error_message: str | None = None
+    download_ready: bool
+
+
+class ExportHistoryResponse(BaseModel):
+    exports: list[ExportHistoryItem]
+
+
 class ImportResponse(BaseModel):
     job_id: uuid.UUID
     status: str
     message: str
+    warnings: list[str] | None = None
 
 
 class JobStatusResponse(BaseModel):

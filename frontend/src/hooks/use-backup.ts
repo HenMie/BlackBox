@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { api, apiBlob } from "@/lib/api";
 
 export interface BackupInfo {
   filename: string;
@@ -8,14 +8,30 @@ export interface BackupInfo {
   size_human: string;
 }
 
+export interface ExportHistoryItem {
+  job_id: string;
+  status: string;
+  filename: string | null;
+  size_bytes: number | null;
+  created_at: string;
+  updated_at: string;
+  error_message: string | null;
+  download_ready: boolean;
+}
+
 interface BackupListResponse {
   backups: BackupInfo[];
+}
+
+interface ExportHistoryResponse {
+  exports: ExportHistoryItem[];
 }
 
 interface JobResponse {
   job_id: string;
   status: string;
   message: string;
+  warnings?: string[];
 }
 
 export interface JobStatus {
@@ -30,15 +46,21 @@ export interface JobStatus {
 
 export function useBackups() {
   const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [exports, setExports] = useState<ExportHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api<BackupListResponse>("/v1/data/backups");
-      setBackups(data.backups);
+      const [backupData, exportData] = await Promise.all([
+        api<BackupListResponse>("/v1/data/backups"),
+        api<ExportHistoryResponse>("/v1/data/exports"),
+      ]);
+      setBackups(backupData.backups);
+      setExports(exportData.exports);
     } catch {
       setBackups([]);
+      setExports([]);
     } finally {
       setLoading(false);
     }
@@ -63,6 +85,18 @@ export function useBackups() {
     return api<JobStatus>(`/v1/data/jobs/${jobId}`);
   }, []);
 
+  const downloadExport = useCallback(async (jobId: string, filename?: string | null) => {
+    const blob = await apiBlob(`/v1/data/export/${jobId}/download`);
+    const objectUrl = window.URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = objectUrl;
+    anchor.download = filename || `${jobId}.tar.gz`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.URL.revokeObjectURL(objectUrl);
+  }, []);
+
   const importData = useCallback(async (file: File): Promise<JobResponse> => {
     const formData = new FormData();
     formData.append("file", file);
@@ -72,5 +106,15 @@ export function useBackups() {
     });
   }, []);
 
-  return { backups, loading, refresh, restore, startExport, getJobStatus, importData };
+  return {
+    backups,
+    exports,
+    loading,
+    refresh,
+    restore,
+    startExport,
+    getJobStatus,
+    downloadExport,
+    importData,
+  };
 }

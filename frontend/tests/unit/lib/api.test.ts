@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { api, ApiError } from "@/lib/api";
+import { api, apiBlob, ApiError } from "@/lib/api";
 
 describe("api", () => {
   const originalFetch = globalThis.fetch;
@@ -115,6 +115,40 @@ describe("api", () => {
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
 
     // Verify the retry used the new token
+    const retryCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[2];
+    const retryHeaders = retryCall[1].headers as Headers;
+    expect(retryHeaders.get("Authorization")).toBe("Bearer new-access");
+  });
+
+  it("retries blob downloads on 401 with token refresh", async () => {
+    localStorage.setItem("blackbox_access_token", "old-token");
+    localStorage.setItem("blackbox_refresh_token", "refresh-token");
+    const blob = new Blob(["archive"], { type: "application/gzip" });
+
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ detail: "Unauthorized" }),
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: () =>
+        Promise.resolve({
+          access_token: "new-access",
+          refresh_token: "new-refresh",
+        }),
+    });
+    (globalThis.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      blob: () => Promise.resolve(blob),
+    });
+
+    const result = await apiBlob("/v1/data/export/job-1/download");
+
+    expect(result).toBe(blob);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     const retryCall = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[2];
     const retryHeaders = retryCall[1].headers as Headers;
     expect(retryHeaders.get("Authorization")).toBe("Bearer new-access");

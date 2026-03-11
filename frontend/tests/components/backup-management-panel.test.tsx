@@ -1,0 +1,158 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  BackupManagementPanel,
+  EXPORT_POLL_INTERVAL_MS,
+} from "@/components/settings/backup-management-panel";
+
+vi.mock("next-intl", () => ({
+  useTranslations: (ns: string) => {
+    const fn = (key: string) => `${ns}.${key}`;
+    return fn;
+  },
+}));
+
+const mockHook = vi.fn();
+
+vi.mock("@/hooks/use-backup", () => ({
+  useBackups: () => mockHook(),
+}));
+
+describe("BackupManagementPanel", () => {
+  const refresh = vi.fn();
+  const restore = vi.fn();
+  const startExport = vi.fn();
+  const getJobStatus = vi.fn();
+  const downloadExport = vi.fn();
+  const importData = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.clearAllMocks();
+    mockHook.mockReturnValue({
+      backups: [
+        {
+          filename: "2026-03-11.tar.gz",
+          date: "2026-03-11",
+          size_bytes: 1024,
+          size_human: "1.0 KB",
+        },
+      ],
+      exports: [],
+      loading: false,
+      refresh,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("renders manual export and auto backup sections", () => {
+    vi.useRealTimers();
+    render(<BackupManagementPanel />);
+
+    expect(screen.getByText("settings.manualExportTitle")).toBeInTheDocument();
+    expect(screen.getByText("settings.autoBackupsTitle")).toBeInTheDocument();
+    expect(screen.getByText("2026-03-11")).toBeInTheDocument();
+  });
+
+  it("shows export history item after polling completes", async () => {
+    vi.useRealTimers();
+    startExport.mockResolvedValue({
+      job_id: "job-1",
+      status: "pending",
+      message: "started",
+    });
+    getJobStatus.mockResolvedValue({
+      id: "job-1",
+      job_type: "export",
+      status: "completed",
+      result: { filename: "job-1.tar.gz", size_bytes: 123, download_ready: true },
+      error_message: null,
+      created_at: "2026-03-11T00:00:00Z",
+      updated_at: "2026-03-11T00:00:01Z",
+    });
+
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "settings.exportData" }));
+
+    await waitFor(() => {
+      expect(getJobStatus).toHaveBeenCalledWith("job-1");
+      expect(refresh).toHaveBeenCalled();
+    }, { timeout: EXPORT_POLL_INTERVAL_MS + 1500 });
+  });
+
+  it("does not enable download button for failed export", () => {
+    vi.useRealTimers();
+    mockHook.mockReturnValue({
+      backups: [],
+      exports: [
+        {
+          job_id: "job-failed",
+          status: "failed",
+          filename: null,
+          size_bytes: null,
+          created_at: "2026-03-11T00:00:00Z",
+          updated_at: "2026-03-11T00:00:01Z",
+          error_message: "boom",
+          download_ready: false,
+        },
+      ],
+      loading: false,
+      refresh,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+
+    render(<BackupManagementPanel />);
+
+    expect(screen.getByRole("button", { name: "settings.downloadExport" })).toBeDisabled();
+    expect(screen.getByText("boom")).toBeInTheDocument();
+  });
+
+  it("calls downloadExport when clicking download", async () => {
+    vi.useRealTimers();
+    mockHook.mockReturnValue({
+      backups: [],
+      exports: [
+        {
+          job_id: "job-ok",
+          status: "completed",
+          filename: "job-ok.tar.gz",
+          size_bytes: 123,
+          created_at: "2026-03-11T00:00:00Z",
+          updated_at: "2026-03-11T00:00:01Z",
+          error_message: null,
+          download_ready: true,
+        },
+      ],
+      loading: false,
+      refresh,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "settings.downloadExport" }));
+
+    expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
+  });
+});

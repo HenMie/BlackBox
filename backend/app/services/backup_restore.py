@@ -1,0 +1,479 @@
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import tarfile
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime
+from pathlib import Path
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.constants import JobStatus, JobType, MemoryRebuildMode
+from app.models.ai_character import AICharacter
+from app.models.auto_fill_config import AutoFillConfig
+from app.models.calendar import FestivalPreference
+from app.models.conversation import Conversation, Message, MessageMedia
+from app.models.media import MediaAsset, Sticker, StickerPack
+from app.models.memory import (
+    MemoryCharacter,
+    MemoryChatSummary,
+    MemoryEvent,
+    MemoryMentalState,
+    MemoryTask,
+    MemoryWorldAnchor,
+)
+from app.models.memory_config import MemoryAuditLog, MemoryVisibilityConfig
+from app.models.prompt import PromptBlock, PromptTemplate
+from app.models.prompt_scheme import PromptScheme
+from app.models.provider import (
+    ExternalDataSource,
+    UserModelProfile,
+    UserProviderCredential,
+)
+from app.models.social import AIDiaryEntry, AIMoment, AIMomentInteraction, AIMomentMedia
+from app.models.table_fill_scheme import TableFillScheme, TableFillSchemeBlock
+from app.models.table_scheme import TableScheme
+from app.models.token_usage import AsyncJob, TokenUsageDaily, TokenUsageLedger
+from app.models.user import User
+from app.models.user_profile import UserProfile
+from app.models.vector import ChatMemoryVector
+
+from .backup_catalog import RESTORABLE_USER_FIELDS, _backup_dir, _uploads_dir
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(slots=True)
+class RebuildQueueResult:
+    queued_jobs: list[dict]
+    warnings: list[str]
+
+
+_IMPORT_ORDER = [
+    (UserProfile, "user_profiles"),
+    (PromptTemplate, "prompt_templates"),
+    (PromptScheme, "prompt_schemes"),
+    (TableScheme, "table_schemes"),
+    (TableFillScheme, "table_fill_schemes"),
+    (AICharacter, "ai_characters"),
+    (Conversation, "conversations"),
+    (MediaAsset, "media_assets"),
+    (StickerPack, "sticker_packs"),
+    (AIMoment, "ai_moments"),
+    (AutoFillConfig, "auto_fill_configs"),
+    (FestivalPreference, "calendar_festival_preferences"),
+    (Message, "messages"),
+    (MessageMedia, "message_media"),
+    (Sticker, "stickers"),
+    (PromptBlock, "prompt_blocks"),
+    (TableFillSchemeBlock, "table_fill_scheme_blocks"),
+    (AIMomentMedia, "ai_moment_media"),
+    (AIMomentInteraction, "ai_moment_interactions"),
+    (MemoryWorldAnchor, "memory_world_anchor"),
+    (MemoryMentalState, "memory_mental_state"),
+    (MemoryCharacter, "memory_characters"),
+    (MemoryTask, "memory_tasks"),
+    (MemoryChatSummary, "memory_chat_summaries"),
+    (MemoryEvent, "memory_events"),
+    (MemoryVisibilityConfig, "memory_visibility_config"),
+    (MemoryAuditLog, "memory_audit_logs"),
+    (AIDiaryEntry, "ai_diary_entries"),
+    (TokenUsageLedger, "token_usage_ledger"),
+    (TokenUsageDaily, "token_usage_daily"),
+    (UserProviderCredential, "user_provider_credentials"),
+    (UserModelProfile, "user_model_profiles"),
+    (ExternalDataSource, "external_data_sources"),
+]
+
+
+def _parse_value(column, value):
+    if value is None:
+        return None
+    col_type = str(column.type)
+    if "UUID" in col_type:
+        return uuid.UUID(value)
+    if "DATETIME" in col_type or "TIMESTAMP" in col_type:
+        return datetime.fromisoformat(value)
+    if col_type == "DATE":
+        return date.fromisoformat(value)
+    return value
+
+
+async def _import_table_data(db: AsyncSession, model, rows: list[dict]):
+    for row_dict in rows:
+        obj = model()
+        for column in model.__table__.columns:
+            if column.key in row_dict:
+                setattr(obj, column.key, _parse_value(column, row_dict[column.key]))
+        db.add(obj)
+    await db.flush()
+
+
+async def _delete_user_data(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    *,
+    keep_user_profiles: bool = False,
+):
+    await db.execute(delete(ChatMemoryVector).where(ChatMemoryVector.user_id == user_id))
+
+    moment_ids = select(AIMoment.id).where(AIMoment.user_id == user_id)
+    await db.execute(delete(AIMomentMedia).where(AIMomentMedia.moment_id.in_(moment_ids)))
+    await db.execute(delete(AIMomentInteraction).where(AIMomentInteraction.moment_id.in_(moment_ids)))
+
+    conv_ids = select(Conversation.id).where(Conversation.user_id == user_id)
+    msg_ids = select(Message.id).where(Message.conversation_id.in_(conv_ids))
+    await db.execute(delete(MessageMedia).where(MessageMedia.message_id.in_(msg_ids)))
+    await db.execute(delete(Message).where(Message.conversation_id.in_(conv_ids)))
+
+    tmpl_ids = select(PromptTemplate.id).where(PromptTemplate.user_id == user_id)
+    await db.execute(delete(PromptBlock).where(PromptBlock.template_id.in_(tmpl_ids)))
+
+    scheme_ids = select(TableFillScheme.id).where(TableFillScheme.user_id == user_id)
+    await db.execute(delete(TableFillSchemeBlock).where(TableFillSchemeBlock.scheme_id.in_(scheme_ids)))
+
+    pack_ids = select(StickerPack.id).where(StickerPack.user_id == user_id)
+    await db.execute(delete(Sticker).where(Sticker.pack_id.in_(pack_ids)))
+
+    delete_order = [
+        AutoFillConfig,
+        FestivalPreference,
+        AIMoment,
+        AIDiaryEntry,
+        MemoryAuditLog,
+        MemoryVisibilityConfig,
+        MemoryEvent,
+        MemoryChatSummary,
+        MemoryTask,
+        MemoryCharacter,
+        MemoryMentalState,
+        MemoryWorldAnchor,
+        TokenUsageLedger,
+        TokenUsageDaily,
+        StickerPack,
+        MediaAsset,
+        Conversation,
+        PromptScheme,
+        PromptTemplate,
+        TableFillScheme,
+        TableScheme,
+        UserProviderCredential,
+        UserModelProfile,
+        ExternalDataSource,
+        AICharacter,
+    ]
+    if not keep_user_profiles:
+        delete_order.append(UserProfile)
+
+    for model in delete_order:
+        await db.execute(delete(model).where(model.user_id == user_id))
+
+    await db.flush()
+
+
+def _extract_upload_files(tar: tarfile.TarFile, uploads_dir: Path):
+    members = [member for member in tar.getmembers() if member.name.replace("\\", "/").startswith("uploads/")]
+    if not members:
+        return
+
+    parent_dir = uploads_dir.parent
+    stage_dir = parent_dir / f".restore-stage-{uuid.uuid4().hex}"
+    backup_dir = parent_dir / f".restore-backup-{uuid.uuid4().hex}"
+    stage_root = stage_dir.resolve()
+    stage_dir.mkdir(parents=True, exist_ok=True)
+
+    def member_target(member_name: str) -> Path:
+        normalized = member_name.replace("\\", "/")
+        rel_path = normalized[len("uploads/") :].lstrip("/")
+        if not rel_path:
+            raise ValueError("Invalid upload archive entry")
+        target = (stage_root / rel_path).resolve()
+        if not target.is_relative_to(stage_root):
+            raise ValueError(f"Unsafe upload archive path: {member_name}")
+        return target
+
+    try:
+        for member in members:
+            if not member.isfile():
+                continue
+            target = member_target(member.name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            extracted = tar.extractfile(member)
+            if extracted is None:
+                continue
+            try:
+                target.write_bytes(extracted.read())
+            finally:
+                extracted.close()
+        if uploads_dir.exists():
+            uploads_dir.replace(backup_dir)
+        stage_dir.replace(uploads_dir)
+        if backup_dir.exists():
+            shutil.rmtree(str(backup_dir))
+    except Exception:
+        if stage_dir.exists():
+            shutil.rmtree(str(stage_dir), ignore_errors=True)
+        if backup_dir.exists():
+            if uploads_dir.exists():
+                shutil.rmtree(str(uploads_dir), ignore_errors=True)
+            backup_dir.replace(uploads_dir)
+        raise
+
+
+def _migrate_old_sticker_rows(rows: list[dict]) -> list[dict]:
+    for row in rows:
+        if "label" in row and "tags" not in row:
+            parts = list(
+                filter(
+                    None,
+                    [
+                        row.pop("label", None),
+                        row.pop("trigger_keywords", None),
+                        row.pop("emotion_tags", None),
+                    ],
+                )
+            )
+            row["tags"] = ", ".join(parts) or ""
+        for old_key in ("label", "trigger_keywords", "emotion_tags"):
+            row.pop(old_key, None)
+    return rows
+
+
+def _apply_user_metadata(user: User, raw_user: object):
+    if not isinstance(raw_user, dict):
+        return
+    for field_name in RESTORABLE_USER_FIELDS:
+        value = raw_user.get(field_name)
+        if isinstance(value, str) and value.strip():
+            setattr(user, field_name, value)
+
+
+def _character_ids_from_backup(backup_data: dict) -> list[uuid.UUID]:
+    result: list[uuid.UUID] = []
+    for row in backup_data.get("ai_characters", []):
+        if not isinstance(row, dict):
+            continue
+        raw_id = row.get("id")
+        if not isinstance(raw_id, str):
+            continue
+        try:
+            result.append(uuid.UUID(raw_id))
+        except ValueError:
+            continue
+    return result
+
+
+async def _load_default_profile_id(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> uuid.UUID | None:
+    default_result = await db.execute(
+        select(UserProfile.id).where(
+            UserProfile.user_id == user_id,
+            UserProfile.is_default == True,  # noqa: E712
+        )
+    )
+    default_profile_id = default_result.scalar_one_or_none()
+    if default_profile_id is not None:
+        return default_profile_id
+    fallback_result = await db.execute(
+        select(UserProfile.id)
+        .where(UserProfile.user_id == user_id)
+        .order_by(UserProfile.created_at.asc())
+        .limit(1)
+    )
+    return fallback_result.scalar_one_or_none()
+
+
+def _normalize_import_rows(model, rows: list[dict], default_profile_id: uuid.UUID | None):
+    if model is Sticker:
+        return _migrate_old_sticker_rows(rows)
+    if model is AICharacter:
+        for row in rows:
+            row.pop("user_profile_id", None)
+            row.pop("diary_profile_id", None)
+    if model is Conversation and default_profile_id is not None:
+        for row in rows:
+            row["user_profile_id"] = row.get("user_profile_id") or str(default_profile_id)
+    return rows
+
+
+async def _wipe_and_import(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    backup_data: dict,
+    tar_opener,
+):
+    has_user_profiles = bool(backup_data.get("user_profiles"))
+    await _delete_user_data(db, user_id, keep_user_profiles=not has_user_profiles)
+
+    default_profile_id = await _load_default_profile_id(db, user_id)
+    for model, table_name in _IMPORT_ORDER:
+        rows = backup_data.get(table_name, [])
+        if not rows:
+            continue
+        await _import_table_data(db, model, _normalize_import_rows(model, rows, default_profile_id))
+        if model is UserProfile:
+            default_profile_id = await _load_default_profile_id(db, user_id)
+
+    with tar_opener() as tar:
+        _extract_upload_files(tar, _uploads_dir(user_id))
+
+
+async def enqueue_vector_rebuilds(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    character_ids: list[uuid.UUID],
+) -> RebuildQueueResult:
+    queued_jobs: list[dict] = []
+    warnings: list[str] = []
+    unique_character_ids = list(dict.fromkeys(character_ids))
+    if not unique_character_ids:
+        return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
+
+    from app.services.memory_rebuild import memory_rebuild_task
+
+    for character_id in unique_character_ids:
+        try:
+            job = AsyncJob(
+                user_id=user_id,
+                job_type=JobType.MEMORY_REBUILD,
+                status=JobStatus.PENDING,
+                payload={
+                    "character_id": str(character_id),
+                    "mode": MemoryRebuildMode.VECTORS,
+                    "start_from": 0,
+                },
+            )
+            db.add(job)
+            await db.commit()
+            await db.refresh(job)
+            await memory_rebuild_task.kiq(
+                user_id=str(user_id),
+                character_id=str(character_id),
+                job_id=str(job.id),
+                mode=MemoryRebuildMode.VECTORS,
+                start_from=0,
+            )
+            queued_jobs.append({"character_id": str(character_id), "job_id": str(job.id)})
+        except Exception as exc:
+            await db.rollback()
+            warnings.append(f"Failed to queue vector rebuild for character {character_id}: {exc}")
+            logger.exception("Failed to queue vector rebuild for character %s", character_id)
+
+    return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
+
+
+async def restore_from_backup(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    filename: str,
+) -> dict:
+    backup_path = _backup_dir(user_id) / filename
+    if not backup_path.exists():
+        return {"status": "error", "error": "Backup file not found"}
+
+    user_result = await db.execute(select(User).where(User.id == user_id))
+    user = user_result.scalar_one_or_none()
+    if not user:
+        return {"status": "error", "error": "User not found"}
+
+    user.status = "restoring"
+    await db.commit()
+
+    try:
+        with tarfile.open(str(backup_path), "r:gz") as tar:
+            data_file = tar.extractfile("data.json")
+            if not data_file:
+                raise ValueError("Backup missing data.json")
+            try:
+                backup_data = json.loads(data_file.read().decode("utf-8"))
+            finally:
+                data_file.close()
+
+        def tar_opener():
+            return tarfile.open(str(backup_path), "r:gz")
+
+        await _wipe_and_import(db, user_id, backup_data, tar_opener)
+        _apply_user_metadata(user, backup_data.get("user"))
+        rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))
+        user.status = "active"
+        await db.commit()
+
+        result = {
+            "status": "ok",
+            "message": "Restore completed successfully",
+            "queued_rebuild_jobs": rebuild_result.queued_jobs,
+        }
+        if rebuild_result.warnings:
+            result["warnings"] = rebuild_result.warnings
+        return result
+    except Exception as exc:
+        logger.error("Restore failed for user %s: %s", user_id, exc)
+        await db.rollback()
+        try:
+            user.status = "active"
+            await db.commit()
+        except Exception:
+            pass
+        return {"status": "error", "error": str(exc)}
+
+
+async def import_user_data(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    archive_path: str,
+    mode: str = "replace",
+) -> dict:
+    try:
+        with tarfile.open(archive_path, "r:gz") as tar:
+            data_file = tar.extractfile("data.json")
+            if not data_file:
+                return {"status": "error", "error": "Archive missing data.json"}
+            try:
+                import_data = json.loads(data_file.read().decode("utf-8"))
+            finally:
+                data_file.close()
+
+        if mode != "replace":
+            return {"status": "error", "error": f"Unsupported import mode: {mode}"}
+
+        user_result = await db.execute(select(User).where(User.id == user_id))
+        user = user_result.scalar_one()
+        user.status = "restoring"
+        await db.commit()
+
+        try:
+            def tar_opener():
+                return tarfile.open(archive_path, "r:gz")
+
+            await _wipe_and_import(db, user_id, import_data, tar_opener)
+            _apply_user_metadata(user, import_data.get("user"))
+            rebuild_result = await enqueue_vector_rebuilds(
+                db,
+                user_id,
+                _character_ids_from_backup(import_data),
+            )
+            user.status = "active"
+            await db.commit()
+
+            result = {
+                "status": "ok",
+                "message": "Import (replace) completed",
+                "queued_rebuild_jobs": rebuild_result.queued_jobs,
+            }
+            if rebuild_result.warnings:
+                result["warnings"] = rebuild_result.warnings
+            return result
+        except Exception:
+            await db.rollback()
+            user.status = "active"
+            await db.commit()
+            raise
+    except Exception as exc:
+        logger.error("Import failed for user %s: %s", user_id, exc)
+        return {"status": "error", "error": str(exc)}

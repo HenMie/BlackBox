@@ -2,10 +2,12 @@
 
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.schemas.backup import ExportHistoryItem
 from app.models.token_usage import AsyncJob
 from tests.conftest import USER_ID
 
@@ -20,7 +22,7 @@ def _make_job(**overrides) -> AsyncJob:
         job_type="export",
         status="completed",
         payload=None,
-        result={"path": "/tmp/export.tar.gz"},
+        result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
         attempts=1,
         max_attempts=3,
         error_message=None,
@@ -74,6 +76,28 @@ async def test_trigger_export(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_export_history(client, mock_db):
+    export_item = ExportHistoryItem(
+        job_id=JOB_ID,
+        status="completed",
+        filename=f"{JOB_ID}.tar.gz",
+        size_bytes=2048,
+        created_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        error_message=None,
+        download_ready=True,
+    )
+    with patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])):
+        resp = await client.get("/api/v1/data/exports")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["exports"]) == 1
+    assert data["exports"][0]["job_id"] == str(JOB_ID)
+    assert data["exports"][0]["download_ready"] is True
+
+
+@pytest.mark.asyncio
 async def test_trigger_restore_backup_not_found(client, mock_db):
     """POST /api/v1/data/restore returns 404 if backup file not found."""
     with patch("app.routers.backup.list_backups") as mock_list:
@@ -121,12 +145,60 @@ async def test_get_job_status(client, mock_db):
     result.scalar_one_or_none = MagicMock(return_value=job)
     mock_db.execute = AsyncMock(return_value=result)
 
-    resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
+    with patch("app.services.backup_catalog.export_file_path") as mock_path:
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = True
+        mock_path.return_value = mock_file
+        resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
 
     assert resp.status_code == 200
     data = resp.json()
     assert data["job_type"] == "export"
     assert data["status"] == "completed"
+    assert data["result"] == {
+        "filename": f"{JOB_ID}.tar.gz",
+        "size_bytes": 1024,
+        "download_ready": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_download_export_uses_safe_path(client, mock_db):
+    job = _make_job(
+        result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+    )
+    export_path = Path("/tmp") / f"{JOB_ID}.tar.gz"
+    export_path.write_bytes(b"test")
+    try:
+        with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
+            "app.routers.backup.export_file_path",
+            return_value=export_path,
+        ) as mock_path:
+            resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+        assert resp.status_code == 200
+        mock_path.assert_called_once()
+        assert resp.content == b"test"
+    finally:
+        export_path.unlink(missing_ok=True)
+
+
+@pytest.mark.asyncio
+async def test_download_export_missing_file_returns_404(client, mock_db):
+    job = _make_job(
+        result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+    )
+    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
+        "app.routers.backup.export_file_path"
+    ) as mock_path:
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = False
+        mock_path.return_value = mock_file
+
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Export file not found on disk"
 
 
 @pytest.mark.asyncio

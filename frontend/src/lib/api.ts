@@ -1,6 +1,6 @@
 import { getAccessToken, getRefreshToken, setTokens, clearTokens } from "./auth";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 const ERROR_REPORT_PATH = "/v1/error-reports";
 
 let lastReportedError = { message: "", timestamp: 0 };
@@ -85,12 +85,7 @@ async function doRefresh(): Promise<RefreshStatus> {
   }
 }
 
-export async function api<T = unknown>(
-  path: string,
-  options: FetchOptions = {}
-): Promise<T> {
-  const { skipAuth, ...fetchOptions } = options;
-
+function buildHeaders(fetchOptions: RequestInit, skipAuth?: boolean) {
   const headers = new Headers(fetchOptions.headers);
 
   if (!skipAuth) {
@@ -103,6 +98,16 @@ export async function api<T = unknown>(
   if (!headers.has("Content-Type") && fetchOptions.body && typeof fetchOptions.body === "string") {
     headers.set("Content-Type", "application/json");
   }
+
+  return headers;
+}
+
+async function executeRequest(
+  path: string,
+  options: FetchOptions = {}
+): Promise<Response> {
+  const { skipAuth, ...fetchOptions } = options;
+  const headers = buildHeaders(fetchOptions, skipAuth);
 
   let res = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers });
 
@@ -120,40 +125,74 @@ export async function api<T = unknown>(
     }
   }
 
-  if (!res.ok) {
-    let message = "Request failed";
-    try {
-      const data = await res.json();
-      if (data && typeof data === "object" && "detail" in data) {
-        const detail = (data as { detail?: unknown }).detail;
-        if (typeof detail === "string" && detail.trim()) {
-          message = detail;
-        }
-      }
-    } catch {
-      const text = await res.text().catch(() => "");
-      if (text.trim()) {
-        message = text.trim();
+  return res;
+}
+
+async function getErrorMessage(res: Response) {
+  let message = "Request failed";
+  try {
+    const data = await res.json();
+    if (data && typeof data === "object" && "detail" in data) {
+      const detail = (data as { detail?: unknown }).detail;
+      if (typeof detail === "string" && detail.trim()) {
+        message = detail;
       }
     }
-
-    if (res.status >= 500 && !path.includes(ERROR_REPORT_PATH)) {
-      reportError({
-        level: "error",
-        message: `API ${res.status}: ${message}`,
-        path: path,
-        context: { method: fetchOptions.method || "GET" },
-      }).catch(() => {});
+  } catch {
+    const text = await res.text().catch(() => "");
+    if (text.trim()) {
+      message = text.trim();
     }
+  }
+  return message;
+}
 
-    throw new ApiError(res.status, message);
+async function ensureOkResponse(
+  path: string,
+  fetchOptions: RequestInit,
+  res: Response,
+) {
+  if (res.ok) {
+    return res;
   }
 
-  if (res.status === 204) {
+  const message = await getErrorMessage(res);
+
+  if (res.status >= 500 && !path.includes(ERROR_REPORT_PATH)) {
+    reportError({
+      level: "error",
+      message: `API ${res.status}: ${message}`,
+      path: path,
+      context: { method: fetchOptions.method || "GET" },
+    }).catch(() => {});
+  }
+
+  throw new ApiError(res.status, message);
+}
+
+export async function apiBlob(
+  path: string,
+  options: FetchOptions = {}
+): Promise<Blob> {
+  const { skipAuth, ...fetchOptions } = options;
+  const res = await executeRequest(path, { ...fetchOptions, skipAuth });
+  const okRes = await ensureOkResponse(path, fetchOptions, res);
+  return okRes.blob();
+}
+
+export async function api<T = unknown>(
+  path: string,
+  options: FetchOptions = {}
+): Promise<T> {
+  const { skipAuth, ...fetchOptions } = options;
+  const res = await executeRequest(path, { ...fetchOptions, skipAuth });
+  const okRes = await ensureOkResponse(path, fetchOptions, res);
+
+  if (okRes.status === 204) {
     return undefined as T;
   }
 
-  return res.json();
+  return okRes.json();
 }
 
 export class ApiError extends Error {
