@@ -16,6 +16,7 @@ import {
   validateAdminPreset,
 } from "@/hooks/use-admin-model-presets";
 import { type ModelPreset } from "@/hooks/use-model-presets";
+import { ApiError } from "@/lib/api";
 import { ModelPresetPricingSummary } from "@/components/model-preset-pricing-summary";
 
 const PRESET_TYPE_LABEL_KEYS: Record<string, string> = {
@@ -80,8 +81,12 @@ export default function AdminModelPresetsPage() {
       await deleteAdminModelPreset(preset.id);
       await refreshPresets();
       toast.success(t("deleteSuccess"));
-    } catch {
-      toast.error(t("deleteFailed"));
+    } catch (err) {
+      if (err instanceof ApiError && err.message.trim()) {
+        toast.error(err.message);
+      } else {
+        toast.error(t("deleteFailed"));
+      }
     } finally {
       setDeletingId(null);
     }

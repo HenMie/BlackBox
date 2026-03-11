@@ -8,8 +8,6 @@ from app.db import get_db
 from app.deps import get_admin_user
 from app.exceptions import ConflictError
 from app.models.model_task_default import AdminModelTaskDefault
-from app.models.prompt import PromptTemplate
-from app.models.prompt_scheme import PromptScheme
 from app.models.user import User
 from app.schemas.model_preset import (
     ModelPresetCreate,
@@ -118,22 +116,6 @@ async def delete_model_preset(
     )
     if task_default_result.scalar_one_or_none():
         raise ConflictError("Preset is referenced by one or more admin task defaults")
-
-    template_ref_result = await db.execute(
-        select(PromptTemplate.id)
-        .where(PromptTemplate.model_preset_id == preset_id)
-        .limit(1)
-    )
-    if template_ref_result.scalar_one_or_none():
-        raise ConflictError("Preset is referenced by one or more prompt templates")
-
-    scheme_ref_result = await db.execute(
-        select(PromptScheme.id)
-        .where(PromptScheme.model_preset_id == preset_id)
-        .limit(1)
-    )
-    if scheme_ref_result.scalar_one_or_none():
-        raise ConflictError("Preset is referenced by one or more prompt schemes")
 
     await admin_service.delete_model_preset(
         db,

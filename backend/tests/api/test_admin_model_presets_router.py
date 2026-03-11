@@ -268,8 +268,6 @@ async def test_admin_delete_model_preset_writes_delete_audit_log(admin_client, m
         side_effect=[
             _make_scalar_result(preset),
             _make_scalar_result(None),
-            _make_scalar_result(None),
-            _make_scalar_result(None),
             _make_scalar_result(preset),
         ]
     )
@@ -329,42 +327,41 @@ async def test_admin_decrypt_model_preset_key(admin_client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_admin_delete_model_preset_conflict_with_prompt_template(admin_client, mock_db):
-    """DELETE /admin/model-presets/{id} returns 409 when prompt template references preset."""
+async def test_admin_delete_model_preset_skips_prompt_template_conflict_checks(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} ignores prompt-template refs because DB nulls them."""
     preset = _make_preset(id=PRESET_ID)
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
             _make_scalar_result(None),
-            _make_scalar_result(uuid.uuid4()),
+            _make_scalar_result(preset),
         ]
     )
 
     resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
 
-    assert resp.status_code == 409
-    assert "prompt templates" in resp.json()["detail"]
-    mock_db.delete.assert_not_awaited()
+    assert resp.status_code == 204
+    assert mock_db.execute.await_count == 3
+    mock_db.delete.assert_awaited_once_with(preset)
 
 
 @pytest.mark.asyncio
-async def test_admin_delete_model_preset_conflict_with_prompt_scheme(admin_client, mock_db):
-    """DELETE /admin/model-presets/{id} returns 409 when prompt scheme references preset."""
+async def test_admin_delete_model_preset_skips_prompt_scheme_conflict_checks(admin_client, mock_db):
+    """DELETE /admin/model-presets/{id} ignores prompt-scheme refs because DB nulls them."""
     preset = _make_preset(id=PRESET_ID)
     mock_db.execute = AsyncMock(
         side_effect=[
             _make_scalar_result(preset),
             _make_scalar_result(None),
-            _make_scalar_result(None),
-            _make_scalar_result(uuid.uuid4()),
+            _make_scalar_result(preset),
         ]
     )
 
     resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
 
-    assert resp.status_code == 409
-    assert "prompt schemes" in resp.json()["detail"]
-    mock_db.delete.assert_not_awaited()
+    assert resp.status_code == 204
+    assert mock_db.execute.await_count == 3
+    mock_db.delete.assert_awaited_once_with(preset)
 
 
 @pytest.mark.asyncio
