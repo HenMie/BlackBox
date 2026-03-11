@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   api: vi.fn(),
   registrationStatus: {
     allowPublicRegistration: true,
+    error: "",
     loading: false,
   },
   setTokens: vi.fn(),
@@ -35,6 +36,7 @@ describe("RegisterPage", () => {
     mocks.api.mockReset();
     mocks.registrationStatus = {
       allowPublicRegistration: true,
+      error: "",
       loading: false,
     };
     mocks.setTokens.mockReset();
@@ -49,6 +51,24 @@ describe("RegisterPage", () => {
     render(<RegisterPage />);
 
     expect(screen.getByText("registrationClosedTitle")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "createAccount" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "signIn" })).toBeInTheDocument();
+  });
+
+  it("renders an unavailable state instead of guessing when status lookup fails", () => {
+    mocks.registrationStatus = {
+      allowPublicRegistration: null,
+      error: "Request failed",
+      loading: false,
+    };
+
+    render(<RegisterPage />);
+
+    expect(
+      screen.getByText("registrationStatusUnavailableTitle"),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "createAccount" }),
     ).not.toBeInTheDocument();

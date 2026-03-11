@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 
 export interface RegistrationStatus {
   allow_public_registration: boolean;
@@ -10,12 +10,14 @@ export interface RegistrationStatus {
 export function useRegistrationStatus() {
   const [allowPublicRegistration, setAllowPublicRegistration] =
     useState<boolean | null>(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
 
     (async () => {
+      setError("");
       try {
         const response = await api<RegistrationStatus>(
           "/v1/auth/register-status",
@@ -23,9 +25,16 @@ export function useRegistrationStatus() {
         );
         if (!active) return;
         setAllowPublicRegistration(response.allow_public_registration);
-      } catch {
+      } catch (err) {
         if (!active) return;
-        setAllowPublicRegistration(true);
+        setAllowPublicRegistration(null);
+        if (err instanceof ApiError) {
+          setError(err.message || "Request failed");
+        } else if (err instanceof Error && err.message.trim()) {
+          setError(err.message);
+        } else {
+          setError("Request failed");
+        }
       } finally {
         if (active) {
           setLoading(false);
@@ -38,5 +47,5 @@ export function useRegistrationStatus() {
     };
   }, []);
 
-  return { allowPublicRegistration, loading };
+  return { allowPublicRegistration, loading, error };
 }

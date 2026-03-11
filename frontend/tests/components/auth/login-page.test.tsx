@@ -6,6 +6,7 @@ import LoginPage from "@/app/auth/login/page";
 const mocks = vi.hoisted(() => ({
   registrationStatus: {
     allowPublicRegistration: false,
+    error: "",
     loading: false,
   },
 }));
@@ -18,6 +19,7 @@ describe("LoginPage", () => {
   beforeEach(() => {
     mocks.registrationStatus = {
       allowPublicRegistration: false,
+      error: "",
       loading: false,
     };
   });
@@ -29,5 +31,22 @@ describe("LoginPage", () => {
       screen.queryByRole("link", { name: "register" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("registrationClosedNotice")).toBeInTheDocument();
+  });
+
+  it("shows an explicit status error instead of guessing registration availability", () => {
+    mocks.registrationStatus = {
+      allowPublicRegistration: null,
+      error: "Request failed",
+      loading: false,
+    };
+
+    render(<LoginPage />);
+
+    expect(
+      screen.queryByRole("link", { name: "register" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText("registrationStatusUnavailableNotice"),
+    ).toBeInTheDocument();
   });
 });

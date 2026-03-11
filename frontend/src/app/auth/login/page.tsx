@@ -26,7 +26,11 @@ import { resolveLoginErrorKey } from "@/lib/login-error";
 export default function LoginPage() {
   const router = useRouter();
   const t = useTranslations("auth");
-  const { allowPublicRegistration, loading: registrationStatusLoading } =
+  const {
+    allowPublicRegistration,
+    loading: registrationStatusLoading,
+    error: registrationStatusError,
+  } =
     useRegistrationStatus();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -142,7 +146,11 @@ export default function LoginPage() {
             {loading ? t("signingIn") : t("signIn")}
           </Button>
           {!registrationStatusLoading ? (
-            allowPublicRegistration ? (
+            registrationStatusError ? (
+              <p className="text-sm text-muted-foreground">
+                {t("registrationStatusUnavailableNotice")}
+              </p>
+            ) : allowPublicRegistration ? (
               <p className="text-sm text-muted-foreground">
                 {t("noAccount")}{" "}
                 <Link href="/auth/register" className="text-primary font-medium hover:underline">

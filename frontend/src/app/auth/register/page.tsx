@@ -27,7 +27,11 @@ import { resolveRegisterErrorKey } from "@/lib/login-error";
 export default function RegisterPage() {
   const router = useRouter();
   const t = useTranslations("auth");
-  const { allowPublicRegistration, loading: registrationStatusLoading } =
+  const {
+    allowPublicRegistration,
+    loading: registrationStatusLoading,
+    error: registrationStatusError,
+  } =
     useRegistrationStatus();
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -88,23 +92,36 @@ export default function RegisterPage() {
         </div>
         <div>
           <CardTitle className="text-xl font-bold">
-            {allowPublicRegistration === false
+            {registrationStatusError
+              ? t("registrationStatusUnavailableTitle")
+              : allowPublicRegistration === false
               ? t("registrationClosedTitle")
               : t("register")}
           </CardTitle>
           <CardDescription className="mt-1">
-            {allowPublicRegistration === false
+            {registrationStatusError
+              ? t("registrationStatusUnavailableDesc")
+              : allowPublicRegistration === false
               ? t("registrationClosedDesc")
               : t("registerDesc")}
           </CardDescription>
         </div>
       </CardHeader>
       {registrationStatusLoading ? (
-        <CardContent className="space-y-4 pt-2">
-          <Skeleton className="h-11 w-full rounded-xl" />
-          <Skeleton className="h-11 w-full rounded-xl" />
-          <Skeleton className="h-11 w-full rounded-xl" />
-        </CardContent>
+          <CardContent className="space-y-4 pt-2">
+            <Skeleton className="h-11 w-full rounded-xl" />
+            <Skeleton className="h-11 w-full rounded-xl" />
+            <Skeleton className="h-11 w-full rounded-xl" />
+          </CardContent>
+      ) : registrationStatusError ? (
+        <CardFooter className="flex flex-col gap-4 pt-2">
+          <p className="text-center text-sm text-muted-foreground">
+            {t("registrationStatusUnavailableNotice")}
+          </p>
+          <Button asChild className="w-full h-11 rounded-xl font-semibold shadow-sm">
+            <Link href="/auth/login">{t("signIn")}</Link>
+          </Button>
+        </CardFooter>
       ) : allowPublicRegistration === false ? (
         <CardFooter className="flex flex-col gap-4 pt-2">
           <p className="text-center text-sm text-muted-foreground">
