@@ -1,11 +1,12 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { LayoutDashboard, Users, FileText, ArrowLeft, Bot, AlertTriangle } from "lucide-react";
 import { useAdminGuard } from "@/hooks/use-admin-guard";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 
 const NAV_ITEMS = [
   { id: "dashboard", path: "/admin", icon: LayoutDashboard, labelKey: "dashboard" },
@@ -17,7 +18,6 @@ const NAV_ITEMS = [
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const isAdmin = useAdminGuard();
-  const router = useRouter();
   const pathname = usePathname();
   const t = useTranslations("admin");
 
@@ -50,9 +50,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {NAV_ITEMS.map((item) => {
             const isActive = item.id === activeId;
             return (
-              <button
+              <Link
                 key={item.id}
-                onClick={() => router.push(item.path)}
+                href={item.path}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer",
                   isActive
@@ -62,22 +63,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <item.icon className="size-4 shrink-0" />
                 {t(item.labelKey)}
-              </button>
+              </Link>
             );
           })}
         </nav>
 
         {/* Back to App */}
         <div className="px-2 py-3 border-t border-sidebar-border">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="w-full justify-start gap-2 text-muted-foreground"
-            onClick={() => router.push("/")}
+          <Link
+            href="/"
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "sm" }),
+              "w-full justify-start gap-2 text-muted-foreground"
+            )}
           >
             <ArrowLeft className="size-4" />
             {t("backToApp")}
-          </Button>
+          </Link>
         </div>
       </aside>
 
@@ -85,14 +87,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <div className="flex flex-col flex-1 min-w-0 relative z-10">
         <header className="flex md:hidden items-center justify-between px-4 h-14 border-b border-border bg-surface-header glass-sm shrink-0">
           <div className="flex items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9"
-              onClick={() => router.push("/")}
+            <Link
+              href="/"
+              className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9")}
             >
               <ArrowLeft className="size-5" />
-            </Button>
+            </Link>
             <span className="text-sm font-semibold">{t("title")}</span>
           </div>
         </header>
@@ -107,9 +107,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {NAV_ITEMS.map((item) => {
             const isActive = item.id === activeId;
             return (
-              <button
+              <Link
                 key={item.id}
-                onClick={() => router.push(item.path)}
+                href={item.path}
+                aria-current={isActive ? "page" : undefined}
                 className={cn(
                   "flex flex-col items-center gap-0.5 px-4 py-2 text-xs transition-colors cursor-pointer",
                   isActive ? "text-primary" : "text-muted-foreground active:text-primary"
@@ -117,7 +118,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               >
                 <item.icon className={cn("size-5", isActive && "stroke-[2.5]")} />
                 <span className={cn(isActive && "font-medium")}>{t(item.labelKey)}</span>
-              </button>
+              </Link>
             );
           })}
         </nav>

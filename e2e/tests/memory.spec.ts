@@ -412,26 +412,13 @@ test.describe("Table Fill Schemes", () => {
 // 4.6 Memory Management Page (UI)
 // ----------------------------------------------------------------
 test.describe("Memory Management Page", () => {
-  test("should navigate to memory management page", async ({
-    authenticatedPage,
-  }) => {
-    await authenticatedPage.goto("/settings/memory");
-    await expect(authenticatedPage).toHaveURL(/\/settings\/memory/);
-
-    // Verify page heading (zh-CN: "记忆管理", en: "Memory Management")
-    await expect(
-      authenticatedPage.getByRole("heading", { name: /记忆管理|Memory Management/i }),
-    ).toBeVisible();
+  test("should not expose legacy memory route", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings/memory", { waitUntil: "domcontentloaded" });
+    await expect(authenticatedPage.getByRole("heading", { name: "404" })).toBeVisible();
   });
 
-  test("should have back button to settings", async ({
-    authenticatedPage,
-  }) => {
-    await authenticatedPage.goto("/settings/memory");
-    await expect(authenticatedPage).toHaveURL(/\/settings\/memory/);
-
-    // The back button is a Link to /settings wrapping an icon button
-    const backLink = authenticatedPage.locator("a[href='/settings']").first();
-    await expect(backLink).toBeVisible();
+  test("should use canonical settings workspace route", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings?panel=backup");
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=backup/);
   });
 });

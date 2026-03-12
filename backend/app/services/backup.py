@@ -16,6 +16,7 @@ from app.taskiq_broker import broker
 
 from .backup_catalog import (
     BACKUP_RETENTION_DAYS,
+    EXPORT_FAILURE_MESSAGE,
     EXPORT_RETENTION_COUNT,
     _DIRECT_USER_ID_TABLES,
     _backup_dir,
@@ -33,6 +34,7 @@ from .backup_catalog import (
     export_record_from_job,
     list_backups,
     list_export_records,
+    public_job_error_message,
     public_job_result,
     backup_date_from_filename,
 )

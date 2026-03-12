@@ -44,10 +44,15 @@ export interface JobStatus {
   updated_at: string;
 }
 
+export interface BackupRefreshError {
+  message: string;
+}
+
 export function useBackups() {
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [exports, setExports] = useState<ExportHistoryItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshError, setRefreshError] = useState<BackupRefreshError | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -58,9 +63,11 @@ export function useBackups() {
       ]);
       setBackups(backupData.backups);
       setExports(exportData.exports);
-    } catch {
-      setBackups([]);
-      setExports([]);
+      setRefreshError(null);
+    } catch (error) {
+      setRefreshError({
+        message: error instanceof Error ? error.message : "Failed to load backups",
+      });
     } finally {
       setLoading(false);
     }
@@ -110,6 +117,7 @@ export function useBackups() {
     backups,
     exports,
     loading,
+    refreshError,
     refresh,
     restore,
     startExport,

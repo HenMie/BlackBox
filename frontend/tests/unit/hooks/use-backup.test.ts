@@ -48,6 +48,46 @@ describe("useBackups", () => {
     expect(result.current.backups).toEqual([]);
   });
 
+
+  it("preserves previous data and exposes refreshError when refresh fails", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: vi.fn().mockResolvedValue({ backups: [{ filename: "b1", date: "2026-03-12", size_bytes: 1, size_human: "1 B" }] }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: vi.fn().mockResolvedValue({ exports: [] }),
+      })
+      .mockRejectedValueOnce(new Error("network down"))
+      .mockRejectedValueOnce(new Error("network down"));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useBackups());
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+    });
+
+    expect(result.current.backups).toHaveLength(1);
+    expect(result.current.refreshError).toBeNull();
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+
+    await waitFor(() => {
+      expect(result.current.loading).toBe(false);
+      expect(result.current.refreshError?.message).toBe("network down");
+    });
+
+    expect(result.current.backups).toHaveLength(1);
+  });
+
   it("exposes restore, startExport, getJobStatus, importData callbacks", async () => {
     const { result } = renderHook(() => useBackups());
 

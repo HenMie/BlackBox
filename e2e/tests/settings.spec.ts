@@ -155,18 +155,14 @@ test.describe("Model Presets", () => {
 });
 
 test.describe("Settings Links", () => {
-  test("should have link to prompts page", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    const promptsLink = authenticatedPage.locator('a[href="/settings/prompts"]');
-    await expect(promptsLink).toBeVisible();
+  test("should use panel query route for profile settings", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings/profiles");
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=profile/);
   });
 
-  test("should have link to memory page", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    const memoryLink = authenticatedPage.locator('a[href="/settings/memory"]');
-    await expect(memoryLink).toBeVisible();
+  test("should use panel query route for token settings", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings/tokens");
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=tokens/);
   });
 
   test("should have link to stickers page", async ({ authenticatedPage }) => {

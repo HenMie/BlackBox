@@ -28,6 +28,7 @@ build/
 .ccg/
 .zcf/
 .omc/
+.omx/
 .playwright-mcp/
 CLAUDE.md
 AGENTS.md
@@ -50,5 +51,6 @@ backend/test_startup.py
 # Temporary / generated
 tmp/
 nul
+reports/
 full-flow-e2e-report.md
 playwright-full-e2e-test.md

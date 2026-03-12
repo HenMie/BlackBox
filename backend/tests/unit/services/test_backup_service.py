@@ -8,6 +8,10 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.sql import Select
+
+from app.models.conversation import MessageMedia
+from app.models.token_usage import AsyncJob
 
 
 class _FakePath:
@@ -45,16 +49,42 @@ from app.services.backup import (
     _INDIRECT_TABLES,
     _IMPORT_ORDER,
     BACKUP_RETENTION_DAYS,
+    EXPORT_FAILURE_MESSAGE,
     EXPORT_RETENTION_COUNT,
     backup_date_from_filename,
     cleanup_old_exports,
     export_file_path,
+    export_record_from_job,
     import_user_data,
     list_backups,
     cleanup_old_backups,
+    public_job_error_message,
+    public_job_result,
 )
 
 from tests.conftest import USER_ID
+
+
+JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000070")
+
+
+def _make_job(**overrides) -> AsyncJob:
+    defaults = dict(
+        id=JOB_ID,
+        user_id=USER_ID,
+        job_type="export",
+        status="completed",
+        payload=None,
+        result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+        attempts=1,
+        max_attempts=3,
+        error_message=None,
+    )
+    defaults.update(overrides)
+    job = AsyncJob()
+    for key, value in defaults.items():
+        setattr(job, key, value)
+    return job
 
 
 # ---------------------------------------------------------------------------
@@ -196,6 +226,59 @@ class TestExportUserData:
         """All indirect models should be accounted for in _USER_TABLES."""
         for model in _INDIRECT_TABLES:
             assert model in _USER_TABLES, f"{model} not in _USER_TABLES"
+
+    def test_indirect_message_media_uses_recursive_owner_subquery(self):
+        from app.services.backup_catalog import _owned_ids_subquery
+
+        assert _INDIRECT_TABLES[MessageMedia][0] == "message_id"
+        query = _owned_ids_subquery(MessageMedia, USER_ID)
+        assert isinstance(query, Select)
+        compiled = str(query.compile(compile_kwargs={"literal_binds": True}))
+        assert "message_media.id" in compiled
+        assert "message_media.message_id" in compiled
+        assert "messages.conversation_id" in compiled
+        assert "conversations.user_id" in compiled
+
+
+class TestPublicExportErrors:
+    def test_export_job_error_message_is_sanitized(self):
+        job = _make_job(
+            status="failed",
+            error_message="type object 'Message' has no attribute 'user_id'",
+        )
+        assert public_job_error_message(job) == EXPORT_FAILURE_MESSAGE
+
+    def test_non_export_job_error_message_is_preserved(self):
+        job = _make_job(job_type="restore", error_message="restore exploded")
+        assert public_job_error_message(job) == "restore exploded"
+
+    def test_export_record_uses_public_error_message(self):
+        job = _make_job(
+            status="failed",
+            error_message="type object 'Message' has no attribute 'user_id'",
+        )
+        record = export_record_from_job(job)
+        assert record.error_message == EXPORT_FAILURE_MESSAGE
+
+    def test_public_job_result_only_exposes_export_metadata(self):
+        job = _make_job(
+            result={
+                "filename": "safe.tar.gz",
+                "size_bytes": 512,
+                "error": "internal traceback",
+            }
+        )
+        with patch("app.services.backup_catalog.export_file_path") as mock_path:
+            mock_file = MagicMock(spec=Path)
+            mock_file.exists.return_value = True
+            mock_path.return_value = mock_file
+            result = public_job_result(job)
+
+        assert result == {
+            "filename": "safe.tar.gz",
+            "size_bytes": 512,
+            "download_ready": True,
+        }
 
 
 # ---------------------------------------------------------------------------

@@ -13,6 +13,11 @@ interface SchemeModelWarningProps {
   onOpenSettings?: (characterId: string) => void;
 }
 
+interface MissingScopeState {
+  label: string;
+  needsAdminAction: boolean;
+}
+
 /**
  * Proactively warns the user when prompt schemes bound to the current character
  * are missing a model preset (model_preset_id is null).
@@ -30,48 +35,48 @@ export function SchemeModelWarning({
   const { profiles, loading: profilesLoading } = useModelProfiles();
 
   const loaded = !schemesLoading && !templatesLoading && !profilesLoading;
-  const hasMainChatFallback = profiles.some(
-    (profile) => profile.task_type === "main_chat" && Boolean(profile.provider) && Boolean(profile.model),
-  );
+  const mainChatProfile = profiles.find((profile) => profile.task_type === "main_chat");
+  const hasMainChatFallback = Boolean(mainChatProfile?.provider) && Boolean(mainChatProfile?.model);
 
-  // Build list of missing-model scope labels.
-  // A scheme is considered "missing model" only when neither the scheme
-  // itself nor its linked template has a model_preset_id.
-  const missingScopes = useMemo(() => {
+  const warningState = useMemo(() => {
     if (!loaded || schemes.length === 0) return [];
 
     const schemeMap = new Map(schemes.map((s) => [s.id, s]));
     const templateMap = new Map(templates.map((t) => [t.id, t]));
-    const missing: string[] = [];
+    const missing: MissingScopeState[] = [];
 
-    function hasModel(scheme: PromptScheme | undefined): boolean {
-      if (!scheme) return true; // no scheme bound → nothing to warn about
-      if (scheme.model_preset_id) return true;
-      // Fall back to linked template's model_preset_id
+    function resolveScopeState(scheme: PromptScheme | undefined, label: string): MissingScopeState | null {
+      if (!scheme) return null;
+      if (scheme.model_preset_id) return null;
       if (scheme.template_id) {
         const tmpl = templateMap.get(scheme.template_id);
-        if (tmpl?.model_preset_id) return true;
+        if (tmpl?.model_preset_id) return null;
       }
-      if (hasMainChatFallback) return true;
-      return false;
+      return {
+        label,
+        needsAdminAction: !hasMainChatFallback,
+      };
     }
 
     if (character.chat_scheme_id) {
-      if (!hasModel(schemeMap.get(character.chat_scheme_id)))
-        missing.push(t("schemeWarningChat"));
+      const state = resolveScopeState(schemeMap.get(character.chat_scheme_id), t("schemeWarningChat"));
+      if (state) missing.push(state);
     }
     if (character.diary_enabled && character.diary_scheme_id) {
-      if (!hasModel(schemeMap.get(character.diary_scheme_id)))
-        missing.push(t("schemeWarningDiary"));
+      const state = resolveScopeState(schemeMap.get(character.diary_scheme_id), t("schemeWarningDiary"));
+      if (state) missing.push(state);
     }
     if (character.moment_enabled && character.moment_scheme_id) {
-      if (!hasModel(schemeMap.get(character.moment_scheme_id)))
-        missing.push(t("schemeWarningMoment"));
+      const state = resolveScopeState(schemeMap.get(character.moment_scheme_id), t("schemeWarningMoment"));
+      if (state) missing.push(state);
     }
     return missing;
   }, [loaded, schemes, templates, hasMainChatFallback, character, t]);
 
-  if (missingScopes.length === 0) return null;
+  if (hasMainChatFallback || warningState.length === 0) return null;
+
+  const missingScopes = warningState.map((item) => item.label);
+  const needsAdminAction = warningState.some((item) => item.needsAdminAction);
 
   return (
     <div className="mx-3 my-2 flex flex-col gap-2 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning-foreground dark:border-yellow-500/30 dark:bg-yellow-500/10 dark:text-yellow-200">
@@ -83,6 +88,11 @@ export function SchemeModelWarning({
           </p>
           <p className="text-xs text-muted-foreground">
             {t("schemeWarningDesc", { scopes: missingScopes.join("、") })}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {needsAdminAction
+              ? t("schemeWarningAdminAction")
+              : t("schemeWarningSelfFix")}
           </p>
         </div>
       </div>

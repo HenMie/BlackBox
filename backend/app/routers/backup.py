@@ -28,6 +28,7 @@ from app.services.backup import (
     list_export_records,
     import_user_data,
     list_backups,
+    public_job_error_message,
     public_job_result,
     restore_user_task,
     export_user_task,
@@ -252,7 +253,7 @@ async def get_job_status(
         job_type=job.job_type,
         status=job.status,
         result=public_job_result(job),
-        error_message=job.error_message,
+        error_message=public_job_error_message(job),
         created_at=job.created_at,
         updated_at=job.updated_at,
     )

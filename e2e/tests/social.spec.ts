@@ -11,20 +11,13 @@ test.describe("Social - Navigation", () => {
     ).toBeVisible();
   });
 
-  test("should return 404 for /diary", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/diary", { waitUntil: "domcontentloaded" });
-    await expect(
-      authenticatedPage.getByRole("heading", { name: "404" })
-    ).toBeVisible();
-  });
-
-  test("should return 404 for /moments", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/moments", {
-      waitUntil: "domcontentloaded",
-    });
-    await expect(
-      authenticatedPage.getByRole("heading", { name: "404" })
-    ).toBeVisible();
+  test("should expose diary and moments inside social tabs", async ({
+    authenticatedPage,
+  }) => {
+    const socialPage = new SocialPage(authenticatedPage);
+    await socialPage.goto();
+    await expect(socialPage.momentsTab).toBeVisible();
+    await expect(socialPage.diaryTab).toBeVisible();
   });
 });
 

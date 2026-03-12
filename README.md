@@ -236,8 +236,8 @@ python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
 | Prompt Schemes | `/prompt-schemes` | Prompt Scheme CRUD 与角色绑定关系 |
 | Prompts | `/prompts` | 模板与块管理、排序、渲染预览 |
 | Calendar | `/calendar` | 月历视图、纪念日 CRUD、节日偏好 |
-| Diary | `/diary` | 列表、按日查询、生成 |
-| Moments | `/moments` | 动态流、生成、点赞、评论 |
+| Diary | `/social` | 以社交页内标签形式提供日记列表、按日查询与生成 |
+| Moments | `/social` | 以社交页内标签形式提供动态流、生成、点赞与评论 |
 | Token Usage | `/usage/tokens` | 用量历史与汇总 |
 | Backup | `/data` | 导入、导出、任务状态、下载 |
 

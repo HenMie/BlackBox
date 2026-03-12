@@ -5,20 +5,14 @@ const SCHEMES_API = "/api/v1/prompt-schemes";
 const PRESETS_API = "/api/v1/model-presets";
 
 test.describe("Prompt Templates", () => {
-  test("should navigate to prompts page", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings/prompts");
-
-    await expect(authenticatedPage).toHaveURL(/\/settings\/prompts/);
+  test("should not expose legacy prompts route", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings/prompts", { waitUntil: "domcontentloaded" });
+    await expect(authenticatedPage.getByRole("heading", { name: "404" })).toBeVisible();
   });
 
-  test("should display template sidebar", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings/prompts");
-
-    // The page has a master-detail layout with sidebar
-    const sidebar = authenticatedPage.locator("aside").or(
-      authenticatedPage.locator("[data-sidebar]"),
-    ).first();
-    await expect(sidebar).toBeVisible();
+  test("should use canonical settings workspace route", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings?panel=models");
+    await expect(authenticatedPage).toHaveURL(/\/settings\?panel=models/);
   });
 
   test("should create a prompt template via API", async ({

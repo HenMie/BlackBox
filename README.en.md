@@ -217,8 +217,8 @@ Base path: `/api/v1/`. Auth header:
 | Prompt Schemes | `/prompt-schemes` | prompt scheme CRUD and character bindings |
 | Prompts | `/prompts` | template/block CRUD, reorder, render preview |
 | Calendar | `/calendar` | month view, anniversaries CRUD, festival preferences |
-| Diary | `/diary` | list, date query, generate |
-| Moments | `/moments` | feed, generate, like, comment |
+| Diary | `/social` | available as an in-page social tab for list, date query, and generate |
+| Moments | `/social` | available as an in-page social tab for feed, generate, like, and comment |
 | Token Usage | `/usage/tokens` | history and summary |
 | Backup | `/data` | import, export, job status, download |
 

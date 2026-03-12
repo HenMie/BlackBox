@@ -48,6 +48,9 @@ settings = get_settings()
 BACKUP_RETENTION_DAYS = 7
 EXPORT_RETENTION_COUNT = 10
 RESTORABLE_USER_FIELDS = {"username", "timezone"}
+EXPORT_FAILURE_MESSAGE = (
+    "Export failed. Please try again. If the problem persists, contact support."
+)
 
 
 @dataclass(slots=True)
@@ -189,6 +192,15 @@ def _row_to_dict(row) -> dict:
     }
 
 
+def _owned_ids_subquery(model, user_id: uuid.UUID):
+    if model in _DIRECT_USER_ID_TABLES:
+        return select(model.id).where(model.user_id == user_id)
+
+    fk_col_name, parent_model, _ = _INDIRECT_TABLES[model]
+    parent_ids = _owned_ids_subquery(parent_model, user_id)
+    return select(model.id).where(getattr(model, fk_col_name).in_(parent_ids))
+
+
 async def _export_user_data(db: AsyncSession, user_id: uuid.UUID) -> dict:
     data: dict[str, object] = {}
 
@@ -204,11 +216,7 @@ async def _export_user_data(db: AsyncSession, user_id: uuid.UUID) -> dict:
         if model in _DIRECT_USER_ID_TABLES:
             stmt = select(model).where(model.user_id == user_id)
         else:
-            fk_col_name, parent_model, parent_pk = _INDIRECT_TABLES[model]
-            parent_ids = select(getattr(parent_model, parent_pk)).where(
-                parent_model.user_id == user_id
-            )
-            stmt = select(model).where(getattr(model, fk_col_name).in_(parent_ids))
+            stmt = select(model).where(model.id.in_(_owned_ids_subquery(model, user_id)))
 
         result = await db.execute(stmt)
         data[table_name] = [_row_to_dict(row) for row in result.scalars().all()]
@@ -300,7 +308,7 @@ def export_record_from_job(job: AsyncJob) -> ExportRecord:
         size_bytes=size_bytes,
         created_at=job.created_at,
         updated_at=job.updated_at,
-        error_message=job.error_message,
+        error_message=public_job_error_message(job),
         download_ready=job.status == JobStatus.COMPLETED and file_exists,
     )
 
@@ -335,3 +343,11 @@ def public_job_result(job: AsyncJob) -> dict | None:
     if isinstance(size_bytes, int):
         result["size_bytes"] = size_bytes
     return result
+
+
+def public_job_error_message(job: AsyncJob) -> str | None:
+    if not job.error_message:
+        return None
+    if job.job_type == JobType.EXPORT:
+        return EXPORT_FAILURE_MESSAGE
+    return job.error_message

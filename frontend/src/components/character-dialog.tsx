@@ -10,6 +10,7 @@ import { AvatarUploader } from "@/components/avatar-uploader";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -23,6 +24,7 @@ interface CharacterDialogProps {
   character?: Character | null;
   onSaved: () => void;
   onOpenCharacterSettings?: (characterId: string) => void;
+  onCreateFirstConversation?: (characterId: string) => void;
 }
 
 export function CharacterDialog({
@@ -31,6 +33,7 @@ export function CharacterDialog({
   character,
   onSaved,
   onOpenCharacterSettings,
+  onCreateFirstConversation,
 }: CharacterDialogProps) {
   const isEdit = !!character;
   const [name, setName] = useState(character?.name ?? "");
@@ -95,6 +98,9 @@ export function CharacterDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("editCharacter") : t("newCharacter")}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {isEdit ? t("editCharacter") : t("newCharacter")}
+          </DialogDescription>
         </DialogHeader>
         {createdId ? (
           <div className="space-y-5 py-2">
@@ -109,16 +115,22 @@ export function CharacterDialog({
               >
                 {tc("close")}
               </Button>
-              {onOpenCharacterSettings && (
+              {(onCreateFirstConversation || onOpenCharacterSettings) && (
                 <Button
                   className="cursor-pointer"
                   onClick={() => {
                     onOpenChange(false);
-                    onOpenCharacterSettings(createdId);
+                    if (onCreateFirstConversation) {
+                      onCreateFirstConversation(createdId);
+                      return;
+                    }
+                    onOpenCharacterSettings?.(createdId);
                   }}
                 >
                   <Settings className="size-4 mr-1.5" />
-                  {t("goToSettings")}
+                  {onCreateFirstConversation
+                    ? t("createFirstConversation")
+                    : t("goToSettings")}
                 </Button>
               )}
             </div>

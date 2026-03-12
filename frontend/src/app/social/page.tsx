@@ -20,10 +20,12 @@ type SocialTab = "moments" | "diary" | "calendar";
 export default function SocialPage() {
   const authed = useAuthGuard();
   const t = useTranslations("social");
+  const tc = useTranslations("common");
   const { characters, refresh: refreshCharacters } = useCharacters();
   const [activeTab, setActiveTab] = useState<SocialTab>("moments");
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const activeCharacterId = useMemo(() => {
     if (!selectedCharacterId) {
@@ -51,12 +53,13 @@ export default function SocialPage() {
           method: "PATCH",
           body: JSON.stringify({ festivals_enabled: enabled }),
         });
-        refreshCharacters();
-      } catch {
-        // silently fail
+        setSaveError(null);
+        await refreshCharacters();
+      } catch (error) {
+        setSaveError(error instanceof Error ? error.message : tc("saveFailed"));
       }
     },
-    [activeCharacterId, refreshCharacters],
+    [activeCharacterId, refreshCharacters, tc],
   );
 
   const { entry, loading: entryLoading, fetchEntry } = useDiaryEntry(activeCharacterId);
@@ -115,6 +118,11 @@ export default function SocialPage() {
     return (
       <div className="h-full overflow-y-auto">
         <div className="mx-auto max-w-3xl px-4 py-6">
+          {saveError ? (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              {saveError}
+            </p>
+          ) : null}
           <AnniversaryCalendar
             characterId={activeCharacterId}
             festivalsEnabled={festivalsEnabled}

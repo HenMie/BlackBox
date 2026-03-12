@@ -87,6 +87,14 @@ export function ModelTaskAssignmentSection({
     () => new Map(profiles.map((profile) => [profile.task_type, profile])),
     [profiles],
   );
+  const tasksMissingAdminDefault = useMemo(
+    () =>
+      TASK_TYPES.filter((task) => {
+        const profile = profileMap.get(task.key);
+        return profile?.assignment_mode === "follow_admin" && !profile.is_admin_default_configured;
+      }).map((task) => t(`taskTypes.${task.translationKey}`)),
+    [profileMap, t],
+  );
 
   if (profilesLoading || presetsLoading) {
     return <ModelTaskAssignmentSkeleton />;
@@ -98,6 +106,22 @@ export function ModelTaskAssignmentSection({
       description={t("modelAssignmentDesc")}
     >
       <div className="space-y-4">
+        {presets.length === 0 ? (
+          <div className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
+            <p className="font-medium text-foreground">{t("modelAssignmentBlockedTitle")}</p>
+            <p className="mt-1 text-muted-foreground">{t("addPresetFirst")}</p>
+          </div>
+        ) : null}
+        {tasksMissingAdminDefault.length > 0 ? (
+          <div className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
+            <p className="font-medium text-foreground">{t("modelAssignmentBlockedTitle")}</p>
+            <p className="mt-1 text-muted-foreground">
+              {t("modelAssignmentAdminBlocked", {
+                tasks: tasksMissingAdminDefault.join("、"),
+              })}
+            </p>
+          </div>
+        ) : null}
         {presets.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("addPresetFirst")}</p>
         ) : null}
@@ -176,6 +200,11 @@ function ModelTaskAssignmentRow({
   const isLegacyCustom =
     current?.assignment_mode === "custom" &&
     currentSelectionValue === LEGACY_CUSTOM_VALUE;
+  const rowDisabledReason = !presets.length
+    ? t("addPresetFirst")
+    : isFollowingAdmin && !isAdminDefaultConfigured
+      ? t("adminDefaultNotConfigured")
+      : "";
 
   async function handleSave() {
     setError("");
@@ -272,6 +301,9 @@ function ModelTaskAssignmentRow({
         ) : null}
         {current?.warning ? (
           <p className="mt-2 text-xs text-muted-foreground">{current.warning}</p>
+        ) : null}
+        {rowDisabledReason ? (
+          <p className="mt-2 text-xs text-muted-foreground">{rowDisabledReason}</p>
         ) : null}
         {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
       </CardContent>

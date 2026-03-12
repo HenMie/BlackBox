@@ -9,6 +9,7 @@ import pytest
 
 from app.schemas.backup import ExportHistoryItem
 from app.models.token_usage import AsyncJob
+from app.services.backup import EXPORT_FAILURE_MESSAGE
 from tests.conftest import USER_ID
 
 
@@ -98,6 +99,27 @@ async def test_get_export_history(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_export_history_sanitizes_internal_error(client, mock_db):
+    export_item = ExportHistoryItem(
+        job_id=JOB_ID,
+        status="failed",
+        filename=None,
+        size_bytes=None,
+        created_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        error_message=EXPORT_FAILURE_MESSAGE,
+        download_ready=False,
+    )
+    with patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])):
+        resp = await client.get("/api/v1/data/exports")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["exports"][0]["error_message"] == EXPORT_FAILURE_MESSAGE
+    assert "Message" not in data["exports"][0]["error_message"]
+
+
+@pytest.mark.asyncio
 async def test_trigger_restore_backup_not_found(client, mock_db):
     """POST /api/v1/data/restore returns 404 if backup file not found."""
     with patch("app.routers.backup.list_backups") as mock_list:
@@ -160,6 +182,24 @@ async def test_get_job_status(client, mock_db):
         "size_bytes": 1024,
         "download_ready": True,
     }
+
+
+@pytest.mark.asyncio
+async def test_get_job_status_sanitizes_export_error(client, mock_db):
+    job = _make_job(
+        status="failed",
+        error_message="type object 'Message' has no attribute 'user_id'",
+    )
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["error_message"] == EXPORT_FAILURE_MESSAGE
+    assert "Message" not in data["error_message"]
 
 
 @pytest.mark.asyncio

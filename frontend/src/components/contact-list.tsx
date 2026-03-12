@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
+import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -51,6 +52,7 @@ export function ContactList({
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [hasAnimated, setHasAnimated] = useState(false);
+  const [conversationError, setConversationError] = useState("");
 
   // Track collapsed characters. Default is all expanded.
   const [collapsedCharacters, setCollapsedCharacters] = useState<Set<string>>(new Set());
@@ -167,6 +169,7 @@ export function ContactList({
   const handleNewConversation = useCallback(
     async (characterId: string, profileId: string) => {
       if (!profileId) return;
+      setConversationError("");
       const now = new Date();
       const pad = (n: number) => String(n).padStart(2, "0");
       const charName = charMap.get(characterId)?.name ?? "";
@@ -179,19 +182,27 @@ export function ContactList({
         );
         await selectConversation(conv.id);
         onSelectConversation?.(conv.id);
-      } catch {
-        // silent
+      } catch (error) {
+        setConversationError(
+          error instanceof ApiError ? error.message || t("newConversationFailed") : t("newConversationFailed")
+        );
       }
       setCreatingForCharId(null);
       setSelectedProfileId(defaultProfile?.id ?? "");
     },
-    [charMap, createConversation, selectConversation, onSelectConversation, defaultProfile?.id]
+    [charMap, createConversation, selectConversation, onSelectConversation, defaultProfile?.id, t]
   );
 
   const handleNewChat = useCallback(
     () => setCharDialogOpen(true),
     []
   );
+
+  const handlePrepareFirstConversation = useCallback((characterId: string) => {
+    setConversationError("");
+    setCreatingForCharId(characterId);
+    setSelectedProfileId(defaultProfile?.id ?? "");
+  }, [defaultProfile?.id]);
 
   return (
     <div className={cn("flex h-full flex-col", className)}>
@@ -221,6 +232,13 @@ export function ContactList({
           />
         </div>
       </div>
+      {conversationError ? (
+        <div className="px-4 pb-2">
+          <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+            {conversationError}
+          </p>
+        </div>
+      ) : null}
 
       {/* Contact Tree */}
       <div className="flex-1 overflow-y-auto">
@@ -242,6 +260,11 @@ export function ContactList({
           <EmptyState
             icon={MessageSquare}
             title={characters.length === 0 ? t("noCharacters") : t("noConversations")}
+            description={
+              characters.length === 0
+                ? t("noCharactersDesc")
+                : t("noConversationsDesc")
+            }
           />
           </motion.div>
         ) : (
@@ -249,61 +272,48 @@ export function ContactList({
         {filteredItems.map((item, i) => {
           const isExpanded = !collapsedCharacters.has(item.character.id);
           const content = (
-            <div key={item.character.id}>
-              {/* Character row */}
-              <div
-                onClick={() => toggleExpand(item.character.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleExpand(item.character.id); }}}
-                className={cn(
-                  "group/contact flex w-full items-center gap-3 px-4 py-3 transition-colors cursor-pointer",
-                  "hover:bg-accent/50 active:bg-accent",
-                )}
-              >
-                {/* Expand indicator */}
-                <ChevronRight
-                  className={cn(
-                    "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-                    isExpanded && "rotate-90"
-                  )}
-                />
-
-                {/* Avatar */}
-                <div className="relative shrink-0">
-                  <Avatar className="h-10 w-10">
-                    <AvatarImage src={item.character.avatar_url ?? undefined} />
-                    <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
-                      {item.character.name[0]?.toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-background bg-green-500" />
-                </div>
-
-                {/* Name */}
-                <span className="flex-1 text-sm font-semibold truncate">
-                  {item.character.name}
-                </span>
-
-                {/* Conversation count badge */}
-                {item.conversations.length > 0 && (
-                  <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
-                    {item.conversations.length}
-                  </span>
-                )}
-
-                {/* Edit character button */}
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onEditCharacter?.(item.character.id);
-                  }}
-                  aria-label="Edit character"
-                  className="shrink-0 rounded-full p-1.5 text-muted-foreground md:opacity-0 transition-opacity hover:bg-accent hover:text-foreground md:group-hover/contact:opacity-100"
-                >
-                  <Pencil className="size-3.5" />
-                </button>
-              </div>
+              <div key={item.character.id}>
+               {/* Character row */}
+               <div className="group/contact flex items-center gap-2 px-4 py-3 hover:bg-accent/50">
+                 <button
+                   type="button"
+                   onClick={() => toggleExpand(item.character.id)}
+                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                   aria-expanded={isExpanded}
+                 >
+                   <ChevronRight
+                     className={cn(
+                       "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                       isExpanded && "rotate-90"
+                     )}
+                   />
+                   <div className="relative shrink-0">
+                     <Avatar className="h-10 w-10">
+                       <AvatarImage src={item.character.avatar_url ?? undefined} />
+                       <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
+                         {item.character.name[0]?.toUpperCase()}
+                       </AvatarFallback>
+                     </Avatar>
+                     <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-background bg-green-500" />
+                   </div>
+                   <span className="flex-1 truncate text-sm font-semibold">
+                     {item.character.name}
+                   </span>
+                   {item.conversations.length > 0 && (
+                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-primary/15 px-1.5 text-[10px] font-medium text-primary">
+                       {item.conversations.length}
+                     </span>
+                   )}
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => onEditCharacter?.(item.character.id)}
+                   aria-label="Edit character"
+                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                 >
+                   <Pencil className="size-3.5" />
+                 </button>
+               </div>
 
               {/* Conversation sub-items */}
               <AnimatedCollapse open={isExpanded}>
@@ -350,30 +360,19 @@ export function ContactList({
                       </Button>
                     </div>
                   ) : (
-                    <div
-                      onClick={() => {
-                        setCreatingForCharId(item.character.id);
-                        setSelectedProfileId(defaultProfile?.id ?? "");
-                      }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          setCreatingForCharId(item.character.id);
-                          setSelectedProfileId(defaultProfile?.id ?? "");
-                        }
-                      }}
-                      className="flex w-full items-center gap-2.5 pl-[4.25rem] pr-4 py-2.5 transition-colors cursor-pointer hover:bg-accent/50 text-primary"
-                    >
+                     <button
+                       type="button"
+                       onClick={() => handlePrepareFirstConversation(item.character.id)}
+                       className="flex w-full items-center gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer hover:bg-accent/50 text-primary"
+                     >
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-primary/30">
                         <Plus className="size-3.5" />
                       </div>
                       <span className="text-sm">{t("newConversation")}</span>
-                    </div>
-                  )}
-                </div>
-              </AnimatedCollapse>
+                     </button>
+                   )}
+                 </div>
+               </AnimatedCollapse>
             </div>
           );
 
@@ -393,6 +392,7 @@ export function ContactList({
         onOpenChange={setCharDialogOpen}
         character={null}
         onOpenCharacterSettings={onEditCharacter}
+        onCreateFirstConversation={handlePrepareFirstConversation}
         onSaved={() => {
           refreshCharacters();
           loadConversations();
@@ -427,18 +427,11 @@ function ConversationSubItem({
   const preview = conv.last_message_content || conv.title || noMessageLabel;
 
   return (
-    <div
+    <button
+      type="button"
       onClick={() => onSelect(conv.id)}
-      role="button"
-      tabIndex={0}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onSelect(conv.id);
-        }
-      }}
       className={cn(
-        "flex items-start gap-2.5 pl-[4.25rem] pr-4 py-2.5 transition-colors cursor-pointer",
+        "flex w-full items-start gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer",
         "hover:bg-accent/50 active:bg-accent",
         isActive && "bg-accent",
       )}
@@ -465,6 +458,6 @@ function ConversationSubItem({
           </span>
         </div>
       </div>
-    </div>
+    </button>
   );
 }

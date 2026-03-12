@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -42,6 +42,7 @@ describe("BackupManagementPanel", () => {
       ],
       exports: [],
       loading: false,
+      refreshError: null,
       refresh,
       restore,
       startExport,
@@ -109,6 +110,7 @@ describe("BackupManagementPanel", () => {
         },
       ],
       loading: false,
+      refreshError: null,
       refresh,
       restore,
       startExport,
@@ -120,7 +122,8 @@ describe("BackupManagementPanel", () => {
     render(<BackupManagementPanel />);
 
     expect(screen.getByRole("button", { name: "settings.downloadExport" })).toBeDisabled();
-    expect(screen.getByText("boom")).toBeInTheDocument();
+    expect(screen.getByText("settings.exportFailed")).toBeInTheDocument();
+    expect(screen.queryByText("boom")).not.toBeInTheDocument();
   });
 
   it("calls downloadExport when clicking download", async () => {
@@ -140,6 +143,7 @@ describe("BackupManagementPanel", () => {
         },
       ],
       loading: false,
+      refreshError: null,
       refresh,
       restore,
       startExport,
@@ -155,4 +159,25 @@ describe("BackupManagementPanel", () => {
 
     expect(downloadExport).toHaveBeenCalledWith("job-ok", "job-ok.tar.gz");
   });
+  it("shows an explicit alert when refresh fails instead of empty-state fallback", () => {
+    vi.useRealTimers();
+    mockHook.mockReturnValue({
+      backups: [],
+      exports: [],
+      loading: false,
+      refreshError: { message: "request failed" },
+      refresh,
+      restore,
+      startExport,
+      getJobStatus,
+      downloadExport,
+      importData,
+    });
+
+    render(<BackupManagementPanel />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("common.error");
+    expect(screen.queryByText("settings.noExports")).not.toBeInTheDocument();
+  });
+
 });
