@@ -93,7 +93,7 @@ export function useMomentsFeed(characterId?: string | null) {
 
   const hasMore = hasMoreRef.current;
 
-  return { moments, loading, error, hasMore, loadMore, refresh };
+  return { moments, setMoments, loading, error, hasMore, loadMore, refresh };
 }
 
 export function useMomentActions() {

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { Eye, EyeOff, MessageSquare } from "lucide-react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -96,7 +97,8 @@ export default function LoginPage() {
                 exit="exit"
                 transition={{ duration: MOTION_DURATION.fast, ease: MOTION_EASE.out }}
                 role="alert"
-                className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive"
+                className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive animate-[shake_0.4s_ease-in-out]"
+                style={{ animationIterationCount: 1 }}
               >
                 {error}
               </motion.div>
@@ -111,7 +113,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="h-11 rounded-xl"
+              className="h-11 rounded-xl transition-all duration-200 focus:scale-[1.01]"
             />
           </div>
           <div className="space-y-2">
@@ -124,23 +126,25 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 required
                 autoComplete="current-password"
-                className="h-11 rounded-xl pr-10"
+                className="h-11 rounded-xl pr-10 transition-all duration-200 focus:scale-[1.01]"
               />
-              <button
+              <motion.button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                 aria-label={showPassword ? "Hide password" : "Show password"}
+                whileTap={{ scale: 0.9, rotate: 15 }}
+                transition={{ duration: 0.15 }}
               >
                 {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-              </button>
+              </motion.button>
             </div>
           </div>
         </CardContent>
         <CardFooter className="flex flex-col gap-4 pt-2">
           <Button
             type="submit"
-            className="w-full h-11 rounded-xl font-semibold shadow-sm"
+            className={cn("w-full h-11 rounded-xl font-semibold shadow-sm", loading && "animate-pulse")}
             disabled={loading}
           >
             {loading ? t("signingIn") : t("signIn")}

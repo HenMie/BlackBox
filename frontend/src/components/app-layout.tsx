@@ -237,7 +237,7 @@ function DesktopLeftPanelWithContent({
             return (
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
-                  <button
+                  <motion.button
                     onClick={() => router.push(item.path)}
                     className={cn(
                       "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
@@ -247,9 +247,12 @@ function DesktopLeftPanelWithContent({
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.93 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   >
                     <item.icon className="size-[18px]" />
-                  </button>
+                  </motion.button>
                 </TooltipTrigger>
                 <TooltipContent side="right">
                   {t(item.labelKey)}
@@ -267,7 +270,7 @@ function DesktopLeftPanelWithContent({
             return (
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
-                  <button
+                  <motion.button
                     onClick={() => router.push(item.path)}
                     className={cn(
                       "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
@@ -277,9 +280,12 @@ function DesktopLeftPanelWithContent({
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
+                    whileHover={{ scale: 1.08 }}
+                    whileTap={{ scale: 0.93 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   >
                     <item.icon className="size-[18px]" />
-                  </button>
+                  </motion.button>
                 </TooltipTrigger>
                 <TooltipContent side="right">
                   {t(item.labelKey)}
@@ -339,7 +345,7 @@ function DesktopTabSidebar({
           return (
             <Tooltip key={item.id}>
               <TooltipTrigger asChild>
-                <button
+                <motion.button
                   onClick={() => router.push(item.path)}
                   className={cn(
                     "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
@@ -349,9 +355,12 @@ function DesktopTabSidebar({
                   )}
                   aria-label={t(item.labelKey)}
                   aria-current={isActive ? "page" : undefined}
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.93 }}
+                  transition={{ type: "spring", stiffness: 400, damping: 25 }}
                 >
                   <item.icon className="size-[18px]" />
-                </button>
+                </motion.button>
               </TooltipTrigger>
               <TooltipContent side="right">
                 {t(item.labelKey)}
@@ -369,7 +378,7 @@ function DesktopTabSidebar({
           return (
             <Tooltip key={item.id}>
               <TooltipTrigger asChild>
-                <button
+                <motion.button
                   onClick={() => router.push(item.path)}
                   className={cn(
                     "flex items-center justify-center w-10 h-10 rounded-xl transition-colors cursor-pointer",
@@ -379,9 +388,12 @@ function DesktopTabSidebar({
                   )}
                   aria-label={t(item.labelKey)}
                   aria-current={isActive ? "page" : undefined}
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.93 }}
+                  transition={{ type: "spring", stiffness: 400, damping: 25 }}
                 >
                   <item.icon className="size-[18px]" />
-                </button>
+                </motion.button>
               </TooltipTrigger>
               <TooltipContent side="right">
                 {t(item.labelKey)}
@@ -429,7 +441,7 @@ function MobileBottomNav({
       {TAB_ITEMS.map((item) => {
         const isActive = item.id === activeTab;
         return (
-          <button
+          <motion.button
             key={item.id}
             onClick={() => router.push(item.path)}
             aria-label={t(item.labelKey)}
@@ -440,10 +452,17 @@ function MobileBottomNav({
                 ? "text-primary"
                 : "text-muted-foreground active:text-primary"
             )}
+            whileTap={{ scale: 0.92 }}
+            transition={{ type: "spring", stiffness: 400, damping: 25 }}
           >
-            <item.icon className={cn("size-5", isActive && "stroke-[2.5]")} />
+            <motion.div
+              animate={isActive ? { scale: [1, 1.15, 1] } : { scale: 1 }}
+              transition={{ duration: 0.3 }}
+            >
+              <item.icon className={cn("size-5", isActive && "stroke-[2.5]")} />
+            </motion.div>
             <span className={cn(isActive && "font-medium")}>{t(item.labelKey)}</span>
-          </button>
+          </motion.button>
         );
       })}
     </nav>

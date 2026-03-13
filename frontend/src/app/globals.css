@@ -114,10 +114,10 @@
   --bubble-ai-from: oklch(0.98 0.002 70);
   --bubble-ai-to: oklch(0.97 0.002 70);
   --avatar-glow: 0 0 20px oklch(0.68 0.15 65 / 30%), 0 0 40px oklch(0.68 0.15 65 / 12%);
-  --scrollbar-track: oklch(0.90 0.004 240 / 75%);
-  --scrollbar-thumb: oklch(0.68 0.10 65 / 72%);
-  --scrollbar-thumb-hover: oklch(0.64 0.12 65 / 86%);
-  --scrollbar-thumb-active: oklch(0.60 0.13 65 / 92%);
+  --scrollbar-track: oklch(0.92 0.002 240 / 40%);
+  --scrollbar-thumb: oklch(0.60 0.005 240 / 35%);
+  --scrollbar-thumb-hover: oklch(0.50 0.008 240 / 50%);
+  --scrollbar-thumb-active: oklch(0.45 0.010 240 / 60%);
 }
 
 /* ── Dark Theme (Warm Charcoal + Glass) ──────────────── */
@@ -169,10 +169,10 @@
   --bubble-ai-from: oklch(0.22 0.012 55);
   --bubble-ai-to: oklch(0.19 0.010 50);
   --avatar-glow: 0 0 24px oklch(0.78 0.14 65 / 35%), 0 0 48px oklch(0.78 0.14 65 / 18%);
-  --scrollbar-track: oklch(0.26 0.01 55 / 55%);
-  --scrollbar-thumb: oklch(0.72 0.10 65 / 62%);
-  --scrollbar-thumb-hover: oklch(0.78 0.13 65 / 78%);
-  --scrollbar-thumb-active: oklch(0.82 0.15 65 / 90%);
+  --scrollbar-track: oklch(0.18 0.005 240 / 30%);
+  --scrollbar-thumb: oklch(0.45 0.008 240 / 40%);
+  --scrollbar-thumb-hover: oklch(0.55 0.010 240 / 55%);
+  --scrollbar-thumb-active: oklch(0.60 0.012 240 / 65%);
 }
 
 @layer base {
@@ -310,5 +310,82 @@
   }
   .avatar-glow {
     box-shadow: var(--avatar-glow);
+  }
+  .hover-lift {
+    transition: transform 200ms cubic-bezier(0.4, 0, 0.2, 1), box-shadow 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .hover-lift:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 16px oklch(0 0 0 / 12%), 0 2px 4px oklch(0 0 0 / 8%);
+  }
+  .dark .hover-lift:hover {
+    box-shadow: 0 8px 16px oklch(0 0 0 / 35%), 0 2px 4px oklch(0 0 0 / 25%), var(--shadow-glow);
+  }
+  .hover-scale {
+    transition: transform 160ms cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .hover-scale:hover {
+    transform: scale(1.02);
+  }
+  .hover-glow {
+    transition: box-shadow 250ms ease, filter 250ms ease;
+  }
+  .hover-glow:hover {
+    box-shadow: 0 0 20px oklch(0.78 0.14 65 / 25%), 0 0 40px oklch(0.78 0.14 65 / 12%);
+    filter: brightness(1.05);
+  }
+  .shimmer {
+    position: relative;
+    overflow: hidden;
+  }
+  .shimmer::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, oklch(1 0 0 / 10%), transparent);
+    animation: shimmer 2s infinite;
+  }
+  @keyframes shimmer {
+    to { left: 100%; }
+  }
+  @keyframes countUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes breathe {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.6; transform: scale(0.95); }
+  }
+  @keyframes gradient-shift {
+    0%, 100% { background-position: 0% 50%; }
+    50% { background-position: 100% 50%; }
+  }
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    40% { transform: translateX(5px); }
+    60% { transform: translateX(-4px); }
+    80% { transform: translateX(2px); }
+  }
+  .animate-breathe {
+    animation: breathe 2s ease-in-out infinite;
+  }
+  .animate-gradient {
+    background-size: 200% 200%;
+    animation: gradient-shift 3s ease infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hover-lift, .hover-scale, .hover-glow, .shimmer, .animate-breathe, .animate-gradient {
+      animation: none;
+      transition: none;
+    }
+    .hover-lift:hover, .hover-scale:hover, .hover-glow:hover {
+      transform: none;
+      box-shadow: none;
+      filter: none;
+    }
   }
 }

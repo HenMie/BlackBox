@@ -1041,6 +1041,11 @@
       "vision": "视觉",
       "table_fill": "AI 填表"
     },
+    "groups": {
+      "coreChat": "核心对话",
+      "memorySystem": "记忆系统",
+      "multimodal": "多模态"
+    },
     "baseUrl": "Base URL",
     "baseUrlPlaceholder": "留空使用默认地址",
     "memoryManagement": "记忆管理",

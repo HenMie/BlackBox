@@ -1041,6 +1041,11 @@
       "vision": "Vision",
       "table_fill": "AI Table Fill"
     },
+    "groups": {
+      "coreChat": "Core Chat",
+      "memorySystem": "Memory System",
+      "multimodal": "Multimodal"
+    },
     "baseUrl": "Base URL",
     "baseUrlPlaceholder": "Leave empty for default",
     "memoryManagement": "Memory Management",

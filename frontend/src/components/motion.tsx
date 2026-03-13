@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode } from "react";
-import { motion, AnimatePresence, type Variants } from "framer-motion";
+import { type ReactNode, useEffect, useState, useCallback } from "react";
+import { motion, AnimatePresence, useSpring, useMotionValue, type Variants } from "framer-motion";
 
 // ── Timing Constants ────────────────────────────────────────────
 
@@ -272,5 +272,121 @@ export function TabTransition({
         {children}
       </motion.div>
     </AnimatePresence>
+  );
+}
+
+// ── New Micro-interaction Components ────────────────────────────
+
+// Animated number counter
+export function CountUpNumber({
+  value,
+  duration = 0.8,
+  className,
+}: {
+  value: number;
+  duration?: number;
+  className?: string;
+}) {
+  const motionValue = useMotionValue(0);
+  const springValue = useSpring(motionValue, { duration: duration * 1000, bounce: 0 });
+  const [display, setDisplay] = useState(0);
+
+  useEffect(() => {
+    motionValue.set(value);
+  }, [value, motionValue]);
+
+  useEffect(() => {
+    const unsubscribe = springValue.on("change", (v) => {
+      setDisplay(Math.round(v));
+    });
+    return unsubscribe;
+  }, [springValue]);
+
+  return (
+    <motion.span
+      className={className}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
+    >
+      {display}
+    </motion.span>
+  );
+}
+
+// Spring scale animation wrapper
+export function SpringScale({
+  children,
+  trigger,
+  className,
+}: {
+  children: ReactNode;
+  trigger: boolean;
+  className?: string;
+}) {
+  return (
+    <motion.div
+      animate={trigger ? { scale: [1, 1.2, 0.95, 1.05, 1] } : { scale: 1 }}
+      transition={{ duration: 0.4, ease: MOTION_EASE.inOut }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+// Ripple button effect
+export function RippleButton({
+  children,
+  onClick,
+  className,
+  disabled,
+  type,
+  ...props
+}: React.ComponentProps<"button">) {
+  const [ripples, setRipples] = useState<Array<{ x: number; y: number; id: number }>>([]);
+
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLButtonElement>) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+      const id = Date.now();
+      setRipples((prev) => [...prev, { x, y, id }]);
+      setTimeout(() => setRipples((prev) => prev.filter((r) => r.id !== id)), 600);
+      onClick?.(e);
+    },
+    [onClick],
+  );
+
+  return (
+    <button
+      onClick={handleClick}
+      className={className}
+      disabled={disabled}
+      type={type}
+      style={{ position: "relative", overflow: "hidden" }}
+      {...props}
+    >
+      {children}
+      {ripples.map((ripple) => (
+        <motion.span
+          key={ripple.id}
+          initial={{ scale: 0, opacity: 0.35 }}
+          animate={{ scale: 4, opacity: 0 }}
+          transition={{ duration: 0.6, ease: "easeOut" }}
+          style={{
+            position: "absolute",
+            left: ripple.x - 10,
+            top: ripple.y - 10,
+            width: 20,
+            height: 20,
+            borderRadius: "50%",
+            background: "currentColor",
+            pointerEvents: "none",
+          }}
+        />
+      ))}
+    </button>
   );
 }

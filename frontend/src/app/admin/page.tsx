@@ -7,7 +7,7 @@ import { Users, MessageSquare, Activity, Shield, Clock, ArrowRight, AlertTriangl
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
-import { StaggerContainer, StaggerItem, MOTION_DURATION, fadeVariants } from "@/components/motion";
+import { StaggerContainer, StaggerItem, MOTION_DURATION, fadeVariants, CountUpNumber } from "@/components/motion";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAdminStats, useAdminAuditLogs, type AdminAuditLog } from "@/hooks/use-admin";
 import { useAdminErrorStats } from "@/hooks/use-admin-error-logs";
@@ -83,7 +83,7 @@ export default function AdminDashboardPage() {
       <StaggerContainer className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
         {STAT_CARDS.map(({ key, icon: Icon, color }) => (
           <StaggerItem key={key}>
-          <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
+          <Card className="border-border/50 bg-card/50 backdrop-blur-sm hover-lift">
             <CardContent className="p-4">
               <div className="flex items-center gap-3">
                 <div className={`flex h-9 w-9 items-center justify-center rounded-lg bg-muted/50 ${color}`}>
@@ -93,11 +93,12 @@ export default function AdminDashboardPage() {
                   {statsLoading ? (
                     <Skeleton className="h-7 w-12" />
                   ) : (
-                    <p className="text-xl font-bold tabular-nums">
-                      {stats
-                        ? (stats as unknown as Record<string, number>)[STAT_FIELD_MAP[key]]
+                    <CountUpNumber
+                      value={stats
+                        ? (stats as unknown as Record<string, number>)[STAT_FIELD_MAP[key]] ?? 0
                         : 0}
-                    </p>
+                      className="text-xl font-bold tabular-nums"
+                    />
                   )}
                   <p className="truncate text-xs text-muted-foreground">
                     {t(`stats.${key}` as Parameters<typeof t>[0])}
@@ -120,7 +121,10 @@ export default function AdminDashboardPage() {
                 {errorStatsLoading ? (
                   <Skeleton className="h-7 w-16" />
                 ) : (
-                  <p className="text-xl font-bold tabular-nums">{errorStats?.last_24h ?? 0}</p>
+                  <CountUpNumber
+                    value={errorStats?.last_24h ?? 0}
+                    className="text-xl font-bold tabular-nums"
+                  />
                 )}
                 <p className="text-xs text-muted-foreground">{tErr("last24h")}</p>
               </div>
@@ -175,7 +179,7 @@ export default function AdminDashboardPage() {
               {logsData.items.map((log: AdminAuditLog) => (
                 <div
                   key={log.id}
-                  className="flex items-center gap-3 rounded-lg bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/50"
+                  className="flex items-center gap-3 rounded-lg bg-muted/30 px-3 py-2 transition-all hover:bg-muted/50 hover-scale"
                 >
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
                     <Activity className="size-3.5 text-primary" />

@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
+import { motion } from "framer-motion";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { TabTransition } from "@/components/motion";
@@ -152,8 +153,10 @@ export default function SocialPage() {
                 <div className="relative">
                   <div className="flex gap-3 overflow-x-auto pb-3 scrollbar-none">
                     {characters.map((char) => (
-                      <button
+                      <motion.button
                         key={char.id}
+                        whileTap={{ scale: 0.95 }}
+                        transition={{ type: "spring", stiffness: 400, damping: 25 }}
                         onClick={() => {
                           setSelectedCharacterId(char.id);
                           setSelectedDate(null);
@@ -165,9 +168,10 @@ export default function SocialPage() {
                           className={cn(
                             "rounded-full p-0.5 transition-all",
                             activeCharacterId === char.id
-                              ? "bg-gradient-to-br from-primary to-primary/60 ring-2 ring-primary/20"
-                              : "bg-border"
+                              ? "bg-gradient-to-br from-primary to-primary/60 ring-2 ring-primary/20 animate-gradient"
+                              : "bg-border hover:bg-border/80"
                           )}
+                          style={activeCharacterId === char.id ? { backgroundSize: "200% 200%" } : undefined}
                         >
                           <Avatar className="h-14 w-14 border-2 border-background">
                             <AvatarImage src={char.avatar_url ?? undefined} />
@@ -184,7 +188,7 @@ export default function SocialPage() {
                         )}>
                           {char.name}
                         </span>
-                      </button>
+                      </motion.button>
                     ))}
                   </div>
                   <div className="pointer-events-none absolute right-0 top-0 bottom-3 w-12 bg-gradient-to-l from-background/60 to-transparent" />

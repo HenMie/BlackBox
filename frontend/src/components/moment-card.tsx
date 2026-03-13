@@ -3,6 +3,7 @@
 import { useState, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { Heart, MessageCircle } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +19,7 @@ interface MomentCardProps {
   onComment: (momentId: string, content: string) => Promise<MomentInteraction>;
   onInteractionsRefresh?: (momentId: string) => Promise<MomentInteraction[]>;
   characterName?: string;
+  className?: string;
 }
 
 export function MomentCard({
@@ -26,40 +28,44 @@ export function MomentCard({
   onComment,
   onInteractionsRefresh,
   characterName,
+  className,
 }: MomentCardProps) {
   const t = useTranslations("moments");
   const displayName = characterName || t("defaultCharacterName");
-  const [liked, setLiked] = useState(moment.user_liked);
-  const [likeCount, setLikeCount] = useState(moment.like_count);
-  const [comments, setComments] = useState<MomentInteraction[]>(
-    moment.interactions.filter((i) => i.interaction_type === "comment"),
-  );
+  const liked = moment.user_liked;
+  const likeCount = moment.like_count;
+  const comments = moment.interactions.filter((i) => i.interaction_type === "comment");
   const [commentText, setCommentText] = useState("");
   const [showComments, setShowComments] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [showHeart, setShowHeart] = useState(false);
 
   const images = moment.media;
 
   const handleLike = useCallback(async () => {
-    const result = await onLike(moment.id);
-    setLiked(result);
-    setLikeCount((prev) => (result ? prev + 1 : prev - 1));
+    await onLike(moment.id);
   }, [moment.id, onLike]);
+
+  const handleDoubleTap = useCallback(() => {
+    if (!liked) {
+      handleLike();
+    }
+    setShowHeart(true);
+    setTimeout(() => setShowHeart(false), 800);
+  }, [liked, handleLike]);
 
   const handleComment = useCallback(async () => {
     if (!commentText.trim() || submitting) return;
     setSubmitting(true);
     try {
-      const newComment = await onComment(moment.id, commentText.trim());
-      setComments((prev) => [...prev, newComment]);
+      await onComment(moment.id, commentText.trim());
       setCommentText("");
 
       // Refresh interactions after a delay to pick up AI reply
       if (onInteractionsRefresh) {
         setTimeout(async () => {
           try {
-            const updated = await onInteractionsRefresh(moment.id);
-            setComments(updated.filter((i) => i.interaction_type === "comment"));
+            await onInteractionsRefresh(moment.id);
           } catch { /* ignore */ }
         }, 5000);
       }
@@ -72,7 +78,7 @@ export function MomentCard({
 
   return (
     <CardReveal>
-    <article className="border-b border-border/50 pb-1">
+    <article className={cn("overflow-hidden", className)}>
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3">
         <div className="flex items-center gap-3">
@@ -91,8 +97,9 @@ export function MomentCard({
       {/* Images */}
       {images.length > 0 && (
         <div
+          onDoubleClick={handleDoubleTap}
           className={cn(
-            "w-full",
+            "w-full relative cursor-pointer select-none",
             images.length === 1
               ? ""
               : images.length <= 4
@@ -117,6 +124,18 @@ export function MomentCard({
               />
             </a>
           ))}
+
+          {/* Double tap heart animation */}
+          {showHeart && (
+            <motion.div
+              initial={{ scale: 0, opacity: 1 }}
+              animate={{ scale: 1.2, opacity: 0 }}
+              transition={{ duration: 0.8 }}
+              className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
+            >
+              <Heart className="size-24 fill-white text-white drop-shadow-lg" />
+            </motion.div>
+          )}
         </div>
       )}
 
@@ -175,8 +194,16 @@ export function MomentCard({
       )}
 
       {/* Comments */}
-      {showComments && (
-        <div className="px-4 pb-3 space-y-2">
+      <AnimatePresence>
+        {showComments && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="px-4 pb-3 space-y-2">
           {comments.map((c) => (
             <div key={c.id} className="text-sm">
               <span className="font-semibold mr-1.5">
@@ -213,7 +240,9 @@ export function MomentCard({
             )}
           </div>
         </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </article>
     </CardReveal>
   );

@@ -206,17 +206,17 @@ export const MessageItem = memo(function MessageItem({
           />
         )}
 
-        {/* Content bubble — Apple-style */}
+        {/* Content bubble — Apple-style with micro-interactions */}
         <div
           className={cn(
-            "text-[var(--font-size-body)] leading-relaxed",
+            "text-[var(--font-size-body)] leading-relaxed transition-all duration-200",
             isSticker
               ? "bg-transparent p-0"
               : cn(
                   "rounded-2xl px-3.5 py-2.5",
                   isUser
-                    ? "rounded-tr-md bubble-user text-white"
-                    : "rounded-tl-md bubble-ai border border-border/30",
+                    ? "rounded-tr-md bubble-user text-white hover-glow"
+                    : "rounded-tl-md bubble-ai border border-border/30 hover-lift",
                 ),
           )}
         >
@@ -267,7 +267,7 @@ export const MessageItem = memo(function MessageItem({
               onClick={handleCopy}
               title={t("copy")}
               aria-label={t("copy")}
-              className="h-6 w-6 text-muted-foreground hover:text-foreground"
+              className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             </Button>
@@ -278,7 +278,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => setShowPromptInspector(true)}
                 title={t("viewPrompt")}
                 aria-label={t("viewPrompt")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
               >
                 <FileText className="h-3 w-3" />
               </Button>
@@ -290,7 +290,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => setEditing(true)}
                 title={t("edit")}
                 aria-label={t("edit")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
               >
                 <Pencil className="h-3 w-3" />
               </Button>
@@ -302,7 +302,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => onRegenerate(message.id)}
                 title={t("regenerate")}
                 aria-label={t("regenerate")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
               >
                 <RefreshCw className="h-3 w-3" />
               </Button>
@@ -314,7 +314,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => onDelete(message.id)}
                 title={t("deleteFromHere")}
                 aria-label={t("deleteFromHere")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground"
+                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
               >
                 <Trash2 className="h-3 w-3" />
               </Button>
