@@ -39,6 +39,6 @@ describe("PromptPreview", () => {
     expect(unresolved.closest("span")?.className).toContain("bg-amber-500/15");
     expect(unresolvedKey.className).toContain("border-amber-500/30");
     expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
-    expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("~8");
+    expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("8");
   });
 });

@@ -82,7 +82,7 @@ function PromptPreview({
           className="text-xs"
           data-testid="prompt-preview-total-tokens"
         >
-          {t("stats.totalTokens")}: ~{previewResult.total_token_estimate.toLocaleString()}
+          {t("stats.totalTokens")}: {previewResult.total_token_estimate.toLocaleString()}
         </Badge>
       </div>
 

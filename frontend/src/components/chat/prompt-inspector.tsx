@@ -159,7 +159,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                     <div className="mt-3 pt-3 border-t border-border/50 flex items-center justify-between text-sm">
                       <span className="font-medium">{t("totalTokens")}</span>
                       <Badge variant="secondary" className="font-mono text-xs">
-                        ~{data.total_token_estimate.toLocaleString()}
+                        {data.total_token_estimate.toLocaleString()}
                       </Badge>
                     </div>
                   </section>
@@ -200,7 +200,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                           {t(msg.role as "system" | "user" | "assistant")}
                         </Badge>
                         <span className="text-[10px] text-muted-foreground font-mono">
-                          ~{msg.token_estimate.toLocaleString()} tokens
+                          {msg.token_estimate.toLocaleString()} tokens
                         </span>
                       </div>
                       <pre className="text-xs leading-relaxed whitespace-pre-wrap break-all rounded-lg bg-muted/50 p-3 border border-border/30 font-mono max-h-80 overflow-auto">
@@ -276,7 +276,7 @@ function SectionRow({
           <span>{messageCount} {t("messageCount")}</span>
         )}
         <span>{charCount.toLocaleString()} {t("charCount")}</span>
-        <span className="font-semibold">~{tokenEstimate.toLocaleString()} {t("tokenEstimate")}</span>
+        <span className="font-semibold">{tokenEstimate.toLocaleString()} {t("tokenEstimate")}</span>
       </div>
     </div>
   );
@@ -307,7 +307,7 @@ function MessageRow({
         {contentPreview}
       </p>
       <span className="text-[10px] text-muted-foreground font-mono shrink-0 mt-0.5">
-        ~{tokenEstimate.toLocaleString()}
+        {tokenEstimate.toLocaleString()}
       </span>
     </div>
   );
