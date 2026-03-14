@@ -85,13 +85,13 @@ export function MarkdownRenderer({
         </a>
       ),
       p: ({ children, ...props }) => (
-        <p className="leading-relaxed [&:not(:last-child)]:mb-2" {...props}>
+        <p className="text-inherit leading-relaxed [&:not(:last-child)]:mb-2" {...props}>
           {children}
         </p>
       ),
       pre: ({ children, ...props }) => (
         <pre
-          className="overflow-x-auto rounded-md bg-muted p-3 text-sm"
+          className="overflow-x-auto rounded-md bg-muted p-3 text-[0.92em]"
           {...props}
         >
           {children}
@@ -108,7 +108,7 @@ export function MarkdownRenderer({
         }
         return (
           <code
-            className="rounded bg-muted px-1.5 py-0.5 text-sm font-mono"
+            className="rounded bg-muted px-1.5 py-0.5 text-[0.92em] font-mono"
             {...props}
           >
             {children}
@@ -118,7 +118,7 @@ export function MarkdownRenderer({
       table: ({ children, ...props }) => (
         <div className="overflow-x-auto my-2">
           <table
-            className="min-w-full border-collapse text-sm"
+            className="min-w-full border-collapse text-[0.92em]"
             {...props}
           >
             {children}
@@ -157,13 +157,13 @@ export function MarkdownRenderer({
         </ol>
       ),
       h1: ({ children, ...props }) => (
-        <h1 className="text-lg font-bold mb-1" {...props}>{children}</h1>
+        <h1 className="mb-1 text-[1.18em] font-bold leading-snug" {...props}>{children}</h1>
       ),
       h2: ({ children, ...props }) => (
-        <h2 className="text-base font-bold mb-1" {...props}>{children}</h2>
+        <h2 className="mb-1 text-[1.1em] font-bold leading-snug" {...props}>{children}</h2>
       ),
       h3: ({ children, ...props }) => (
-        <h3 className="text-sm font-bold mb-0.5" {...props}>{children}</h3>
+        <h3 className="mb-0.5 text-[1em] font-bold leading-snug" {...props}>{children}</h3>
       ),
       // SillyTavern-style quote highlighting
       qdq: ({ children }: { children?: React.ReactNode }) => (

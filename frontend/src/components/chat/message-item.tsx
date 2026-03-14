@@ -2,9 +2,11 @@
 
 import { memo, useState } from "react";
 import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Pencil, RefreshCw, Trash2, Copy, Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatChatTimestamp } from "@/lib/chat-timestamp-format";
+import { useDisplayPreferences } from "@/components/settings/display-preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -106,6 +108,8 @@ export const MessageItem = memo(function MessageItem({
   const [copied, setCopied] = useState(false);
   const [showPromptInspector, setShowPromptInspector] = useState(false);
   const t = useTranslations("chat");
+  const locale = useLocale();
+  const { displaySettings } = useDisplayPreferences();
   const tc = useTranslations("common");
 
   const pendingEdits = useChatStore((s) => message.id ? s.pendingTableEdits[message.id] : undefined);
@@ -119,6 +123,14 @@ export const MessageItem = memo(function MessageItem({
   const displayContent = isStreaming ? streamingContent : message.content;
   const thinkingIsStreaming = Boolean(isStreaming && !(streamingContent && streamingContent.length > 0));
   const avatarSrc = isUser ? userAvatarUrl : assistantAvatarUrl;
+  const timestampLabel = message.created_at
+    ? formatChatTimestamp({
+        createdAt: message.created_at,
+        locale,
+        format: displaySettings.chat_timestamp_format,
+        now: new Date(),
+      })
+    : null;
   const avatarName = isUser ? userDisplayName : assistantDisplayName;
   const avatarFallback = getAvatarFallback(avatarName, isUser ? "U" : "AI");
   const avatarAlt = avatarName ?? (isUser ? "User" : "Assistant");
@@ -161,11 +173,11 @@ export const MessageItem = memo(function MessageItem({
       )}
     >
       {/* Avatar */}
-      <Avatar className="h-8 w-8 shrink-0">
+      <Avatar className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 transition-all duration-200">
         {avatarSrc ? <AvatarImage src={avatarSrc} alt={avatarAlt} /> : null}
         <AvatarFallback
           className={cn(
-            "text-xs font-semibold",
+            "[font-size:var(--font-size-caption)] font-semibold",
             isUser
               ? "bg-primary text-primary-foreground"
               : "bg-muted text-muted-foreground",
@@ -209,11 +221,11 @@ export const MessageItem = memo(function MessageItem({
         {/* Content bubble — Apple-style with micro-interactions */}
         <div
           className={cn(
-            "text-[var(--font-size-body)] leading-relaxed transition-all duration-200",
+            "[font-size:var(--font-size-body)] leading-relaxed transition-all duration-200",
             isSticker
               ? "bg-transparent p-0"
               : cn(
-                  "rounded-2xl px-3.5 py-2.5",
+                  "rounded-2xl px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)]",
                   isUser
                     ? "rounded-tr-md bubble-user text-white hover-glow"
                     : "rounded-tl-md bubble-ai border border-border/30 hover-lift",
@@ -249,12 +261,12 @@ export const MessageItem = memo(function MessageItem({
         </div>
 
         {/* Timestamp */}
-        {!editing && !isStreaming && message.created_at && (
+        {!editing && !isStreaming && timestampLabel && (
           <span className={cn(
-            "text-[10px] text-muted-foreground/70 px-1 tabular-nums",
+            "mt-1 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60",
             isUser ? "text-right" : "text-left",
           )}>
-            {new Date(message.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+            {timestampLabel}
           </span>
         )}
 

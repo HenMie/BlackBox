@@ -167,7 +167,7 @@ export function DiaryCalendar({
       </div>
 
       {/* Weekday headers */}
-      <div className="grid grid-cols-7 gap-1 text-center text-[var(--font-size-micro)] font-medium text-muted-foreground mb-2">
+      <div className="grid grid-cols-7 gap-1 text-center [font-size:var(--font-size-micro)] font-medium text-muted-foreground mb-2">
         {weekdays.map((w: string) => (
           <div key={w} className="py-1">
             {w}

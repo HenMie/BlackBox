@@ -181,7 +181,7 @@ export default function SocialPage() {
                           </Avatar>
                         </div>
                         <span className={cn(
-                          "text-[var(--font-size-micro)] max-w-[60px] truncate",
+                          "[font-size:var(--font-size-micro)] max-w-[60px] truncate",
                           activeCharacterId === char.id
                             ? "text-primary font-medium"
                             : "text-muted-foreground"

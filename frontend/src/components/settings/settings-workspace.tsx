@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { BarChart3, Bot, ChevronRight, DatabaseBackup, LogOut, Settings2, Shield, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronRight, DatabaseBackup, LogOut, Settings2, Palette, Shield, UserRound } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
 import { SETTINGS_PANEL_QUERY_PARAM, normalizeSettingsPanel, type SettingsPanelKey } from "@/components/settings/settings-panels";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 const UserProfilesPanel = dynamic(() => import("./user-profiles-panel").then((mod) => mod.UserProfilesPanel), { loading: () => <PanelLoadingState /> });
 const PreferencesPanel = dynamic(() => import("./preferences-panel").then((mod) => mod.PreferencesPanel), { loading: () => <PanelLoadingState /> });
+const AppearancePanel = dynamic(() => import("./appearance-panel").then((mod) => mod.AppearancePanel), { loading: () => <PanelLoadingState /> });
 const ModelsWorkspacePanel = dynamic(() => import("./models-workspace-panel").then((mod) => mod.ModelsWorkspacePanel), { loading: () => <PanelLoadingState /> });
 const TokenUsagePanel = dynamic(() => import("./token-usage-panel").then((mod) => mod.TokenUsagePanel), { loading: () => <PanelLoadingState /> });
 const BackupManagementPanel = dynamic(() => import("./backup-management-panel").then((mod) => mod.BackupManagementPanel), { loading: () => <PanelLoadingState /> });
@@ -51,6 +52,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
         items: [
           { label: t("userProfiles"), panel: "profile", icon: UserRound },
           { label: t("preferencesPanel"), panel: "preferences", icon: Settings2 },
+          { label: t("appearancePanel"), panel: "appearance", icon: Palette },
         ],
       },
       {
@@ -262,6 +264,8 @@ function PanelRenderer({ activePanel }: { activePanel: SettingsPanelKey }) {
       return <UserProfilesPanel />;
     case "preferences":
       return <PreferencesPanel />;
+    case "appearance":
+      return <AppearancePanel />;
     case "models":
       return <ModelsWorkspacePanel />;
     case "tokens":

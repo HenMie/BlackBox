@@ -135,7 +135,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm dark:prose-invert max-w-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 min-h-[60px] max-h-[160px] overflow-y-auto text-[var(--font-size-body-lg)] leading-relaxed",
+          "prose prose-sm dark:prose-invert max-w-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 min-h-[60px] max-h-[160px] overflow-y-auto [font-size:var(--font-size-body-lg)] leading-relaxed",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Enter" && !event.shiftKey) {

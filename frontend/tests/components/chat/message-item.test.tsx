@@ -40,6 +40,18 @@ vi.mock("@/components/chat/memory-recall-progress", () => ({
   ),
 }));
 
+
+vi.mock("@/components/settings/display-preferences-provider", () => ({
+  useDisplayPreferences: () => ({
+    displaySettings: { font_scale: "md", chat_timestamp_format: "time_only" },
+    status: "idle_synced",
+    lastError: null,
+    isReady: true,
+    updateDisplaySettings: vi.fn(),
+    retrySave: vi.fn(),
+  }),
+}));
+
 function makeMessage(overrides: Partial<Message> = {}): Message {
   return {
     id: "msg-1",
@@ -229,6 +241,16 @@ describe("MessageItem", () => {
     const thinking = screen.getByTestId("thinking-block");
     expect(thinking).toHaveTextContent("Step-by-step thinking");
     expect(thinking).toHaveAttribute("data-streaming", "false");
+  });
+
+  it("renders formatted timestamp label", () => {
+    const msg = makeMessage({ role: "assistant", created_at: "2026-03-15T09:41:00Z" });
+    render(<MessageItem message={msg} conversationId="conv-1" />);
+
+    const timestamp = screen.getByText(/09:41|17:41/);
+    expect(timestamp).toBeInTheDocument();
+    expect(timestamp.className).toContain("[font-size:var(--font-size-timestamp)]");
+    expect(timestamp.className).toContain("text-muted-foreground/60");
   });
 
   it("re-renders recall progress when recall props change", () => {

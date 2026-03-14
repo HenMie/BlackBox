@@ -3,6 +3,7 @@ export const SETTINGS_PANEL_QUERY_PARAM = "panel";
 export const SETTINGS_PANEL_KEYS = [
   "profile",
   "preferences",
+  "appearance",
   "models",
   "tokens",
   "backup",

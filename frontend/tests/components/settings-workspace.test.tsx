@@ -64,6 +64,10 @@ vi.mock("@/components/settings/preferences-panel", () => ({
   PreferencesPanel: () => <div>preferences-panel</div>,
 }));
 
+vi.mock("@/components/settings/appearance-panel", () => ({
+  AppearancePanel: () => <div>appearance-panel</div>,
+}));
+
 vi.mock("@/components/settings/models-workspace-panel", () => ({
   ModelsWorkspacePanel: () => <div>models-panel</div>,
 }));
@@ -94,6 +98,16 @@ describe("SettingsWorkspace", () => {
     expect(await screen.findByText("tokens-panel")).toBeInTheDocument();
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
     expect(mocks.profileMounted).not.toHaveBeenCalled();
+  });
+
+
+  it("renders the appearance panel when requested by query param", async () => {
+    mocks.searchParams = new URLSearchParams("panel=appearance");
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    expect(await screen.findByText("appearance-panel")).toBeInTheDocument();
+    expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
   });
 
   it("keeps a logout action in the mobile controls", async () => {

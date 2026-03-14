@@ -88,8 +88,8 @@ export function MomentCard({
             </AvatarFallback>
           </Avatar>
           <div className="flex flex-col">
-            <span className="text-sm font-semibold">{displayName}</span>
-            <span className="text-[var(--font-size-micro)] text-muted-foreground">{timeStr}</span>
+            <span className="[font-size:var(--font-size-body)] font-semibold">{displayName}</span>
+            <span className="[font-size:var(--font-size-micro)] text-muted-foreground">{timeStr}</span>
           </div>
         </div>
       </div>

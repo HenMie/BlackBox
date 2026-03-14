@@ -1,0 +1,317 @@
+"use client";
+
+import {
+  AlertTriangle,
+  RefreshCw,
+} from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import {
+  SettingsPanelCard,
+  SettingsPanelIntro,
+} from "@/components/settings/settings-panel-layout";
+import {
+  getDefaultDisplaySettings,
+  useDisplayPreferences,
+  type ChatTimestampFormat,
+  type DisplaySettings,
+  type FontScale,
+} from "./display-preferences-provider";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { cn } from "@/lib/utils";
+import { formatChatTimestamp } from "@/lib/chat-timestamp-format";
+
+const FONT_SCALE_STEPS: FontScale[] = ["sm", "md", "lg", "xl"];
+const PREVIEW_NOW = new Date("2026-03-15T14:30:00+08:00");
+const PREVIEW_MESSAGE_TIME = "2026-03-15T14:18:00+08:00";
+
+const PREVIEW_SCALE_CLASS: Record<FontScale, string> = {
+  sm: "[--preview-body:12px] [--preview-caption:11px] [--preview-micro:10px] [--preview-timestamp:10px] [--preview-avatar:30px] [--preview-bubble-px:12px] [--preview-bubble-py:9px] [--preview-gap:10px]",
+  md: "[--preview-body:14px] [--preview-caption:12px] [--preview-micro:11px] [--preview-timestamp:10px] [--preview-avatar:32px] [--preview-bubble-px:14px] [--preview-bubble-py:10px] [--preview-gap:12px]",
+  lg: "[--preview-body:16px] [--preview-caption:13px] [--preview-micro:12px] [--preview-timestamp:11px] [--preview-avatar:35px] [--preview-bubble-px:16px] [--preview-bubble-py:12px] [--preview-gap:13px]",
+  xl: "[--preview-body:18px] [--preview-caption:14px] [--preview-micro:13px] [--preview-timestamp:12px] [--preview-avatar:38px] [--preview-bubble-px:18px] [--preview-bubble-py:13px] [--preview-gap:15px]",
+};
+
+function scaleToSliderValue(scale: FontScale) {
+  return FONT_SCALE_STEPS.indexOf(scale);
+}
+
+function sliderValueToScale(value: number): FontScale {
+  return FONT_SCALE_STEPS[value] ?? getDefaultDisplaySettings().font_scale;
+}
+
+function withScale(settings: DisplaySettings, fontScale: FontScale): DisplaySettings {
+  return { ...settings, font_scale: fontScale };
+}
+
+function withTimestampFormat(
+  settings: DisplaySettings,
+  format: ChatTimestampFormat,
+): DisplaySettings {
+  return { ...settings, chat_timestamp_format: format };
+}
+
+export function AppearancePanel() {
+  const locale = useLocale();
+  const t = useTranslations("settings");
+  const {
+    displaySettings,
+    status,
+    lastError,
+    isReady,
+    updateDisplaySettings,
+    retrySave,
+  } = useDisplayPreferences();
+
+  const timestampOptions: Array<{
+    value: ChatTimestampFormat;
+    label: string;
+    description: string;
+  }> = [
+    {
+      value: "time_only",
+      label: t("timestampOption_time_only"),
+      description: t("timestampOptionDesc_time_only"),
+    },
+    {
+      value: "time_with_date",
+      label: t("timestampOption_time_with_date"),
+      description: t("timestampOptionDesc_time_with_date"),
+    },
+    {
+      value: "relative",
+      label: t("timestampOption_relative"),
+      description: t("timestampOptionDesc_relative"),
+    },
+  ];
+  const previewTimestamp = formatChatTimestamp({
+    createdAt: PREVIEW_MESSAGE_TIME,
+    locale,
+    format: displaySettings.chat_timestamp_format,
+    now: PREVIEW_NOW,
+  });
+
+  return (
+    <div className="space-y-6">
+      <SettingsPanelIntro
+        title={t("appearancePanel")}
+        description={t("appearancePanelDesc")}
+      />
+
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] xl:items-start">
+        <div className="space-y-5">
+          <SettingsPanelCard
+            title={t("fontScaleTitle")}
+            description={t("fontScaleDesc")}
+          >
+            <div className="space-y-6">
+              <input
+                type="range"
+                min={0}
+                max={FONT_SCALE_STEPS.length - 1}
+                step={1}
+                value={scaleToSliderValue(displaySettings.font_scale)}
+                disabled={!isReady || status === "bootstrapping"}
+                onChange={(event) =>
+                  updateDisplaySettings(
+                    withScale(
+                      displaySettings,
+                      sliderValueToScale(Number(event.target.value)),
+                    ),
+                  )
+                }
+                className="h-2 w-full cursor-pointer appearance-none rounded-full bg-muted accent-primary"
+                aria-label={t("fontScaleTitle")}
+              />
+              <div className="grid grid-cols-4 gap-2 text-center text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                {FONT_SCALE_STEPS.map((scale) => (
+                  <button
+                    key={scale}
+                    type="button"
+                    onClick={() =>
+                      updateDisplaySettings(withScale(displaySettings, scale))
+                    }
+                    className={cn(
+                      "rounded-2xl border px-3 py-2.5 transition-all active:scale-[0.98]",
+                      displaySettings.font_scale === scale
+                        ? "border-primary/50 bg-primary/10 text-foreground shadow-sm"
+                        : "border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                    )}
+                  >
+                    {t(`fontScaleOption_${scale}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </SettingsPanelCard>
+
+          <SettingsPanelCard
+            title={t("chatTimestampFormatTitle")}
+            description={t("chatTimestampFormatDesc")}
+          >
+            <div role="radiogroup" className="grid gap-3">
+              {timestampOptions.map((option) => {
+                const selected =
+                  displaySettings.chat_timestamp_format === option.value;
+                const example = formatChatTimestamp({
+                  createdAt: PREVIEW_MESSAGE_TIME,
+                  locale,
+                  format: option.value,
+                  now: PREVIEW_NOW,
+                });
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() =>
+                      updateDisplaySettings(
+                        withTimestampFormat(displaySettings, option.value),
+                      )
+                    }
+                    className={cn(
+                      "flex items-center gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
+                      selected
+                        ? "border-primary/40 bg-primary/10 shadow-sm"
+                        : "border-border/60 bg-background hover:bg-accent/70",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-5 items-center justify-center rounded-full border",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/80",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "size-2 rounded-full",
+                          selected ? "bg-current" : "bg-transparent",
+                        )}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-foreground">
+                        {option.label}
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                    <span className="rounded-xl border border-dashed border-border/70 bg-muted/40 px-3 py-1.5 text-[10px] font-normal tracking-[0.01em] text-muted-foreground/60 tabular-nums">
+                      {example}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </SettingsPanelCard>
+
+          {lastError ? (
+            <SettingsPanelCard
+              title={t("appearanceSaveErrorTitle")}
+              description={t("appearanceSaveErrorDesc")}
+            >
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="size-4" />
+                  <span>{t(lastError)}</span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={retrySave}
+                  disabled={status !== "save_error_unsynced"}
+                >
+                  <RefreshCw className="mr-2 size-4" />
+                  {t("retryAppearanceSave")}
+                </Button>
+              </div>
+            </SettingsPanelCard>
+          ) : null}
+        </div>
+
+        <SettingsPanelCard
+          title={t("appearancePreviewTitle")}
+          description={t("appearancePreviewDesc")}
+          className="xl:sticky xl:top-6"
+          contentClassName="space-y-4"
+        >
+          <div
+            className={cn(
+              "overflow-hidden rounded-[28px] border border-border/60 bg-gradient-to-br from-card via-card to-muted/30 shadow-inner",
+              PREVIEW_SCALE_CLASS[displaySettings.font_scale],
+            )}
+          >
+            <div className="border-b border-border/50 px-4 py-3">
+              <p className="text-xs font-medium uppercase tracking-[0.24em] text-muted-foreground">
+                {t("appearancePreviewConversation")}
+              </p>
+              <p className="mt-1 [font-size:var(--preview-caption)] text-muted-foreground">
+                {t("appearancePreviewMeta")}
+              </p>
+            </div>
+            <div className="space-y-[var(--preview-gap)] px-4 py-4">
+              <div className="flex justify-end gap-[var(--preview-gap)]">
+                <div className="flex max-w-[80%] flex-col items-end space-y-1.5">
+                  <div className="rounded-2xl rounded-tr-md bg-primary px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] text-primary-foreground shadow-sm transition-all">
+                    <p className="[font-size:var(--preview-body)] leading-relaxed">
+                      {t("appearancePreviewUserMessage")}
+                    </p>
+                  </div>
+                  <p className="mt-1 px-1 text-right [font-size:var(--preview-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60">
+                    {previewTimestamp}
+                  </p>
+                </div>
+                <div className="mt-1 flex h-[var(--preview-avatar)] w-[var(--preview-avatar)] items-center justify-center rounded-full bg-primary [font-size:var(--preview-caption)] font-semibold text-primary-foreground transition-all">
+                  U
+                </div>
+              </div>
+
+              <div className="flex gap-[var(--preview-gap)]">
+                <div className="mt-1 flex h-[var(--preview-avatar)] w-[var(--preview-avatar)] items-center justify-center rounded-full bg-muted [font-size:var(--preview-caption)] font-semibold text-muted-foreground transition-all">
+                  AI
+                </div>
+                <div className="flex max-w-[80%] flex-col space-y-1.5">
+                  <div className="rounded-2xl rounded-tl-md border border-border/50 bg-background/90 px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] shadow-sm transition-all">
+                    <p className="[font-size:var(--preview-body)] leading-relaxed text-foreground">
+                      {t("appearancePreviewAssistantMessage")}
+                    </p>
+                  </div>
+                  <p className="mt-1 px-1 [font-size:var(--preview-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60">
+                    {previewTimestamp}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <Separator />
+
+          <div className="grid gap-3 rounded-[24px] border border-border/60 bg-muted/20 p-4 text-sm text-muted-foreground">
+            <div className="flex items-center justify-between">
+              <span>{t("appearanceCurrentScale")}</span>
+              <span className="font-medium text-foreground">
+                {t(`fontScaleOption_${displaySettings.font_scale}`)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span>{t("appearanceCurrentTimestampMode")}</span>
+              <span className="font-medium text-foreground">
+                {
+                  timestampOptions.find(
+                    (option) => option.value === displaySettings.chat_timestamp_format,
+                  )?.label
+                }
+              </span>
+            </div>
+          </div>
+        </SettingsPanelCard>
+      </div>
+    </div>
+  );
+}

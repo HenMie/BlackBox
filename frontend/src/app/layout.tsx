@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
+import { DisplayPreferencesProvider } from "@/components/settings/display-preferences-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ServiceWorkerRegistrar } from "@/components/sw-registrar";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -60,13 +61,15 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >
         <NextIntlClientProvider messages={messages}>
-          <ThemeProvider>
-            <ServiceWorkerRegistrar />
-            <ErrorBoundary>
-              {children}
-            </ErrorBoundary>
-            <Toaster richColors position="top-center" />
-          </ThemeProvider>
+          <DisplayPreferencesProvider>
+            <ThemeProvider>
+              <ServiceWorkerRegistrar />
+              <ErrorBoundary>
+                {children}
+              </ErrorBoundary>
+              <Toaster richColors position="top-center" />
+            </ThemeProvider>
+          </DisplayPreferencesProvider>
         </NextIntlClientProvider>
       </body>
     </html>

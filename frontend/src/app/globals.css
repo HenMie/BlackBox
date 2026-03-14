@@ -53,6 +53,10 @@
   --font-size-body: 14px;
   --font-size-caption: 12px;
   --font-size-micro: 11px;
+  --font-size-timestamp: 10px;
+  --chat-avatar-size: 2.125rem;
+  --chat-bubble-px: 0.95rem;
+  --chat-bubble-py: 0.7rem;
 }
 
 /*
