@@ -196,8 +196,42 @@ kill_process_tree() {
   kill_pid_if_running "$root_pid" "KILL"
 }
 port_listener_pids() { lsof -tiTCP:"$1" -sTCP:LISTEN 2>/dev/null | sort -u || true; }
-command_belongs_to_repo() {
-  case "$1" in *"$ROOT_DIR"*) return 0 ;; *) return 1 ;; esac
+path_belongs_to_repo() {
+  case "$1" in
+    "$ROOT_DIR"|"$ROOT_DIR"/*) return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+process_cwd() {
+  local pid="$1"
+  local line=""
+  while IFS= read -r line; do
+    case "$line" in
+      n*)
+        printf '%s\n' "${line#n}"
+        return 0
+        ;;
+    esac
+  done <<EOF
+$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null || true)
+EOF
+  return 1
+}
+process_belongs_to_repo() {
+  local pid="$1"
+  local command_line="$2"
+  local cwd=""
+  case "$command_line" in
+    *"$ROOT_DIR"*)
+      return 0
+      ;;
+  esac
+  cwd="$(process_cwd "$pid" || true)"
+  [ -n "$cwd" ] && path_belongs_to_repo "$cwd" && return 0
+  return 1
 }
 stop_port_listeners() {
   local port="$1"
@@ -205,8 +239,10 @@ stop_port_listeners() {
   local command_line=""
   while IFS= read -r pid; do
     [ -n "$pid" ] || continue
+    is_pid_running "$pid" || continue
     command_line="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-    if command_belongs_to_repo "$command_line"; then
+    is_pid_running "$pid" || continue
+    if process_belongs_to_repo "$pid" "$command_line"; then
       kill_process_tree "$pid"
     else
       log_warn "端口 $port 被外部进程占用，未强制停止：PID $pid"
@@ -221,8 +257,10 @@ stop_taskiq_processes() {
   local command_line=""
   while IFS= read -r pid; do
     [ -n "$pid" ] || continue
+    is_pid_running "$pid" || continue
     command_line="$(ps -p "$pid" -o command= 2>/dev/null || true)"
-    command_belongs_to_repo "$command_line" || continue
+    is_pid_running "$pid" || continue
+    process_belongs_to_repo "$pid" "$command_line" || continue
     kill_process_tree "$pid"
   done <<EOF
 $(pgrep -f "$pattern" 2>/dev/null || true)
