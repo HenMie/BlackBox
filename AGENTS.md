@@ -57,7 +57,7 @@ instead of introducing parallel estimators:
 - prompt preview should use template `model_preset_id` context when available
 - prompt inspector should surface provider/model/base_url plus token estimate
   metadata when available
-- estimated/expected token UIs should express estimation via labels like `Est. Tokens` or `提示词总 Token（估算）`; do not prefix the numeric value itself with `~`
+- token UIs should express semantics via labels or surrounding copy; do not prefix the numeric value itself with `~`, whether it is estimated or actual usage
 
 ## Commit & Pull Request Guidelines
 

@@ -35,7 +35,7 @@ export function TokenDisplay({ provider, model, tokens, className }: TokenDispla
         <span className="animate-in fade-in slide-in-from-left-2 duration-200">
           {provider}/{model}
           {tokens != null && tokens > 0 && (
-            <span className="ml-1 font-mono">~{tokens.toLocaleString()} tokens</span>
+            <span className="ml-1 font-mono">{tokens.toLocaleString()} tokens</span>
           )}
         </span>
       )}
