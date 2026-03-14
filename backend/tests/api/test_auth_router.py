@@ -13,13 +13,10 @@ from app.main import app
 from app.db import get_db
 from app.models.system_settings import GLOBAL_SYSTEM_SETTINGS_SCOPE, SystemSetting
 from app.models.user import User
+from app.schemas.auth import DEFAULT_DISPLAY_SETTINGS
 
 from tests.conftest import USER_ID
 
-
-# ---------------------------------------------------------------------------
-# Auth-specific client (no get_current_user override -- public endpoints)
-# ---------------------------------------------------------------------------
 
 @pytest.fixture
 def mock_db_auth():
@@ -57,7 +54,6 @@ async def auth_client(mock_db_auth):
 
 
 def _make_user_for_login(**overrides) -> User:
-    """Create a User with a real bcrypt hash for login tests."""
     from app.auth import hash_password
 
     defaults = dict(
@@ -66,6 +62,7 @@ def _make_user_for_login(**overrides) -> User:
         password_hash=hash_password("correct-password"),
         username="TestUser",
         timezone=DEFAULT_TIMEZONE,
+        display_settings=dict(DEFAULT_DISPLAY_SETTINGS),
         status="active",
         created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
         updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
@@ -97,27 +94,21 @@ def _make_scalar_result(value):
     return result
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
 @pytest.mark.asyncio
 async def test_register_success(auth_client, mock_db_auth):
-    """POST /api/v1/auth/register with valid data returns 201 and tokens."""
     captured_user: User | None = None
     captured_profile = None
     mock_db_auth.execute = AsyncMock(return_value=_make_scalar_result(_make_system_settings()))
 
-    # After commit + refresh, the user object gets an id assigned.
     def _refresh_side_effect(obj):
         obj.id = USER_ID
 
     def _add_side_effect(obj):
         nonlocal captured_user, captured_profile
         if isinstance(obj, User):
-            captured_user = obj
+          captured_user = obj
         else:
-            captured_profile = obj
+          captured_profile = obj
 
     mock_db_auth.add = MagicMock(side_effect=_add_side_effect)
     mock_db_auth.refresh = AsyncMock(side_effect=_refresh_side_effect)
@@ -136,13 +127,13 @@ async def test_register_success(auth_client, mock_db_auth):
     assert captured_user is not None
     assert captured_profile is not None
     assert captured_user.timezone == DEFAULT_TIMEZONE
+    assert captured_user.display_settings == DEFAULT_DISPLAY_SETTINGS
     assert captured_user.last_online_at is not None
     assert captured_profile.username == "NewUser"
 
 
 @pytest.mark.asyncio
 async def test_register_duplicate_email(auth_client, mock_db_auth):
-    """POST /api/v1/auth/register with duplicate email returns 409."""
     mock_db_auth.execute = AsyncMock(return_value=_make_scalar_result(_make_system_settings()))
     mock_db_auth.flush = AsyncMock(side_effect=IntegrityError("dup", {}, None))
 
@@ -158,7 +149,6 @@ async def test_register_duplicate_email(auth_client, mock_db_auth):
 
 @pytest.mark.asyncio
 async def test_register_short_password(auth_client):
-    """POST /api/v1/auth/register with short password returns 422."""
     resp = await auth_client.post("/api/v1/auth/register", json={
         "email": "new@example.com",
         "password": "short",
@@ -202,7 +192,6 @@ async def test_register_status_returns_current_public_registration_flag(auth_cli
 
 @pytest.mark.asyncio
 async def test_login_success(auth_client, mock_db_auth):
-    """POST /api/v1/auth/login with correct credentials returns tokens."""
     user = _make_user_for_login()
 
     result = MagicMock()
@@ -224,7 +213,6 @@ async def test_login_success(auth_client, mock_db_auth):
 
 @pytest.mark.asyncio
 async def test_login_wrong_password(auth_client, mock_db_auth):
-    """POST /api/v1/auth/login with wrong password returns 401."""
     user = _make_user_for_login()
 
     result = MagicMock()
@@ -242,8 +230,6 @@ async def test_login_wrong_password(auth_client, mock_db_auth):
 
 @pytest.mark.asyncio
 async def test_login_nonexistent_user(auth_client, mock_db_auth):
-    """POST /api/v1/auth/login with unknown email returns 401."""
-    # Default mock returns None for scalar_one_or_none
     resp = await auth_client.post("/api/v1/auth/login", json={
         "email": "nobody@example.com",
         "password": "somepassword",
@@ -285,6 +271,17 @@ async def test_get_me_includes_last_online_at(client, mock_user):
     data = resp.json()
     assert data["id"] == str(mock_user.id)
     assert data["last_online_at"] == "2026-01-02T00:00:00Z"
+    assert data["display_settings"] == DEFAULT_DISPLAY_SETTINGS
+
+
+@pytest.mark.asyncio
+async def test_get_me_falls_back_for_legacy_null_display_settings(client, mock_user):
+    mock_user.display_settings = None
+
+    resp = await client.get("/api/v1/auth/me")
+
+    assert resp.status_code == 200
+    assert resp.json()["display_settings"] == DEFAULT_DISPLAY_SETTINGS
 
 
 @pytest.mark.asyncio
@@ -293,6 +290,38 @@ async def test_update_me_accepts_valid_timezone(client):
 
     assert resp.status_code == 200
     assert resp.json()["timezone"] == "Asia/Shanghai"
+
+
+@pytest.mark.asyncio
+async def test_update_me_accepts_valid_display_settings(client):
+    payload = {
+        "display_settings": {
+            "font_scale": "lg",
+            "chat_timestamp_format": "relative",
+        }
+    }
+
+    resp = await client.patch("/api/v1/auth/me", json=payload)
+
+    assert resp.status_code == 200
+    assert resp.json()["display_settings"] == payload["display_settings"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"display_settings": {"font_scale": "huge", "chat_timestamp_format": "relative"}},
+        {"display_settings": {"font_scale": "lg", "chat_timestamp_format": "full"}},
+        {"display_settings": {"font_scale": "lg"}},
+        {"display_settings": None},
+        {"display_settings": {"font_scale": "lg", "chat_timestamp_format": "relative", "extra": True}},
+    ],
+)
+async def test_update_me_rejects_invalid_display_settings(client, payload):
+    resp = await client.patch("/api/v1/auth/me", json=payload)
+
+    assert resp.status_code == 422
 
 
 @pytest.mark.asyncio

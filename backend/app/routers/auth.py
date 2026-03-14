@@ -19,6 +19,8 @@ from app.deps import get_current_user
 from app.models.user import User
 from app.models.user_profile import UserProfile
 from app.schemas.auth import (
+    DEFAULT_DISPLAY_SETTINGS,
+    DisplaySettings,
     LoginRequest,
     RegistrationStatusResponse,
     RefreshRequest,
@@ -34,12 +36,21 @@ DUMMY_HASH = hash_password("dummy-password-for-timing")
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
+def _normalized_display_settings(raw: object) -> DisplaySettings:
+    if raw is None:
+        return DisplaySettings(**DEFAULT_DISPLAY_SETTINGS)
+    if isinstance(raw, DisplaySettings):
+        return raw
+    return DisplaySettings.model_validate(raw)
+
+
 def _to_user_response(user: User) -> UserResponse:
     return UserResponse(
         id=str(user.id),
         email=user.email,
         username=user.username or "用户",
         timezone=user.timezone or DEFAULT_TIMEZONE,
+        display_settings=_normalized_display_settings(user.display_settings),
         status=str(user.status or UserStatus.ACTIVE),
         role=str(user.role or UserRole.USER),
         last_online_at=user.last_online_at,
@@ -60,6 +71,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         password_hash=hash_password(body.password),
         username=body.username,
         timezone=DEFAULT_TIMEZONE,
+        display_settings=dict(DEFAULT_DISPLAY_SETTINGS),
         last_online_at=datetime.now(timezone.utc),
     )
     db.add(user)
@@ -69,7 +81,6 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         await db.rollback()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already registered")
 
-    # Create default user profile in the same transaction
     default_profile = UserProfile(
         user_id=user.id,
         username=body.username,
@@ -101,7 +112,6 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
     )
     user = result.scalar_one_or_none()
 
-    # 始终执行密码验证以防止时序攻击
     password_valid = verify_password(
         body.password, user.password_hash if user else DUMMY_HASH
     )
@@ -136,8 +146,6 @@ async def refresh(body: RefreshRequest, db: AsyncSession = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Token has been revoked")
 
     user_id = payload["sub"]
-
-    # Fetch current role from DB (authoritative source)
     result = await db.execute(select(User).where(User.id == user_id))
     user = result.scalar_one_or_none()
     if not user or user.status not in (UserStatus.ACTIVE, UserStatus.RESTORING):
