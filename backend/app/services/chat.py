@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from dataclasses import replace
 import json
 import logging
 import re
@@ -16,11 +15,9 @@ from app.schemas.character import normalize_memory_recall_config
 from app.services.llm.base import (
     LLMAdapter,
     LLMMessage,
-    LLMRuntimePricing,
     UsageInfo,
 )
 from app.services.llm.gateway import ModelPolicy
-from app.services.llm.pricing import calculate_estimated_cost
 from app.services.prompt import (
     assemble_prompt,
     collect_template_params,
@@ -37,58 +34,14 @@ from app.services.rag.query_rewriter import rewrite_query
 from app.services.prompt_variables import build_variable_context
 from app.services.user_profile import load_user_profile_context as _load_user_profile_context
 from app.services.image_gen import execute_image_job, parse_image_tags, process_image_tags
+from app.services.prompt_metrics import (
+    summarize_single_text_metric,
+    summarize_text_metrics,
+)
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
-from app.services.token_usage import record_usage
+from app.services.token_usage_runtime import RuntimeUsageService
 
 logger = logging.getLogger(__name__)
-
-
-def _resolve_runtime_pricing(adapter: LLMAdapter) -> LLMRuntimePricing:
-    pricing = getattr(adapter, "pricing", None)
-    return pricing if isinstance(pricing, LLMRuntimePricing) else LLMRuntimePricing()
-
-
-def _estimate_stream_usage(adapter: LLMAdapter, content: str) -> UsageInfo:
-    estimated_completion = len(content) // 4
-    pricing = _resolve_runtime_pricing(adapter)
-    estimated_cost = calculate_estimated_cost(
-        prompt_tokens=0,
-        cache_write_prompt_tokens=0,
-        cache_read_prompt_tokens=0,
-        completion_tokens=estimated_completion,
-        input_price_per_million=0.0,
-        cache_write_input_price_per_million=0.0,
-        cache_read_input_price_per_million=0.0,
-        output_price_per_million=pricing.output_price_per_million,
-    )
-    return UsageInfo(
-        provider=adapter.provider,
-        model=adapter.model,
-        task_type="main_chat",
-        model_preset_id=pricing.model_preset_id,
-        cache_write_prompt_tokens=0,
-        cache_read_prompt_tokens=0,
-        completion_tokens=estimated_completion,
-        total_tokens=estimated_completion,
-        estimated_cost=estimated_cost,
-    )
-
-
-def _finalize_stream_usage(
-    adapter: LLMAdapter,
-    usage: UsageInfo | None,
-    content: str,
-) -> UsageInfo:
-    if usage is None:
-        estimated_usage = _estimate_stream_usage(adapter, content)
-        logger.warning(
-            "Stream provider %s/%s returned no usage; recording estimated completion tokens=%s",
-            adapter.provider,
-            adapter.model,
-            estimated_usage.completion_tokens,
-        )
-        return estimated_usage
-    return replace(usage, task_type="main_chat")
 
 
 def _serialize_token_usage(usage: UsageInfo) -> dict:
@@ -775,63 +728,84 @@ async def stream_chat_response(
             )
 
         # Build prompt inspect data for debugging / transparency (SillyTavern-style)
-        def _estimate_tokens(text: str | None) -> int:
-            return len(text) // 4 if text else 0
+        def _prompt_metric(text: str | None):
+            return summarize_single_text_metric(
+                text,
+                provider=adapter.provider,
+                model=adapter.model,
+                base_url=adapter.base_url,
+            )
 
         inspect_sections: list[dict] = []
         if system_prompt:
+            metric = _prompt_metric(system_prompt)
             inspect_sections.append({
                 "key": "system_prompt",
                 "content": system_prompt,
-                "char_count": len(system_prompt),
-                "token_estimate": _estimate_tokens(system_prompt),
+                "char_count": metric.char_count,
+                "token_estimate": metric.token_estimate,
             })
         if structured_hits_text:
+            metric = _prompt_metric(structured_hits_text)
             inspect_sections.append({
                 "key": "memory_structured_hits",
                 "content": structured_hits_text,
-                "char_count": len(structured_hits_text),
-                "token_estimate": _estimate_tokens(structured_hits_text),
+                "char_count": metric.char_count,
+                "token_estimate": metric.token_estimate,
             })
         if chat_hits_text:
+            metric = _prompt_metric(chat_hits_text)
             inspect_sections.append({
                 "key": "memory_chat_hits",
                 "content": chat_hits_text,
-                "char_count": len(chat_hits_text),
-                "token_estimate": _estimate_tokens(chat_hits_text),
+                "char_count": metric.char_count,
+                "token_estimate": metric.token_estimate,
             })
         template_messages_text = "\n".join(
             f"[{m.role}] {m.content}" for m in llm_messages
         )
+        template_messages_metric = _prompt_metric(template_messages_text)
         inspect_sections.append({
             "key": "template_messages",
             "content": template_messages_text,
-            "char_count": len(template_messages_text),
-            "token_estimate": _estimate_tokens(template_messages_text),
+            "char_count": template_messages_metric.char_count,
+            "token_estimate": template_messages_metric.token_estimate,
             "message_count": len(llm_messages),
         })
 
-        inspect_messages = [
-            {
-                "role": m.role,
-                "content": m.content,
-                "token_estimate": _estimate_tokens(m.content),
-            }
-            for m in llm_messages
-        ]
-        total_token_estimate = sum(m["token_estimate"] for m in inspect_messages)
+        inspect_messages = []
+        for message in llm_messages:
+            metric = _prompt_metric(message.content)
+            inspect_messages.append({
+                "role": message.role,
+                "content": message.content,
+                "token_estimate": metric.token_estimate,
+            })
+        prompt_metrics = summarize_text_metrics(
+            (m.content for m in llm_messages),
+            provider=adapter.provider,
+            model=adapter.model,
+            base_url=adapter.base_url,
+        )
+
+        raw_base_url = getattr(adapter, "base_url", None)
+        prompt_inspect_base_url = raw_base_url if isinstance(raw_base_url, str) else None
 
         prompt_inspect_data = {
             "model_info": {
                 "provider": adapter.provider,
                 "model": adapter.model,
+                "base_url": prompt_inspect_base_url,
                 "temperature": tmpl_config.get("temperature", 0.7),
                 "max_tokens": tmpl_config.get("max_tokens", 4096),
                 "top_p": tmpl_config.get("top_p", 1.0),
+                "token_estimate_mode": prompt_metrics.mode,
+                "token_estimate_source": prompt_metrics.source,
+                "token_estimate_reason": prompt_metrics.reason,
             },
             "sections": inspect_sections,
             "messages": inspect_messages,
-            "total_token_estimate": total_token_estimate,
+            "total_token_estimate": prompt_metrics.token_estimate,
         }
 
         # Store truncated version in metadata to avoid DB bloat;
@@ -1019,16 +993,22 @@ async def stream_chat_response(
                 logger.warning("Memory writeback enqueue failed (non-fatal): %s", e)
 
         # Record token usage to ledger (16.1)
-        usage_info = _finalize_stream_usage(
+        usage_result = RuntimeUsageService.finalize_stream_usage(
             adapter,
             stream_usage,
-            assistant_msg.content or "",
+            content=assistant_msg.content or "",
+            task_type="main_chat",
         )
+        usage_info = usage_result.usage
         try:
-            await record_usage(db, user_id, usage_info, conversation_id=conversation.id)
-            await db.commit()
+            await RuntimeUsageService.safe_record_usage(
+                db,
+                user_id,
+                usage_info,
+                task_type="main_chat",
+                conversation_id=conversation.id,
+            )
         except Exception as e:
-            await db.rollback()
             logger.warning("Token usage recording failed (non-fatal): %s", e)
 
         event_seq += 1

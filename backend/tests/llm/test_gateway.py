@@ -9,6 +9,9 @@ from unittest.mock import patch
 from app.exceptions import ValidationError
 from app.services.llm.gateway import ModelPolicy
 from app.services.llm.openai_adapter import OpenAIAdapter
+from app.services.llm.openai_compat_adapter import OpenAICompatAdapter
+from app.services.llm.openai_compat_litellm_adapter import OpenAICompatLiteLLMAdapter
+from app.services.llm.openai_official_adapter import OfficialOpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
 from app.services.llm.claude_adapter import ClaudeAdapter
 from tests.conftest import USER_ID
@@ -99,11 +102,92 @@ class TestModelPolicyResolve:
         credential = _make_credential("openai")
         db = _build_db(profile, credential)
 
-        adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+        with patch(
+            "app.services.llm.gateway.get_settings",
+            return_value=MagicMock(OPENAI_COMPAT_LITELLM_ENABLED=False),
+        ):
+            adapter = await ModelPolicy.resolve(
+                db,
+                USER_ID,
+                "main_chat",
+                decrypt_fn=lambda x: x,
+            )
 
+        assert isinstance(adapter, OpenAICompatAdapter)
         assert isinstance(adapter, OpenAIAdapter)
         assert adapter.model == "deepseek-chat"
         assert adapter.base_url == "https://api.deepseek.com/v1"
+
+    @pytest.mark.asyncio
+    async def test_resolve_custom_base_url_routes_to_litellm_when_flag_enabled(self):
+        profile = _make_profile(
+            "openai",
+            "deepseek-chat",
+            "main_chat",
+            config={"base_url": "https://api.deepseek.com"},
+        )
+        credential = _make_credential("openai")
+        db = _build_db(profile, credential)
+
+        with patch(
+            "app.services.llm.gateway.get_settings",
+            return_value=MagicMock(OPENAI_COMPAT_LITELLM_ENABLED=True),
+        ):
+            adapter = await ModelPolicy.resolve(
+                db,
+                USER_ID,
+                "main_chat",
+                decrypt_fn=lambda x: x,
+            )
+
+        assert isinstance(adapter, OpenAICompatLiteLLMAdapter)
+        assert isinstance(adapter, OpenAIAdapter)
+        assert adapter.base_url == "https://api.deepseek.com/v1"
+
+    @pytest.mark.asyncio
+    async def test_resolve_official_openai_routes_to_official_adapter(self):
+        profile = _make_profile("openai", "gpt-4o", "main_chat")
+        credential = _make_credential("openai")
+        db = _build_db(profile, credential)
+
+        with patch(
+            "app.services.llm.gateway.get_settings",
+            return_value=MagicMock(OPENAI_COMPAT_LITELLM_ENABLED=True),
+        ):
+            adapter = await ModelPolicy.resolve(
+                db,
+                USER_ID,
+                "main_chat",
+                decrypt_fn=lambda x: x,
+            )
+
+        assert isinstance(adapter, OfficialOpenAIAdapter)
+        assert isinstance(adapter, OpenAIAdapter)
+
+    @pytest.mark.asyncio
+    async def test_resolve_official_openai_base_url_routes_to_official_adapter(self):
+        profile = _make_profile(
+            "openai",
+            "gpt-4o",
+            "main_chat",
+            config={"base_url": "https://api.openai.com"},
+        )
+        credential = _make_credential("openai")
+        db = _build_db(profile, credential)
+
+        with patch(
+            "app.services.llm.gateway.get_settings",
+            return_value=MagicMock(OPENAI_COMPAT_LITELLM_ENABLED=True),
+        ):
+            adapter = await ModelPolicy.resolve(
+                db,
+                USER_ID,
+                "main_chat",
+                decrypt_fn=lambda x: x,
+            )
+
+        assert isinstance(adapter, OfficialOpenAIAdapter)
+        assert adapter.base_url == "https://api.openai.com/v1"
 
     @pytest.mark.asyncio
     async def test_resolve_gemini_adapter(self):

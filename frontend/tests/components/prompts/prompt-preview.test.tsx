@@ -5,9 +5,10 @@ import { PromptPreview } from "@/components/prompts/prompt-preview";
 import type { RenderPreviewResult } from "@/hooks/use-prompts";
 
 describe("PromptPreview", () => {
-  it("highlights unresolved variables in preview blocks", () => {
+  it("highlights unresolved variables in preview blocks and shows shared stats", () => {
     const previewResult: RenderPreviewResult = {
       total_chars: 34,
+      total_token_estimate: 8,
       rendered_blocks: [
         {
           block_id: "block-1",
@@ -37,5 +38,7 @@ describe("PromptPreview", () => {
     expect(resolved.closest("span")?.className).toContain("bg-primary/15");
     expect(unresolved.closest("span")?.className).toContain("bg-amber-500/15");
     expect(unresolvedKey.className).toContain("border-amber-500/30");
+    expect(screen.getByTestId("prompt-preview-total-chars")).toHaveTextContent("34");
+    expect(screen.getByTestId("prompt-preview-total-tokens")).toHaveTextContent("~8");
   });
 });

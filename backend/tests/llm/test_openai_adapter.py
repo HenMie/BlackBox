@@ -1,11 +1,13 @@
 """Tests for app.services.llm.openai_adapter – message building, generate, stream."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.services.llm.openai_adapter import OpenAIAdapter
+from app.services.llm.openai_official_adapter import OfficialOpenAIAdapter
 from app.services.llm.base import LLMMessage
 
 
@@ -285,3 +287,148 @@ class TestNormalizeUsage:
         assert usage.cache_write_prompt_tokens == 0
         assert usage.cache_read_prompt_tokens == 40
         assert usage.completion_tokens == 20
+
+
+class _FakeUsage:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def model_dump(self):
+        return self._payload
+
+
+class _FakeChunk:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def model_dump(self):
+        return self._payload
+
+
+class _FakeStreamManager:
+    def __init__(self, events):
+        self._events = events
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    def __aiter__(self):
+        async def generator():
+            for event in self._events:
+                yield event
+        return generator()
+
+
+class _FakeOfficialClient:
+    def __init__(self, completion_response=None, stream_events=None, embedding_response=None):
+        stream_iterable = _FakeStreamManager(stream_events or [])
+        create_result = completion_response if completion_response is not None else stream_iterable
+        create_mock = AsyncMock(return_value=create_result)
+        self.chat = SimpleNamespace(
+            completions=SimpleNamespace(
+                create=create_mock,
+            )
+        )
+        self.embeddings = SimpleNamespace(
+            create=AsyncMock(return_value=embedding_response),
+        )
+        self.close = AsyncMock()
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class TestOfficialAdapter:
+    @pytest.mark.asyncio
+    async def test_generate_uses_official_sdk_client(self):
+        response = SimpleNamespace(
+            choices=[
+                SimpleNamespace(
+                    message=SimpleNamespace(content="Official hello"),
+                    finish_reason="stop",
+                )
+            ],
+            usage=_FakeUsage(
+                {
+                    "prompt_tokens": 7,
+                    "completion_tokens": 3,
+                    "total_tokens": 10,
+                }
+            ),
+        )
+        client = _FakeOfficialClient(completion_response=response)
+        adapter = OfficialOpenAIAdapter(
+            api_key="sk-test",
+            model="gpt-4o",
+            client_factory=lambda **_: client,
+        )
+
+        result = await adapter.generate([LLMMessage(role="user", content="Hi")], max_tokens=12)
+
+        assert result.content == "Official hello"
+        assert result.usage.total_tokens == 10
+        client.chat.completions.create.assert_awaited_once()
+        payload = client.chat.completions.create.call_args.kwargs
+        assert payload["max_completion_tokens"] == 12
+        assert "max_tokens" not in payload
+        client.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_stream_uses_official_sdk_stream_manager(self):
+        stream_events = [
+            _FakeChunk(
+                {
+                    "choices": [{"delta": {"content": "Hello"}}],
+                }
+            ),
+            _FakeChunk(
+                {
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": 5,
+                        "completion_tokens": 1,
+                        "total_tokens": 6,
+                    },
+                }
+            ),
+        ]
+        client = _FakeOfficialClient(stream_events=stream_events)
+        adapter = OfficialOpenAIAdapter(
+            api_key="sk-test",
+            model="gpt-4o",
+            client_factory=lambda **_: client,
+        )
+
+        events = []
+        async for event in adapter.stream([LLMMessage(role="user", content="Hi")]):
+            events.append(event)
+
+        assert [event.type for event in events] == ["content", "usage"]
+        assert events[0].text == "Hello"
+        assert events[1].usage.total_tokens == 6
+        assert client.chat.completions.create.await_count == 1
+
+    @pytest.mark.asyncio
+    async def test_embed_uses_official_sdk_client(self):
+        response = SimpleNamespace(
+            data=[SimpleNamespace(embedding=[0.1, 0.2])],
+            usage=_FakeUsage({"prompt_tokens": 4, "total_tokens": 4}),
+        )
+        client = _FakeOfficialClient(embedding_response=response)
+        adapter = OfficialOpenAIAdapter(
+            api_key="sk-test",
+            model="text-embedding-3-small",
+            client_factory=lambda **_: client,
+        )
+
+        result = await adapter.embed("embed me")
+
+        assert result.vector == [0.1, 0.2]
+        assert result.usage.prompt_tokens == 4
+        client.embeddings.create.assert_awaited_once()

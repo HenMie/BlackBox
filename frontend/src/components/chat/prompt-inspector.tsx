@@ -112,10 +112,30 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       <InfoCell label={t("provider")} value={data.model_info.provider} />
                       <InfoCell label={t("model")} value={data.model_info.model} />
+                      {data.model_info.base_url && (
+                        <InfoCell label={t("baseUrl")} value={data.model_info.base_url} />
+                      )}
                       <InfoCell label={t("temperature")} value={String(data.model_info.temperature)} />
                       <InfoCell label={t("maxTokens")} value={data.model_info.max_tokens.toLocaleString()} />
                       <InfoCell label={t("topP")} value={String(data.model_info.top_p)} />
+                      {data.model_info.token_estimate_mode && (
+                        <InfoCell
+                          label={t("tokenEstimateMode")}
+                          value={data.model_info.token_estimate_mode}
+                        />
+                      )}
+                      {data.model_info.token_estimate_source && (
+                        <InfoCell
+                          label={t("tokenEstimateSource")}
+                          value={data.model_info.token_estimate_source}
+                        />
+                      )}
                     </div>
+                    {data.model_info.token_estimate_reason && (
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {t("tokenEstimateReason")}: {data.model_info.token_estimate_reason}
+                      </p>
+                    )}
                   </section>
 
                   {/* Sections Breakdown */}

@@ -68,6 +68,7 @@ export interface RenderedSegment {
 export interface RenderPreviewResult {
   rendered_blocks: RenderedBlock[];
   total_chars: number;
+  total_token_estimate: number;
 }
 
 // --- Hooks ---

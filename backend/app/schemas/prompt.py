@@ -95,6 +95,7 @@ class RenderPreviewRequest(BaseModel):
 class RenderPreviewResponse(BaseModel):
     rendered_blocks: list[RenderedBlock]
     total_chars: int
+    total_token_estimate: int
 
 
 class RenderedSegment(BaseModel):

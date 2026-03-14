@@ -293,9 +293,13 @@
       "modelInfo": "模型信息",
       "provider": "提供商",
       "model": "模型",
+      "baseUrl": "基础地址",
       "temperature": "温度",
       "maxTokens": "最大 Token",
       "topP": "Top P",
+      "tokenEstimateMode": "Token 估算模式",
+      "tokenEstimateSource": "Token 估算来源",
+      "tokenEstimateReason": "Token 估算依据",
       "sections": "提示词组成",
       "systemPrompt": "系统提示词",
       "memory": "记忆上下文",
@@ -1180,7 +1184,8 @@
       "noPreset": "未选择方案",
       "none": "无",
       "stats": {
-        "totalChars": "总字符"
+        "totalChars": "总字符",
+        "totalTokens": "预计 Token"
       }
     }
   },

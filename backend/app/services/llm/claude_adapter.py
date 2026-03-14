@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import json
 from typing import Any, AsyncIterator
 
-import httpx
+from anthropic import AsyncAnthropic
 
 from app.services.llm.base import (
     EmbeddingResponse,
@@ -23,6 +22,7 @@ from app.services.llm.claude_thinking import (
 
 _DEFAULT_BASE_URL = "https://api.anthropic.com"
 _API_VERSION = "2023-06-01"
+_REQUEST_TIMEOUT_SECONDS = 120.0
 
 
 class ClaudeAdapter(LLMAdapter):
@@ -45,12 +45,8 @@ class ClaudeAdapter(LLMAdapter):
             pricing=pricing,
         )
 
-    def _headers(self, *, thinking: bool = False) -> dict[str, str]:
-        headers = {
-            "x-api-key": self.api_key,
-            "anthropic-version": _API_VERSION,
-            "content-type": "application/json",
-        }
+    def _extra_headers(self, *, thinking: bool = False) -> dict[str, str]:
+        headers = {"anthropic-version": _API_VERSION}
         if should_use_interleaved_beta(self.base_url, self.model, thinking):
             headers["anthropic-beta"] = INTERLEAVED_THINKING_BETA
         return headers
@@ -65,7 +61,6 @@ class ClaudeAdapter(LLMAdapter):
         top_p: float,
         reasoning_effort: str | None,
         thinking: bool,
-        stream: bool,
     ) -> dict[str, Any]:
         if thinking:
             temperature = 1.0
@@ -76,8 +71,6 @@ class ClaudeAdapter(LLMAdapter):
             "temperature": temperature,
             "top_p": top_p,
         }
-        if stream:
-            payload["stream"] = True
         if thinking:
             payload["thinking"] = {
                 "type": "enabled",
@@ -88,20 +81,19 @@ class ClaudeAdapter(LLMAdapter):
         return payload
 
     def _build_messages(self, messages: list[LLMMessage]) -> tuple[list[dict], str | None]:
-        """Extract system prompt and convert to Claude message format."""
         system = None
         converted = []
-        for m in messages:
-            if m.role == "system":
-                system = m.content
+        for message in messages:
+            if message.role == "system":
+                system = message.content
                 continue
-            if m.images:
-                content: list[dict] = [{"type": "text", "text": m.content}]
-                for img in m.images:
-                    if img.startswith("http"):
+            if message.images:
+                content: list[dict[str, Any]] = [{"type": "text", "text": message.content}]
+                for image in message.images:
+                    if image.startswith("http"):
                         content.append({
                             "type": "image",
-                            "source": {"type": "url", "url": img},
+                            "source": {"type": "url", "url": image},
                         })
                     else:
                         content.append({
@@ -109,13 +101,21 @@ class ClaudeAdapter(LLMAdapter):
                             "source": {
                                 "type": "base64",
                                 "media_type": "image/png",
-                                "data": img,
+                                "data": image,
                             },
                         })
-                converted.append({"role": m.role, "content": content})
-            else:
-                converted.append({"role": m.role, "content": m.content})
+                converted.append({"role": message.role, "content": content})
+                continue
+            converted.append({"role": message.role, "content": message.content})
         return converted, system
+
+    def _client(self) -> AsyncAnthropic:
+        return AsyncAnthropic(
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=_REQUEST_TIMEOUT_SECONDS,
+            default_headers=self._extra_headers(),
+        )
 
     async def generate(
         self,
@@ -137,27 +137,21 @@ class ClaudeAdapter(LLMAdapter):
             top_p=top_p,
             reasoning_effort=reasoning_effort,
             thinking=thinking,
-            stream=False,
         )
-
-        async with httpx.AsyncClient(timeout=120) as client:
-            resp = await client.post(
-                f"{self.base_url}/v1/messages",
-                headers=self._headers(thinking=thinking),
-                json=payload,
+        client = self._client()
+        try:
+            data = await client.messages.create(
+                **payload,
+                extra_headers=self._extra_headers(thinking=thinking),
             )
-            resp.raise_for_status()
-            data = resp.json()
+        finally:
+            await client.close()
 
         text = "".join(
-            block["text"] for block in data["content"] if block["type"] == "text"
+            block.text for block in data.content if getattr(block, "type", None) == "text"
         )
-        usage = self.normalize_usage(data.get("usage", {}))
-        return LLMResponse(
-            content=text,
-            usage=usage,
-            finish_reason=data.get("stop_reason"),
-        )
+        usage = self.normalize_usage(data.usage.model_dump())
+        return LLMResponse(content=text, usage=usage, finish_reason=data.stop_reason)
 
     def _merge_stream_usage(
         self,
@@ -174,13 +168,15 @@ class ClaudeAdapter(LLMAdapter):
         ):
             usage_totals[key] = max(usage_totals.get(key, 0), int(raw_usage.get(key, 0) or 0))
 
-    def _extract_stream_usage(self, event: dict[str, Any]) -> dict[str, Any] | None:
-        event_type = event.get("type")
-        if event_type == "message_start":
-            message = event.get("message")
-            if isinstance(message, dict):
-                return message.get("usage")
-        return event.get("usage")
+    def _extract_stream_usage(self, event: Any) -> dict[str, Any] | None:
+        if hasattr(event, "message") and event.message is not None:
+            usage = getattr(event.message, "usage", None)
+            if usage is not None:
+                return usage.model_dump() if hasattr(usage, "model_dump") else usage
+        usage = getattr(event, "usage", None)
+        if usage is None:
+            return None
+        return usage.model_dump() if hasattr(usage, "model_dump") else usage
 
     async def _stream_events(
         self,
@@ -202,37 +198,28 @@ class ClaudeAdapter(LLMAdapter):
             top_p=top_p,
             reasoning_effort=reasoning_effort,
             thinking=thinking,
-            stream=True,
         )
         usage_totals: dict[str, int] = {}
-        async with httpx.AsyncClient(timeout=120) as client:
-            async with client.stream(
-                "POST",
-                f"{self.base_url}/v1/messages",
-                headers=self._headers(thinking=thinking),
-                json=payload,
-            ) as resp:
-                resp.raise_for_status()
-                async for line in resp.aiter_lines():
-                    if not line.startswith("data: "):
-                        continue
-                    try:
-                        event = json.loads(line[6:])
-                    except json.JSONDecodeError:
-                        continue
-                    self._merge_stream_usage(
-                        usage_totals,
-                        self._extract_stream_usage(event),
-                    )
-                    if event.get("type") == "message_stop" and usage_totals:
+        client = self._client()
+        try:
+            async with client.messages.stream(
+                **payload,
+                extra_headers=self._extra_headers(thinking=thinking),
+            ) as stream:
+                async for event in stream:
+                    event_dict = event.model_dump() if hasattr(event, "model_dump") else {}
+                    self._merge_stream_usage(usage_totals, self._extract_stream_usage(event))
+                    if getattr(event, "type", None) == "message_stop" and usage_totals:
                         yield LLMStreamEvent(
                             type="usage",
                             usage=self.normalize_usage(usage_totals),
                         )
-                    for chunk_type, text in extract_stream_chunks(event):
+                    for chunk_type, text in extract_stream_chunks(event_dict):
                         if chunk_type == "thinking" and not include_thinking:
                             continue
                         yield LLMStreamEvent(type=chunk_type, text=text)
+        finally:
+            await client.close()
 
     async def stream(
         self,

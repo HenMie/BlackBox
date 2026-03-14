@@ -7,6 +7,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.models.prompt import PromptTemplate, PromptBlock
+from app.services.token_estimation import (
+    PromptTokenCountService,
+    estimate_text_tokens,
+)
 from tests.conftest import USER_ID
 
 
@@ -507,6 +511,8 @@ async def test_render_preview_resolves_available_variables(client, mock_db):
     assert "user.username" in resolved_keys
     assert "system.character_name" in resolved_keys
     assert "chat.current_input" in unresolved_keys
+    assert resp.json()["total_chars"] == len(content)
+    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
 
 
 @pytest.mark.asyncio
@@ -541,6 +547,8 @@ async def test_render_preview_keeps_unavailable_variables_as_placeholders(client
     assert content == "CN={{system.character_name}}"
     assert [seg["kind"] for seg in block["segments"]] == ["text", "unresolved_variable"]
     assert block["segments"][1]["full_key"] == "system.character_name"
+    assert resp.json()["total_chars"] == len(content)
+    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
 
 
 @pytest.mark.asyncio
@@ -590,6 +598,8 @@ async def test_render_preview_manual_variables_override_auto_values(client, mock
         if seg["kind"] == "resolved_variable"
     }
     assert "chat.current_input" in resolved_keys
+    assert resp.json()["total_chars"] == len(content)
+    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
 
 
 @pytest.mark.asyncio
@@ -622,6 +632,50 @@ async def test_render_preview_uses_user_timezone(client, mock_db, mock_user):
     assert resp.status_code == 200
     content = resp.json()["rendered_blocks"][0]["content"]
     assert content == "TZ=Asia/Shanghai"
+    assert resp.json()["total_chars"] == len(content)
+    assert resp.json()["total_token_estimate"] == estimate_text_tokens(content)
+
+
+@pytest.mark.asyncio
+async def test_render_preview_uses_model_preset_context_for_token_estimate(client, mock_db):
+    preset_result = MagicMock()
+    preset_result.one_or_none = MagicMock(
+        return_value=("openai", "gpt-4o", "https://api.openai.com/v1")
+    )
+    mock_db.execute = AsyncMock(return_value=preset_result)
+
+    tpl = _make_template(
+        model_preset_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+    )
+    block = _make_block(content="abcdefgh")
+
+    with (
+        patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
+        patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.load_user_profile_context",
+            AsyncMock(
+                return_value={
+                    "username": "alice",
+                    "persona": "",
+                    "signature": "",
+                    "birthday": "",
+                }
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={"template_id": str(TPL_ID)},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["total_token_estimate"] == PromptTokenCountService.count_text(
+        "abcdefgh",
+        provider="openai",
+        model="gpt-4o",
+        base_url="https://api.openai.com/v1",
+    ).count
 
 
 # ---------------------------------------------------------------------------

@@ -293,9 +293,13 @@
       "modelInfo": "Model Info",
       "provider": "Provider",
       "model": "Model",
+      "baseUrl": "Base URL",
       "temperature": "Temperature",
       "maxTokens": "Max Tokens",
       "topP": "Top P",
+      "tokenEstimateMode": "Token estimate mode",
+      "tokenEstimateSource": "Token estimate source",
+      "tokenEstimateReason": "Token estimate reason",
       "sections": "Prompt Sections",
       "systemPrompt": "System Prompt",
       "memory": "Memory Context",
@@ -1180,7 +1184,8 @@
       "noPreset": "No preset selected",
       "none": "None",
       "stats": {
-        "totalChars": "Total characters"
+        "totalChars": "Total characters",
+        "totalTokens": "Estimated tokens"
       }
     }
   },

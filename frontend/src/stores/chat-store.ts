@@ -88,9 +88,13 @@ export interface PromptInspectData {
   model_info: {
     provider: string;
     model: string;
+    base_url?: string | null;
     temperature: number;
     max_tokens: number;
     top_p: number;
+    token_estimate_mode?: string;
+    token_estimate_source?: string;
+    token_estimate_reason?: string | null;
   };
   sections: PromptInspectSection[];
   messages: PromptInspectMessage[];

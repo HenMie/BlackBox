@@ -70,8 +70,19 @@ function PromptPreview({
 
       {/* Stats */}
       <div className="flex flex-wrap gap-2">
-        <Badge variant="outline" className="text-xs">
-          {t("stats.totalChars")}: {previewResult.total_chars}
+        <Badge
+          variant="outline"
+          className="text-xs"
+          data-testid="prompt-preview-total-chars"
+        >
+          {t("stats.totalChars")}: {previewResult.total_chars.toLocaleString()}
+        </Badge>
+        <Badge
+          variant="outline"
+          className="text-xs"
+          data-testid="prompt-preview-total-tokens"
+        >
+          {t("stats.totalTokens")}: ~{previewResult.total_token_estimate.toLocaleString()}
         </Badge>
       </div>
 

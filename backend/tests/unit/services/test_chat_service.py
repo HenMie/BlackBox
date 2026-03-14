@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.services.token_estimation import PromptTokenCountService
 from app.services.chat import (
     deactivate_siblings,
     load_conversation_messages,
@@ -332,7 +333,7 @@ async def test_stream_chat_response_hides_memory_events_but_keeps_recall_and_wri
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     # Mock the direct-Redis-push writeback path (broker + Redis)
     mock_formatter_result = MagicMock()
@@ -478,7 +479,7 @@ async def test_stream_chat_response_memory_trigger_payload_includes_new_fields(m
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     import types
     import sys
@@ -618,7 +619,7 @@ async def test_stream_chat_response_vector_retrieve_uses_recall_config(monkeypat
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     async for _ in chat_module.stream_chat_response(
         mock_db,
@@ -704,7 +705,7 @@ async def test_stream_chat_response_emits_memory_recall_progress_error_status(mo
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
     monkeypatch.setattr(chat_module, "rewrite_query", _raise_rewrite)
     monkeypatch.setattr(chat_module, "load_memory_context", _raise_memory_context)
 
@@ -803,7 +804,7 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     events = []
     async for payload in chat_module.stream_chat_response(
@@ -894,7 +895,7 @@ async def test_stream_chat_response_estimates_usage_when_stream_omits_usage(monk
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     events = []
     async for payload in chat_module.stream_chat_response(
@@ -935,8 +936,9 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
 
     async def _fake_resolve(db, user_id, task_type):
         adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
+        adapter.provider = "openai"
+        adapter.model = "gpt-4o"
+        adapter.base_url = "https://api.openai.com/v1"
 
         async def _stream(messages, **kwargs):
             captured["messages"] = messages
@@ -982,7 +984,7 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     events = []
     async for payload in chat_module.stream_chat_response(
@@ -1007,6 +1009,27 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     assert "template_messages" in section_keys
     assert "chat_history" not in section_keys
     assert prompt_inspect["messages"][1]["content"] == "current question"
+    assert prompt_inspect["model_info"]["base_url"] == "https://api.openai.com/v1"
+    assert prompt_inspect["model_info"]["token_estimate_mode"] == "exact_local"
+    expected_message_tokens = PromptTokenCountService.count_text(
+        "current question",
+        provider="openai",
+        model="gpt-4o",
+        base_url="https://api.openai.com/v1",
+    ).count
+    assert prompt_inspect["messages"][1]["token_estimate"] == expected_message_tokens
+    template_section = next(
+        section
+        for section in prompt_inspect["sections"]
+        if section["key"] == "template_messages"
+    )
+    expected_template_tokens = PromptTokenCountService.count_text(
+        "[system] persona\n[user] current question",
+        provider="openai",
+        model="gpt-4o",
+        base_url="https://api.openai.com/v1",
+    ).count
+    assert template_section["token_estimate"] == expected_template_tokens
 
 
 def test_format_related_memories_merges_chunk_context_into_chunk_order():
@@ -1176,7 +1199,7 @@ async def test_stream_chat_response_injects_sticker_context_into_chat_current_in
     monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
     monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
     monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module, "record_usage", _fake_record_usage)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
 
     async for _ in chat_module.stream_chat_response(
         mock_db,

@@ -14,6 +14,7 @@ from app.deps import get_current_user
 from app.models.ai_character import AICharacter
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
+from app.models.provider import ModelPreset
 from app.models.user import User
 from app.shortcuts import get_or_404
 from app.schemas.character import CharacterResponse
@@ -42,6 +43,7 @@ from app.services.prompt_defaults import (
     ensure_default_prompt_templates,
     patch_default_template_blocks,
 )
+from app.services.prompt_metrics import summarize_text_metrics
 from app.services.prompt_variables import build_system_time_context, get_variable_definitions
 from app.services.user_profile import load_user_profile_context
 
@@ -169,6 +171,32 @@ def _merge_preview_variables(
         if not sep or not namespace or not var_key:
             continue
         context.setdefault(namespace, {})[var_key] = value
+
+
+async def _resolve_preview_token_context(
+    db: AsyncSession,
+    template: PromptTemplate,
+) -> dict[str, str | None]:
+    if template.model_preset_id is None:
+        return {}
+
+    result = await db.execute(
+        select(
+            ModelPreset.provider,
+            ModelPreset.model_name,
+            ModelPreset.base_url,
+        ).where(ModelPreset.id == template.model_preset_id)
+    )
+    row = result.one_or_none()
+    if row is None:
+        return {}
+
+    provider, model, base_url = row
+    return {
+        "provider": provider,
+        "model": model,
+        "base_url": base_url,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -548,7 +576,13 @@ async def render_preview(
     _merge_preview_variables(context, body.variables)
 
     rendered = assemble_prompt_with_segments(blocks, context=context)
-    total_chars = sum(len(b.content) for b in rendered)
+    token_context = await _resolve_preview_token_context(db, tpl)
+    metrics = summarize_text_metrics(
+        (b.content for b in rendered),
+        provider=token_context.get("provider"),
+        model=token_context.get("model"),
+        base_url=token_context.get("base_url"),
+    )
 
     return RenderPreviewResponse(
         rendered_blocks=[
@@ -568,7 +602,8 @@ async def render_preview(
             )
             for b in rendered
         ],
-        total_chars=total_chars,
+        total_chars=metrics.char_count,
+        total_token_estimate=metrics.token_estimate,
     )
 
 
