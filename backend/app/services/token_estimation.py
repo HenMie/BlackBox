@@ -11,6 +11,7 @@ OFFICIAL_OPENAI_HOST = "api.openai.com"
 EXACT_LOCAL_MODE = "exact_local"
 ESTIMATED_MODE = "estimated"
 EXACT_LOCAL_SOURCE = "tiktoken"
+EXACT_LOCAL_COMPAT_SOURCE = "tiktoken_openai_compat"
 ESTIMATED_SOURCE = "local_chars_per_token"
 DEFAULT_OPENAI_ENCODING = "o200k_base"
 DEFAULT_EMBEDDING_ENCODING = "cl100k_base"
@@ -38,6 +39,10 @@ def _is_official_openai(
     return OFFICIAL_OPENAI_HOST in base_url.lower()
 
 
+def _uses_openai_tokenizer(*, provider: str | None) -> bool:
+    return provider == OPENAI_PROVIDER
+
+
 def _resolve_openai_encoding_name(model: str | None) -> str:
     if not model:
         return DEFAULT_OPENAI_ENCODING
@@ -59,11 +64,31 @@ def _count_text_tokens(
 ) -> int:
     if not text:
         return 0
-    if not _is_official_openai(provider=provider, base_url=base_url):
+    if not _uses_openai_tokenizer(provider=provider):
         return len(text) // CHARS_PER_ESTIMATED_TOKEN
     encoding_name = _resolve_openai_encoding_name(model)
     encoding = tiktoken.get_encoding(encoding_name)
     return len(encoding.encode(text))
+
+
+def _resolve_openai_truth_metadata(
+    *,
+    provider: str | None,
+    model: str | None,
+    base_url: str | None,
+) -> tuple[str, str, str]:
+    encoding_name = _resolve_openai_encoding_name(model)
+    if _is_official_openai(provider=provider, base_url=base_url):
+        return (
+            EXACT_LOCAL_MODE,
+            EXACT_LOCAL_SOURCE,
+            f"encoding:{encoding_name}",
+        )
+    return (
+        EXACT_LOCAL_MODE,
+        EXACT_LOCAL_COMPAT_SOURCE,
+        f"encoding:{encoding_name}_openai_compat",
+    )
 
 
 def _resolve_truth_metadata(
@@ -72,22 +97,16 @@ def _resolve_truth_metadata(
     model: str | None,
     base_url: str | None,
 ) -> tuple[str, str, str]:
-    if not _is_official_openai(provider=provider, base_url=base_url):
-        if provider != OPENAI_PROVIDER:
-            return (
-                ESTIMATED_MODE,
-                ESTIMATED_SOURCE,
-                f"heuristic:{CHARS_PER_ESTIMATED_TOKEN}_chars_per_token",
-            )
+    if not _uses_openai_tokenizer(provider=provider):
         return (
             ESTIMATED_MODE,
             ESTIMATED_SOURCE,
-            f"heuristic:{CHARS_PER_ESTIMATED_TOKEN}_chars_per_token_openai_compat",
+            f"heuristic:{CHARS_PER_ESTIMATED_TOKEN}_chars_per_token",
         )
-    return (
-        EXACT_LOCAL_MODE,
-        EXACT_LOCAL_SOURCE,
-        f"encoding:{_resolve_openai_encoding_name(model)}",
+    return _resolve_openai_truth_metadata(
+        provider=provider,
+        model=model,
+        base_url=base_url,
     )
 
 

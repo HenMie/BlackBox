@@ -16,7 +16,7 @@ def test_sum_estimated_tokens_aggregates_multiple_texts():
     assert sum_estimated_tokens(["abcd", None, "abcdefgh"]) == 3
 
 
-def test_prompt_token_count_service_returns_estimated_truth_metadata():
+def test_prompt_token_count_service_uses_tiktoken_for_openai_compat_models():
     result = PromptTokenCountService.count_text(
         "abcdefgh",
         provider="openai",
@@ -24,12 +24,12 @@ def test_prompt_token_count_service_returns_estimated_truth_metadata():
         base_url="https://compat.example/v1",
     )
 
-    assert result.count == 2
-    assert result.mode == "estimated"
+    assert result.count == 1
+    assert result.mode == "exact_local"
     assert result.provider == "openai"
     assert result.model == "gpt-4o"
-    assert result.source == "local_chars_per_token"
-    assert result.reason == "heuristic:4_chars_per_token_openai_compat"
+    assert result.source == "tiktoken_openai_compat"
+    assert result.reason == "encoding:o200k_base_openai_compat"
 
 
 def test_prompt_token_count_service_marks_official_openai_as_exact_local():
@@ -75,12 +75,13 @@ def test_prompt_token_count_service_count_texts_reuses_truth_metadata():
         ["abcd", "abcdefgh"],
         provider="openai",
         model="gpt-4o",
-        base_url="https://api.openai.com/v1",
+        base_url="https://compat.example/v1",
     )
 
     assert result.count == 2
     assert result.mode == "exact_local"
-    assert result.source == "tiktoken"
+    assert result.source == "tiktoken_openai_compat"
+    assert result.reason == "encoding:o200k_base_openai_compat"
 
 
 def test_prompt_token_count_service_uses_embedding_encoding_for_embedding_models():
@@ -88,10 +89,10 @@ def test_prompt_token_count_service_uses_embedding_encoding_for_embedding_models
         "abcdefgh",
         provider="openai",
         model="text-embedding-3-small",
-        base_url="https://api.openai.com/v1",
+        base_url="https://compat.example/v1",
     )
 
     assert result.count == 1
     assert result.mode == "exact_local"
-    assert result.source == "tiktoken"
-    assert result.reason == "encoding:cl100k_base"
+    assert result.source == "tiktoken_openai_compat"
+    assert result.reason == "encoding:cl100k_base_openai_compat"

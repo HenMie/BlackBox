@@ -1032,6 +1032,98 @@ async def test_stream_chat_response_uses_template_messages_without_history_injec
     assert template_section["token_estimate"] == expected_template_tokens
 
 
+@pytest.mark.asyncio
+async def test_stream_chat_response_reports_openai_compat_token_metadata(monkeypatch, mock_db):
+    from app.services import chat as chat_module
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="这是一段中文文本，用来测试 token 估算是否偏差很大。",
+    )
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "openai"
+        adapter.model = "gpt-4o"
+        adapter.base_url = "https://compat.example/v1"
+
+        async def _stream(messages, **kwargs):
+            yield LLMStreamEvent(type="content", text="ok")
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_load_template_config(*args, **kwargs):
+        return {}
+
+    async def _fake_load_bound_template_blocks(*args, **kwargs):
+        return [
+            _make_prompt_block(role="system", content="persona", order_no=0),
+            _make_prompt_block(role="user", content="{{chat.current_input}}", order_no=1),
+        ]
+
+    async def _fake_resolve_sticker_markers(db, user_id, content):
+        return content, []
+
+    async def _fake_record_usage(*args, **kwargs):
+        return None
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalars_result([parent_message]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db,
+        USER_ID,
+        conversation,
+        parent_message,
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    prompt_inspect = next(data for event, data in events if event == "prompt_inspect")
+    assert prompt_inspect["model_info"]["base_url"] == "https://compat.example/v1"
+    assert prompt_inspect["model_info"]["token_estimate_mode"] == "exact_local"
+    assert prompt_inspect["model_info"]["token_estimate_source"] == "tiktoken_openai_compat"
+    assert prompt_inspect["model_info"]["token_estimate_reason"] == "encoding:o200k_base_openai_compat"
+
+    expected_message_tokens = PromptTokenCountService.count_text(
+        parent_message.content,
+        provider="openai",
+        model="gpt-4o",
+        base_url="https://compat.example/v1",
+    ).count
+    assert prompt_inspect["messages"][1]["token_estimate"] == expected_message_tokens
+
+
 def test_format_related_memories_merges_chunk_context_into_chunk_order():
     from app.services.chat import _format_related_memories
 

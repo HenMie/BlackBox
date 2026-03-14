@@ -677,6 +677,48 @@ async def test_render_preview_uses_model_preset_context_for_token_estimate(clien
         base_url="https://api.openai.com/v1",
     ).count
 
+@pytest.mark.asyncio
+async def test_render_preview_uses_openai_compat_tiktoken_context_for_token_estimate(client, mock_db):
+    preset_result = MagicMock()
+    preset_result.one_or_none = MagicMock(
+        return_value=("openai", "gpt-4o", "https://compat.example/v1")
+    )
+    mock_db.execute = AsyncMock(return_value=preset_result)
+
+    tpl = _make_template(
+        model_preset_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+    )
+    block = _make_block(content="这是一段中文文本，用来测试 token 估算是否偏差很大。")
+
+    with (
+        patch("app.routers.prompts.get_or_404", AsyncMock(return_value=tpl)),
+        patch("app.routers.prompts._load_blocks", AsyncMock(return_value=[block])),
+        patch(
+            "app.routers.prompts.load_user_profile_context",
+            AsyncMock(
+                return_value={
+                    "username": "alice",
+                    "persona": "",
+                    "signature": "",
+                    "birthday": "",
+                }
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/prompts/render-preview",
+            json={"template_id": str(TPL_ID)},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["total_token_estimate"] == PromptTokenCountService.count_text(
+        block.content,
+        provider="openai",
+        model="gpt-4o",
+        base_url="https://compat.example/v1",
+    ).count
+
+
 
 # ---------------------------------------------------------------------------
 # Variable catalog API

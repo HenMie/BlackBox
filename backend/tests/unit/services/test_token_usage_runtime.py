@@ -104,7 +104,7 @@ def test_finalize_stream_usage_emits_estimated_fallback_when_missing_usage():
     assert result.usage.total_tokens == 1
 
 
-def test_finalize_stream_usage_treats_openai_compat_base_url_as_estimated_truth():
+def test_finalize_stream_usage_uses_tiktoken_for_openai_compat_fallback():
     adapter = OpenAIAdapter(
         api_key="sk-test",
         model="gpt-4o",
@@ -119,6 +119,6 @@ def test_finalize_stream_usage_treats_openai_compat_base_url_as_estimated_truth(
     )
 
     assert result.mode == "estimated_fallback"
-    assert result.source == "local_chars_per_token"
-    assert result.usage.completion_tokens == 2
-    assert result.usage.total_tokens == 2
+    assert result.source == "tiktoken_openai_compat"
+    assert result.usage.completion_tokens == 1
+    assert result.usage.total_tokens == 1

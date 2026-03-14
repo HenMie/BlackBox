@@ -6,15 +6,15 @@ import { PromptInspector } from "@/components/chat/prompt-inspector";
 import type { PromptInspectData } from "@/stores/chat-store";
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  Dialog: ({ children }: { children: React.ReactNode }) => <div data-slot="dialog">{children}</div>,
   DialogContent: ({ children, className }: React.PropsWithChildren<{ className?: string }>) => (
-    <div className={className}>{children}</div>
+    <div data-slot="dialog-content" className={className}>{children}</div>
   ),
   DialogHeader: ({ children, className }: React.PropsWithChildren<{ className?: string }>) => (
-    <div className={className}>{children}</div>
+    <div data-slot="dialog-header" className={className}>{children}</div>
   ),
   DialogTitle: ({ children, className }: React.PropsWithChildren<{ className?: string }>) => (
-    <div className={className}>{children}</div>
+    <div data-slot="dialog-title" className={className}>{children}</div>
   ),
 }));
 
@@ -43,15 +43,32 @@ function buildInspectData(): PromptInspectData {
         token_estimate: 32,
         message_count: 1,
       },
+      {
+        key: "chat_history",
+        content: "history content",
+        char_count: 64,
+        token_estimate: 12,
+        message_count: 2,
+      },
     ],
     messages: [
+      {
+        role: "system",
+        content: "system rules",
+        token_estimate: 10,
+      },
+      {
+        role: "assistant",
+        content: "assistant reply",
+        token_estimate: 22,
+      },
       {
         role: "user",
         content: "hello world",
         token_estimate: 18,
       },
     ],
-    total_token_estimate: 50,
+    total_token_estimate: 62,
   };
 }
 
@@ -67,8 +84,9 @@ describe("PromptInspector", () => {
       />,
     );
 
-    expect(screen.getByText("50")).toBeInTheDocument();
-    expect(screen.getByText(/32\s+tokenEstimate/)).toBeInTheDocument();
+    expect(screen.getByText("62")).toBeInTheDocument();
+    expect(screen.getByText("32")).toBeInTheDocument();
+    expect(screen.getAllByText("tokenEstimate").length).toBeGreaterThan(0);
     expect(screen.getByText("18")).toBeInTheDocument();
     expect(screen.queryByText(/~\d/)).not.toBeInTheDocument();
 
@@ -76,5 +94,58 @@ describe("PromptInspector", () => {
 
     expect(screen.getByText("18 tokens")).toBeInTheDocument();
     expect(screen.queryByText(/~\d/)).not.toBeInTheDocument();
+  });
+
+
+  it("keeps a bounded scroll container for prompt content", () => {
+    const { container } = render(
+      <PromptInspector
+        open={true}
+        onOpenChange={vi.fn()}
+        data={buildInspectData()}
+      />,
+    );
+
+    const dialogContent = container.querySelector('[data-slot="dialog-content"]');
+    const dialogHeader = container.querySelector('[data-slot="dialog-header"]');
+    const overviewContent = container.querySelector('[data-slot="tabs-content"]');
+    const scrollArea = container.querySelector('[data-slot="scroll-area"]');
+
+    expect(dialogContent?.className).toContain('h-[90vh]');
+    expect(dialogContent?.className).toContain('min-h-0');
+    expect(dialogHeader?.className).toContain('pr-16');
+    expect(overviewContent?.className).toContain('min-h-0');
+    expect(scrollArea?.className).toContain('h-full');
+    expect(scrollArea?.className).toContain('min-h-0');
+  });
+
+  it("uses high-contrast color classes for section and role badges", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <PromptInspector
+        open={true}
+        onOpenChange={vi.fn()}
+        data={buildInspectData()}
+      />,
+    );
+
+    const systemSection = screen.getByText("systemPrompt").closest(".rounded-xl");
+    const historySection = screen.getByText("chatHistory").closest(".rounded-xl");
+
+    expect(systemSection?.className).toContain("bg-blue-50/50");
+    expect(screen.getByText("systemPrompt").className).toContain("text-blue-900");
+    expect(historySection?.className).toContain("bg-amber-50/50");
+    expect(screen.getByText("chatHistory").className).toContain("text-amber-950");
+
+    await user.click(screen.getByRole("tab", { name: "rawPrompt" }));
+
+    const systemBadge = screen.getByText("system");
+    const assistantBadge = screen.getByText("assistant");
+
+    expect(systemBadge.className).toContain("bg-blue-50");
+    expect(systemBadge.className).toContain("text-blue-900");
+    expect(assistantBadge.className).toContain("bg-violet-50");
+    expect(assistantBadge.className).toContain("text-violet-900");
   });
 });
