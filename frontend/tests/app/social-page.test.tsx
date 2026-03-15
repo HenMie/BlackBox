@@ -4,9 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const refreshCharacters = vi.fn();
 const apiMock = vi.fn();
+const pushMock = vi.fn();
 
 vi.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
+}));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: pushMock,
+    replace: vi.fn(),
+    back: vi.fn(),
+    refresh: vi.fn(),
+    prefetch: vi.fn(),
+  }),
 }));
 
 vi.mock("@/hooks/use-auth-guard", () => ({
@@ -73,20 +84,40 @@ vi.mock("@/components/anniversary-calendar", () => ({
 }));
 
 import SocialPage from "@/app/social/page";
+import CalendarPage from "@/app/social/calendar/page";
 
 describe("SocialPage", () => {
   beforeEach(() => {
     apiMock.mockReset();
     refreshCharacters.mockReset();
+    pushMock.mockReset();
+  });
+
+  it("navigates to diary and calendar detail pages from the header", async () => {
+    const user = userEvent.setup();
+    render(<SocialPage />);
+
+    await user.click(screen.getByRole("button", { name: "social.diaryEntry" }));
+    await user.click(screen.getByRole("button", { name: "social.calendarEntry" }));
+
+    expect(pushMock).toHaveBeenNthCalledWith(1, "/social/diary");
+    expect(pushMock).toHaveBeenNthCalledWith(2, "/social/calendar");
+  });
+});
+
+describe("CalendarPage", () => {
+  beforeEach(() => {
+    apiMock.mockReset();
+    refreshCharacters.mockReset();
+    pushMock.mockReset();
   });
 
   it("surfaces save failures when festival preference update fails", async () => {
     apiMock.mockRejectedValueOnce(new Error("save failed"));
 
     const user = userEvent.setup();
-    render(<SocialPage />);
+    render(<CalendarPage />);
 
-    await user.click(screen.getByRole("tab", { name: "social.calendar" }));
     await user.click(screen.getByRole("button", { name: "toggle-festivals" }));
 
     await waitFor(() => {

@@ -179,6 +179,22 @@
   --scrollbar-thumb-active: oklch(0.60 0.012 240 / 65%);
 }
 
+/* ── Module-Level Spatial Atmosphere ──────────────────── */
+[data-module="chat"] {
+  --ambient-warm-1: oklch(0.20 0.03 45);
+  --ambient-warm-2: oklch(0.16 0.02 30);
+}
+
+[data-module="social"] {
+  --ambient-warm-1: oklch(0.18 0.015 240);
+  --ambient-warm-2: oklch(0.16 0.010 240);
+}
+
+[data-module="settings"] {
+  --ambient-warm-1: transparent;
+  --ambient-warm-2: transparent;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -81,6 +81,7 @@ export function AppLayout({
   }
 
   const activeTab = getActiveTab(pathname);
+  const dataModule = pathname.startsWith("/social") ? "social" : pathname.startsWith("/settings") ? "settings" : "chat";
 
   return (
     <MotionConfig reducedMotion="user">
@@ -94,16 +95,16 @@ export function AppLayout({
       </a>
       {/* Ambient warm glow background — z-0 so it stays behind content */}
       <div className="pointer-events-none absolute inset-0 z-0 dark:block hidden">
-        <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[var(--ambient-warm-1)] blur-[180px] opacity-60" />
-        <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[var(--ambient-warm-2)] blur-[150px] opacity-40" />
+        <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[var(--ambient-warm-1)] blur-[180px] opacity-40" />
+        <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[var(--ambient-warm-2)] blur-[150px] opacity-30" />
       </div>
 
       {/* ── Desktop Layout ─────────────────────── */}
 
-      {/* Desktop Left Panel — Glass, relative z-10 to sit above glow */}
+      {/* Desktop Left Panel — relative z-10 to sit above glow */}
       <aside
         className={cn(
-          "relative z-10 hidden md:flex flex-col border-r border-sidebar-border bg-sidebar glass text-sidebar-foreground transition-[width] duration-200 ease-in-out overflow-hidden",
+          "relative z-10 hidden md:flex flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-in-out overflow-hidden",
           leftPanel && !leftPanelCollapsed ? "w-[340px]" : "w-14"
         )}
       >
@@ -123,11 +124,12 @@ export function AppLayout({
       <main
         id="main-content"
         tabIndex={-1}
+        data-module={dataModule}
         className="relative z-10 flex flex-1 flex-col min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
       >
         {/* Mobile Header (for chat view with back button) */}
         {mobileShowBack && (
-          <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-surface-header glass-sm">
+          <div className="flex md:hidden items-center gap-2 border-b border-border px-2 py-2 bg-surface-header">
             <Button
               variant="ghost"
               size="icon"
@@ -184,7 +186,7 @@ export function AppLayout({
 
       {/* ── PWA Install Banner (mobile only) ──── */}
       {canInstall && !hideBottomNav && (
-        <div className="fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex md:hidden items-center gap-2 px-3 py-2 border-t border-border bg-surface-panel glass-sm safe-area-pb">
+        <div className="fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex md:hidden items-center gap-2 px-3 py-2 border-t border-border bg-surface-panel safe-area-pb">
           <Download className="size-4 shrink-0 text-primary" />
           <span className="flex-1 text-sm text-foreground truncate">{t("installApp")}</span>
           <button
@@ -437,7 +439,7 @@ function MobileBottomNav({
   const t = useTranslations("nav");
 
   return (
-    <nav aria-label="Main navigation" className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden items-center justify-around border-t border-border bg-surface-panel glass safe-area-pb">
+    <nav aria-label="Main navigation" className="fixed bottom-0 left-0 right-0 z-50 flex md:hidden items-center justify-around border-t border-border bg-surface-panel glass-sm safe-area-pb">
       {TAB_ITEMS.map((item) => {
         const isActive = item.id === activeTab;
         return (

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { Eye, EyeOff, MessageSquare } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -74,17 +74,10 @@ export default function LoginPage() {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
     >
-    <Card className="glass-panel shadow-2xl shadow-black/20">
-      <CardHeader className="text-center space-y-3 pb-2">
-        <div className="flex justify-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10">
-            <MessageSquare className="size-6 text-primary" />
-          </div>
-        </div>
-        <div>
-          <CardTitle className="text-xl font-bold">{t("login")}</CardTitle>
-          <CardDescription className="mt-1">{t("loginDesc")}</CardDescription>
-        </div>
+    <Card className="bg-surface-panel border-border/40">
+      <CardHeader className="text-center space-y-2 pb-2">
+        <CardTitle className="text-xl font-bold">{t("login")}</CardTitle>
+        <CardDescription className="mt-1">{t("loginDesc")}</CardDescription>
       </CardHeader>
       <form onSubmit={handleSubmit}>
         <CardContent className="space-y-4 pt-2">

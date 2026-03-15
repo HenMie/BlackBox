@@ -1,24 +1,23 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import { useTranslations } from "next-intl";
 import { Heart, MessageCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { LikeBounce, CardReveal } from "@/components/motion";
 import { getMediaUrl } from "@/hooks/use-media";
 import { useRelativeTime } from "@/hooks/use-relative-time";
-import type { Moment, MomentInteraction } from "@/hooks/use-moments";
+import type { MomentWithCharacter, MomentInteraction } from "@/hooks/use-moments";
 
 interface MomentCardProps {
-  moment: Moment;
+  moment: MomentWithCharacter;
   onLike: (momentId: string) => Promise<boolean>;
   onComment: (momentId: string, content: string) => Promise<MomentInteraction>;
   onInteractionsRefresh?: (momentId: string) => Promise<MomentInteraction[]>;
-  characterName?: string;
   className?: string;
 }
 
@@ -27,11 +26,10 @@ export function MomentCard({
   onLike,
   onComment,
   onInteractionsRefresh,
-  characterName,
   className,
 }: MomentCardProps) {
   const t = useTranslations("moments");
-  const displayName = characterName || t("defaultCharacterName");
+  const displayName = moment.character_name || t("defaultCharacterName");
   const liked = moment.user_liked;
   const likeCount = moment.like_count;
   const comments = moment.interactions.filter((i) => i.interaction_type === "comment");
@@ -39,8 +37,20 @@ export function MomentCard({
   const [showComments, setShowComments] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [showHeart, setShowHeart] = useState(false);
+  const [lightboxImg, setLightboxImg] = useState<string | null>(null);
 
   const images = moment.media;
+
+  const lastTapRef = useRef(0);
+  const heartTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => {
+    return () => {
+      clearTimeout(heartTimerRef.current);
+      clearTimeout(refreshTimerRef.current);
+    };
+  }, []);
 
   const handleLike = useCallback(async () => {
     await onLike(moment.id);
@@ -51,8 +61,20 @@ export function MomentCard({
       handleLike();
     }
     setShowHeart(true);
-    setTimeout(() => setShowHeart(false), 800);
+    heartTimerRef.current = setTimeout(() => setShowHeart(false), 800);
   }, [liked, handleLike]);
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent) => {
+      const now = Date.now();
+      if (now - lastTapRef.current < 300) {
+        e.preventDefault();
+        handleDoubleTap();
+      }
+      lastTapRef.current = now;
+    },
+    [handleDoubleTap],
+  );
 
   const handleComment = useCallback(async () => {
     if (!commentText.trim() || submitting) return;
@@ -63,7 +85,7 @@ export function MomentCard({
 
       // Refresh interactions after a delay to pick up AI reply
       if (onInteractionsRefresh) {
-        setTimeout(async () => {
+        refreshTimerRef.current = setTimeout(async () => {
           try {
             await onInteractionsRefresh(moment.id);
           } catch { /* ignore */ }
@@ -83,7 +105,8 @@ export function MomentCard({
       <div className="flex items-center justify-between px-4 py-3">
         <div className="flex items-center gap-3">
           <Avatar className="h-9 w-9">
-            <AvatarFallback className="bg-gradient-to-br from-primary/20 to-primary/5 text-primary text-xs font-semibold">
+            <AvatarImage src={moment.character_avatar_url ?? undefined} />
+            <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
               {displayName[0]?.toUpperCase()}
             </AvatarFallback>
           </Avatar>
@@ -98,6 +121,7 @@ export function MomentCard({
       {images.length > 0 && (
         <div
           onDoubleClick={handleDoubleTap}
+          onTouchEnd={handleTouchEnd}
           className={cn(
             "w-full relative cursor-pointer select-none",
             images.length === 1
@@ -108,11 +132,10 @@ export function MomentCard({
           )}
         >
           {images.map((img) => (
-            <a
+            <button
               key={img.id}
-              href={getMediaUrl(img.media_asset_id)}
-              target="_blank"
-              rel="noopener noreferrer"
+              type="button"
+              onClick={() => setLightboxImg(getMediaUrl(img.media_asset_id))}
               className="block overflow-hidden"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -122,7 +145,7 @@ export function MomentCard({
                 className="h-auto w-full object-cover"
                 loading="lazy"
               />
-            </a>
+            </button>
           ))}
 
           {/* Double tap heart animation */}
@@ -219,6 +242,7 @@ export function MomentCard({
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
               placeholder={t("addComment")}
+              maxLength={2000}
               className="h-8 text-sm border-none bg-transparent px-0 focus-visible:ring-0 focus-visible:border-b focus-visible:border-primary/40 rounded-none placeholder:text-muted-foreground/60"
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -240,6 +264,36 @@ export function MomentCard({
             )}
           </div>
         </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Lightbox overlay */}
+      <AnimatePresence>
+        {lightboxImg && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Image preview"
+            tabIndex={-1}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm focus:outline-none"
+            onClick={() => setLightboxImg(null)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setLightboxImg(null);
+            }}
+            ref={(el) => el?.focus()}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightboxImg}
+              alt=""
+              className="max-h-[90vh] max-w-[90vw] object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
           </motion.div>
         )}
       </AnimatePresence>

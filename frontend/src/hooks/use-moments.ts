@@ -34,6 +34,11 @@ export interface Moment {
   user_liked: boolean;
 }
 
+export interface MomentWithCharacter extends Moment {
+  character_name: string;
+  character_avatar_url: string | null;
+}
+
 interface FeedResponse {
   moments: Moment[];
   next_cursor: string | null;
@@ -132,4 +137,18 @@ export function useMomentActions() {
   }, []);
 
   return { acting, toggleLike, addComment, loadInteractions };
+}
+
+export function enrichMoments(
+  moments: Moment[],
+  characterMap: Map<string, { name: string; avatar_url: string | null }>
+): MomentWithCharacter[] {
+  return moments.map((m) => {
+    const char = characterMap.get(m.character_id);
+    return {
+      ...m,
+      character_name: char?.name ?? "AI",
+      character_avatar_url: char?.avatar_url ?? null,
+    };
+  });
 }

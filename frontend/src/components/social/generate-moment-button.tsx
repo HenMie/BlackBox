@@ -1,0 +1,63 @@
+"use client";
+
+import { useState, useCallback } from "react";
+import { Sparkles, Loader2 } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useTranslations } from "next-intl";
+import { toast } from "sonner";
+import { api } from "@/lib/api";
+
+interface GenerateMomentButtonProps {
+  characterId: string | null;
+  onGenerated: () => void;
+}
+
+export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomentButtonProps) {
+  const t = useTranslations("social");
+  const [generating, setGenerating] = useState(false);
+
+  const handleGenerate = useCallback(async () => {
+    if (!characterId || generating) return;
+    setGenerating(true);
+    try {
+      await api("/v1/moments/generate", {
+        method: "POST",
+        body: JSON.stringify({ character_id: characterId }),
+      });
+      toast.success(t("generateSuccess"));
+      onGenerated();
+    } catch {
+      toast.error(t("generateFailed"));
+    } finally {
+      setGenerating(false);
+    }
+  }, [characterId, generating, onGenerated, t]);
+
+  return (
+    <AnimatePresence>
+      {characterId && (
+        <motion.button
+          initial={{ scale: 0, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          exit={{ scale: 0, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 400, damping: 25 }}
+          className="fixed right-4 z-30 flex items-center justify-center size-11 rounded-full bg-card border border-border text-foreground shadow-elevation-md md:bottom-[calc(24px+56px+8px)]"
+          style={{
+            bottom: "calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px + 56px + 8px)",
+          }}
+          whileHover={{ scale: 1.08 }}
+          whileTap={{ scale: 0.9 }}
+          onClick={handleGenerate}
+          disabled={generating}
+          aria-label={generating ? t("generating") : t("generateMoment")}
+        >
+          {generating ? (
+            <Loader2 className="size-4.5 animate-spin text-primary" />
+          ) : (
+            <Sparkles className="size-4.5 text-primary" />
+          )}
+        </motion.button>
+      )}
+    </AnimatePresence>
+  );
+}

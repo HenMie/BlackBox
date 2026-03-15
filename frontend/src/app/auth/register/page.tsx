@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { Eye, EyeOff, UserPlus } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -83,29 +83,22 @@ export default function RegisterPage() {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
     >
-    <Card className="glass-panel shadow-2xl shadow-black/20">
-      <CardHeader className="text-center space-y-3 pb-2">
-        <div className="flex justify-center">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/10">
-            <UserPlus className="size-6 text-primary" />
-          </div>
-        </div>
-        <div>
-          <CardTitle className="text-xl font-bold">
-            {registrationStatusError
-              ? t("registrationStatusUnavailableTitle")
-              : allowPublicRegistration === false
-              ? t("registrationClosedTitle")
-              : t("register")}
-          </CardTitle>
-          <CardDescription className="mt-1">
-            {registrationStatusError
-              ? t("registrationStatusUnavailableDesc")
-              : allowPublicRegistration === false
-              ? t("registrationClosedDesc")
-              : t("registerDesc")}
-          </CardDescription>
-        </div>
+    <Card className="bg-surface-panel border-border/40">
+      <CardHeader className="text-center space-y-2 pb-2">
+        <CardTitle className="text-xl font-bold">
+          {registrationStatusError
+            ? t("registrationStatusUnavailableTitle")
+            : allowPublicRegistration === false
+            ? t("registrationClosedTitle")
+            : t("register")}
+        </CardTitle>
+        <CardDescription className="mt-1">
+          {registrationStatusError
+            ? t("registrationStatusUnavailableDesc")
+            : allowPublicRegistration === false
+            ? t("registrationClosedDesc")
+            : t("registerDesc")}
+        </CardDescription>
       </CardHeader>
       {registrationStatusLoading ? (
           <CardContent className="space-y-4 pt-2">

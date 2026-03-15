@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { BarChart3, Bot, ChevronRight, DatabaseBackup, LogOut, Settings2, Palette, Shield, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronLeft, ChevronRight, DatabaseBackup, LogOut, Settings2, Palette, Shield, UserRound } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
 import { SETTINGS_PANEL_QUERY_PARAM, normalizeSettingsPanel, type SettingsPanelKey } from "@/components/settings/settings-panels";
 import { Button } from "@/components/ui/button";
@@ -37,9 +37,10 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [isPending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
   const queryPanel = normalizeSettingsPanel(searchParams.get(SETTINGS_PANEL_QUERY_PARAM));
   const [activePanel, setActivePanel] = useState<SettingsPanelKey>(queryPanel);
+  const [showMobileList, setShowMobileList] = useState(true);
   const role = getUserRole();
   useEffect(() => {
     setActivePanel(queryPanel);
@@ -70,15 +71,11 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
     [t],
   );
 
-  const activeGroup = navGroups.find((group) =>
-    group.items.some((item) => item.panel === activePanel),
-  );
-  const activeItem = activeGroup?.items.find((item) => item.panel === activePanel);
-
   const handleSelectPanel = useCallback(
     (panel: SettingsPanelKey) => {
       if (panel === activePanel) return;
       setActivePanel(panel);
+      setShowMobileList(false);
       startTransition(() => {
         const params = new URLSearchParams(searchParams.toString());
         params.set(SETTINGS_PANEL_QUERY_PARAM, panel);
@@ -96,18 +93,10 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
   return (
     <AppLayout>
-      <div className="flex h-full min-h-0 flex-col">
-        <header className="border-b bg-background/95 px-4 py-4 backdrop-blur shrink-0">
-          <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-3">
-            <div className="space-y-1">
-              <h1 className="text-xl font-semibold tracking-tight">{t("title")}</h1>
-              <p className="text-sm text-muted-foreground">
-                {activeGroup?.label} · {activeItem?.label}
-              </p>
-            </div>
-            <div className="rounded-full border border-border/60 bg-muted/40 px-3 py-1 text-xs text-muted-foreground">
-              {isPending ? "..." : activeItem?.label}
-            </div>
+      <div className="flex h-full min-h-0 flex-col" data-module="settings">
+        <header className="border-b bg-background/95 px-4 py-3 backdrop-blur shrink-0">
+          <div className="mx-auto flex w-full max-w-[1600px] items-center">
+            <h1 className="text-lg font-medium tracking-tight">{t("title")}</h1>
           </div>
         </header>
 
@@ -171,47 +160,90 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
             </aside>
 
             <section className="flex min-h-0 flex-col">
-              <div className="border-b px-4 py-3 lg:hidden">
-                <ScrollArea className="w-full whitespace-nowrap">
-                  <div className="flex gap-2 pb-1">
-                    {navGroups.flatMap((group) => group.items).map((item) => (
+              <div className="lg:hidden">
+                {showMobileList ? (
+                  <ScrollArea className="h-full">
+                    <div className="space-y-6 p-4">
+                      {navGroups.map((group) => (
+                        <section key={group.label} className="space-y-2">
+                          <p className="px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                            {group.label}
+                          </p>
+                          <div className="space-y-1">
+                            {group.items.map((item) => (
+                              <button
+                                key={item.panel}
+                                type="button"
+                                onClick={() => handleSelectPanel(item.panel)}
+                                className="flex w-full items-center gap-3 rounded-xl border border-border/60 bg-background px-4 py-3 text-left transition hover:bg-accent"
+                              >
+                                <span className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                                  <item.icon className="size-4" />
+                                </span>
+                                <span className="flex-1 text-sm font-medium">{item.label}</span>
+                                <ChevronRight className="size-4 text-muted-foreground" />
+                              </button>
+                            ))}
+                          </div>
+                        </section>
+                      ))}
+
+                      {role === "admin" ? (
+                        <section className="space-y-2">
+                          <p className="px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                            {t("groupSystem")}
+                          </p>
+                          <Link
+                            href="/admin"
+                            className="flex w-full items-center gap-3 rounded-xl border border-border/60 bg-background px-4 py-3 text-left transition hover:bg-accent"
+                          >
+                            <span className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                              <Shield className="size-4" />
+                            </span>
+                            <span className="flex-1 text-sm font-medium">{ta("title")}</span>
+                            <ChevronRight className="size-4 text-muted-foreground" />
+                          </Link>
+                        </section>
+                      ) : null}
+
+                      <div className="pt-2">
+                        <Button
+                          variant="outline"
+                          className="w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={handleLogout}
+                        >
+                          <LogOut className="mr-2 size-4" />
+                          {t("logout")}
+                        </Button>
+                        <p className="mt-3 px-1 text-xs text-muted-foreground">
+                          {t("version")} v{appVersion}
+                        </p>
+                      </div>
+                    </div>
+                  </ScrollArea>
+                ) : (
+                  <>
+                    <div className="border-b px-4 py-3">
                       <button
-                        key={item.panel}
                         type="button"
-                        onClick={() => handleSelectPanel(item.panel)}
-                        className={cn(
-                          "rounded-full border px-3 py-1.5 text-sm font-medium transition",
-                          item.panel === activePanel
-                            ? "border-primary/40 bg-primary text-primary-foreground"
-                            : "border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
-                        )}
+                        onClick={() => setShowMobileList(true)}
+                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"
                       >
-                        {item.label}
+                        <ChevronLeft className="size-4" />
+                        {t("title")}
                       </button>
-                    ))}
-                    {role === "admin" ? (
-                      <Link
-                        href="/admin"
-                        className="rounded-full border border-border/60 bg-background px-3 py-1.5 text-sm font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
-                      >
-                        {ta("title")}
-                      </Link>
-                    ) : null}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="shrink-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      onClick={handleLogout}
-                    >
-                      <LogOut className="mr-2 size-4" />
-                      {t("logout")}
-                    </Button>
-                  </div>
-                </ScrollArea>
+                    </div>
+                    <div key={activePanel} className="flex-1 overflow-y-auto">
+                      <div className="mx-auto w-full max-w-6xl p-4 md:p-6">
+                        <PanelRenderer activePanel={activePanel} />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
-              <div key={activePanel} className="flex-1 overflow-y-auto">
-                <div className="mx-auto w-full max-w-6xl p-4 md:p-6 lg:p-8">
+              <div className="hidden lg:block lg:flex-1 lg:overflow-y-auto">
+                <div key={activePanel} className="mx-auto w-full max-w-6xl p-4 md:p-6 lg:p-8">
                   <PanelRenderer activePanel={activePanel} />
                 </div>
               </div>
