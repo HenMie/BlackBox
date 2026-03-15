@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
-import { Pencil, RefreshCw, Trash2, Copy, Check, FileText } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, Copy, Check, FileText, ScissorsLineDashed } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatChatTimestamp } from "@/lib/chat-timestamp-format";
 import { useDisplayPreferences } from "@/components/settings/display-preferences-provider";
@@ -19,6 +19,12 @@ import { ThinkingBlock } from "./thinking-block";
 import { MemoryRecallProgress } from "./memory-recall-progress";
 import { useChatStore } from "@/stores/chat-store";
 import type { Message, ImageJobState, PromptInspectData, MemoryRecallStep } from "@/stores/chat-store";
+
+const ACTION_BUTTON_CLASSNAME =
+  "h-8 w-8 md:h-6 md:w-6 rounded-full text-muted-foreground transition-[transform,colors,background-color,box-shadow] duration-150 hover:text-foreground hover:bg-accent/70 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/40";
+
+const DESTRUCTIVE_ACTION_BUTTON_CLASSNAME =
+  `${ACTION_BUTTON_CLASSNAME} hover:text-destructive`;
 
 const PromptInspector = dynamic(
   () => import("./prompt-inspector").then(m => ({ default: m.PromptInspector })),
@@ -37,6 +43,7 @@ interface MessageItemProps {
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, content: string) => void;
   onDelete?: (messageId: string) => void;
+  onDeleteFromHere?: (messageId: string) => void;
   selectMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (messageId: string) => void;
@@ -91,6 +98,7 @@ export const MessageItem = memo(function MessageItem({
   onRegenerate,
   onEdit,
   onDelete,
+  onDeleteFromHere,
   selectMode,
   isSelected,
   onToggleSelect,
@@ -133,7 +141,8 @@ export const MessageItem = memo(function MessageItem({
     : null;
   const avatarName = isUser ? userDisplayName : assistantDisplayName;
   const avatarFallback = getAvatarFallback(avatarName, isUser ? "U" : "AI");
-  const avatarAlt = avatarName ?? (isUser ? "User" : "Assistant");
+  const avatarAlt = avatarName ?? (isUser ? t("promptInspector.user") : t("promptInspector.assistant"));
+  const messageRoleLabel = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
 
   function handleCopy() {
     if (displayContent) {
@@ -161,16 +170,18 @@ export const MessageItem = memo(function MessageItem({
       <div className="flex justify-center pt-1.5">
         <Checkbox
           checked={isSelected}
+          aria-label={tc("select")}
           onCheckedChange={() => onToggleSelect?.(message.id)}
         />
       </div>
     )}
-    <div
+    <article
       className={cn(
         "group flex gap-2.5 px-4 py-2",
         isUser ? "flex-row-reverse" : "flex-row",
         selectMode && isSelected && "bg-destructive/10",
       )}
+      aria-label={messageRoleLabel}
     >
       {/* Avatar */}
       <Avatar className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 transition-all duration-200">
@@ -262,24 +273,31 @@ export const MessageItem = memo(function MessageItem({
 
         {/* Timestamp */}
         {!editing && !isStreaming && timestampLabel && (
-          <span className={cn(
-            "mt-1 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60",
-            isUser ? "text-right" : "text-left",
-          )}>
+          <time
+            dateTime={message.created_at ?? undefined}
+            className={cn(
+              "mt-1 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60",
+              isUser ? "text-right" : "text-left",
+            )}
+          >
             {timestampLabel}
-          </span>
+          </time>
         )}
 
         {/* Action buttons */}
         {!editing && !isStreaming && !selectMode && (
-          <div role="group" aria-label="Message actions" className="flex gap-0.5 md:opacity-0 transition-opacity md:group-hover:opacity-100">
+          <div
+            role="group"
+            aria-label="Message actions"
+            className="flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          >
             <Button
               size="icon-xs"
               variant="ghost"
               onClick={handleCopy}
               title={t("copy")}
               aria-label={t("copy")}
-              className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
+              className={ACTION_BUTTON_CLASSNAME}
             >
               {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
             </Button>
@@ -290,7 +308,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => setShowPromptInspector(true)}
                 title={t("viewPrompt")}
                 aria-label={t("viewPrompt")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
+                className={ACTION_BUTTON_CLASSNAME}
               >
                 <FileText className="h-3 w-3" />
               </Button>
@@ -302,7 +320,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => setEditing(true)}
                 title={t("edit")}
                 aria-label={t("edit")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
+                className={ACTION_BUTTON_CLASSNAME}
               >
                 <Pencil className="h-3 w-3" />
               </Button>
@@ -314,7 +332,7 @@ export const MessageItem = memo(function MessageItem({
                 onClick={() => onRegenerate(message.id)}
                 title={t("regenerate")}
                 aria-label={t("regenerate")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
+                className={ACTION_BUTTON_CLASSNAME}
               >
                 <RefreshCw className="h-3 w-3" />
               </Button>
@@ -324,17 +342,29 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
-                title={t("deleteFromHere")}
-                aria-label={t("deleteFromHere")}
-                className="h-6 w-6 text-muted-foreground hover:text-foreground hover:scale-110 transition-all duration-150"
+                title={tc("delete")}
+                aria-label={tc("delete")}
+                className={DESTRUCTIVE_ACTION_BUTTON_CLASSNAME}
               >
                 <Trash2 className="h-3 w-3" />
+              </Button>
+            )}
+            {onDeleteFromHere && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => onDeleteFromHere(message.id)}
+                title={t("deleteFromHere")}
+                aria-label={t("deleteFromHere")}
+                className={DESTRUCTIVE_ACTION_BUTTON_CLASSNAME}
+              >
+                <ScissorsLineDashed className="h-3 w-3" />
               </Button>
             )}
           </div>
         )}
       </div>
-    </div>
+    </article>
     {!isUser && (
       <PromptInspector
         open={showPromptInspector}
@@ -363,6 +393,7 @@ export const MessageItem = memo(function MessageItem({
     prev.isSelected === next.isSelected &&
     prev.imageJobs === next.imageJobs &&
     prev.promptInspectData === next.promptInspectData &&
+    prev.onDeleteFromHere === next.onDeleteFromHere &&
     prev.conversationId === next.conversationId &&
     prev.characterId === next.characterId &&
     prev.showRecall === next.showRecall &&

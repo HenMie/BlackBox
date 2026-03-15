@@ -368,7 +368,11 @@
     "displaySettings": "Display",
     "recallStepStructuredRerank": "Structured Rerank",
     "recallStepChatRerank": "Chat Rerank",
-    "recallStepRecentSummary": "Recent Summary"
+    "recallStepRecentSummary": "Recent Summary",
+    "memoryHealthStaleTitle": "Some memory summaries may be outdated",
+    "memoryHealthStaleDesc": "Recent message deletions cleared traceable memories, but aggregate summaries still need a rebuild to become consistent again.",
+    "memoryHealthFetchError": "Unable to refresh memory health right now, but you can still open memory rebuild.",
+    "openMemoryRebuild": "Open memory rebuild"
   },
   "character": {
     "title": "Character",
@@ -787,14 +791,29 @@
     "timeMinutes": "{count}m",
     "timeHours": "{count}h",
     "timeDays": "{count}d",
-    "defaultCharacterName": "AI"
+    "defaultCharacterName": "AI",
+    "emptyTitle": "{name}'s Life Moments",
+    "emptyTitleAll": "Moments Feed",
+    "emptyDesc": "Create the first moment to start your story"
   },
   "social": {
     "title": "Social",
     "moments": "Moments",
     "calendar": "Calendar",
     "diary": "Diary",
-    "noCharacter": "Create a character first"
+    "noCharacter": "Create a character first",
+    "characterTimeline": "Life Timeline",
+    "allCharacters": "All",
+    "generateMoment": "Generate Moment",
+    "generating": "Generating...",
+    "generateSuccess": "Moment generated",
+    "generateFailed": "Generation failed",
+    "composeFab": "Post Moment",
+    "diaryEntry": "Diary",
+    "calendarEntry": "Calendar",
+    "selectCharFirst": "Select a character first",
+    "retry": "Retry",
+    "backToFeed": "Back to feed"
   },
   "calendar": {
     "title": "Anniversary Calendar",
@@ -835,7 +854,11 @@
     "newConversationFailed": "Failed to create conversation. Please try again.",
     "selectProfile": "Select profile",
     "noProfile": "No profile",
-    "createProfile": "Create profile"
+    "createProfile": "Create profile",
+    "createCharacter": "Create character",
+    "editCharacter": "Edit character",
+    "selectConversation": "Select a conversation",
+    "selectConversationDesc": "Choose a conversation from the left to continue chatting, or start a new one."
   },
   "conversations": {
     "management": {

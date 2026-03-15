@@ -3,12 +3,22 @@
 import { useRef, useEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2, Settings } from "lucide-react";
+import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
 import Link from "next/link";
 import { useChatStore } from "@/stores/chat-store";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { MessageItem } from "./message-item";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface MessageListProps {
   conversationId: string;
@@ -17,6 +27,7 @@ interface MessageListProps {
   assistantDisplayName?: string;
   userProfileId?: string | null;
   userProfileName?: string | null;
+  onMemoryHealthRefresh?: () => Promise<unknown>;
 }
 
 export function MessageList({
@@ -26,12 +37,14 @@ export function MessageList({
   assistantDisplayName,
   userProfileId,
   userProfileName,
+  onMemoryHealthRefresh,
 }: MessageListProps) {
   const messages = useChatStore((s) => s.messages);
   const streamingMessageId = useChatStore((s) => s.streamingMessageId);
   const streamingContent = useChatStore((s) => s.streamingContent);
   const regenerateMessage = useChatStore((s) => s.regenerateMessage);
   const editMessage = useChatStore((s) => s.editMessage);
+  const deleteMessage = useChatStore((s) => s.deleteMessage);
   const deleteMessagesFrom = useChatStore((s) => s.deleteMessagesFrom);
   const imageJobs = useChatStore((s) => s.imageJobs);
   const promptInspectData = useChatStore((s) => s.promptInspectData);
@@ -64,6 +77,11 @@ export function MessageList({
 
   // 勾选删除模式：anchor 为起始消息，从 anchor 到末尾全部选中
   const [selectAnchorId, setSelectAnchorId] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { mode: "single"; anchorId: string }
+    | { mode: "range"; anchorId: string; count: number }
+    | null
+  >(null);
   const selectMode = selectAnchorId !== null;
 
   // 只显示活跃且未删除的消息
@@ -71,6 +89,11 @@ export function MessageList({
     () => messages.filter((m) => m.is_active && !m.is_deleted),
     [messages]
   );
+
+  const pendingDeleteMessage = useMemo(() => {
+    if (!pendingDelete) return null;
+    return visibleMessages.find((message) => message.id === pendingDelete.anchorId) ?? null;
+  }, [pendingDelete, visibleMessages]);
 
   // 从锚点到末尾的所有消息被选中
   const selectedIds = useMemo(() => {
@@ -80,8 +103,17 @@ export function MessageList({
     return new Set(visibleMessages.slice(idx).map((m) => m.id));
   }, [selectAnchorId, visibleMessages]);
 
-  // 点击删除按钮 → 进入勾选模式
+  const clearPendingDelete = useCallback(() => {
+    setPendingDelete(null);
+  }, []);
+
+  // 默认删除：先显式确认单条删除
   const handleDeleteClick = useCallback((messageId: string) => {
+    setPendingDelete({ mode: "single", anchorId: messageId });
+  }, []);
+
+  // 次级危险操作：进入从此处开始的范围删除模式
+  const handleDeleteFromHereClick = useCallback((messageId: string) => {
     setSelectAnchorId(messageId);
   }, []);
 
@@ -110,11 +142,47 @@ export function MessageList({
   }, [visibleMessages, selectAnchorId]);
 
   // 确认删除
-  const handleConfirmDelete = useCallback(async () => {
+  const handleConfirmDelete = useCallback(() => {
     if (!selectAnchorId) return;
-    await deleteMessagesFrom(selectAnchorId);
+    setPendingDelete({
+      mode: "range",
+      anchorId: selectAnchorId,
+      count: selectedIds.size,
+    });
+  }, [selectAnchorId, selectedIds.size]);
+
+  const handleExecuteDelete = useCallback(async () => {
+    if (!pendingDelete) return;
+
+    if (pendingDelete.mode === "single") {
+      await deleteMessage(pendingDelete.anchorId);
+      await onMemoryHealthRefresh?.();
+      if (selectAnchorId === pendingDelete.anchorId) {
+        setSelectAnchorId(null);
+      }
+      setPendingDelete(null);
+      return;
+    }
+
+    await deleteMessagesFrom(pendingDelete.anchorId);
+    await onMemoryHealthRefresh?.();
     setSelectAnchorId(null);
-  }, [selectAnchorId, deleteMessagesFrom]);
+    setPendingDelete(null);
+  }, [
+    deleteMessage,
+    deleteMessagesFrom,
+    onMemoryHealthRefresh,
+    pendingDelete,
+    selectAnchorId,
+  ]);
+
+  useEffect(() => {
+    if (!selectAnchorId) return;
+    const stillExists = visibleMessages.some((message) => message.id === selectAnchorId);
+    if (!stillExists) {
+      setSelectAnchorId(null);
+    }
+  }, [selectAnchorId, visibleMessages]);
 
   // 取消勾选模式
   const handleCancelSelect = useCallback(() => {
@@ -245,9 +313,25 @@ export function MessageList({
 
   if (displayMessages.length === 0) {
     return (
-      <div className="flex flex-1 items-center justify-center text-muted-foreground">
-        {t("startNewChat")}
-      </div>
+      <section
+        className="flex flex-1 items-center justify-center px-6 text-center"
+        aria-labelledby="chat-empty-state-title"
+        aria-describedby="chat-empty-state-description"
+      >
+        <div className="flex max-w-sm flex-col items-center gap-3 text-muted-foreground">
+          <div className="flex size-14 items-center justify-center rounded-2xl bg-muted/60 text-primary/70">
+            <MessageSquareDashed className="size-7" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h2 id="chat-empty-state-title" className="text-sm font-medium text-foreground">
+              {t("startNewChat")}
+            </h2>
+            <p id="chat-empty-state-description" className="text-sm leading-6 text-muted-foreground">
+              {t("selectOrStart")}
+            </p>
+          </div>
+        </div>
+      </section>
     );
   }
 
@@ -257,6 +341,10 @@ export function MessageList({
         ref={parentRef}
         className="flex-1 overflow-y-auto bg-background"
         onScroll={handleScroll}
+        role="log"
+        aria-live="polite"
+        aria-relevant="additions text"
+        aria-label={t("selectOrStart")}
       >
         {/* Loading older messages indicator */}
         {loadingOlder && (
@@ -268,7 +356,8 @@ export function MessageList({
           <div className="flex items-center justify-center py-2">
             <button
               onClick={loadOlderMessages}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              aria-label={t("scrollUpForMore")}
+              className="text-xs text-muted-foreground transition-colors hover:text-foreground"
             >
               {t("scrollUpForMore")}
             </button>
@@ -328,6 +417,7 @@ export function MessageList({
                   onRegenerate={regenerateMessage}
                   onEdit={editMessage}
                   onDelete={handleDeleteClick}
+                  onDeleteFromHere={handleDeleteFromHereClick}
                   selectMode={selectMode}
                   isSelected={selectedIds.has(msg.id)}
                   onToggleSelect={handleToggleSelect}
@@ -350,7 +440,11 @@ export function MessageList({
       </div>
       {/* 勾选删除底部操作栏 */}
       {selectMode && (
-        <div className="flex items-center justify-between border-t bg-background px-4 py-3">
+        <div
+          className="flex items-center justify-between border-t bg-background px-4 py-3"
+          role="toolbar"
+          aria-label={t("deleteSelectedCount", { count: selectedIds.size })}
+        >
           <span className="text-sm text-muted-foreground">
             {t("deleteSelectedCount", { count: selectedIds.size })}
           </span>
@@ -378,6 +472,29 @@ export function MessageList({
       >
         {ariaAnnouncement}
       </div>
+      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) clearPendingDelete(); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDelete?.mode === "range"
+                ? `${t("deleteSelectedCount", { count: pendingDelete.count })} · ${t("deleteFromHere")}`
+                : pendingDeleteMessage?.content?.trim() || tc("delete")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                void handleExecuteDelete();
+              }}
+            >
+              {pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

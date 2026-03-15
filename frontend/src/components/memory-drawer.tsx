@@ -134,11 +134,12 @@ function resolveActiveMemoryView(
 interface MemoryDrawerProps {
   characterId: string | null;
   open: boolean;
+  initialView?: string | null;
   onOpenChange?: (open: boolean) => void;
 }
 
-export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerProps) {
-  const [activeView, setActiveView] = useState<string>("");
+export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: MemoryDrawerProps) {
+  const [activeView, setActiveView] = useState<string>(initialView ?? "");
   const t = useTranslations("memory");
 
   const { schemes, refresh: refreshSchemes } = useTableSchemes();
@@ -148,6 +149,7 @@ export function MemoryDrawer({ characterId, open, onOpenChange }: MemoryDrawerPr
   useEffect(() => {
     if (open) refreshSchemes();
   }, [open, refreshSchemes]);
+
 
   // Resolve active scheme from AutoFillConfig
   const activeScheme = useMemo(() => {

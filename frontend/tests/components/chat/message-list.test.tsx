@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MessageList } from "@/components/chat/message-list";
 import type { Message, ImageJobState, MemoryStatus } from "@/stores/chat-store";
 
@@ -28,6 +29,11 @@ vi.mock("@/components/chat/message-item", () => ({
     assistantDisplayName,
     userAvatarUrl,
     userDisplayName,
+    onDelete,
+    onDeleteFromHere,
+    selectMode,
+    isSelected,
+    onToggleSelect,
   }: {
     message: Message;
     showRecall?: boolean;
@@ -37,6 +43,11 @@ vi.mock("@/components/chat/message-item", () => ({
     assistantDisplayName?: string;
     userAvatarUrl?: string;
     userDisplayName?: string;
+    onDelete?: (messageId: string) => void;
+    onDeleteFromHere?: (messageId: string) => void;
+    selectMode?: boolean;
+    isSelected?: boolean;
+    onToggleSelect?: (messageId: string) => void;
   }) => (
     <div
       data-testid={`message-item-${message.id}`}
@@ -46,8 +57,24 @@ vi.mock("@/components/chat/message-item", () => ({
       data-assistant-display-name={assistantDisplayName ?? ""}
       data-user-avatar-url={userAvatarUrl ?? ""}
       data-user-display-name={userDisplayName ?? ""}
+      data-selected={isSelected ? "true" : "false"}
     >
       <span>{message.content}</span>
+      <button type="button" title="delete" onClick={() => onDelete?.(message.id)}>
+        delete
+      </button>
+      <button
+        type="button"
+        title="deleteFromHere"
+        onClick={() => onDeleteFromHere?.(message.id)}
+      >
+        deleteFromHere
+      </button>
+      {selectMode && (
+        <button type="button" title={`toggle-${message.id}`} onClick={() => onToggleSelect?.(message.id)}>
+          toggle
+        </button>
+      )}
       {showRecall && (
         <div data-testid={`recall-progress-${message.id}`}>
           {(recallSteps ?? []).map((step) => step.step).join(",")}
@@ -64,6 +91,9 @@ let mockStreamingThinking = "";
 let mockImageJobs: Record<string, ImageJobState> = {};
 let mockMemoryStatus: MemoryStatus = { updatedAt: null };
 let mockProfiles: Array<{ id: string; name: string; avatar_url: string | null }> = [];
+const mockDeleteMessage = vi.fn();
+const mockDeleteMessagesFrom = vi.fn();
+const mockOpenMemoryRebuild = vi.fn();
 
 vi.mock("@/hooks/use-user-profiles", () => ({
   useUserProfiles: () => ({
@@ -78,6 +108,14 @@ vi.mock("@/hooks/use-user-profiles", () => ({
   }),
 }));
 
+vi.mock("@/components/chat/memory-health-notice", () => ({
+  MemoryHealthNotice: ({ onOpenRebuild }: { onOpenRebuild: () => void }) => (
+    <button type="button" data-testid="memory-health-notice" onClick={() => { mockOpenMemoryRebuild(); onOpenRebuild(); }}>
+      memory-health-notice
+    </button>
+  ),
+}));
+
 vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
@@ -86,7 +124,8 @@ vi.mock("@/stores/chat-store", () => ({
       streamingContent: mockStreamingContent,
       regenerateMessage: vi.fn(),
       editMessage: vi.fn(),
-      deleteMessagesFrom: vi.fn(),
+      deleteMessage: mockDeleteMessage,
+      deleteMessagesFrom: mockDeleteMessagesFrom,
       imageJobs: mockImageJobs,
       promptInspectData: {},
       memoryStatus: mockMemoryStatus,
@@ -101,6 +140,7 @@ vi.mock("@/stores/chat-store", () => ({
         user_profile_id: "profile-1",
         user_profile_name: "Bound User",
       }],
+      openMemoryRebuild: mockOpenMemoryRebuild,
     }),
 }));
 
@@ -129,12 +169,16 @@ describe("MessageList", () => {
     mockImageJobs = {};
     mockMemoryStatus = { updatedAt: null };
     mockProfiles = [];
+    mockDeleteMessage.mockReset();
+    mockDeleteMessagesFrom.mockReset();
+    mockOpenMemoryRebuild.mockReset();
   });
 
   it("shows empty state when no messages", () => {
     render(<MessageList conversationId="conv-1" />);
 
     expect(screen.getByText("startNewChat")).toBeInTheDocument();
+    expect(screen.getByText("selectOrStart")).toBeInTheDocument();
   });
 
   it("renders messages from chat store", () => {
@@ -230,4 +274,106 @@ describe("MessageList", () => {
     expect(assistantItem).toHaveAttribute("data-assistant-avatar-url", "https://example.com/character.png");
     expect(assistantItem).toHaveAttribute("data-assistant-display-name", "Role Bot");
   });
+
+  it("confirms single delete before executing", async () => {
+    const user = userEvent.setup();
+    mockMessages = [makeMessage("msg-1", "assistant", "Delete target")];
+
+    render(<MessageList conversationId="conv-1" />);
+
+    await user.click(screen.getByTitle("delete"));
+
+    expect(mockDeleteMessage).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("Delete target");
+    await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
+    expect(mockDeleteMessage).toHaveBeenCalledWith("msg-1");
+    expect(mockDeleteMessagesFrom).not.toHaveBeenCalled();
+  });
+
+  it("enters explicit range delete mode from secondary action", async () => {
+    const user = userEvent.setup();
+    mockMessages = [
+      makeMessage("msg-1", "user", "First"),
+      makeMessage("msg-2", "assistant", "Second"),
+    ];
+
+    render(<MessageList conversationId="conv-1" />);
+
+    await user.click(screen.getAllByTitle("deleteFromHere")[0]);
+
+    expect(screen.getByText("deleteSelectedCount")).toBeInTheDocument();
+    expect(mockDeleteMessage).not.toHaveBeenCalled();
+    expect(mockDeleteMessagesFrom).not.toHaveBeenCalled();
+
+    await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
+    await user.click(screen.getAllByRole("button", { name: "deleteFromHere" }).at(-1)!);
+    expect(mockDeleteMessagesFrom).toHaveBeenCalledWith("msg-1");
+  });
+
+
+  it("clears range delete mode when the anchor message disappears", async () => {
+    mockMessages = [
+      makeMessage("msg-1", "user", "First"),
+      makeMessage("msg-2", "assistant", "Second"),
+    ];
+
+    const { rerender } = render(<MessageList conversationId="conv-1" />);
+
+    const user = userEvent.setup();
+    await user.click(screen.getAllByTitle("deleteFromHere")[0]);
+    expect(screen.getByText("deleteSelectedCount")).toBeInTheDocument();
+
+    mockMessages = [makeMessage("msg-2", "assistant", "Second")];
+    rerender(<MessageList conversationId="conv-1" />);
+
+    expect(screen.queryByText("deleteSelectedCount")).not.toBeInTheDocument();
+  });
+
+
+  it("refreshes memory health after single delete completes", async () => {
+    const user = userEvent.setup();
+    const onMemoryHealthRefresh = vi.fn().mockResolvedValue(undefined);
+    mockMessages = [makeMessage("msg-1", "assistant", "Delete target")];
+    mockDeleteMessage.mockResolvedValueOnce(undefined);
+
+    render(
+      <MessageList
+        conversationId="conv-1"
+        onMemoryHealthRefresh={onMemoryHealthRefresh}
+      />,
+    );
+
+    await user.click(screen.getByTitle("delete"));
+    await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
+
+    await waitFor(() => {
+      expect(onMemoryHealthRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("refreshes memory health after range delete completes", async () => {
+    const user = userEvent.setup();
+    const onMemoryHealthRefresh = vi.fn().mockResolvedValue(undefined);
+    mockMessages = [
+      makeMessage("msg-1", "user", "First"),
+      makeMessage("msg-2", "assistant", "Second"),
+    ];
+    mockDeleteMessagesFrom.mockResolvedValueOnce(2);
+
+    render(
+      <MessageList
+        conversationId="conv-1"
+        onMemoryHealthRefresh={onMemoryHealthRefresh}
+      />,
+    );
+
+    await user.click(screen.getAllByTitle("deleteFromHere")[0]);
+    await user.click(screen.getAllByRole("button", { name: "delete" }).at(-1)!);
+    await user.click(screen.getAllByRole("button", { name: "deleteFromHere" }).at(-1)!);
+
+    await waitFor(() => {
+      expect(onMemoryHealthRefresh).toHaveBeenCalledTimes(1);
+    });
+  });
+
 });

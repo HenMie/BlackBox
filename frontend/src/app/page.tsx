@@ -10,7 +10,9 @@ import { ConversationProfileSelector } from "@/components/chat/conversation-prof
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
+import { useMemoryHealth } from "@/hooks/use-memory-health";
 import { CharacterSettingsPanel } from "@/components/character-settings-panel";
+import { CharacterDialog } from "@/components/character-dialog";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AnimatePresence, motion } from "framer-motion";
 import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
@@ -58,6 +60,8 @@ export default function Home() {
   // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [memoryDrawerView, setMemoryDrawerView] = useState<string | null>(null);
+  const [createCharacterOpen, setCreateCharacterOpen] = useState(false);
 
   // Right panel state
   const [showRightPanel, setShowRightPanel] = useState(false);
@@ -89,6 +93,20 @@ export default function Home() {
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
+  const { health: memoryHealth, loading: memoryHealthLoading, error: memoryHealthError, fetchHealth } = useMemoryHealth(currentConv?.character_id ?? null);
+  const hasCharacters = characters.length > 0;
+  const hasConversations = conversations.length > 0;
+
+  const emptyStateTitle = !hasCharacters
+    ? tc("noCharacters")
+    : hasConversations
+      ? tc("selectConversation")
+      : tc("noConversations");
+  const emptyStateDescription = !hasCharacters
+    ? tc("noCharactersDesc")
+    : hasConversations
+      ? tc("selectConversationDesc")
+      : tc("noConversationsDesc");
 
   // Viewport detection for right panel behavior
   useEffect(() => {
@@ -168,6 +186,18 @@ export default function Home() {
     setMobileShowChat(false);
   };
 
+  const handleOpenMemoryDrawer = (view?: string) => {
+    setMemoryDrawerView(view ?? null);
+    setMemoryOpen(true);
+  };
+
+  const handleMemoryDrawerOpenChange = (open: boolean) => {
+    setMemoryOpen(open);
+    if (!open) {
+      setMemoryDrawerView(null);
+    }
+  };
+
   return (
     <>
     <AppLayout
@@ -183,7 +213,7 @@ export default function Home() {
       mobileShowChat={mobileShowChat}
       mobileShowBack={mobileShowChat}
       onMobileBack={handleMobileBack}
-      mobileTitle={currentChar?.name}
+      mobileTitle={currentChar?.name ?? (mobileShowChat ? t("newChat") : undefined)}
       mobileAvatar={
         currentChar
           ? {
@@ -217,8 +247,13 @@ export default function Home() {
             sending={sending}
             lastTokenUsage={lastTokenUsage}
             t={t}
-            onMemoryOpen={() => setMemoryOpen(true)}
+            onMemoryOpen={() => handleOpenMemoryDrawer()}
             onOpenSettings={openCharacterSettings}
+            memoryHealth={memoryHealth}
+            memoryHealthLoading={memoryHealthLoading}
+            memoryHealthError={memoryHealthError}
+            onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
+            onMemoryHealthRefresh={fetchHealth}
           />
         )}
       </MobileSwipeContainer>
@@ -237,17 +272,24 @@ export default function Home() {
               sending={sending}
               lastTokenUsage={lastTokenUsage}
               t={t}
-              onMemoryOpen={() => setMemoryOpen(true)}
+              onMemoryOpen={() => handleOpenMemoryDrawer()}
               onOpenSettings={openCharacterSettings}
               showRightPanel={showRightPanel}
+              memoryHealth={memoryHealth}
+              memoryHealthLoading={memoryHealthLoading}
+              memoryHealthError={memoryHealthError}
+              onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
+              onMemoryHealthRefresh={fetchHealth}
               onToggleLeftPanel={toggleLeftPanel}
               leftPanelCollapsed={effectiveLeftCollapsed}
               canToggleLeftPanel={canToggleLeftPanel}
             />
           ) : (
             <ChatOnboardingState
-              tc={tc}
-              hasCharacters={characters.length > 0}
+              title={emptyStateTitle}
+              description={emptyStateDescription}
+              actionLabel={!hasCharacters ? tc("createCharacter") : undefined}
+              onAction={!hasCharacters ? () => setCreateCharacterOpen(true) : undefined}
             />
           )}
         </div>
@@ -297,9 +339,18 @@ export default function Home() {
 
       {/* Memory drawer rendered at page level to avoid CSS context issues */}
       <MemoryDrawer
+        key={`${currentConv?.character_id ?? "none"}:${memoryDrawerView ?? "default"}`}
         characterId={currentConv?.character_id ?? null}
         open={memoryOpen}
-        onOpenChange={setMemoryOpen}
+        initialView={memoryDrawerView}
+        onOpenChange={handleMemoryDrawerOpenChange}
+      />
+      <CharacterDialog
+        open={createCharacterOpen}
+        onOpenChange={setCreateCharacterOpen}
+        character={null}
+        onSaved={refreshCharacters}
+        onOpenCharacterSettings={openCharacterSettings}
       />
     </>
   );

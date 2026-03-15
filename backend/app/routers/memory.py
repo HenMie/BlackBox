@@ -16,8 +16,8 @@ from app.shortcuts import get_or_404
 from app.schemas.memory import (
     AuditLogResponse,
     MemoryAICASUpdate,
+    MemoryHealthResponse,
     MemoryPaginatedResponse,
-    VectorPaginatedResponse,
     MemoryRecordCreate,
     MemoryRecordResponse,
     MemoryRecordUpdate,
@@ -25,6 +25,7 @@ from app.schemas.memory import (
     MemoryRebuildJobResponse,
     MemoryRebuildRequest,
     MemoryRebuildStatusResponse,
+    VectorPaginatedResponse,
     VectorRecordResponse,
     VisibilityConfigResponse,
     VisibilityConfigUpdate,
@@ -86,6 +87,7 @@ from app.services.memory import (
     search_records,
     user_update_record,
 )
+from app.services.memory_health import get_memory_health_summary
 
 logger = logging.getLogger(__name__)
 
@@ -513,6 +515,16 @@ async def reorder_scheme_blocks(
 
 
 # --- Memory CRUD ---
+
+
+@router.get("/health/{character_id}", response_model=MemoryHealthResponse)
+async def get_memory_health(
+    character_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    return await get_memory_health_summary(db, user.id, character_id)
 
 
 @router.get("/audit-log/{character_id}", response_model=list[AuditLogResponse])

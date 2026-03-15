@@ -1,6 +1,7 @@
 """Unit tests for app.services.memory -- memory CRUD, CAS, audit logging."""
 
 import uuid
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -19,15 +20,22 @@ from app.services.memory import (
     BUILTIN_TABLE_NAMES,
     SINGLE_ROW_TABLES,
     VALID_TABLE_NAMES,
-    get_model_class,
-    create_record,
-    user_update_record,
     ai_cas_update_record,
-    delete_record,
-    list_records,
-    get_record,
-    delete_vectors_by_message_ids,
     cleanup_table_memory_by_message_ids,
+    create_record,
+    delete_record,
+    delete_vectors_by_message_ids,
+    get_model_class,
+    get_record,
+    list_records,
+    user_update_record,
+)
+from app.services.memory_health import (
+    MEMORY_HEALTH_AGGREGATE_TABLES,
+    MEMORY_HEALTH_REBUILD_CLEAR_SOURCE,
+    MEMORY_HEALTH_STALE_SOURCE,
+    get_memory_health_summary,
+    mark_memory_health_stale,
 )
 
 from tests.conftest import USER_ID, CHAR_ID
@@ -427,3 +435,94 @@ class TestCreateRecordSourceMessageIds:
         mock_db.add.assert_called_once()
         added_obj = mock_db.add.call_args[0][0]
         assert added_obj.source_message_ids == source_ids
+
+
+class TestMemoryHealth:
+    @pytest.mark.asyncio
+    async def test_mark_memory_health_stale_writes_aggregate_logs(self, mock_db):
+        message_ids = [uuid.uuid4(), uuid.uuid4()]
+
+        with patch("app.services.memory_health._write_audit_log", new_callable=AsyncMock) as mock_audit:
+            updated_tables = await mark_memory_health_stale(
+                mock_db, USER_ID, CHAR_ID, message_ids,
+            )
+
+        assert updated_tables == list(MEMORY_HEALTH_AGGREGATE_TABLES)
+        assert mock_audit.await_count == len(MEMORY_HEALTH_AGGREGATE_TABLES)
+        first_call = mock_audit.await_args_list[0]
+        assert first_call.kwargs["source"] == MEMORY_HEALTH_STALE_SOURCE
+        assert first_call.kwargs["source_message_ids"] == [str(mid) for mid in message_ids]
+
+    @pytest.mark.asyncio
+    async def test_get_memory_health_summary_uses_latest_events(self, mock_db):
+        stale_log = MagicMock()
+        stale_log.table_name = "world_anchor"
+        stale_log.source = MEMORY_HEALTH_STALE_SOURCE
+        stale_log.change_patch = {"reason": "message_deleted"}
+        stale_log.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        healthy_log = MagicMock()
+        healthy_log.table_name = "mental_state"
+        healthy_log.source = MEMORY_HEALTH_REBUILD_CLEAR_SOURCE
+        healthy_log.change_patch = {"reason": "rebuild_completed"}
+        healthy_log.created_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
+
+        with (
+            patch(
+                "app.services.memory_health._load_latest_memory_health_events",
+                new_callable=AsyncMock,
+                return_value={
+                    "world_anchor": stale_log,
+                    "mental_state": healthy_log,
+                },
+            ),
+            patch(
+                "app.services.memory_health._emit_rebuild_clear_events_if_needed",
+                new_callable=AsyncMock,
+                return_value=False,
+            ),
+        ):
+            result = await get_memory_health_summary(mock_db, USER_ID, CHAR_ID)
+
+        assert result["character_id"] == CHAR_ID
+        assert result["is_stale"] is True
+        assert result["stale_tables"] == ["world_anchor"]
+        assert result["tables"][0]["status"] == "stale"
+        assert result["tables"][1]["status"] == "healthy"
+        assert "source_message_ids" not in result["tables"][0]
+
+    @pytest.mark.asyncio
+    async def test_get_memory_health_summary_reloads_after_clear_event(self, mock_db):
+        stale_log = MagicMock()
+        stale_log.table_name = "world_anchor"
+        stale_log.source = MEMORY_HEALTH_STALE_SOURCE
+        stale_log.change_patch = {"reason": "message_deleted"}
+        stale_log.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+        healthy_log = MagicMock()
+        healthy_log.table_name = "world_anchor"
+        healthy_log.source = MEMORY_HEALTH_REBUILD_CLEAR_SOURCE
+        healthy_log.change_patch = {"reason": "rebuild_completed"}
+        healthy_log.created_at = datetime(2026, 1, 3, tzinfo=timezone.utc)
+
+        with (
+            patch(
+                "app.services.memory_health._load_latest_memory_health_events",
+                new_callable=AsyncMock,
+                side_effect=[
+                    {"world_anchor": stale_log},
+                    {"world_anchor": healthy_log},
+                ],
+            ) as mock_load,
+            patch(
+                "app.services.memory_health._emit_rebuild_clear_events_if_needed",
+                new_callable=AsyncMock,
+                return_value=True,
+            ),
+        ):
+            result = await get_memory_health_summary(mock_db, USER_ID, CHAR_ID)
+
+        assert mock_load.await_count == 2
+        assert result["is_stale"] is False
+        assert result["stale_tables"] == []
+        assert result["tables"][0]["status"] == "healthy"

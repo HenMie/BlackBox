@@ -213,8 +213,8 @@ export function ContactList({
           variant="ghost"
           size="icon"
           onClick={handleNewChat}
-          aria-label="New chat"
-          className="h-9 w-9 rounded-full text-primary"
+          aria-label={t("newChat")}
+          className="h-10 w-10 rounded-full text-primary transition-[transform,colors,background-color,box-shadow] duration-150 hover:bg-primary/10 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/40"
         >
           <Plus className="size-5" />
         </Button>
@@ -278,7 +278,7 @@ export function ContactList({
                  <button
                    type="button"
                    onClick={() => toggleExpand(item.character.id)}
-                   className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                   className="flex min-w-0 flex-1 items-center gap-3 rounded-xl py-1 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                    aria-expanded={isExpanded}
                  >
                    <ChevronRight
@@ -308,8 +308,8 @@ export function ContactList({
                  <button
                    type="button"
                    onClick={() => onEditCharacter?.(item.character.id)}
-                   aria-label="Edit character"
-                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                   aria-label={t("editCharacter")}
+                   className="shrink-0 rounded-full p-2 text-muted-foreground transition-[transform,colors,background-color,opacity] duration-150 hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 md:opacity-0 md:group-hover/contact:opacity-100 md:group-focus-within/contact:opacity-100"
                  >
                    <Pencil className="size-3.5" />
                  </button>
@@ -363,7 +363,7 @@ export function ContactList({
                      <button
                        type="button"
                        onClick={() => handlePrepareFirstConversation(item.character.id)}
-                       className="flex w-full items-center gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer hover:bg-accent/50 text-primary"
+                       className="flex w-full items-center gap-2.5 py-2.5 pl-[4.25rem] pr-4 text-left text-primary transition-[transform,colors,background-color] duration-150 hover:bg-accent/50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                      >
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-primary/30">
                         <Plus className="size-3.5" />

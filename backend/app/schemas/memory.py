@@ -119,6 +119,21 @@ class AuditLogResponse(OrmBase):
     created_at: datetime
 
 
+class MemoryHealthTableStatus(BaseModel):
+    table_name: str
+    status: str
+    reason: str | None = None
+    updated_at: datetime
+    source: str
+
+
+class MemoryHealthResponse(BaseModel):
+    character_id: uuid.UUID
+    is_stale: bool
+    stale_tables: list[str]
+    tables: list[MemoryHealthTableStatus]
+
+
 # --- Memory Rebuild ---
 
 

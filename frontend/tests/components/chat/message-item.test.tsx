@@ -172,6 +172,7 @@ describe("MessageItem", () => {
     const onEdit = vi.fn();
     const onRegenerate = vi.fn();
     const onDelete = vi.fn();
+    const onDeleteFromHere = vi.fn();
 
     const userMsg = makeMessage({ role: "user", content: "test" });
     const { unmount } = render(
@@ -180,11 +181,13 @@ describe("MessageItem", () => {
         conversationId="conv-1"
         onEdit={onEdit}
         onDelete={onDelete}
+        onDeleteFromHere={onDeleteFromHere}
       />,
     );
 
     expect(screen.getByTitle("copy")).toBeInTheDocument();
     expect(screen.getByTitle("edit")).toBeInTheDocument();
+    expect(screen.getByTitle("delete")).toBeInTheDocument();
     expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
 
     unmount();
@@ -197,12 +200,14 @@ describe("MessageItem", () => {
         onEdit={onEdit}
         onRegenerate={onRegenerate}
         onDelete={onDelete}
+        onDeleteFromHere={onDeleteFromHere}
       />,
     );
 
     expect(screen.getByTitle("copy")).toBeInTheDocument();
     expect(screen.getByTitle("edit")).toBeInTheDocument();
     expect(screen.getByTitle("regenerate")).toBeInTheDocument();
+    expect(screen.getByTitle("delete")).toBeInTheDocument();
     expect(screen.getByTitle("deleteFromHere")).toBeInTheDocument();
   });
 
@@ -253,6 +258,29 @@ describe("MessageItem", () => {
     expect(timestamp.className).toContain("text-muted-foreground/60");
   });
 
+  it("exposes semantic article and time elements for accessibility", () => {
+    const msg = makeMessage({ role: "assistant", content: "Semantic reply" });
+    const { container } = render(<MessageItem message={msg} conversationId="conv-1" />);
+
+    expect(screen.getByLabelText("promptInspector.assistant").tagName).toBe("ARTICLE");
+    expect(container.querySelector(`time[datetime="${msg.created_at}"]`)).not.toBeNull();
+  });
+
+  it("adds an accessible label to selection checkbox", () => {
+    const msg = makeMessage({ role: "assistant", content: "Selectable" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        selectMode={true}
+        isSelected={false}
+        onToggleSelect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole("checkbox", { name: "select" })).toBeInTheDocument();
+  });
+
   it("re-renders recall progress when recall props change", () => {
     const msg = makeMessage({ role: "assistant", content: "Answer" });
     const { rerender } = render(
@@ -283,4 +311,28 @@ describe("MessageItem", () => {
 
     expect(screen.getByTestId("memory-recall-progress")).toHaveTextContent("embedding");
   });
+
+  it("triggers single delete and range delete actions separately", async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const onDeleteFromHere = vi.fn();
+
+    const msg = makeMessage({ role: "assistant", content: "delete me" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        onDelete={onDelete}
+        onDeleteFromHere={onDeleteFromHere}
+      />,
+    );
+
+    await user.click(screen.getByTitle("delete"));
+    expect(onDelete).toHaveBeenCalledWith("msg-1");
+    expect(onDeleteFromHere).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTitle("deleteFromHere"));
+    expect(onDeleteFromHere).toHaveBeenCalledWith("msg-1");
+  });
+
 });

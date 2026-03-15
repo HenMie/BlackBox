@@ -368,7 +368,11 @@
     "displaySettings": "显示设置",
     "recallStepStructuredRerank": "结构化重排",
     "recallStepChatRerank": "聊天原文重排",
-    "recallStepRecentSummary": "历史摘要"
+    "recallStepRecentSummary": "历史摘要",
+    "memoryHealthStaleTitle": "部分记忆摘要可能已过期",
+    "memoryHealthStaleDesc": "最近删除消息后，可追溯记忆已清理，但聚合型摘要仍需重建后才能重新一致。",
+    "memoryHealthFetchError": "暂时无法刷新记忆健康状态，但仍可直接打开记忆重建。",
+    "openMemoryRebuild": "打开记忆重建"
   },
   "character": {
     "title": "角色",
@@ -787,14 +791,29 @@
     "timeMinutes": "{count} 分钟前",
     "timeHours": "{count} 小时前",
     "timeDays": "{count} 天前",
-    "defaultCharacterName": "AI"
+    "defaultCharacterName": "AI",
+    "emptyTitle": "{name}的生活时光",
+    "emptyTitleAll": "动态广场",
+    "emptyDesc": "记录第一个动态，开始你们的故事"
   },
   "social": {
     "title": "社交",
     "moments": "动态",
     "calendar": "纪念日历",
     "diary": "日记",
-    "noCharacter": "请先创建一个角色"
+    "noCharacter": "请先创建一个角色",
+    "characterTimeline": "生活时光",
+    "allCharacters": "全部",
+    "generateMoment": "生成动态",
+    "generating": "生成中...",
+    "generateSuccess": "动态已生成",
+    "generateFailed": "生成失败",
+    "composeFab": "发布动态",
+    "diaryEntry": "日记",
+    "calendarEntry": "纪念日历",
+    "selectCharFirst": "请先选择一个角色",
+    "retry": "重试",
+    "backToFeed": "返回动态"
   },
   "calendar": {
     "title": "纪念日历",
@@ -835,7 +854,11 @@
     "newConversationFailed": "创建对话失败，请稍后重试。",
     "selectProfile": "选择人设",
     "noProfile": "不绑定人设",
-    "createProfile": "新建人设"
+    "createProfile": "新建人设",
+    "createCharacter": "创建角色",
+    "editCharacter": "编辑角色",
+    "selectConversation": "选择一个对话",
+    "selectConversationDesc": "从左侧选择一个对话继续聊天，或创建新的对话。"
   },
   "conversations": {
     "management": {

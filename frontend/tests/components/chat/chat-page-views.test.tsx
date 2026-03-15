@@ -1,0 +1,266 @@
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentProps } from "react";
+import {
+  ChatOnboardingState,
+  DesktopChatView,
+  MobileChatView,
+} from "@/components/chat/chat-page-views";
+import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
+import type { Character } from "@/hooks/use-characters";
+import type { Conversation, SendMessagePayload } from "@/stores/chat-store";
+
+const mockMessageList = vi.fn();
+
+vi.mock("@/components/chat/conversation-profile-selector", () => ({
+  ConversationProfileSelector: () => <div data-testid="conversation-profile-selector" />,
+}));
+
+vi.mock("@/components/memory-hud", () => ({
+  MemoryHUD: () => <div data-testid="memory-hud" />,
+}));
+
+vi.mock("@/components/memory-status-strip", () => ({
+  MemoryStatusStrip: () => <div data-testid="memory-status-strip" />,
+}));
+
+vi.mock("@/components/chat/memory-health-notice", () => ({
+  MemoryHealthNotice: ({ onOpenRebuild }: { onOpenRebuild: () => void }) => (
+    <button type="button" data-testid="memory-health-notice" onClick={onOpenRebuild}>
+      memory-health-notice
+    </button>
+  ),
+}));
+
+vi.mock("@/components/token-display", () => ({
+  TokenDisplay: () => <div data-testid="token-display" />,
+}));
+
+vi.mock("@/components/chat/scheme-model-warning", () => ({
+  SchemeModelWarning: () => <div data-testid="scheme-model-warning" />,
+}));
+
+vi.mock("@/components/chat/message-list", () => ({
+  MessageList: (props: unknown) => {
+    mockMessageList(props);
+    return <div data-testid="message-list" />;
+  },
+}));
+
+const mockCharacter: Character = {
+  id: "char-1",
+  name: "Alice",
+  avatar_url: null,
+  is_default: true,
+  embedding_model: null,
+  embedding_dim: 1536,
+  memory_recall_enabled: true,
+  memory_write_enabled: true,
+  memory_recall_visible_in_chat: true,
+  memory_write_visible_in_chat: true,
+  prompt_template_id: null,
+  diary_template_id: null,
+  moment_template_id: null,
+  chat_scheme_id: null,
+  diary_scheme_id: null,
+  moment_scheme_id: null,
+  diary_enabled: false,
+  diary_auto_rule: { time: "23:00" },
+  moment_enabled: false,
+  moment_auto_rule: {
+    mode: "fixed_time",
+    daily_max_posts: 1,
+    fixed_time: { time: "20:00" },
+    probability: { interval_minutes: 60, probability: 0.3 },
+    random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
+  },
+  festivals_enabled: true,
+  memory_recall_config: {
+    vector_max_distance: 0.85,
+    characters_recall_k: 8,
+    events_recall_k: 12,
+    tasks_recall_k: 8,
+    characters_keep_k: 4,
+    events_keep_k: 7,
+    tasks_keep_k: 4,
+    chat_recall_k: 10,
+    chat_keep_k: 5,
+    chunk_context_enabled: true,
+    chunk_context_keep_k: 4,
+    recent_summary_skip_turns: 10,
+    recent_summary_load_turns: 12,
+    recent_summary_keep_k: 6,
+  },
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+const staleHealth: MemoryHealthSummary = {
+  character_id: "char-1",
+  is_stale: true,
+  stale_tables: ["world_anchor"],
+  tables: [
+    {
+      table_name: "world_anchor",
+      status: "stale",
+      reason: "message_deleted",
+      updated_at: "2026-01-01T00:00:00Z",
+      source: "message_delete_stale",
+    },
+  ],
+};
+
+const mockConversation: Conversation = {
+  id: "conv-1",
+  character_id: "char-1",
+  title: "Chat with Alice",
+  status: "active",
+  last_message_content: null,
+  message_count: 0,
+  user_profile_id: "profile-1",
+  user_profile_name: "Work Mode",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-02-01T12:00:00Z",
+};
+
+function ChatInputStub({ onSend }: { onSend: (payload: SendMessagePayload) => void }) {
+  return (
+    <button type="button" onClick={() => onSend({ content: "hello" })}>
+      send
+    </button>
+  );
+}
+
+function buildDesktopProps(
+  overrides: Partial<ComponentProps<typeof DesktopChatView>> = {}
+): ComponentProps<typeof DesktopChatView> {
+  return {
+    conversationId: mockConversation.id,
+    conv: mockConversation,
+    character: mockCharacter,
+    ChatInputComponent: ChatInputStub,
+    sendMessage: vi.fn(),
+    sending: false,
+    lastTokenUsage: null,
+    t: ((key: string) => key) as ComponentProps<typeof DesktopChatView>["t"],
+    onMemoryOpen: vi.fn(),
+    onOpenSettings: vi.fn(),
+    showRightPanel: false,
+    onToggleLeftPanel: vi.fn(),
+    leftPanelCollapsed: false,
+    canToggleLeftPanel: true,
+    memoryHealth: null,
+    memoryHealthLoading: false,
+    memoryHealthError: null,
+    onOpenMemoryRebuild: vi.fn(),
+    ...overrides,
+  };
+}
+
+describe("Chat page views", () => {
+  it("forwards memory health refresh to desktop message list", () => {
+    const onMemoryHealthRefresh = vi.fn();
+
+    render(
+      <DesktopChatView
+        {...buildDesktopProps({
+          onMemoryHealthRefresh,
+        })}
+      />,
+    );
+
+    expect(mockMessageList).toHaveBeenCalled();
+    expect(mockMessageList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onMemoryHealthRefresh,
+      }),
+    );
+  });
+
+  it("forwards memory health refresh to mobile message list", () => {
+    const onMemoryHealthRefresh = vi.fn();
+
+    render(
+      <MobileChatView
+        {...buildDesktopProps({
+          onMemoryHealthRefresh,
+        })}
+      />,
+    );
+
+    expect(mockMessageList).toHaveBeenCalled();
+    expect(mockMessageList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        onMemoryHealthRefresh,
+      }),
+    );
+  });
+
+  it("renders custom onboarding copy", () => {
+    render(
+      <ChatOnboardingState
+        title="Select a conversation"
+        description="Choose one from the left to continue."
+      />
+    );
+
+    expect(screen.getByText("Select a conversation")).toBeInTheDocument();
+    expect(screen.getByText("Choose one from the left to continue.")).toBeInTheDocument();
+  });
+
+  it("renders optional onboarding action and triggers callback", async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+
+    render(
+      <ChatOnboardingState
+        title="Create your first character"
+        description="Start by creating a character."
+        actionLabel="Create character"
+        onAction={onAction}
+      />
+    );
+
+    await user.click(screen.getByRole("button", { name: "Create character" }));
+
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows user profile name in desktop header when available", () => {
+    render(<DesktopChatView {...buildDesktopProps()} />);
+
+    expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByText("Work Mode")).toBeInTheDocument();
+    expect(screen.queryByText("online")).not.toBeInTheDocument();
+  });
+
+  it("falls back to online label when profile name is missing", () => {
+    render(
+      <DesktopChatView
+        {...buildDesktopProps({
+          conv: { ...mockConversation, user_profile_name: "" },
+        })}
+      />
+    );
+
+    expect(screen.getByText("online")).toBeInTheDocument();
+  });
+
+  it("renders memory health notice and forwards rebuild action", async () => {
+    const user = (await import("@testing-library/user-event")).default.setup();
+    const onOpenMemoryRebuild = vi.fn();
+
+    render(
+      <DesktopChatView
+        {...buildDesktopProps({
+          memoryHealth: staleHealth,
+          onOpenMemoryRebuild,
+        })}
+      />,
+    );
+
+    await user.click(screen.getByTestId("memory-health-notice"));
+    expect(onOpenMemoryRebuild).toHaveBeenCalledTimes(1);
+  });
+});

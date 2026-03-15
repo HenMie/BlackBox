@@ -168,6 +168,34 @@ async def test_update_conversation(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_delete_conversation_calls_memory_health_and_cleanup(client, mock_db):
+    conv = make_conversation()
+
+    conv_result = MagicMock()
+    conv_result.scalar_one_or_none = MagicMock(return_value=conv)
+
+    msg_row_1 = (uuid.uuid4(),)
+    msg_row_2 = (uuid.uuid4(),)
+    msg_result = MagicMock()
+    msg_result.all = MagicMock(return_value=[msg_row_1, msg_row_2])
+
+    mock_db.execute = AsyncMock(side_effect=[conv_result, msg_result])
+
+    with (
+        patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]) as mock_health,
+        patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=2) as mock_vec,
+        patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}) as mock_tbl,
+    ):
+        resp = await client.delete(f"/api/v1/conversations/{CONV_ID}")
+
+    assert resp.status_code == 204
+    mock_db.delete.assert_awaited_once_with(conv)
+    mock_health.assert_awaited_once()
+    mock_vec.assert_awaited_once()
+    mock_tbl.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_delete_message(client, mock_db):
     """DELETE /api/v1/conversations/messages/{id} soft-deletes and returns 204."""
     msg = make_message()
@@ -180,7 +208,8 @@ async def test_delete_message(client, mock_db):
     result_conv.scalar_one_or_none = MagicMock(return_value=conv)
     mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
 
-    with patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0), \
+    with patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]), \
+         patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0), \
          patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}):
         resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
 
@@ -200,11 +229,13 @@ async def test_delete_message_calls_memory_cleanup(client, mock_db):
     result_conv.scalar_one_or_none = MagicMock(return_value=conv)
     mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
 
-    with patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0) as mock_vec, \
+    with patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]) as mock_health, \
+         patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=0) as mock_vec, \
          patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}) as mock_tbl:
         resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
 
     assert resp.status_code == 204
+    mock_health.assert_awaited_once()
     mock_vec.assert_awaited_once()
     vec_args = mock_vec.call_args[0]
     assert vec_args[1] == USER_ID  # user_id
@@ -243,7 +274,8 @@ async def test_delete_messages_from_calls_memory_cleanup(client, mock_db):
         side_effect=[result_conv, result_anchor, result_ids, result_update]
     )
 
-    with patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=1) as mock_vec, \
+    with patch("app.routers.conversations.mark_memory_health_stale", new_callable=AsyncMock, return_value=[]) as mock_health, \
+         patch("app.routers.conversations.delete_vectors_by_message_ids", new_callable=AsyncMock, return_value=1) as mock_vec, \
          patch("app.routers.conversations.cleanup_table_memory_by_message_ids", new_callable=AsyncMock, return_value={}) as mock_tbl:
         resp = await client.post(
             f"/api/v1/conversations/{CONV_ID}/messages/delete-from",
@@ -253,6 +285,7 @@ async def test_delete_messages_from_calls_memory_cleanup(client, mock_db):
     assert resp.status_code == 200
     data = resp.json()
     assert data["deleted_count"] == 1
+    mock_health.assert_awaited_once()
     mock_vec.assert_awaited_once()
     mock_tbl.assert_awaited_once()
 

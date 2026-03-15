@@ -200,7 +200,7 @@ describe("ContactList", () => {
 
     await renderContactList({ onEditCharacter });
 
-    const editButton = screen.getAllByLabelText("Edit character")[0];
+    const editButton = screen.getAllByLabelText("editCharacter")[0];
     await user.click(editButton);
 
     expect(onEditCharacter).toHaveBeenCalledWith("char-1");

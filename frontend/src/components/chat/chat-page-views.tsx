@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
+import { MemoryHealthNotice } from "@/components/chat/memory-health-notice";
 import { TokenDisplay } from "@/components/token-display";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { MessageList } from "@/components/chat/message-list";
@@ -14,6 +15,9 @@ import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
 import { MessageSquare, Settings, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { motion, useMotionValue, useTransform } from "framer-motion";
+
+const HEADER_ICON_BUTTON_CLASSNAME =
+  "h-10 w-10 shrink-0 rounded-full transition-[transform,colors,background-color,box-shadow] duration-150 hover:bg-accent/60 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/40 md:h-8 md:w-8";
 
 export interface ChatViewProps {
   conversationId: string;
@@ -30,6 +34,11 @@ export interface ChatViewProps {
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
+  memoryHealth?: import("@/hooks/use-memory-health").MemoryHealthSummary | null;
+  memoryHealthLoading?: boolean;
+  memoryHealthError?: string | null;
+  onOpenMemoryRebuild?: () => void;
+  onMemoryHealthRefresh?: () => Promise<unknown>;
   onOpenSettings?: (characterId?: string) => void;
   showRightPanel?: boolean;
   onToggleLeftPanel?: () => void;
@@ -52,6 +61,11 @@ export function DesktopChatView({
   onToggleLeftPanel,
   leftPanelCollapsed,
   canToggleLeftPanel,
+  memoryHealth,
+  memoryHealthLoading,
+  memoryHealthError,
+  onOpenMemoryRebuild,
+  onMemoryHealthRefresh,
 }: ChatViewProps) {
   return (
     <>
@@ -63,13 +77,13 @@ export function DesktopChatView({
             onClick={onToggleLeftPanel}
             disabled={!canToggleLeftPanel}
             aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
-            className="h-8 w-8 shrink-0"
+            className={HEADER_ICON_BUTTON_CLASSNAME}
           >
             {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
           </Button>
           <button
             onClick={() => onOpenSettings?.(character?.id)}
-            className="flex items-center gap-3 rounded-lg px-2 py-1 transition-colors hover:bg-accent/50 cursor-pointer"
+            className="flex items-center gap-3 rounded-xl px-2 py-1.5 transition-[transform,background-color,box-shadow] duration-150 hover:bg-accent/50 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
           >
             {character && (
               <div className="relative">
@@ -97,7 +111,11 @@ export function DesktopChatView({
             )}
             <div>
               <h2 className="text-sm font-semibold">{character?.name || t("newChat")}</h2>
-              {character && <p className="text-[10px] text-green-500 leading-tight">{t("online")}</p>}
+              {character && (
+                <p className="text-[10px] leading-tight text-muted-foreground">
+                  {conv?.user_profile_name || t("online")}
+                </p>
+              )}
             </div>
           </button>
         </div>
@@ -120,7 +138,7 @@ export function DesktopChatView({
             onClick={() => onOpenSettings?.(character?.id)}
             aria-label={t("openSettings")}
             aria-expanded={showRightPanel}
-            className="h-8 w-8"
+            className={HEADER_ICON_BUTTON_CLASSNAME}
           >
             <Settings className="size-4" />
           </Button>
@@ -128,6 +146,14 @@ export function DesktopChatView({
       </div>
 
       {conv && <MemoryHUD characterId={conv.character_id} />}
+      {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
+        <MemoryHealthNotice
+          health={memoryHealth}
+          loading={memoryHealthLoading}
+          error={memoryHealthError}
+          onOpenRebuild={onOpenMemoryRebuild}
+        />
+      ) : null}
       {character && <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} />}
       {character && <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} />}
       <MessageList
@@ -137,6 +163,7 @@ export function DesktopChatView({
         assistantDisplayName={character?.name}
         userProfileId={conv?.user_profile_id ?? null}
         userProfileName={conv?.user_profile_name ?? null}
+        onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
         onSend={sendMessage}
@@ -158,10 +185,23 @@ export function MobileChatView({
   lastTokenUsage,
   onMemoryOpen,
   onOpenSettings,
+  memoryHealth,
+  memoryHealthLoading,
+  memoryHealthError,
+  onOpenMemoryRebuild,
+  onMemoryHealthRefresh,
 }: ChatViewProps) {
   return (
     <>
       {conv && <MemoryHUD characterId={conv.character_id} />}
+      {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
+        <MemoryHealthNotice
+          health={memoryHealth}
+          loading={memoryHealthLoading}
+          error={memoryHealthError}
+          onOpenRebuild={onOpenMemoryRebuild}
+        />
+      ) : null}
       <div className="flex items-center justify-between px-3 py-0.5 shrink-0">
         {character && <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} />}
         <TokenDisplay
@@ -178,6 +218,7 @@ export function MobileChatView({
         assistantDisplayName={character?.name}
         userProfileId={conv?.user_profile_id ?? null}
         userProfileName={conv?.user_profile_name ?? null}
+        onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
         onSend={sendMessage}
@@ -220,15 +261,16 @@ export function MobileSwipeContainer({
 }
 
 export function ChatOnboardingState({
-  tc,
-  hasCharacters,
+  title,
+  description,
+  actionLabel,
+  onAction,
 }: {
-  tc: ReturnType<typeof useTranslations>;
-  hasCharacters: boolean;
+  title: string;
+  description: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }) {
-  const title = hasCharacters ? tc("noConversations") : tc("noCharacters");
-  const description = hasCharacters ? tc("noConversationsDesc") : tc("noCharactersDesc");
-
   return (
     <div className="flex flex-1 items-center justify-center">
       <div className="text-center space-y-3">
@@ -241,6 +283,11 @@ export function ChatOnboardingState({
           <p className="text-sm font-medium text-foreground">{title}</p>
           <p className="text-muted-foreground text-sm">{description}</p>
         </div>
+        {actionLabel && onAction ? (
+          <Button type="button" size="sm" onClick={onAction} className="mt-1">
+            {actionLabel}
+          </Button>
+        ) : null}
       </div>
     </div>
   );

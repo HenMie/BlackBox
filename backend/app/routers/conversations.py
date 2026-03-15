@@ -34,6 +34,7 @@ from app.services.memory import (
     cleanup_table_memory_by_message_ids,
     delete_vectors_by_message_ids,
 )
+from app.services.memory_health import mark_memory_health_stale
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 
@@ -413,6 +414,13 @@ async def delete_conversation(
     # Best-effort memory cleanup after successful deletion
     if msg_ids:
         try:
+            await mark_memory_health_stale(db, user_id, character_id, msg_ids)
+        except Exception:
+            logger.exception(
+                "Memory health stale marking failed for conversation %s",
+                conversation_id,
+            )
+        try:
             await delete_vectors_by_message_ids(db, user_id, msg_ids)
             await cleanup_table_memory_by_message_ids(
                 db, user_id, character_id, msg_ids,
@@ -702,6 +710,13 @@ async def delete_message(
     await db.commit()
     # Cleanup associated memory data (best-effort; deletion already committed)
     try:
+        await mark_memory_health_stale(db, user.id, conv.character_id, [message_id])
+    except Exception:
+        logger.exception(
+            "Memory health stale marking failed for deleted message %s",
+            message_id,
+        )
+    try:
         await delete_vectors_by_message_ids(db, user.id, [message_id])
         await cleanup_table_memory_by_message_ids(
             db, user.id, conv.character_id, [message_id],
@@ -750,6 +765,15 @@ async def delete_messages_from(
     # Cleanup associated memory data (best-effort; deletion already committed)
     if deleted_msg_ids:
         try:
+            await mark_memory_health_stale(
+                db, user.id, conv.character_id, deleted_msg_ids,
+            )
+        except Exception:
+            logger.exception(
+                "Memory health stale marking failed for batch-deleted messages in conversation %s",
+                conversation_id,
+            )
+        try:
             await delete_vectors_by_message_ids(db, user.id, deleted_msg_ids)
             await cleanup_table_memory_by_message_ids(
                 db, user.id, conv.character_id, deleted_msg_ids,
@@ -757,4 +781,3 @@ async def delete_messages_from(
         except Exception:
             logger.exception("Memory cleanup failed for batch-deleted messages in conversation %s", conversation_id)
     return BatchDeleteResult(deleted_count=result.rowcount)
-

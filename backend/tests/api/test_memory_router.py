@@ -181,6 +181,39 @@ async def test_list_vectors_page_passes_filters(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_memory_health_returns_summary(client, mock_db):
+    summary = {
+        "character_id": CHAR_ID,
+        "is_stale": True,
+        "stale_tables": ["world_anchor"],
+        "tables": [
+            {
+                "table_name": "world_anchor",
+                "status": "stale",
+                "reason": "message_deleted",
+                "updated_at": "2026-01-01T00:00:00Z",
+                "source": "message_delete_stale",
+            }
+        ],
+    }
+
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch("app.routers.memory.get_memory_health_summary", new_callable=AsyncMock) as mock_health,
+    ):
+        mock_get.return_value = MagicMock()
+        mock_health.return_value = summary
+
+        resp = await client.get(f"/api/v1/memory/health/{CHAR_ID}")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["is_stale"] is True
+    assert data["stale_tables"] == ["world_anchor"]
+    assert data["tables"][0]["source"] == "message_delete_stale"
+
+
+@pytest.mark.asyncio
 async def test_generate_table_fill_passes_scheme_and_prompt(client, mock_db):
     """POST /api/v1/memory/table-fill/generate passes scheme_id and prompt_text."""
     with patch("app.routers.memory.generate_fill_instructions", new_callable=AsyncMock) as mock_generate:
