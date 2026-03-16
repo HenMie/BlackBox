@@ -368,6 +368,8 @@ function SettingsOverview({
   showAdminLink: boolean;
   adminLabel: string;
 }) {
+  const t = useTranslations("settings");
+
   return (
     <div className="space-y-6">
       <section className="rounded-[32px] border border-border/60 bg-gradient-to-br from-background via-background to-muted/30 p-5 shadow-sm md:p-6">
@@ -517,23 +519,6 @@ function PanelRenderer({
   navItems: NavItem[];
   onSelectPanel: (panel: SettingsPanelKey) => void;
 }) {
-  if (activePanel === "overview") {
-    return (
-      <SettingsOverview
-        navGroups={[
-          { label: "", items: navItems.filter((item) => ["profile", "preferences", "appearance"].includes(item.panel)) },
-          { label: "", items: navItems.filter((item) => ["models", "tokens"].includes(item.panel)) },
-          { label: "", items: navItems.filter((item) => item.panel === "backup") },
-        ]}
-        onSelectPanel={onSelectPanel}
-        appVersion=""
-        onLogout={() => undefined}
-        showAdminLink={false}
-        adminLabel=""
-      />
-    );
-  }
-
   switch (activePanel) {
     case "profile":
       return <UserProfilesPanel />;

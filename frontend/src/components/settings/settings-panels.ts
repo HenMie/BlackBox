@@ -1,6 +1,7 @@
 export const SETTINGS_PANEL_QUERY_PARAM = "panel";
 
 export const SETTINGS_PANEL_KEYS = [
+  "overview",
   "profile",
   "preferences",
   "appearance",
@@ -11,7 +12,7 @@ export const SETTINGS_PANEL_KEYS = [
 
 export type SettingsPanelKey = (typeof SETTINGS_PANEL_KEYS)[number];
 
-export const DEFAULT_SETTINGS_PANEL: SettingsPanelKey = "profile";
+export const DEFAULT_SETTINGS_PANEL: SettingsPanelKey = "overview";
 
 export function isSettingsPanel(
   value: string | null | undefined,
