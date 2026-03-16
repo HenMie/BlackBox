@@ -23,11 +23,15 @@ vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
 }));
 
+vi.mock("next-intl", () => ({
+  useTranslations: (namespace: string) => (key: string) => `${namespace}.${key}`,
+}));
+
 vi.mock("next/dynamic", () => ({
   default: (loader: () => Promise<unknown>, options?: { loading?: () => React.ReactNode }) => {
     const LazyComponent = React.lazy(async () => {
       const loaded = await loader();
-      return { default: (loaded as { default?: React.ComponentType; })?.default ?? loaded as React.ComponentType };
+      return { default: ((loaded as { default?: React.ComponentType }).default ?? loaded) as React.ComponentType };
     });
 
     return function DynamicComponent(props: object) {
@@ -95,41 +99,58 @@ describe("SettingsWorkspace", () => {
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    expect(await screen.findByText("tokens-panel")).toBeInTheDocument();
+    expect((await screen.findAllByText("tokens-panel")).length).toBeGreaterThan(0);
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
     expect(mocks.profileMounted).not.toHaveBeenCalled();
   });
 
+  it("renders the overview by default without mounting a settings panel", async () => {
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    expect(screen.getAllByText("settings.overviewHeroTitle").length).toBeGreaterThan(0);
+    expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
+    expect(mocks.profileMounted).not.toHaveBeenCalled();
+  });
 
   it("renders the appearance panel when requested by query param", async () => {
     mocks.searchParams = new URLSearchParams("panel=appearance");
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    expect(await screen.findByText("appearance-panel")).toBeInTheDocument();
+    expect((await screen.findAllByText("appearance-panel")).length).toBeGreaterThan(0);
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
   });
 
-  it("keeps a logout action in the mobile controls", async () => {
+  it("lets mobile users jump from overview to a panel without a second route", async () => {
+    const user = userEvent.setup();
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    await user.click(screen.getAllByRole("button", { name: /settings\.modelAssignment/i })[0]);
+
+    expect((await screen.findAllByText("models-panel")).length).toBeGreaterThan(0);
+    expect(mocks.replace).toHaveBeenCalledWith("/settings?panel=models", { scroll: false });
+  });
+
+  it("keeps logout actions in the overview controls", async () => {
     const user = userEvent.setup();
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
     const logoutButtons = await screen.findAllByRole("button", {
-      name: "logout",
+      name: "settings.logout",
     });
 
-    expect(logoutButtons).toHaveLength(2);
-    await user.click(logoutButtons[1]);
+    expect(logoutButtons.length).toBeGreaterThanOrEqual(2);
+    await user.click(logoutButtons[logoutButtons.length - 1]);
     expect(mocks.clearTokens).toHaveBeenCalledTimes(1);
     expect(mocks.replace).toHaveBeenCalledWith("/auth/login");
   });
 
-  it("does not show prompt or sticker panels in settings nav", async () => {
+  it("does not show prompt or sticker panels in settings nav", () => {
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    expect(screen.queryByText("promptTemplates")).not.toBeInTheDocument();
-    expect(screen.queryByText("managementTitle")).not.toBeInTheDocument();
-    expect(await screen.findByText("profile-panel")).toBeInTheDocument();
+    expect(screen.queryByText("settings.promptTemplates")).not.toBeInTheDocument();
+    expect(screen.queryByText("settings.managementTitle")).not.toBeInTheDocument();
   });
 });
