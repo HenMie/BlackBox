@@ -285,7 +285,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                 <div className="min-h-0 flex-1 overflow-y-auto">
                   <div className="mx-auto w-full max-w-6xl p-4 md:p-6">
                     {showPanelSwitcher ? (
-                      <PanelRenderer activePanel={activePanel} navItems={navItems} onSelectPanel={handleSelectPanel} />
+                      <PanelRenderer activePanel={activePanel} />
                     ) : (
                       <SettingsOverview
                         navGroups={navGroups}
@@ -302,7 +302,18 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
               <div className="hidden lg:block lg:flex-1 lg:overflow-y-auto">
                 <div key={activePanel} className="mx-auto w-full max-w-6xl p-4 md:p-6 lg:p-8">
-                  <PanelRenderer activePanel={activePanel} navItems={navItems} onSelectPanel={handleSelectPanel} />
+                  {activePanel === "overview" ? (
+                    <SettingsOverview
+                      navGroups={navGroups}
+                      onSelectPanel={handleSelectPanel}
+                      appVersion={appVersion}
+                      onLogout={handleLogout}
+                      showAdminLink={role === "admin"}
+                      adminLabel={ta("title")}
+                    />
+                  ) : (
+                    <PanelRenderer activePanel={activePanel} />
+                  )}
                 </div>
               </div>
             </section>
@@ -510,15 +521,7 @@ function PanelChip({
   );
 }
 
-function PanelRenderer({
-  activePanel,
-  navItems,
-  onSelectPanel,
-}: {
-  activePanel: SettingsPanelKey;
-  navItems: NavItem[];
-  onSelectPanel: (panel: SettingsPanelKey) => void;
-}) {
+function PanelRenderer({ activePanel }: { activePanel: SettingsPanelKey }) {
   switch (activePanel) {
     case "profile":
       return <UserProfilesPanel />;
@@ -532,6 +535,8 @@ function PanelRenderer({
       return <TokenUsagePanel />;
     case "backup":
       return <BackupManagementPanel />;
+    case "overview":
+      return null;
     default:
       return <UserProfilesPanel />;
   }
