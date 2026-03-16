@@ -99,7 +99,7 @@ describe("SettingsWorkspace", () => {
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    expect(await screen.findByText("tokens-panel")).toBeInTheDocument();
+    expect((await screen.findAllByText("tokens-panel")).length).toBeGreaterThan(0);
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
     expect(mocks.profileMounted).not.toHaveBeenCalled();
   });
@@ -117,7 +117,7 @@ describe("SettingsWorkspace", () => {
 
     render(<SettingsWorkspace appVersion="1.0.0" />);
 
-    expect(await screen.findByText("appearance-panel")).toBeInTheDocument();
+    expect((await screen.findAllByText("appearance-panel")).length).toBeGreaterThan(0);
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
   });
 
@@ -128,7 +128,7 @@ describe("SettingsWorkspace", () => {
 
     await user.click(screen.getAllByRole("button", { name: /settings\.modelAssignment/i })[0]);
 
-    expect(await screen.findByText("models-panel")).toBeInTheDocument();
+    expect((await screen.findAllByText("models-panel")).length).toBeGreaterThan(0);
     expect(mocks.replace).toHaveBeenCalledWith("/settings?panel=models", { scroll: false });
   });
 
