@@ -73,22 +73,22 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
       {
         label: t("groupIdentity"),
         items: [
-          { label: t("userProfiles"), description: t("userProfilesDesc"), panel: "profile", icon: UserRound, featured: true },
-          { label: t("preferencesPanel"), description: t("preferencesPanelDesc"), panel: "preferences", icon: Settings2 },
-          { label: t("appearancePanel"), description: t("appearancePanelDesc"), panel: "appearance", icon: Palette },
+          { label: t("userProfiles"), description: t("userProfilesNavDesc"), panel: "profile", icon: UserRound, featured: true },
+          { label: t("preferencesPanel"), description: t("preferencesPanelNavDesc"), panel: "preferences", icon: Settings2 },
+          { label: t("appearancePanel"), description: t("appearancePanelNavDesc"), panel: "appearance", icon: Palette },
         ],
       },
       {
         label: t("groupAIWork"),
         items: [
-          { label: t("modelAssignment"), description: t("modelAssignmentDesc"), panel: "models", icon: Bot, featured: true },
-          { label: t("tokenUsage"), description: t("tokenUsageDesc"), panel: "tokens", icon: BarChart3 },
+          { label: t("modelAssignment"), description: t("modelAssignmentNavDesc"), panel: "models", icon: Bot, featured: true },
+          { label: t("tokenUsage"), description: t("tokenUsageNavDesc"), panel: "tokens", icon: BarChart3 },
         ],
       },
       {
         label: t("groupTrust"),
         items: [
-          { label: t("dataBackups"), description: t("dataBackupsDesc"), panel: "backup", icon: DatabaseBackup },
+          { label: t("dataBackups"), description: t("dataBackupsNavDesc"), panel: "backup", icon: DatabaseBackup },
         ],
       },
     ],

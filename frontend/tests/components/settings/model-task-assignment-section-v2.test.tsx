@@ -1,0 +1,90 @@
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  profiles: [] as Array<Record<string, unknown>>,
+  presets: [] as Array<Record<string, unknown>>,
+  refreshProfiles: vi.fn(),
+  refreshPresets: vi.fn(),
+}));
+
+vi.mock("@/hooks/use-providers", () => ({
+  PROVIDERS: [
+    { key: "openai", label: "OpenAI" },
+    { key: "gemini", label: "Gemini" },
+  ],
+  useModelProfiles: () => ({
+    profiles: mocks.profiles,
+    loading: false,
+    refresh: mocks.refreshProfiles,
+  }),
+}));
+
+vi.mock("@/hooks/use-model-presets", () => ({
+  filterPresetsByType: (presets: Array<Record<string, unknown>>, type: string) =>
+    presets.filter((preset) => preset.preset_type === type),
+  useModelPresets: () => ({
+    presets: mocks.presets,
+    loading: false,
+    error: "",
+    refresh: mocks.refreshPresets,
+  }),
+}));
+
+import { ModelTaskAssignmentSectionV2 } from "@/components/settings/model-task-assignment-section-v2";
+
+describe("ModelTaskAssignmentSectionV2", () => {
+  beforeEach(() => {
+    mocks.profiles = [
+      {
+        task_type: "main_chat",
+        assignment_mode: "follow_admin",
+        provider: "openai",
+        model: "gpt-4o-mini",
+      },
+      {
+        task_type: "embedding",
+        assignment_mode: "custom",
+        provider: "openai",
+        model: "text-embedding-3-large",
+      },
+    ];
+    mocks.presets = [
+      {
+        id: "preset-text",
+        name: "Chat Default",
+        provider: "openai",
+        model_name: "gpt-4o-mini",
+        preset_type: "text",
+      },
+      {
+        id: "preset-embed",
+        name: "Embed Default",
+        provider: "openai",
+        model_name: "text-embedding-3-large",
+        preset_type: "embedding",
+      },
+    ];
+    mocks.refreshProfiles.mockReset();
+    mocks.refreshPresets.mockReset();
+  });
+
+  it("renders workspace copy and task descriptions", () => {
+    render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    expect(screen.getByText("modelAssignmentWorkspaceTitle")).toBeInTheDocument();
+    expect(screen.getByText("modelAssignmentWorkspaceHint")).toBeInTheDocument();
+    expect(screen.getByText("bulkReviewTitle")).toBeInTheDocument();
+    expect(screen.getByText("bulkReviewDesc")).toBeInTheDocument();
+    expect(screen.getAllByText("taskTypeDescriptions.main_chat").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("currentSelectionLabel").length).toBeGreaterThan(0);
+  });
+
+  it("renders grouped mobile summaries with task counts", () => {
+    const { container } = render(<ModelTaskAssignmentSectionV2 presetsVersion={0} />);
+
+    expect(container.querySelector('[aria-label="modelAssignmentGroupsLabel"]')).not.toBeNull();
+    expect(screen.getByText("groupDescriptions.coreChat")).toBeInTheDocument();
+    expect(screen.getByText("groupDescriptions.memorySystem")).toBeInTheDocument();
+  });
+});

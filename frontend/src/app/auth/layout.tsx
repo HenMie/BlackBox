@@ -1,4 +1,5 @@
 import { getTranslations } from "next-intl/server";
+import { getLocale } from "next-intl/server";
 import { MessageSquare } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -7,6 +8,8 @@ export default async function AuthLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const locale = await getLocale();
+  const appName = locale === "zh-CN" ? "黑匣子" : "BlackBox";
   const t = await getTranslations("auth");
 
   return (
@@ -42,7 +45,7 @@ export default async function AuthLayout({
             </div>
             <div>
               <h1 className="text-3xl font-bold tracking-tight text-foreground mb-2">
-                BlackBox
+                {appName}
               </h1>
               <p className="text-sm text-muted-foreground leading-relaxed">
                 {t("heroTagline")}

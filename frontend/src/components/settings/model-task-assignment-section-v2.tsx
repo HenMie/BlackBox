@@ -3,35 +3,37 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
+  AnimatePresence,
+  motion,
+} from "framer-motion";
+import {
+  Brain,
   ChevronDown,
   ChevronUp,
-  MessageSquare,
-  Table,
   Database,
-  Search,
-  Target,
-  Image,
   Eye,
-  Zap,
-  Brain,
+  Image,
+  MessageSquare,
+  Search,
   Sparkles,
-  type LucideIcon
+  Table,
+  Target,
+  Zap,
+  type LucideIcon,
 } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { ApiError, api } from "@/lib/api";
 import { SettingsPanelCard } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { PROVIDERS, useModelProfiles } from "@/hooks/use-providers";
 import {
   filterPresetsByType,
   useModelPresets,
   type CanonicalPresetType,
   type ModelPreset,
 } from "@/hooks/use-model-presets";
-import type { ModelProfile } from "@/hooks/use-providers";
+import { PROVIDERS, useModelProfiles, type ModelProfile } from "@/hooks/use-providers";
 
 const FOLLOW_ADMIN_VALUE = "__follow_admin__";
 const LEGACY_CUSTOM_VALUE = "__legacy_custom__";
@@ -59,8 +61,10 @@ const GROUPS = [
 ] as const;
 
 function getCurrentSelectionValue(current: ModelProfile | null, presets: ModelPreset[]) {
-  if (!current || current.assignment_mode === "follow_admin") return FOLLOW_ADMIN_VALUE;
-  if (current.effective_preset_id && presets.some((p) => p.id === current.effective_preset_id)) {
+  if (!current || current.assignment_mode === "follow_admin") {
+    return FOLLOW_ADMIN_VALUE;
+  }
+  if (current.effective_preset_id && presets.some((preset) => preset.id === current.effective_preset_id)) {
     return current.effective_preset_id;
   }
   return LEGACY_CUSTOM_VALUE;
@@ -72,16 +76,23 @@ interface ModelTaskAssignmentSectionProps {
 
 export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssignmentSectionProps) {
   const { profiles, loading: profilesLoading, refresh } = useModelProfiles();
-  const { presets, loading: presetsLoading, error: presetsError, refresh: refreshPresets } = useModelPresets();
+  const {
+    presets,
+    loading: presetsLoading,
+    error: presetsError,
+    refresh: refreshPresets,
+  } = useModelPresets();
   const t = useTranslations("settings");
 
   useEffect(() => {
-    if (presetsVersion > 0) refreshPresets();
+    if (presetsVersion > 0) {
+      refreshPresets();
+    }
   }, [presetsVersion, refreshPresets]);
 
   const profileMap = useMemo(
     () => new Map(profiles.map((profile) => [profile.task_type, profile])),
-    [profiles]
+    [profiles],
   );
 
   if (profilesLoading || presetsLoading) {
@@ -89,35 +100,41 @@ export function ModelTaskAssignmentSectionV2({ presetsVersion }: ModelTaskAssign
   }
 
   return (
-    <SettingsPanelCard title={t("modelAssignment")} description={t("modelAssignmentDesc")}>
-      <div className="space-y-4">
-        {presets.length === 0 && (
-          <div className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
-            <p className="font-medium text-foreground">{t("modelAssignmentBlockedTitle")}</p>
-            <p className="mt-1 text-muted-foreground">{t("addPresetFirst")}</p>
-          </div>
-        )}
-        {presetsError && <p className="text-xs text-destructive">{presetsError}</p>}
+    <SettingsPanelCard
+      title={t("modelAssignment")}
+      description={t("modelAssignmentWorkspaceDesc")}
+      contentClassName="space-y-4"
+    >
+      <div className="rounded-2xl border border-border/60 bg-muted/20 px-4 py-3">
+        <p className="text-sm font-medium text-foreground">{t("modelAssignmentWorkspaceTitle")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t("modelAssignmentWorkspaceHint")}</p>
+      </div>
 
-        {/* Desktop: Compact Table */}
-        <div className="hidden md:block">
-          <DesktopTableView
-            taskTypes={TASK_TYPES}
-            profileMap={profileMap}
-            presets={presets}
-            onSaved={refresh}
-          />
+      {presets.length === 0 ? (
+        <div className="rounded-2xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm">
+          <p className="font-medium text-foreground">{t("modelAssignmentBlockedTitle")}</p>
+          <p className="mt-1 text-muted-foreground">{t("addPresetFirst")}</p>
         </div>
+      ) : null}
 
-        {/* Mobile: Grouped Accordion */}
-        <div className="md:hidden">
-          <MobileGroupedView
-            taskTypes={TASK_TYPES}
-            profileMap={profileMap}
-            presets={presets}
-            onSaved={refresh}
-          />
-        </div>
+      {presetsError ? <p className="text-xs text-destructive">{presetsError}</p> : null}
+
+      <div className="hidden md:block">
+        <DesktopTableView
+          taskTypes={TASK_TYPES}
+          profileMap={profileMap}
+          presets={presets}
+          onSaved={refresh}
+        />
+      </div>
+
+      <div className="md:hidden">
+        <MobileGroupedView
+          taskTypes={TASK_TYPES}
+          profileMap={profileMap}
+          presets={presets}
+          onSaved={refresh}
+        />
       </div>
     </SettingsPanelCard>
   );
@@ -158,7 +175,7 @@ function DesktopTableView({
             method: "PATCH",
             body: JSON.stringify(body),
           });
-        })
+        }),
       );
       setChanges(new Map());
       onSaved();
@@ -170,13 +187,17 @@ function DesktopTableView({
   };
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-background/80 overflow-hidden">
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border/40">
-        <span className="text-sm font-medium">{t("modelAssignment")}</span>
+    <div className="overflow-hidden rounded-2xl border border-border/60 bg-background/80">
+      <div className="flex flex-col gap-3 border-b border-border/40 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <p className="text-sm font-medium text-foreground">{t("bulkReviewTitle")}</p>
+          <p className="text-xs text-muted-foreground">{t("bulkReviewDesc")}</p>
+        </div>
         <Button size="sm" onClick={handleSaveAll} disabled={saving || changes.size === 0}>
           {saving ? "..." : changes.size > 0 ? `${tc("save")} (${changes.size})` : tc("save")}
         </Button>
       </div>
+
       <div className="divide-y divide-border/30">
         {taskTypes.map((task) => {
           const current = profileMap.get(task.key) ?? null;
@@ -186,25 +207,38 @@ function DesktopTableView({
           const isDirty = changes.has(task.key);
 
           return (
-            <div key={task.key} className="flex items-center gap-4 px-4 py-3 hover:bg-muted/30 transition-colors">
-              <div className="flex items-center gap-2 w-32 shrink-0">
+            <div
+              key={task.key}
+              className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_minmax(240px,1fr)] items-center gap-4 px-4 py-3 transition-colors hover:bg-muted/30"
+            >
+              <div className="flex min-w-0 items-center gap-2">
                 <task.icon className="size-4 shrink-0" />
-                <span className="text-sm font-medium">{t(`taskTypes.${task.translationKey}`)}</span>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{t(`taskTypes.${task.translationKey}`)}</p>
+                  <p className="text-xs text-muted-foreground">{t(`taskTypeDescriptions.${task.translationKey}`)}</p>
+                </div>
               </div>
-              <div className="flex-1 text-xs text-muted-foreground truncate">
-                {current?.assignment_mode === "follow_admin"
-                  ? t("followAdmin")
-                  : `${current?.provider ?? "-"} / ${current?.model ?? "-"}`}
+
+              <div className="min-w-0 text-xs text-muted-foreground">
+                <span className="block text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground/80">
+                  {t("currentSelectionLabel")}
+                </span>
+                <span className="block truncate">
+                  {current?.assignment_mode === "follow_admin"
+                    ? t("followAdmin")
+                    : `${current?.provider ?? "-"} / ${current?.model ?? "-"}`}
+                </span>
               </div>
-              <Select value={selectedValue} onValueChange={(v) => handleChange(task.key, v)}>
-                <SelectTrigger className={cn("w-64", isDirty && "ring-2 ring-primary/40")}>
+
+              <Select value={selectedValue} onValueChange={(value) => handleChange(task.key, value)}>
+                <SelectTrigger className={cn("w-full min-w-[240px]", isDirty && "ring-2 ring-primary/40")}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={FOLLOW_ADMIN_VALUE}>{t("followAdmin")}</SelectItem>
                   {taskPresets.map((preset) => (
                     <SelectItem key={preset.id} value={preset.id}>
-                      {preset.name} ({PROVIDERS.find((p) => p.key === preset.provider)?.label ?? preset.provider} / {preset.model_name})
+                      {preset.name} ({PROVIDERS.find((provider) => provider.key === preset.provider)?.label ?? preset.provider} / {preset.model_name})
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -213,7 +247,8 @@ function DesktopTableView({
           );
         })}
       </div>
-      {error && <p className="px-4 py-2 text-xs text-destructive">{error}</p>}
+
+      {error ? <p className="px-4 py-2 text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }
@@ -232,6 +267,14 @@ function MobileGroupedView({
   const t = useTranslations("settings");
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set(["core"]));
 
+  const groupedTasks = useMemo(
+    () => GROUPS.map((group) => ({
+      ...group,
+      tasks: taskTypes.filter((task) => task.group === group.key),
+    })),
+    [taskTypes],
+  );
+
   const toggleGroup = (groupKey: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev);
@@ -244,33 +287,31 @@ function MobileGroupedView({
     });
   };
 
-  const groupedTasks = useMemo(() => {
-    return GROUPS.map((group) => ({
-      ...group,
-      tasks: taskTypes.filter((t) => t.group === group.key),
-    }));
-  }, [taskTypes]);
-
   return (
-    <div className="space-y-3">
+    <div className="space-y-3" aria-label={t("modelAssignmentGroupsLabel")}>
       {groupedTasks.map((group) => {
         const isExpanded = expandedGroups.has(group.key);
         return (
-          <div key={group.key} className="rounded-2xl border border-border/60 bg-background/80 overflow-hidden">
+          <div key={group.key} className="overflow-hidden rounded-2xl border border-border/60 bg-background/80">
             <button
+              type="button"
               onClick={() => toggleGroup(group.key)}
-              className="w-full flex items-center justify-between px-4 py-3 hover:bg-muted/30 transition-colors"
+              className="flex w-full items-center justify-between px-4 py-3 transition-colors hover:bg-muted/30"
             >
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 text-left">
                 <group.icon className="size-5 shrink-0" />
-                <span className="text-sm font-medium">
-                  {t(`groups.${group.translationKey}`)} ({group.tasks.length})
-                </span>
+                <div>
+                  <p className="text-sm font-medium">{t(`groups.${group.translationKey}`)}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t(`groupDescriptions.${group.translationKey}`, { count: group.tasks.length })}
+                  </p>
+                </div>
               </div>
               {isExpanded ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
             </button>
+
             <AnimatePresence>
-              {isExpanded && (
+              {isExpanded ? (
                 <motion.div
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: "auto", opacity: 1 }}
@@ -278,7 +319,7 @@ function MobileGroupedView({
                   transition={{ duration: 0.2 }}
                   className="overflow-hidden"
                 >
-                  <div className="border-t border-border/30 divide-y divide-border/20">
+                  <div className="divide-y divide-border/20 border-t border-border/30">
                     {group.tasks.map((task) => (
                       <MobileTaskRow
                         key={task.key}
@@ -290,7 +331,7 @@ function MobileGroupedView({
                     ))}
                   </div>
                 </motion.div>
-              )}
+              ) : null}
             </AnimatePresence>
           </div>
         );
@@ -343,16 +384,22 @@ function MobileTaskRow({
   };
 
   return (
-    <div className="px-4 py-3 space-y-2">
-      <div className="flex items-center gap-2">
-        <task.icon className="size-4 shrink-0" />
-        <span className="text-sm font-medium">{t(`taskTypes.${task.translationKey}`)}</span>
+    <div className="space-y-3 px-4 py-4">
+      <div className="flex items-start gap-2">
+        <task.icon className="mt-0.5 size-4 shrink-0" />
+        <div className="min-w-0">
+          <p className="text-sm font-medium">{t(`taskTypes.${task.translationKey}`)}</p>
+          <p className="text-xs text-muted-foreground">{t(`taskTypeDescriptions.${task.translationKey}`)}</p>
+        </div>
       </div>
+
       <div className="text-xs text-muted-foreground">
-        {t("current")}: {current?.assignment_mode === "follow_admin"
+        <span className="font-medium text-foreground">{t("currentSelectionLabel")}: </span>
+        {current?.assignment_mode === "follow_admin"
           ? t("followAdmin")
           : `${current?.provider ?? "-"} / ${current?.model ?? "-"}`}
       </div>
+
       <div className="flex gap-2">
         <Select value={selectedValue} onValueChange={setSelectedValue}>
           <SelectTrigger className={cn("flex-1", isDirty && "ring-2 ring-primary/40")}>
@@ -371,7 +418,8 @@ function MobileTaskRow({
           {saving ? "..." : tc("save")}
         </Button>
       </div>
-      {error && <p className="text-xs text-destructive">{error}</p>}
+
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }
@@ -385,9 +433,9 @@ function ModelTaskAssignmentSkeleton() {
           <Skeleton className="h-4 w-72" />
         </div>
         <div className="hidden md:block">
-          <div className="rounded-2xl border p-4 space-y-3">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-4">
+          <div className="space-y-3 rounded-2xl border p-4">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="flex items-center gap-4">
                 <Skeleton className="h-4 w-32" />
                 <Skeleton className="h-4 flex-1" />
                 <Skeleton className="h-10 w-64" />
@@ -395,10 +443,10 @@ function ModelTaskAssignmentSkeleton() {
             ))}
           </div>
         </div>
-        <div className="md:hidden space-y-3">
-          {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="rounded-2xl border p-4">
-              <Skeleton className="h-6 w-40 mb-3" />
+        <div className="space-y-3 md:hidden">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="rounded-2xl border p-4">
+              <Skeleton className="mb-3 h-6 w-40" />
             </div>
           ))}
         </div>
