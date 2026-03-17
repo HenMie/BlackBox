@@ -95,6 +95,15 @@ describe("UserProfilesPanel", () => {
         birthday: "2024-02-03",
         is_default: false,
       },
+      {
+        id: "profile-2",
+        username: "Morgan",
+        avatar_url: null,
+        persona: null,
+        signature: null,
+        birthday: null,
+        is_default: true,
+      },
     ];
     mocks.conversations = [
       { id: "conv-1", user_profile_id: "profile-1" },
