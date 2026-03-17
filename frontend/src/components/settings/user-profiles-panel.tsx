@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import { CalendarDays, MessageSquareQuote, Pencil, Plus, Star, Trash2, UserRound } from "lucide-react";
 import { useChatStore } from "@/stores/chat-store";
@@ -17,7 +17,7 @@ export function UserProfilesPanel() {
   const t = useTranslations("userProfile");
   const tc = useTranslations("common");
   const ts = useTranslations("settings");
-  const { profiles, loading, create, update, remove, setDefault } = useUserProfiles();
+  const { profiles, loading, error, create, update, remove, setDefault } = useUserProfiles();
   const conversations = useChatStore((state) => state.conversations);
   const loadConversations = useChatStore((state) => state.loadConversations);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -32,8 +32,20 @@ export function UserProfilesPanel() {
     void loadConversations("all");
   }, [loadConversations]);
 
+  const bindCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const conversation of conversations) {
+      if (!conversation.user_profile_id) continue;
+      counts.set(
+        conversation.user_profile_id,
+        (counts.get(conversation.user_profile_id) ?? 0) + 1,
+      );
+    }
+    return counts;
+  }, [conversations]);
+
   function getBindCount(profileId: string) {
-    return conversations.filter((conversation) => conversation.user_profile_id === profileId).length;
+    return bindCounts.get(profileId) ?? 0;
   }
 
   function openCreate() {
@@ -104,33 +116,47 @@ export function UserProfilesPanel() {
     }
   }
 
+  const statusMessage = message ?? (error ? { type: "error" as const, text: error } : null);
+
   return (
     <div className="space-y-6">
       <SettingsPanelIntro
         title={ts("userProfiles")}
         description={ts("userProfilesDesc")}
         action={
-          <Button onClick={openCreate}>
+          <Button onClick={openCreate} className="rounded-full px-4 shadow-sm">
             <Plus className="mr-1 size-4" />
             {t("addProfile")}
           </Button>
         }
       />
 
-      {message ? (
-        <p className={message.type === "success" ? "text-sm text-green-600" : "text-sm text-destructive"}>
-          {message.text}
+      {statusMessage ? (
+        <p className={statusMessage.type === "success" ? "text-sm text-green-600" : "text-sm text-destructive"}>
+          {statusMessage.text}
         </p>
       ) : null}
 
       {loading ? (
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
       ) : profiles.length === 0 ? (
-        <div className="rounded-[28px] border border-dashed px-6 py-10 text-center text-sm text-muted-foreground">
-          {t("noProfiles")}
-        </div>
+        <Card className="overflow-hidden rounded-[28px] border border-dashed border-border/70 bg-gradient-to-br from-background via-background to-muted/30 shadow-sm">
+          <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
+            <div className="flex size-14 items-center justify-center rounded-full border border-border/70 bg-background/90 text-primary shadow-sm">
+              <UserRound className="size-6" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-base font-medium text-foreground">{t("noProfiles")}</p>
+              <p className="text-sm text-muted-foreground">{ts("userProfilesDesc")}</p>
+            </div>
+            <Button onClick={openCreate} variant="outline" className="rounded-full">
+              <Plus className="mr-1 size-4" />
+              {t("addProfile")}
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
-        <div className="grid gap-3 xl:grid-cols-2">
+        <div className="grid gap-4 xl:grid-cols-2">
           {profiles.map((profile) => (
             <ProfileCard
               key={profile.id}
@@ -200,12 +226,26 @@ function ProfileCard({
     ? t("deleteProfile")
     : t("cannotDeleteBound", { count: bindCount });
   const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
+  const detailItems = [
+    {
+      key: "signature",
+      icon: <MessageSquareQuote className="size-3.5" />,
+      label: t("signature"),
+      content: profile.signature,
+    },
+    {
+      key: "birthday",
+      icon: <CalendarDays className="size-3.5" />,
+      label: t("birthday"),
+      content: profile.birthday,
+    },
+  ];
 
   return (
-    <Card className="overflow-hidden rounded-[28px] border-border/60 bg-gradient-to-br from-background via-background to-muted/20 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
+    <Card className="overflow-hidden rounded-[28px] border-border/60 bg-gradient-to-br from-background via-background to-muted/25 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
       <CardContent className="relative p-5">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.16),transparent_58%)]" />
-        <div className="relative space-y-4">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.16),transparent_58%)]" />
+        <div className="relative space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-1 items-start gap-4">
               <Avatar className="size-14 rounded-2xl border border-border/70 shadow-sm">
@@ -222,7 +262,7 @@ function ProfileCard({
                       {profile.username}
                     </span>
                     {profile.is_default ? (
-                      <Badge variant="secondary" className="rounded-full px-2.5 text-[11px]">
+                      <Badge variant="secondary" className="rounded-full border border-amber-200/70 bg-amber-100/80 px-2.5 text-[11px] text-amber-900">
                         {t("default")}
                       </Badge>
                     ) : null}
@@ -233,11 +273,14 @@ function ProfileCard({
                     </Badge>
                   </div>
                 </div>
+                <div className="rounded-2xl border border-border/60 bg-background/85 px-3 py-2 text-sm leading-6 text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
+                  {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
+                </div>
               </div>
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
-              <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onEdit}>
+              <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onEdit} title={t("editProfile")}>
                 <Pencil className="size-3.5" />
               </Button>
               {!profile.is_default ? (
@@ -259,6 +302,7 @@ function ProfileCard({
                   onClick={() => canDelete && onDelete()}
                   disabled={!canDelete}
                   title={deleteTitle}
+                  aria-label={deleteTitle}
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
@@ -267,18 +311,15 @@ function ProfileCard({
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
-            <ProfileSection
-              icon={<MessageSquareQuote className="size-3.5" />}
-              label={t("signature")}
-              content={profile.signature}
-              emptyText={t("notProvided")}
-            />
-            <ProfileSection
-              icon={<CalendarDays className="size-3.5" />}
-              label={t("birthday")}
-              content={profile.birthday}
-              emptyText={t("notProvided")}
-            />
+            {detailItems.map((item) => (
+              <ProfileSection
+                key={item.key}
+                icon={item.icon}
+                label={item.label}
+                content={item.content}
+                emptyText={t("notProvided")}
+              />
+            ))}
           </div>
 
           <ProfileSection
