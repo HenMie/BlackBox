@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -124,6 +124,56 @@ describe("BackupManagementPanel", () => {
     expect(screen.getByRole("button", { name: "settings.downloadExport" })).toBeDisabled();
     expect(screen.getByText("settings.exportFailed")).toBeInTheDocument();
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+
+
+  it("confirms restore actions before calling restore", async () => {
+    vi.useRealTimers();
+    restore.mockResolvedValue({ message: "restored ok" });
+
+    const user = userEvent.setup();
+    render(<BackupManagementPanel />);
+
+    await user.click(screen.getByRole("button", { name: "settings.restore" }));
+
+    expect(screen.getByText("settings.restoreConfirm")).toBeInTheDocument();
+    expect(restore).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+
+    await waitFor(() => {
+      expect(restore).toHaveBeenCalledWith("2026-03-11.tar.gz");
+      expect(refresh).toHaveBeenCalled();
+    });
+    expect(screen.getByText("restored ok")).toBeInTheDocument();
+  });
+
+  it("confirms imports before calling importData and shows warning text", async () => {
+    vi.useRealTimers();
+    importData.mockResolvedValue({
+      message: "imported ok",
+      warnings: ["warn one", "warn two"],
+    });
+
+    const user = userEvent.setup();
+    const { container } = render(<BackupManagementPanel />);
+    const input = container.querySelector('input[type="file"]');
+    expect(input).not.toBeNull();
+
+    const file = new File(["backup"], "archive.tgz", { type: "application/gzip" });
+    fireEvent.change(input!, { target: { files: [file] } });
+
+    expect(screen.getByText("settings.importConfirm")).toBeInTheDocument();
+    expect(importData).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "common.confirm" }));
+
+    await waitFor(() => {
+      expect(importData).toHaveBeenCalledWith(expect.objectContaining({ name: "archive.tgz" }));
+      expect(refresh).toHaveBeenCalled();
+    });
+    expect(screen.getByText("imported ok warn one warn two")).toBeInTheDocument();
   });
 
   it("calls downloadExport when clicking download", async () => {
