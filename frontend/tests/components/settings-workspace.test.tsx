@@ -121,6 +121,15 @@ describe("SettingsWorkspace", () => {
     expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
   });
 
+  it("renders the backup panel when requested by query param", async () => {
+    mocks.searchParams = new URLSearchParams("panel=backup");
+
+    render(<SettingsWorkspace appVersion="1.0.0" />);
+
+    expect((await screen.findAllByText("backup-panel")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("profile-panel")).not.toBeInTheDocument();
+  });
+
   it("lets mobile users jump from overview to a panel without a second route", async () => {
     const user = userEvent.setup();
 
