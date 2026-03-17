@@ -172,17 +172,10 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
   }, [activeScheme, schemes]);
 
   const resolvedActiveView = useMemo(
-    () => resolveActiveMemoryView(activeView, dynamicTables),
-    [activeView, dynamicTables],
+    () => resolveActiveMemoryView(open ? (initialView ?? activeView) : activeView, dynamicTables),
+    [open, initialView, activeView, dynamicTables],
   );
 
-  useEffect(() => {
-    if (!open) return;
-    setActiveView((current) => {
-      const preferred = initialView ?? current;
-      return resolveActiveMemoryView(preferred ?? "", dynamicTables);
-    });
-  }, [open, initialView, dynamicTables]);
 
   if (!characterId) return null;
 
