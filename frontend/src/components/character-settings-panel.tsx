@@ -378,7 +378,13 @@ export function CharacterSettingsPanel({
         <div className="flex flex-col gap-4 p-4">
           {/* Header */}
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold truncate">{t("characterSettings")}</h3>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="paper-chip rounded-full px-2.5 py-1 text-[10px] font-medium">Profile atelier</span>
+                <span className="paper-eyebrow text-[10px] font-medium">Character settings</span>
+              </div>
+              <h3 className="mt-1 truncate text-sm font-semibold">{t("characterSettings")}</h3>
+            </div>
             <Button
               ref={closeBtnRef}
               variant="ghost"
@@ -392,7 +398,7 @@ export function CharacterSettingsPanel({
           </div>
 
           {/* Profile Section — Prominent with glow */}
-          <div className="flex flex-col items-center gap-3 py-2">
+          <div className="paper-note flex flex-col items-center gap-3 rounded-[1.75rem] px-4 py-4">
             <div className="avatar-glow rounded-full">
               <AvatarUploader
                 currentAvatarUrl={avatarUrl}
@@ -429,7 +435,11 @@ export function CharacterSettingsPanel({
           <Separator />
 
           {/* Prompt scheme */} 
-          <div className="space-y-1">
+          <div className="space-y-2">
+            <div>
+              <p className="paper-eyebrow text-[10px] font-medium">Prompt deck</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">把聊天、日记与动态提示词放进同一叠卡片里管理。</p>
+            </div>
             <AdvancedSettingRow
               icon={Settings2}
               label={tc("promptScheme")}
@@ -440,7 +450,7 @@ export function CharacterSettingsPanel({
           <Separator />
 
           {/* Memory Settings */}
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-[1.5rem] border border-paper-border/60 bg-paper/55 px-3 py-3">
             <SectionHeader icon={Brain} label={tc("memorySettings")} />
             <SettingSwitch
               label={tc("memoryRecall")}
@@ -459,7 +469,7 @@ export function CharacterSettingsPanel({
           <Separator />
 
           {/* Display Settings */}
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-[1.5rem] border border-paper-border/60 bg-paper/50 px-3 py-3">
             <SectionHeader icon={Eye} label={t("displaySettings")} />
             <SettingSwitch
               label={tc("memoryRecallVisibleInChat")}
@@ -476,7 +486,7 @@ export function CharacterSettingsPanel({
           <Separator />
 
           {/* Feature Settings */}
-          <div className="space-y-3">
+          <div className="space-y-3 rounded-[1.5rem] border border-paper-border/60 bg-paper/50 px-3 py-3">
             <SectionHeader icon={Sparkles} label={tc("featureSettings")} />
             <SettingSwitch
               label={tc("diaryEnabled")}
@@ -636,7 +646,11 @@ export function CharacterSettingsPanel({
           <Separator />
 
           {/* Bottom actions */} 
-          <div className="space-y-1">
+          <div className="space-y-2">
+            <div>
+              <p className="paper-eyebrow text-[10px] font-medium">Operations</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">对话管理、导入记录等高风险操作继续独立陈列，避免混入基础字段。</p>
+            </div>
             <AdvancedSettingRow
               icon={MessageSquare}
               label={t("conversationManagement")}

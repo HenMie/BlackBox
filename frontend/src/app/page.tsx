@@ -255,12 +255,12 @@ export default function Home() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <Badge variant="outline">Messages / Batch 1</Badge>
-                    <span className="paper-eyebrow text-[10px] font-medium">Conversation workspace</span>
+                    <Badge variant="outline">Chat workspace / Batch 2</Badge>
+                    <span className="paper-eyebrow text-[10px] font-medium">Conversation atelier</span>
                   </div>
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">把对话收回一张更安静的纸页里。</h1>
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">把联系人、会话、记忆状态和角色档案收进同一张工作台。</h1>
                   <p className="max-w-2xl text-sm leading-7 text-muted-foreground">
-                    列表负责进入、主区负责阅读与删除、系统反馈继续显式出现，不再让页面只剩下一个空白聊天框。
+                    左栏负责进入与新建，中间纸页负责阅读和发送，右栏保留角色档案，记忆抽屉继续作为独立的档案柜入口。
                   </p>
                 </div>
               </div>
@@ -305,7 +305,7 @@ export default function Home() {
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
                 aria-label="character-settings"
-                className="paper-divider shrink-0 border-l border-paper-border/70 bg-paper/76 overflow-hidden"
+                className="paper-divider shrink-0 overflow-hidden border-l border-paper-border/70 bg-paper/76 shadow-[inset_1px_0_0_oklch(1_0_0/0.18)]"
               >
                 <CharacterSettingsPanel
                   characterId={editingCharacterId}

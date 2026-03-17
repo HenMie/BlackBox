@@ -197,12 +197,12 @@ export function ContactList({
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Badge variant="outline">Message ledger</Badge>
-              <span className="paper-eyebrow text-[10px] font-medium">Contacts</span>
+              <Badge variant="outline">Contact ledger</Badge>
+              <span className="paper-eyebrow text-[10px] font-medium">Chat workspace</span>
             </div>
             <h1 className="text-xl font-semibold tracking-tight">{t("title")}</h1>
             <p className="max-w-sm text-sm leading-6 text-muted-foreground">
-              {t("selectConversationDesc")}
+              把角色、档案与最近会话放在同一列里，进入后直接回到正在进行的那一页。
             </p>
           </div>
           <Button
@@ -220,8 +220,9 @@ export function ContactList({
           <div className="paper-note rounded-[1.5rem] px-4 py-3">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="paper-eyebrow text-[10px] font-medium">Workspace status</p>
+                <p className="paper-eyebrow text-[10px] font-medium">Desk status</p>
                 <p className="mt-1 text-sm text-foreground">{characters.length} 个角色 · {totalConversations} 段对话</p>
+                <p className="mt-1 text-xs leading-5 text-muted-foreground">搜索角色、展开分组、为当前档案直接续写。</p>
               </div>
               <BookOpenText className="size-4 text-primary" />
             </div>
@@ -316,7 +317,7 @@ export function ContactList({
                             {item.character.is_default ? <Badge variant="outline">Default</Badge> : null}
                           </div>
                           <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            {item.conversations.length > 0 ? `${item.conversations.length} 段会话待续写` : t("noConversationsDesc")}
+                            {item.conversations.length > 0 ? `${item.conversations.length} 段会话待续写` : "还没有会话，可直接用当前档案开启第一段。"}
                           </p>
                         </div>
                         {item.conversations.length > 0 && (
@@ -383,7 +384,7 @@ export function ContactList({
                             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-primary/30 bg-paper">
                               <Plus className="size-3.5" />
                             </div>
-                            <span className="text-sm">{t("newConversation")}</span>
+                            <span className="text-sm">继续写新一页</span>
                           </button>
                         )}
                       </div>

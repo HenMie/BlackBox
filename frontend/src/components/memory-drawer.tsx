@@ -172,9 +172,10 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
   }, [activeScheme, schemes]);
 
   const resolvedActiveView = useMemo(
-    () => resolveActiveMemoryView(activeView, dynamicTables),
-    [activeView, dynamicTables],
+    () => resolveActiveMemoryView(open ? (initialView ?? activeView) : activeView, dynamicTables),
+    [open, initialView, activeView, dynamicTables],
   );
+
 
   if (!characterId) return null;
 
@@ -188,8 +189,14 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
         className="flex flex-col gap-0 p-0 overflow-hidden h-[calc(100dvh-3rem)] sm:h-[80vh] sm:max-h-[80vh] sm:max-w-4xl rounded-xl"
       >
         {/* ── Header ─── */}
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3 shrink-0">
-          <DialogTitle className="text-base font-semibold">{t("editor")}</DialogTitle>
+        <div className="flex items-center justify-between px-4 py-3 sm:px-5 shrink-0">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <Badge variant="outline">Memory vault</Badge>
+              <span className="paper-eyebrow text-[10px] font-medium">Archive desk</span>
+            </div>
+            <DialogTitle className="mt-1 text-base font-semibold">{t("editor")}</DialogTitle>
+          </div>
           <DialogDescription className="sr-only">{t("manageMemoryDesc")}</DialogDescription>
           <div className="flex items-center gap-1">
             <DialogClose asChild>
@@ -202,7 +209,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
         <Separator />
 
         {/* ── Mobile: pill navigation ─── */}
-        <div className="sm:hidden shrink-0 border-b">
+        <div className="paper-divider sm:hidden shrink-0 border-b border-paper-border/70 bg-paper/70">
           <div className="flex gap-1.5 px-3 py-1.5 overflow-x-auto scrollbar-none">
             {dynamicTables.map((table) => {
               const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
@@ -213,7 +220,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                   type="button"
                   onClick={() => setActiveView(table.key)}
                   className={cn(
-                    "flex items-center gap-1.5 shrink-0 rounded-full px-3 min-h-[2.75rem] text-xs font-medium transition-colors cursor-pointer",
+                    "flex min-h-[2.75rem] shrink-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors cursor-pointer",
                     isActive
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted/60 text-muted-foreground active:bg-muted"
@@ -321,8 +328,8 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
         {/* ── Body: sidebar + content ─── */}
         <div className="flex flex-1 min-h-0">
           {/* Desktop sidebar */}
-          <nav className="hidden sm:flex flex-col w-48 shrink-0 border-r py-2">
-            <div className="flex-1 px-2 space-y-0.5">
+          <nav className="paper-divider hidden w-52 shrink-0 flex-col border-r border-paper-border/70 bg-paper/58 py-3 sm:flex">
+            <div className="flex-1 px-3 space-y-1">
               {dynamicTables.map((table) => {
                 const Icon = KNOWN_TABLE_ICONS[table.key] ?? FileText;
                 const isActive = resolvedActiveView === table.key;
@@ -332,9 +339,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                     type="button"
                     onClick={() => setActiveView(table.key)}
                     className={cn(
-                      "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                      "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                       isActive
-                        ? "bg-accent text-accent-foreground font-medium"
+                        ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                         : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                     )}
                   >
@@ -347,9 +354,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 type="button"
                 onClick={() => setActiveView("vectors")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "vectors"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -357,15 +364,15 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 {t("vectorMemory")}
               </button>
             </div>
-            <Separator className="my-2" />
-            <div className="px-2">
+            <Separator className="my-3" />
+            <div className="px-3">
               <button
                 type="button"
                 onClick={() => setActiveView("ai_fill")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "ai_fill"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -376,9 +383,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 type="button"
                 onClick={() => setActiveView("schemes")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "schemes"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -389,9 +396,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 type="button"
                 onClick={() => setActiveView("table_schemes")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "table_schemes"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -402,9 +409,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 type="button"
                 onClick={() => setActiveView("visibility")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "visibility"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -415,9 +422,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 type="button"
                 onClick={() => setActiveView("rebuild")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "rebuild"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -428,9 +435,9 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 type="button"
                 onClick={() => setActiveView("recall_config")}
                 className={cn(
-                  "flex items-center gap-2.5 w-full rounded-md px-3 py-2 text-sm transition-colors text-left cursor-pointer",
+                  "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "recall_config"
-                    ? "bg-accent text-accent-foreground font-medium"
+                    ? "bg-gold-soft/70 text-foreground font-medium border border-paper-border/60"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -441,7 +448,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
           </nav>
 
           {/* Content area */}
-          <div className="flex-1 min-w-0 overflow-y-auto">
+          <div className="min-w-0 flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_86%,white),var(--paper)_68%)]">
             <div className="p-4 sm:p-5">
               {resolvedActiveView === "ai_fill" ? (
                 <TableFillPanel characterId={characterId} />
