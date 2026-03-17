@@ -42,28 +42,27 @@ export function MemoryHealthNotice({
   return (
     <div
       className={cn(
-        "mx-3 mt-2 rounded-xl border px-3 py-2.5 text-sm",
+        "mx-3 mt-3 rounded-[1.5rem] border px-4 py-3 text-sm shadow-[0_10px_24px_oklch(0.31_0.03_55/0.08)]",
         health?.is_stale
-          ? "border-amber-500/30 bg-amber-500/10 text-amber-900 dark:text-amber-100"
-          : "border-border bg-muted/40 text-muted-foreground",
+          ? "border-amber-500/25 bg-[oklch(0.97_0.03_84/0.92)] text-amber-900 dark:text-amber-100"
+          : "border-paper-border bg-paper/84 text-muted-foreground",
       )}
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 gap-2.5">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
-          <div className="min-w-0 space-y-1">
-            <p className="font-medium">{t("memoryHealthStaleTitle")}</p>
+          <div className="min-w-0 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">Memory health</Badge>
+              <p className="font-medium text-foreground">{t("memoryHealthStaleTitle")}</p>
+            </div>
             <p className="text-xs leading-5 text-amber-800/90 dark:text-amber-100/90">
               {t("memoryHealthStaleDesc")}
             </p>
             {staleTables.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {staleTables.map((label) => (
-                  <Badge
-                    key={label}
-                    variant="outline"
-                    className="border-amber-500/40 bg-transparent text-[11px] text-current"
-                  >
+                  <Badge key={label} variant="outline" className="border-amber-500/35 bg-transparent text-[11px] text-current">
                     {label}
                   </Badge>
                 ))}
@@ -82,7 +81,7 @@ export function MemoryHealthNotice({
           size="sm"
           variant="outline"
           onClick={onOpenRebuild}
-          className="shrink-0 border-amber-500/40 bg-background/70 hover:bg-background"
+          className="shrink-0 border-amber-500/35 bg-paper/70 hover:bg-paper"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           {t("openMemoryRebuild")}

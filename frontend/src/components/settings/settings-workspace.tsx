@@ -1,6 +1,5 @@
 "use client";
 
-import type { ComponentType } from "react";
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
@@ -20,33 +19,49 @@ import {
   UserRound,
 } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
-import { SETTINGS_PANEL_QUERY_PARAM, normalizeSettingsPanel, type SettingsPanelKey } from "@/components/settings/settings-panels";
+import {
+  SETTINGS_PANEL_QUERY_PARAM,
+  normalizeSettingsPanel,
+  type SettingsPanelKey,
+} from "@/components/settings/settings-panels";
+import {
+  SettingsOverviewActionCard,
+  SettingsOverviewPanelCard,
+  SettingsPanelChip,
+  SettingsSidebarNavButton,
+  type SettingsWorkspaceNavGroup,
+  SettingsWorkspaceLoadingState,
+} from "@/components/settings/settings-workspace-primitives";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { clearTokens, getUserRole } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 
-const UserProfilesPanel = dynamic(() => import("./user-profiles-panel").then((mod) => mod.UserProfilesPanel), { loading: () => <PanelLoadingState /> });
-const PreferencesPanel = dynamic(() => import("./preferences-panel").then((mod) => mod.PreferencesPanel), { loading: () => <PanelLoadingState /> });
-const AppearancePanel = dynamic(() => import("./appearance-panel").then((mod) => mod.AppearancePanel), { loading: () => <PanelLoadingState /> });
-const ModelsWorkspacePanel = dynamic(() => import("./models-workspace-panel").then((mod) => mod.ModelsWorkspacePanel), { loading: () => <PanelLoadingState /> });
-const TokenUsagePanel = dynamic(() => import("./token-usage-panel").then((mod) => mod.TokenUsagePanel), { loading: () => <PanelLoadingState /> });
-const BackupManagementPanel = dynamic(() => import("./backup-management-panel").then((mod) => mod.BackupManagementPanel), { loading: () => <PanelLoadingState /> });
-
-type NavItem = {
-  label: string;
-  description: string;
-  panel: SettingsPanelKey;
-  icon: ComponentType<{ className?: string }>;
-  featured?: boolean;
-};
-
-type NavGroup = {
-  label: string;
-  items: NavItem[];
-};
+const UserProfilesPanel = dynamic(
+  () => import("./user-profiles-panel").then((mod) => mod.UserProfilesPanel),
+  { loading: () => <SettingsWorkspaceLoadingState /> },
+);
+const PreferencesPanel = dynamic(
+  () => import("./preferences-panel").then((mod) => mod.PreferencesPanel),
+  { loading: () => <SettingsWorkspaceLoadingState /> },
+);
+const AppearancePanel = dynamic(
+  () => import("./appearance-panel").then((mod) => mod.AppearancePanel),
+  { loading: () => <SettingsWorkspaceLoadingState /> },
+);
+const ModelsWorkspacePanel = dynamic(
+  () => import("./models-workspace-panel").then((mod) => mod.ModelsWorkspacePanel),
+  { loading: () => <SettingsWorkspaceLoadingState /> },
+);
+const TokenUsagePanel = dynamic(
+  () => import("./token-usage-panel").then((mod) => mod.TokenUsagePanel),
+  { loading: () => <SettingsWorkspaceLoadingState /> },
+);
+const BackupManagementPanel = dynamic(
+  () => import("./backup-management-panel").then((mod) => mod.BackupManagementPanel),
+  { loading: () => <SettingsWorkspaceLoadingState /> },
+);
 
 interface SettingsWorkspaceProps {
   appVersion: string;
@@ -60,7 +75,9 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [, startTransition] = useTransition();
-  const queryPanel = normalizeSettingsPanel(searchParams.get(SETTINGS_PANEL_QUERY_PARAM));
+  const queryPanel = normalizeSettingsPanel(
+    searchParams.get(SETTINGS_PANEL_QUERY_PARAM),
+  );
   const [activePanel, setActivePanel] = useState<SettingsPanelKey>(queryPanel);
   const role = getUserRole();
 
@@ -68,35 +85,71 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
     setActivePanel(queryPanel);
   }, [queryPanel]);
 
-  const navGroups = useMemo<NavGroup[]>(
+  const navGroups = useMemo<SettingsWorkspaceNavGroup[]>(
     () => [
       {
         label: t("groupIdentity"),
         items: [
-          { label: t("userProfiles"), description: t("userProfilesNavDesc"), panel: "profile", icon: UserRound, featured: true },
-          { label: t("preferencesPanel"), description: t("preferencesPanelNavDesc"), panel: "preferences", icon: Settings2 },
-          { label: t("appearancePanel"), description: t("appearancePanelNavDesc"), panel: "appearance", icon: Palette },
+          {
+            label: t("userProfiles"),
+            description: t("userProfilesNavDesc"),
+            panel: "profile",
+            icon: UserRound,
+            featured: true,
+          },
+          {
+            label: t("preferencesPanel"),
+            description: t("preferencesPanelNavDesc"),
+            panel: "preferences",
+            icon: Settings2,
+          },
+          {
+            label: t("appearancePanel"),
+            description: t("appearancePanelNavDesc"),
+            panel: "appearance",
+            icon: Palette,
+          },
         ],
       },
       {
         label: t("groupAIWork"),
         items: [
-          { label: t("modelAssignment"), description: t("modelAssignmentNavDesc"), panel: "models", icon: Bot, featured: true },
-          { label: t("tokenUsage"), description: t("tokenUsageNavDesc"), panel: "tokens", icon: BarChart3 },
+          {
+            label: t("modelAssignment"),
+            description: t("modelAssignmentNavDesc"),
+            panel: "models",
+            icon: Bot,
+            featured: true,
+          },
+          {
+            label: t("tokenUsage"),
+            description: t("tokenUsageNavDesc"),
+            panel: "tokens",
+            icon: BarChart3,
+          },
         ],
       },
       {
         label: t("groupTrust"),
         items: [
-          { label: t("dataBackups"), description: t("dataBackupsNavDesc"), panel: "backup", icon: DatabaseBackup },
+          {
+            label: t("dataBackups"),
+            description: t("dataBackupsNavDesc"),
+            panel: "backup",
+            icon: DatabaseBackup,
+          },
         ],
       },
     ],
     [t],
   );
 
-  const navItems = useMemo(() => navGroups.flatMap((group) => group.items), [navGroups]);
-  const activeNavItem = navItems.find((item) => item.panel === activePanel) ?? navItems[0];
+  const navItems = useMemo(
+    () => navGroups.flatMap((group) => group.items),
+    [navGroups],
+  );
+  const activeNavItem =
+    navItems.find((item) => item.panel === activePanel) ?? navItems[0];
   const featuredItems = navItems.filter((item) => item.featured);
   const showPanelSwitcher = activePanel !== "overview";
 
@@ -107,7 +160,9 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
         if (panel === "overview") {
           params.delete(SETTINGS_PANEL_QUERY_PARAM);
           const query = params.toString();
-          router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+          router.replace(query ? `${pathname}?${query}` : pathname, {
+            scroll: false,
+          });
           return;
         }
         params.set(SETTINGS_PANEL_QUERY_PARAM, panel);
@@ -143,11 +198,15 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                 {t("eyebrow")}
               </p>
               <h1 className="text-lg font-semibold tracking-tight">{t("title")}</h1>
-              <p className="hidden text-sm text-muted-foreground md:block">{t("subtitle")}</p>
+              <p className="hidden text-sm text-muted-foreground md:block">
+                {t("subtitle")}
+              </p>
             </div>
             <div className="hidden items-center gap-2 md:flex">
               <Button variant="outline" asChild>
-                <Link href={role === "admin" ? "/admin" : "/settings?panel=profile"}>
+                <Link
+                  href={role === "admin" ? "/admin" : "/settings?panel=profile"}
+                >
                   {role === "admin" ? ta("title") : t("manageProfiles")}
                 </Link>
               </Button>
@@ -175,8 +234,12 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                         <Sparkles className="size-4" />
                       </span>
                       <div className="space-y-1.5">
-                        <p className="text-sm font-semibold text-foreground">{t("overviewTitle")}</p>
-                        <p className="text-sm leading-6 text-muted-foreground">{t("overviewDesc")}</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          {t("overviewTitle")}
+                        </p>
+                        <p className="text-sm leading-6 text-muted-foreground">
+                          {t("overviewDesc")}
+                        </p>
                       </div>
                     </div>
                   </button>
@@ -188,7 +251,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                       </p>
                       <div className="space-y-2">
                         {group.items.map((item) => (
-                          <SidebarPanelButton
+                          <SettingsSidebarNavButton
                             key={item.panel}
                             active={item.panel === activePanel}
                             icon={item.icon}
@@ -250,13 +313,17 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                         {t("overviewTitle")}
                       </button>
                       <div className="space-y-2">
-                        <p className="text-sm font-semibold text-foreground">{activeNavItem.label}</p>
-                        <p className="text-sm leading-6 text-muted-foreground">{activeNavItem.description}</p>
+                        <p className="text-sm font-semibold text-foreground">
+                          {activeNavItem.label}
+                        </p>
+                        <p className="text-sm leading-6 text-muted-foreground">
+                          {activeNavItem.description}
+                        </p>
                       </div>
                       <ScrollArea className="mt-4 w-full whitespace-nowrap">
                         <div className="flex gap-2 pb-1">
                           {featuredItems.map((item) => (
-                            <PanelChip
+                            <SettingsPanelChip
                               key={item.panel}
                               active={item.panel === activePanel}
                               icon={item.icon}
@@ -264,7 +331,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                               onClick={() => handleSelectPanel(item.panel)}
                             />
                           ))}
-                          <PanelChip
+                          <SettingsPanelChip
                             active={activePanel === "backup"}
                             icon={DatabaseBackup}
                             label={t("dataBackups")}
@@ -275,9 +342,15 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                     </>
                   ) : (
                     <div className="space-y-2">
-                      <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">{t("eyebrow")}</p>
-                      <h2 className="text-base font-semibold text-foreground">{t("mobileTitle")}</h2>
-                      <p className="text-sm leading-6 text-muted-foreground">{t("mobileDesc")}</p>
+                      <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                        {t("eyebrow")}
+                      </p>
+                      <h2 className="text-base font-semibold text-foreground">
+                        {t("mobileTitle")}
+                      </h2>
+                      <p className="text-sm leading-6 text-muted-foreground">
+                        {t("mobileDesc")}
+                      </p>
                     </div>
                   )}
                 </div>
@@ -324,46 +397,6 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
   );
 }
 
-function SidebarPanelButton({
-  active,
-  icon: Icon,
-  label,
-  description,
-  onClick,
-}: {
-  active: boolean;
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  description: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex w-full items-start gap-3 rounded-2xl border px-3 py-3 text-left transition",
-        active
-          ? "border-primary/40 bg-primary/10 text-foreground shadow-sm"
-          : "border-transparent text-muted-foreground hover:bg-accent/80 hover:text-foreground",
-      )}
-    >
-      <span
-        className={cn(
-          "mt-0.5 flex size-9 items-center justify-center rounded-xl",
-          active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
-        )}
-      >
-        <Icon className="size-4" />
-      </span>
-      <span className="flex-1 space-y-1">
-        <span className="block text-sm font-medium text-foreground">{label}</span>
-        <span className="block text-xs leading-5 text-muted-foreground">{description}</span>
-      </span>
-    </button>
-  );
-}
-
 function SettingsOverview({
   navGroups,
   onSelectPanel,
@@ -372,7 +405,7 @@ function SettingsOverview({
   showAdminLink,
   adminLabel,
 }: {
-  navGroups: NavGroup[];
+  navGroups: SettingsWorkspaceNavGroup[];
   onSelectPanel: (panel: SettingsPanelKey) => void;
   appVersion: string;
   onLogout: () => void;
@@ -386,16 +419,28 @@ function SettingsOverview({
       <section className="rounded-[32px] border border-border/60 bg-gradient-to-br from-background via-background to-muted/30 p-5 shadow-sm md:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-medium uppercase tracking-[0.26em] text-muted-foreground">{t("eyebrow")}</p>
+            <p className="text-xs font-medium uppercase tracking-[0.26em] text-muted-foreground">
+              {t("eyebrow")}
+            </p>
             <div className="space-y-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">{t("overviewHeroTitle")}</h2>
-              <p className="text-sm leading-7 text-muted-foreground md:text-base">{t("overviewHeroDesc")}</p>
+              <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+                {t("overviewHeroTitle")}
+              </h2>
+              <p className="text-sm leading-7 text-muted-foreground md:text-base">
+                {t("overviewHeroDesc")}
+              </p>
             </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {navGroups.flatMap((group) => group.items.filter((item) => item.featured)).map((item) => (
-              <OverviewActionCard key={item.panel} item={item} onSelectPanel={onSelectPanel} />
-            ))}
+            {navGroups
+              .flatMap((group) => group.items.filter((item) => item.featured))
+              .map((item) => (
+                <SettingsOverviewActionCard
+                  key={item.panel}
+                  item={item}
+                  onSelectPanel={onSelectPanel}
+                />
+              ))}
           </div>
         </div>
       </section>
@@ -403,13 +448,22 @@ function SettingsOverview({
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(300px,0.9fr)]">
         <div className="space-y-4">
           {navGroups.map((group) => (
-            <section key={group.label} className="rounded-[28px] border border-border/60 bg-background/90 p-4 shadow-sm md:p-5">
+            <section
+              key={group.label}
+              className="rounded-[28px] border border-border/60 bg-background/90 p-4 shadow-sm md:p-5"
+            >
               <div className="mb-4 space-y-1">
-                <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">{group.label}</p>
+                <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                  {group.label}
+                </p>
               </div>
               <div className="grid gap-3 md:grid-cols-2">
                 {group.items.map((item) => (
-                  <OverviewPanelCard key={item.panel} item={item} onSelectPanel={onSelectPanel} />
+                  <SettingsOverviewPanelCard
+                    key={item.panel}
+                    item={item}
+                    onSelectPanel={onSelectPanel}
+                  />
                 ))}
               </div>
             </section>
@@ -418,14 +472,18 @@ function SettingsOverview({
 
         <aside className="space-y-4">
           <section className="rounded-[28px] border border-border/60 bg-background/90 p-5 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">{t("overviewRhythmTitle")}</p>
+            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+              {t("overviewRhythmTitle")}
+            </p>
             <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
               <p>{t("overviewRhythmBody")}</p>
               <p>{t("overviewRhythmFootnote")}</p>
             </div>
           </section>
           <section className="rounded-[28px] border border-border/60 bg-background/90 p-5 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">{t("overviewSafetyTitle")}</p>
+            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+              {t("overviewSafetyTitle")}
+            </p>
             <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
               <p>{t("overviewSafetyBody")}</p>
               <p>{t("version")} v{appVersion}</p>
@@ -452,75 +510,6 @@ function SettingsOverview({
   );
 }
 
-function OverviewActionCard({ item, onSelectPanel }: { item: NavItem; onSelectPanel: (panel: SettingsPanelKey) => void }) {
-  const Icon = item.icon;
-  return (
-    <button
-      type="button"
-      onClick={() => onSelectPanel(item.panel)}
-      className="rounded-[24px] border border-border/60 bg-background/85 p-4 text-left shadow-sm transition hover:border-primary/25 hover:bg-accent/40"
-    >
-      <span className="mb-3 flex size-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-        <Icon className="size-4" />
-      </span>
-      <p className="text-sm font-semibold text-foreground">{item.label}</p>
-      <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.description}</p>
-    </button>
-  );
-}
-
-function OverviewPanelCard({ item, onSelectPanel }: { item: NavItem; onSelectPanel: (panel: SettingsPanelKey) => void }) {
-  const Icon = item.icon;
-  return (
-    <button
-      type="button"
-      onClick={() => onSelectPanel(item.panel)}
-      className="group rounded-[24px] border border-border/60 bg-muted/20 p-4 text-left transition hover:border-primary/25 hover:bg-accent/40"
-    >
-      <div className="flex items-start gap-3">
-        <span className="flex size-10 items-center justify-center rounded-2xl bg-background text-primary shadow-sm">
-          <Icon className="size-4" />
-        </span>
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-semibold text-foreground">{item.label}</p>
-            <ArrowRight className="size-4 text-muted-foreground transition group-hover:text-foreground" />
-          </div>
-          <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
-        </div>
-      </div>
-    </button>
-  );
-}
-
-function PanelChip({
-  active,
-  icon: Icon,
-  label,
-  onClick,
-}: {
-  active: boolean;
-  icon: ComponentType<{ className?: string }>;
-  label: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center gap-2 rounded-full border px-3 py-2 text-sm transition",
-        active
-          ? "border-primary/30 bg-primary/10 text-foreground"
-          : "border-border/60 bg-background text-muted-foreground hover:text-foreground",
-      )}
-    >
-      <Icon className="size-4" />
-      <span>{label}</span>
-    </button>
-  );
-}
-
 function PanelRenderer({ activePanel }: { activePanel: SettingsPanelKey }) {
   switch (activePanel) {
     case "profile":
@@ -540,19 +529,4 @@ function PanelRenderer({ activePanel }: { activePanel: SettingsPanelKey }) {
     default:
       return <UserProfilesPanel />;
   }
-}
-
-function PanelLoadingState() {
-  return (
-    <div className="space-y-6">
-      <div className="rounded-[28px] border border-border/60 p-5">
-        <Skeleton className="mb-3 h-8 w-56" />
-        <Skeleton className="h-4 w-[28rem] max-w-full" />
-      </div>
-      <div className="grid gap-4">
-        <Skeleton className="h-40 rounded-[28px]" />
-        <Skeleton className="h-56 rounded-[28px]" />
-      </div>
-    </div>
-  );
 }

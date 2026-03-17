@@ -13,6 +13,7 @@ import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
 import { useMemoryHealth } from "@/hooks/use-memory-health";
 import { CharacterSettingsPanel } from "@/components/character-settings-panel";
 import { CharacterDialog } from "@/components/character-dialog";
+import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AnimatePresence, motion } from "framer-motion";
 import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
@@ -23,23 +24,22 @@ import {
   MobileSwipeContainer,
 } from "@/components/chat/chat-page-views";
 
-// Dynamic imports for code splitting
 function ChatInputSkeleton() {
   return (
-    <div className="border-t bg-background px-4 py-3">
-      <div className="h-[52px] rounded-xl bg-muted animate-pulse" />
+    <div className="paper-divider border-t border-paper-border/70 bg-paper/84 px-4 py-3">
+      <div className="h-[52px] rounded-[1.4rem] bg-paper-muted animate-pulse" />
     </div>
   );
 }
 
 const ChatInput = dynamic(
-  () => import("@/components/chat/chat-input").then(m => ({ default: m.ChatInput })),
-  { ssr: false, loading: () => <ChatInputSkeleton /> }
+  () => import("@/components/chat/chat-input").then((m) => ({ default: m.ChatInput })),
+  { ssr: false, loading: () => <ChatInputSkeleton /> },
 );
 
 const MemoryDrawer = dynamic(
-  () => import("@/components/memory-drawer").then(m => ({ default: m.MemoryDrawer })),
-  { ssr: false }
+  () => import("@/components/memory-drawer").then((m) => ({ default: m.MemoryDrawer })),
+  { ssr: false },
 );
 
 export default function Home() {
@@ -53,17 +53,13 @@ export default function Home() {
   const setMemoryVisibility = useChatStore((s) => s.setMemoryVisibility);
   const { characters, refresh: refreshCharacters } = useCharacters();
 
-  // Derive characterId for auto-fill hook (hooks must be called before early returns)
   const _currentConv = conversations.find((c) => c.id === currentConversationId);
   useAutoTableFill(_currentConv?.character_id ?? null);
 
-  // Mobile: track whether to show chat or contact list
   const [mobileShowChat, setMobileShowChat] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [memoryDrawerView, setMemoryDrawerView] = useState<string | null>(null);
   const [createCharacterOpen, setCreateCharacterOpen] = useState(false);
-
-  // Right panel state
   const [showRightPanel, setShowRightPanel] = useState(false);
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(() => {
@@ -76,19 +72,17 @@ export default function Home() {
 
   const authed = useAuthGuard();
 
-  // Idle preload ChatInput
   useEffect(() => {
     if (typeof requestIdleCallback !== "undefined") {
       const id = requestIdleCallback(() => {
         import("@/components/chat/chat-input");
       });
       return () => cancelIdleCallback(id);
-    } else {
-      const id = setTimeout(() => {
-        import("@/components/chat/chat-input");
-      }, 1);
-      return () => clearTimeout(id);
     }
+    const id = setTimeout(() => {
+      import("@/components/chat/chat-input");
+    }, 1);
+    return () => clearTimeout(id);
   }, []);
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
@@ -108,7 +102,6 @@ export default function Home() {
       ? tc("selectConversationDesc")
       : tc("noConversationsDesc");
 
-  // Viewport detection for right panel behavior
   useEffect(() => {
     const mqMedium = window.matchMedia("(max-width: 1023px)");
     const mqNarrow = window.matchMedia("(max-width: 1439px)");
@@ -124,7 +117,6 @@ export default function Home() {
     };
   }, []);
 
-  // Auto-collapse left panel when right panel opens on narrow desktop
   useEffect(() => {
     if (showRightPanel && isNarrowDesktop) {
       setAutoCollapsed(true);
@@ -200,70 +192,44 @@ export default function Home() {
 
   return (
     <>
-    <AppLayout
-      leftPanel={
-        <ContactList
-          characters={characters}
-          refreshCharacters={refreshCharacters}
-          onSelectConversation={handleSelectConversation}
-          onEditCharacter={openCharacterSettings}
-        />
-      }
-      leftPanelCollapsed={effectiveLeftCollapsed}
-      mobileShowChat={mobileShowChat}
-      mobileShowBack={mobileShowChat}
-      onMobileBack={handleMobileBack}
-      mobileTitle={currentChar?.name ?? (mobileShowChat ? t("newChat") : undefined)}
-      mobileAvatar={
-        currentChar
-          ? {
-              src: currentChar.avatar_url ?? undefined,
-              fallback: currentChar.name[0]?.toUpperCase() || "?",
-            }
-          : undefined
-      }
-      hideBottomNav={mobileShowChat}
-      mobileHeaderExtra={
-        mobileShowChat && currentConv && currentChar ? (
-          <div className="ml-auto">
-            <ConversationProfileSelector
-              conversationId={currentConv.id}
-              currentProfileId={currentConv.user_profile_id}
-              currentProfileName={currentConv.user_profile_name}
-            />
-          </div>
-        ) : undefined
-      }
-    >
-      {/* Mobile: chat view (contact list is rendered via AppLayout leftPanel) */}
-      <MobileSwipeContainer show={mobileShowChat} onSwipeBack={handleMobileBack}>
-        {mobileShowChat && currentConversationId && (
-          <MobileChatView
-            conversationId={currentConversationId}
-            conv={currentConv}
-            character={currentChar}
-            ChatInputComponent={ChatInput}
-            sendMessage={sendMessage}
-            sending={sending}
-            lastTokenUsage={lastTokenUsage}
-            t={t}
-            onMemoryOpen={() => handleOpenMemoryDrawer()}
-            onOpenSettings={openCharacterSettings}
-            memoryHealth={memoryHealth}
-            memoryHealthLoading={memoryHealthLoading}
-            memoryHealthError={memoryHealthError}
-            onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
-            onMemoryHealthRefresh={fetchHealth}
+      <AppLayout
+        leftPanel={
+          <ContactList
+            characters={characters}
+            refreshCharacters={refreshCharacters}
+            onSelectConversation={handleSelectConversation}
+            onEditCharacter={openCharacterSettings}
           />
-        )}
-      </MobileSwipeContainer>
-
-      {/* Desktop: three-column layout */}
-      <div className="hidden md:flex h-full">
-        {/* Center: chat area */}
-        <div className="flex-1 flex flex-col min-w-0">
-          {currentConversationId ? (
-            <DesktopChatView
+        }
+        leftPanelCollapsed={effectiveLeftCollapsed}
+        mobileShowChat={mobileShowChat}
+        mobileShowBack={mobileShowChat}
+        onMobileBack={handleMobileBack}
+        mobileTitle={currentChar?.name ?? (mobileShowChat ? t("newChat") : undefined)}
+        mobileAvatar={
+          currentChar
+            ? {
+                src: currentChar.avatar_url ?? undefined,
+                fallback: currentChar.name[0]?.toUpperCase() || "?",
+              }
+            : undefined
+        }
+        hideBottomNav={mobileShowChat}
+        mobileHeaderExtra={
+          mobileShowChat && currentConv && currentChar ? (
+            <div className="ml-auto">
+              <ConversationProfileSelector
+                conversationId={currentConv.id}
+                currentProfileId={currentConv.user_profile_id}
+                currentProfileName={currentConv.user_profile_name}
+              />
+            </div>
+          ) : undefined
+        }
+      >
+        <MobileSwipeContainer show={mobileShowChat} onSwipeBack={handleMobileBack}>
+          {mobileShowChat && currentConversationId && (
+            <MobileChatView
               conversationId={currentConversationId}
               conv={currentConv}
               character={currentChar}
@@ -274,70 +240,101 @@ export default function Home() {
               t={t}
               onMemoryOpen={() => handleOpenMemoryDrawer()}
               onOpenSettings={openCharacterSettings}
-              showRightPanel={showRightPanel}
               memoryHealth={memoryHealth}
               memoryHealthLoading={memoryHealthLoading}
               memoryHealthError={memoryHealthError}
               onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
               onMemoryHealthRefresh={fetchHealth}
-              onToggleLeftPanel={toggleLeftPanel}
-              leftPanelCollapsed={effectiveLeftCollapsed}
-              canToggleLeftPanel={canToggleLeftPanel}
-            />
-          ) : (
-            <ChatOnboardingState
-              title={emptyStateTitle}
-              description={emptyStateDescription}
-              actionLabel={!hasCharacters ? tc("createCharacter") : undefined}
-              onAction={!hasCharacters ? () => setCreateCharacterOpen(true) : undefined}
             />
           )}
-        </div>
+        </MobileSwipeContainer>
 
-        {/* Right: character settings panel (desktop inline, >= 1024px) */}
-        <AnimatePresence>
-        {showRightPanel && editingCharacterId && !isMediumScreen && (
-          <motion.section
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 320, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
-            aria-label="character-settings"
-            className="border-l border-sidebar-border shrink-0 bg-sidebar glass overflow-hidden"
-          >
-            <CharacterSettingsPanel
-              characterId={editingCharacterId}
-              onClose={closeCharacterSettings}
-              onSaved={refreshCharacters}
-            />
-          </motion.section>
-        )}
-        </AnimatePresence>
-      </div>
-
-      {/* Right panel — medium screen Sheet fallback (< 1024px) */}
-      {isMediumScreen && (
-        <Sheet
-          open={showRightPanel && !!editingCharacterId}
-          onOpenChange={handleRightPanelOpenChange}
-        >
-          <SheetContent side="right" className="w-80 p-0">
-            <SheetHeader className="sr-only">
-              <SheetTitle>{t("characterSettings")}</SheetTitle>
-            </SheetHeader>
-            {editingCharacterId && (
-              <CharacterSettingsPanel
-                characterId={editingCharacterId}
-                onClose={closeCharacterSettings}
-                onSaved={refreshCharacters}
+        <div className="hidden h-full md:flex">
+          <div className="flex min-w-0 flex-1 flex-col">
+            <div className="paper-divider border-b border-paper-border/70 px-5 py-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline">Messages / Batch 1</Badge>
+                    <span className="paper-eyebrow text-[10px] font-medium">Conversation workspace</span>
+                  </div>
+                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">把对话收回一张更安静的纸页里。</h1>
+                  <p className="max-w-2xl text-sm leading-7 text-muted-foreground">
+                    列表负责进入、主区负责阅读与删除、系统反馈继续显式出现，不再让页面只剩下一个空白聊天框。
+                  </p>
+                </div>
+              </div>
+            </div>
+            {currentConversationId ? (
+              <DesktopChatView
+                conversationId={currentConversationId}
+                conv={currentConv}
+                character={currentChar}
+                ChatInputComponent={ChatInput}
+                sendMessage={sendMessage}
+                sending={sending}
+                lastTokenUsage={lastTokenUsage}
+                t={t}
+                onMemoryOpen={() => handleOpenMemoryDrawer()}
+                onOpenSettings={openCharacterSettings}
+                showRightPanel={showRightPanel}
+                memoryHealth={memoryHealth}
+                memoryHealthLoading={memoryHealthLoading}
+                memoryHealthError={memoryHealthError}
+                onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
+                onMemoryHealthRefresh={fetchHealth}
+                onToggleLeftPanel={toggleLeftPanel}
+                leftPanelCollapsed={effectiveLeftCollapsed}
+                canToggleLeftPanel={canToggleLeftPanel}
+              />
+            ) : (
+              <ChatOnboardingState
+                title={emptyStateTitle}
+                description={emptyStateDescription}
+                actionLabel={!hasCharacters ? tc("createCharacter") : undefined}
+                onAction={!hasCharacters ? () => setCreateCharacterOpen(true) : undefined}
               />
             )}
-          </SheetContent>
-        </Sheet>
-      )}
-    </AppLayout>
+          </div>
 
-      {/* Memory drawer rendered at page level to avoid CSS context issues */}
+          <AnimatePresence>
+            {showRightPanel && editingCharacterId && !isMediumScreen && (
+              <motion.section
+                initial={{ width: 0, opacity: 0 }}
+                animate={{ width: 340, opacity: 1 }}
+                exit={{ width: 0, opacity: 0 }}
+                transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
+                aria-label="character-settings"
+                className="paper-divider shrink-0 border-l border-paper-border/70 bg-paper/76 overflow-hidden"
+              >
+                <CharacterSettingsPanel
+                  characterId={editingCharacterId}
+                  onClose={closeCharacterSettings}
+                  onSaved={refreshCharacters}
+                />
+              </motion.section>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {isMediumScreen && (
+          <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>
+            <SheetContent side="right" className="w-80 p-0">
+              <SheetHeader className="sr-only">
+                <SheetTitle>{t("characterSettings")}</SheetTitle>
+              </SheetHeader>
+              {editingCharacterId && (
+                <CharacterSettingsPanel
+                  characterId={editingCharacterId}
+                  onClose={closeCharacterSettings}
+                  onSaved={refreshCharacters}
+                />
+              )}
+            </SheetContent>
+          </Sheet>
+        )}
+      </AppLayout>
+
       <MemoryDrawer
         key={`${currentConv?.character_id ?? "none"}:${memoryDrawerView ?? "default"}`}
         characterId={currentConv?.character_id ?? null}

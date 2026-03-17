@@ -42,8 +42,8 @@ export const viewport: Viewport = {
   maximumScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#f4f4f5" },
-    { media: "(prefers-color-scheme: dark)", color: "#1e1a16" },
+    { media: "(prefers-color-scheme: light)", color: "#f4ede1" },
+    { media: "(prefers-color-scheme: dark)", color: "#3c3128" },
   ],
 };
 
@@ -58,16 +58,31 @@ export default async function RootLayout({
   return (
     <html lang={locale} suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased selection:bg-primary/20 selection:text-foreground`}
       >
         <NextIntlClientProvider messages={messages}>
           <DisplayPreferencesProvider>
             <ThemeProvider>
               <ServiceWorkerRegistrar />
               <ErrorBoundary>
-                {children}
+                <div className="relative min-h-dvh">
+                  <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,oklch(1_0_0/0.72),transparent_30%),radial-gradient(circle_at_78%_6%,oklch(0.82_0.07_76/0.18),transparent_24%)]" />
+                  <div className="relative z-10">{children}</div>
+                </div>
               </ErrorBoundary>
-              <Toaster richColors position="top-center" />
+              <Toaster
+                richColors
+                position="top-center"
+                toastOptions={{
+                  classNames: {
+                    toast:
+                      "ui-paper-card border-paper-border/80 bg-paper text-foreground shadow-[0_16px_30px_oklch(0.31_0.03_55/0.12)]",
+                    description: "text-muted-foreground",
+                    actionButton: "ui-paper-button text-primary-foreground",
+                    cancelButton: "ui-paper-button-outline",
+                  },
+                }}
+              />
             </ThemeProvider>
           </DisplayPreferencesProvider>
         </NextIntlClientProvider>
