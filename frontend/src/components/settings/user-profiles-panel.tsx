@@ -271,11 +271,6 @@ function ProfileCard({
                     <Badge variant="outline" className="rounded-full border-border/70 bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground">
                       {t("boundCount", { count: bindCount })}
                     </Badge>
-                    {profile.birthday?.trim() ? (
-                      <Badge variant="outline" className="rounded-full border-border/70 bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground">
-                        {profile.birthday}
-                      </Badge>
-                    ) : null}
                   </div>
                 </div>
                 <div className="rounded-2xl border border-border/60 bg-background/85 px-3 py-2 text-sm leading-6 text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
