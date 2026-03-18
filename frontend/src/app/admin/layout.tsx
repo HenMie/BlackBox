@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { LayoutDashboard, Users, FileText, ArrowLeft, Bot, AlertTriangle } from "lucide-react";
+import { LayoutDashboard, Users, FileText, ArrowLeft, Bot, AlertTriangle, NotebookPen } from "lucide-react";
 import { useAdminGuard } from "@/hooks/use-admin-guard";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -24,29 +24,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   if (!isAdmin) return null;
 
   const activeId = NAV_ITEMS.find((item) =>
-    item.id === "dashboard" ? pathname === "/admin" : pathname.startsWith(item.path)
+    item.id === "dashboard" ? pathname === "/admin" : pathname.startsWith(item.path),
   )?.id ?? "dashboard";
 
   return (
-    <div className="flex h-dvh bg-background overflow-hidden">
-      {/* Ambient warm glow background */}
-      <div className="pointer-events-none absolute inset-0 z-0 dark:block hidden">
-        <div className="absolute top-1/3 left-1/2 [transform:translate(-50%,-50%)] h-[600px] w-[900px] rounded-full bg-[var(--ambient-warm-1)] blur-[180px] opacity-60" />
-        <div className="absolute bottom-0 left-1/4 h-[300px] w-[500px] rounded-full bg-[var(--ambient-warm-2)] blur-[150px] opacity-40" />
-      </div>
-
-      {/* ── Desktop Sidebar ─────────────────────── */}
-      <aside className="relative z-10 hidden md:flex flex-col w-56 border-r border-sidebar-border bg-sidebar glass text-sidebar-foreground">
-        {/* Header */}
-        <div className="flex items-center gap-2 px-4 h-14 border-b border-sidebar-border shrink-0">
-          <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-primary/10">
-            <LayoutDashboard className="size-4 text-primary" />
+    <div className="flex h-dvh overflow-hidden bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_88%,white),var(--paper)_72%)] text-foreground">
+      <aside className="paper-divider relative hidden w-64 shrink-0 flex-col border-r border-paper-border/45 bg-paper/80 px-4 py-5 backdrop-blur-xl md:flex">
+        <div className="paper-divider mb-5 border-b border-paper-border/60 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
+              <LayoutDashboard className="size-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-semibold tracking-[0.02em] text-foreground">{t("title")}</p>
+              <p className="text-xs leading-5 text-muted-foreground">把用户、日志与默认模型整理成一页页可翻阅的工作札记。</p>
+            </div>
           </div>
-          <span className="text-sm font-semibold truncate">{t("title")}</span>
         </div>
 
-        {/* Nav Items */}
-        <nav className="flex-1 px-2 py-3 space-y-1">
+        <nav className="flex-1 space-y-1.5">
           {NAV_ITEMS.map((item) => {
             const isActive = item.id === activeId;
             return (
@@ -55,27 +51,36 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 href={item.path}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm transition-colors cursor-pointer",
+                  "flex items-center gap-3 rounded-[1.2rem] px-3 py-3 text-sm transition-colors",
                   isActive
-                    ? "bg-primary text-primary-foreground font-medium"
-                    : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground"
+                    ? "bg-gold-soft/70 text-foreground"
+                    : "text-muted-foreground hover:bg-paper-muted/65 hover:text-foreground",
                 )}
               >
                 <item.icon className="size-4 shrink-0" />
-                {t(item.labelKey)}
+                <span className={cn(isActive && "font-medium")}>{t(item.labelKey)}</span>
               </Link>
             );
           })}
         </nav>
 
-        {/* Back to App */}
-        <div className="px-2 py-3 border-t border-sidebar-border">
+        <div className="paper-note mb-4 rounded-[1.35rem] border-transparent px-3 py-3">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-8 w-8 items-center justify-center rounded-[0.95rem] bg-paper-muted/75 text-primary">
+              <NotebookPen className="size-4" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-foreground">管理侧边札记</p>
+              <p className="text-xs leading-5 text-muted-foreground">先看总览，再按用户、方案、错误与日志逐页收束，不必来回切换。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="paper-divider mt-5 border-t border-paper-border/60 pt-4">
           <Link
             href="/"
-            className={cn(
-              buttonVariants({ variant: "ghost", size: "sm" }),
-              "w-full justify-start gap-2 text-muted-foreground"
-            )}
+            className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "w-full justify-start gap-2 rounded-[1.1rem] text-muted-foreground")}
           >
             <ArrowLeft className="size-4" />
             {t("backToApp")}
@@ -83,27 +88,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </aside>
 
-      {/* ── Mobile Header ─────────────────────── */}
-      <div className="flex flex-col flex-1 min-w-0 relative z-10">
-        <header className="flex md:hidden items-center justify-between px-4 h-14 border-b border-border bg-surface-header glass-sm shrink-0">
-          <div className="flex items-center gap-2">
-            <Link
-              href="/"
-              className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9")}
-            >
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <header className="paper-divider border-b border-paper-border/70 bg-surface-header/86 px-4 py-3 backdrop-blur-xl md:hidden">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+            <Link href="/" className={cn(buttonVariants({ variant: "ghost", size: "icon" }), "h-9 w-9 rounded-full")}>
               <ArrowLeft className="size-5" />
             </Link>
             <span className="text-sm font-semibold">{t("title")}</span>
+            </div>
           </div>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">把管理动作收成同一册，切页时也能保留上下文。</p>
         </header>
 
-        {/* Main content */}
-        <main className="flex-1 overflow-y-auto">
-          {children}
-        </main>
+        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
 
-        {/* Mobile bottom nav */}
-        <nav className="flex md:hidden items-center justify-around border-t border-border bg-surface-panel glass safe-area-pb">
+        <nav className="paper-divider flex items-center justify-around border-t border-paper-border/70 bg-paper/92 px-2 py-2 backdrop-blur-xl md:hidden safe-area-pb">
           {NAV_ITEMS.map((item) => {
             const isActive = item.id === activeId;
             return (
@@ -112,12 +112,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 href={item.path}
                 aria-current={isActive ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center gap-0.5 px-4 py-2 text-xs transition-colors cursor-pointer",
-                  isActive ? "text-primary" : "text-muted-foreground active:text-primary"
+                  "flex min-w-0 flex-col items-center gap-1 rounded-[1rem] px-3 py-2 text-[11px] transition-colors",
+                  isActive ? "bg-gold-soft/80 text-foreground" : "text-muted-foreground active:text-foreground",
                 )}
               >
-                <item.icon className={cn("size-5", isActive && "stroke-[2.5]")} />
-                <span className={cn(isActive && "font-medium")}>{t(item.labelKey)}</span>
+                <item.icon className={cn("size-4", isActive && "stroke-[2.4]")} />
+                <span className={cn("truncate", isActive && "font-medium")}>{t(item.labelKey)}</span>
               </Link>
             );
           })}

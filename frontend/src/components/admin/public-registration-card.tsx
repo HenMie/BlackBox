@@ -26,7 +26,7 @@ export function PublicRegistrationCard({
   const enabled = settings?.allow_public_registration ?? false;
 
   return (
-    <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
+    <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none">
       <CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -44,7 +44,7 @@ export function PublicRegistrationCard({
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
         </div>
 
-        <div className="flex items-center gap-3 self-start rounded-xl border border-border/60 bg-background/70 px-3 py-2">
+        <div className="flex items-center gap-3 self-start rounded-xl border border-paper-border/25 bg-paper-muted/45 px-3 py-2">
           <span className="text-xs text-muted-foreground">{t("switchLabel")}</span>
           {loading ? (
             <Skeleton className="h-6 w-11 rounded-full" />

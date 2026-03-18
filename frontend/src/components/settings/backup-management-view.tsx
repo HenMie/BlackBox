@@ -2,6 +2,16 @@
 
 import type { ChangeEvent, RefObject } from "react";
 import { useTranslations } from "next-intl";
+import {
+  Archive,
+  ArrowDownToLine,
+  Clock3,
+  FileUp,
+  History,
+  PackageCheck,
+  ShieldAlert,
+  Upload,
+} from "lucide-react";
 import type { BackupInfo, ExportHistoryItem } from "@/hooks/use-backup";
 import { SettingsPanelCard, SettingsPanelIntro } from "@/components/settings/settings-panel-layout";
 import { Button } from "@/components/ui/button";
@@ -60,9 +70,42 @@ export function BackupManagementView({
   title,
   description,
 }: BackupManagementViewProps) {
+  const t = useTranslations("settings");
+
   return (
-    <div className="space-y-6">
-      <SettingsPanelIntro title={title} description={description} />
+    <div className="space-y-6" data-module="memory-vault">
+      <SettingsPanelIntro
+        title={title}
+        description={description}
+      />
+
+      <section className="grid gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(280px,0.85fr)]">
+        <div className="paper-note rounded-xl px-5 py-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {activeExportJobId ? <Badge>{t("exportPolling")}</Badge> : null}
+              </div>
+              <p className="text-sm font-medium text-foreground">{t("manualExportTitle")}</p>
+            </div>
+            <Archive className="mt-1 size-4 shrink-0 text-primary" />
+          </div>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("manualExportDesc")}</p>
+        </div>
+
+        <div className="paper-note rounded-xl px-5 py-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="secondary">{backups.length}</Badge>
+              </div>
+              <p className="text-sm font-medium text-foreground">{t("autoBackupsTitle")}</p>
+            </div>
+            <History className="mt-1 size-4 shrink-0 text-primary" />
+          </div>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">{t("autoBackupsDesc")}</p>
+        </div>
+      </section>
 
       <ManualExportSection
         actionMsg={actionMsg}
@@ -161,40 +204,71 @@ function ManualExportSection({
     <SettingsPanelCard
       title={t("manualExportTitle")}
       description={t("manualExportDesc")}
-    >
-      <div className="space-y-4">
+      className="rounded-xl"
+      contentClassName="space-y-4"
+      action={
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="outline" size="sm" onClick={onExport} disabled={busy}>
+            <ArrowDownToLine className="size-4" />
             {busy ? "..." : activeExportJobId ? t("exporting") : t("exportData")}
           </Button>
-          {activeExportJobId ? <Badge variant="secondary">{t("exportPolling")}</Badge> : null}
+          {activeExportJobId ? <Badge>{t("exportPolling")}</Badge> : null}
         </div>
+      }
+    >
+      {actionMsg ? (
+        <div className="paper-note rounded-lg px-4 py-3 text-sm leading-6 text-muted-foreground">
+          {actionMsg}
+        </div>
+      ) : null}
 
-        {actionMsg ? <p className="text-sm text-muted-foreground">{actionMsg}</p> : null}
-
-        {refreshError ? (
-          <p role="alert" className="text-sm text-destructive">
-            {tc("error")}
-          </p>
-        ) : null}
-
-        {loading ? (
-          <ExportHistorySkeleton />
-        ) : !refreshError && exports.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("noExports")}</p>
-        ) : (
-          <div className="space-y-2">
-            {exports.map((item) => (
-              <ExportRow
-                key={item.job_id}
-                item={item}
-                downloading={downloadBusyId === item.job_id}
-                onDownload={() => onDownload(item)}
-              />
-            ))}
+      {activeExportJobId ? (
+        <div className="paper-note rounded-lg px-4 py-3">
+          <div className="flex items-start gap-3">
+            <Clock3 className="mt-0.5 size-4 shrink-0 text-primary" />
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge>{t("exportPolling")}</Badge>
+              </div>
+              <p className="text-sm font-medium text-foreground">{t("exportStarted", { jobId: activeExportJobId })}</p>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      ) : null}
+
+      {refreshError ? (
+        <div role="alert" className="rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm leading-6 text-destructive">
+          <div className="flex items-start gap-2.5">
+            <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p className="font-medium">{tc("error")}</p>
+              <p>{refreshError.message}</p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <ExportHistorySkeleton />
+      ) : !refreshError && exports.length === 0 ? (
+        <div className="paper-note rounded-lg px-4 py-4 text-sm text-muted-foreground">{t("noExports")}</div>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid gap-2 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground sm:grid-cols-[minmax(0,1.4fr)_minmax(0,0.7fr)_auto] sm:px-2">
+            <span>归档记录</span>
+            <span>状态 / 大小</span>
+            <span className="text-right">操作</span>
+          </div>
+          {exports.map((item) => (
+            <ExportRow
+              key={item.job_id}
+              item={item}
+              downloading={downloadBusyId === item.job_id}
+              onDownload={() => onDownload(item)}
+            />
+          ))}
+        </div>
+      )}
     </SettingsPanelCard>
   );
 }
@@ -220,60 +294,66 @@ function AutomaticBackupSection({
     <SettingsPanelCard
       title={t("autoBackupsTitle")}
       description={t("autoBackupsDesc")}
+      className="rounded-xl"
+      contentClassName="space-y-4"
     >
-      <div className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={busy}
-          >
-            {t("importData")}
-          </Button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".tar.gz,.tgz"
-            className="hidden"
-            onChange={onImport}
-          />
-        </div>
-
-        {loading ? (
-          <BackupHistorySkeleton />
-        ) : backups.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("noBackups")}</p>
-        ) : (
-          <div className="space-y-2">
-            {backups.map((backup) => (
-              <BackupRow
-                key={backup.filename}
-                backup={backup}
-                disabled={busy}
-                onRestore={() => onRestore(backup.filename)}
-              />
-            ))}
+      <div className="paper-note rounded-xl px-4 py-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium text-foreground">{t("importData")}</p>
+            <p className="text-xs leading-5 text-muted-foreground">支持 .tar.gz / .tgz</p>
           </div>
-        )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={busy}
+            >
+              <Upload className="size-4" />
+              {t("importData")}
+            </Button>
+          </div>
+        </div>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".tar.gz,.tgz"
+          className="hidden"
+          onChange={onImport}
+        />
       </div>
+
+      {loading ? (
+        <BackupHistorySkeleton />
+      ) : backups.length === 0 ? (
+        <div className="paper-note rounded-lg px-4 py-4 text-sm text-muted-foreground">{t("noBackups")}</div>
+      ) : (
+        <div className="space-y-3">
+          {backups.map((backup) => (
+            <BackupRow
+              key={backup.filename}
+              backup={backup}
+              disabled={busy}
+              onRestore={() => onRestore(backup.filename)}
+            />
+          ))}
+        </div>
+      )}
     </SettingsPanelCard>
   );
 }
 
 function ExportHistorySkeleton() {
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {Array.from({ length: 3 }).map((_, index) => (
-        <div
-          key={index}
-          className="flex items-center justify-between rounded-2xl border px-4 py-3"
-        >
+        <div key={index} className="paper-note flex items-center justify-between rounded-lg px-4 py-4">
           <div className="space-y-2">
             <Skeleton className="h-4 w-28" />
             <Skeleton className="h-4 w-36" />
           </div>
-          <Skeleton className="h-8 w-20" />
+          <Skeleton className="h-8 w-20 rounded-full" />
         </div>
       ))}
     </div>
@@ -282,17 +362,14 @@ function ExportHistorySkeleton() {
 
 function BackupHistorySkeleton() {
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {Array.from({ length: 3 }).map((_, index) => (
-        <div
-          key={index}
-          className="flex items-center justify-between rounded-2xl border px-4 py-3"
-        >
+        <div key={index} className="paper-note flex items-center justify-between rounded-lg px-4 py-4">
           <div className="flex items-center gap-3">
             <Skeleton className="h-4 w-24" />
             <Skeleton className="h-5 w-16 rounded-full" />
           </div>
-          <Skeleton className="h-8 w-16" />
+          <Skeleton className="h-8 w-16 rounded-full" />
         </div>
       ))}
     </div>
@@ -310,29 +387,37 @@ function ExportRow({
 }) {
   const t = useTranslations("settings");
   const statusLabel = t(`exportStatus.${item.status}`);
+  const statusVariant = exportStatusVariant(item.status);
 
   return (
-    <Card className="rounded-2xl border-border/60 shadow-none">
-      <CardContent className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="space-y-1">
+    <Card className="rounded-xl border-paper-border/70 shadow-none">
+      <CardContent className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-medium">{item.filename ?? item.job_id}</span>
-            <Badge variant="secondary" className="text-xs">
-              {statusLabel}
-            </Badge>
+            <Badge variant={statusVariant}>{statusLabel}</Badge>
+            {item.download_ready ? (
+              <Badge variant="secondary">
+                <PackageCheck className="size-3" />
+                {t("downloadExport")}
+              </Badge>
+            ) : null}
           </div>
-          <p className="text-xs text-muted-foreground">
-            {item.size_bytes ? `${item.size_bytes} B` : t("exportSizePending")}
-          </p>
-          {item.error_message ? (
-            <p className="text-xs text-destructive">{t("exportFailed")}</p>
-          ) : null}
+          <p className="truncate text-sm font-medium text-foreground">{item.filename ?? item.job_id}</p>
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs leading-5 text-muted-foreground">
+            <span className="inline-flex items-center gap-1">
+              <Clock3 className="size-3.5" />
+              {item.updated_at}
+            </span>
+            <span>{item.size_bytes ? `${item.size_bytes} B` : t("exportSizePending")}</span>
+          </div>
+          {item.error_message ? <p className="text-xs text-destructive">{t("exportFailed")}</p> : null}
         </div>
         <Button
           variant="outline"
           size="sm"
           onClick={onDownload}
           disabled={!item.download_ready || downloading}
+          className="shrink-0"
         >
           {downloading ? "..." : t("downloadExport")}
         </Button>
@@ -353,15 +438,17 @@ function BackupRow({
   const t = useTranslations("settings");
 
   return (
-    <Card className="rounded-2xl border-border/60 shadow-none">
-      <CardContent className="flex items-center justify-between px-4 py-3">
-        <div className="flex items-center gap-3">
-          <span className="text-sm font-medium">{backup.date}</span>
-          <Badge variant="secondary" className="text-xs">
-            {backup.size_human}
-          </Badge>
+    <Card className="rounded-xl border-paper-border/70 shadow-none">
+      <CardContent className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant="secondary">{backup.size_human}</Badge>
+          </div>
+          <p className="text-sm font-medium text-foreground">{backup.filename}</p>
+          <p className="text-xs leading-5 text-muted-foreground">{backup.date}</p>
         </div>
-        <Button variant="outline" size="sm" onClick={onRestore} disabled={disabled}>
+        <Button variant="outline" size="sm" onClick={onRestore} disabled={disabled} className="shrink-0">
+          <FileUp className="size-4" />
           {t("restore")}
         </Button>
       </CardContent>
@@ -369,3 +456,9 @@ function BackupRow({
   );
 }
 
+function exportStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
+  if (status === "completed") return "secondary";
+  if (status === "failed") return "destructive";
+  if (status === "processing" || status === "running") return "default";
+  return "outline";
+}

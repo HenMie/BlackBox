@@ -3,12 +3,11 @@
 import { useRef, useEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
-import { AlertCircle, BookOpenText, Loader2, MessageSquareDashed, Settings, Sparkles } from "lucide-react";
+import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
 import Link from "next/link";
 import { useChatStore } from "@/stores/chat-store";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { MessageItem } from "./message-item";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -284,9 +283,8 @@ export function MessageList({
   if (displayMessages.length === 0) {
     return (
       <section className="flex flex-1 items-center justify-center px-6 py-6 text-center" aria-labelledby="chat-empty-state-title" aria-describedby="chat-empty-state-description">
-        <div className="paper-note flex max-w-xl flex-col items-center gap-4 rounded-[2rem] px-6 py-10 md:px-8">
-          <Badge variant="outline">Message workspace</Badge>
-          <div className="flex h-16 w-16 items-center justify-center rounded-[1.4rem] border border-paper-border/80 bg-gold-soft text-primary shadow-sm">
+        <div className="paper-note flex max-w-xl flex-col items-center gap-4 rounded-[1.5rem] border-transparent bg-paper/70 px-6 py-10 shadow-none md:px-8">
+          <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-gold-soft/80 text-primary">
             <MessageSquareDashed className="size-8" aria-hidden="true" />
           </div>
           <div className="space-y-2">
@@ -296,22 +294,6 @@ export function MessageList({
             <p id="chat-empty-state-description" className="max-w-md text-sm leading-7 text-muted-foreground">
               {t("selectOrStart")}
             </p>
-          </div>
-          <div className="grid w-full gap-3 text-left md:grid-cols-2">
-            <div className="paper-note rounded-[1.4rem] px-4 py-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <BookOpenText className="size-4 text-primary" />
-                <span>先选择角色或会话</span>
-              </div>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">左侧账本负责检索角色、切换人设并创建新的对话入口。</p>
-            </div>
-            <div className="paper-note rounded-[1.4rem] px-4 py-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <Sparkles className="size-4 text-primary" />
-                <span>错误与状态会明确出现</span>
-              </div>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">一旦模型或 API key 不可用，这里会直接给出解释与下一步入口。</p>
-            </div>
           </div>
         </div>
       </section>
@@ -329,20 +311,7 @@ export function MessageList({
         aria-relevant="additions text"
         aria-label={t("selectOrStart")}
       >
-        <div className="space-y-3 px-4 pb-4 pt-4 md:px-6">
-          {error ? null : (
-            <div className="paper-note flex flex-wrap items-center justify-between gap-3 rounded-[1.4rem] px-4 py-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Badge variant="outline">Message list</Badge>
-                <span className="paper-eyebrow text-[10px] font-medium">Reading flow</span>
-              </div>
-              <p className="text-sm leading-6 text-muted-foreground">保留回看旧消息、删除语义、错误横幅与提示词检查入口，避免只剩漂亮气泡。</p>
-            </div>
-            {resolvedUserDisplayName ? <div className="paper-chip rounded-full px-3 py-1 text-[11px]">当前档案：{resolvedUserDisplayName}</div> : null}
-            </div>
-          )}
-
+        <div className="mx-auto w-full max-w-[980px] space-y-3 px-4 pb-4 pt-5 md:px-8">
           {loadingOlder && (
             <div className="flex items-center justify-center py-2 text-muted-foreground">
               <Loader2 className="size-4 animate-spin" />
@@ -353,7 +322,7 @@ export function MessageList({
               <button
                 onClick={loadOlderMessages}
                 aria-label={t("scrollUpForMore")}
-                className="paper-chip rounded-full px-4 py-2 text-xs transition-colors hover:text-foreground"
+                className="annotation-chip rounded-full px-4 py-1.5 text-[11px] tracking-[0.02em] transition-colors hover:text-foreground"
               >
                 {t("scrollUpForMore")}
               </button>
@@ -434,7 +403,7 @@ export function MessageList({
         {error && <ChatErrorBanner error={error} t={t} />}
       </div>
       {selectMode && (
-        <div className="paper-divider flex items-center justify-between border-t border-paper-border/70 bg-paper/88 px-4 py-3" role="toolbar" aria-label={t("deleteSelectedCount", { count: selectedIds.size })}>
+        <div className="paper-divider flex items-center justify-between bg-transparent px-4 py-3" role="toolbar" aria-label={t("deleteSelectedCount", { count: selectedIds.size })}>
           <span className="text-sm text-muted-foreground">
             {t("deleteSelectedCount", { count: selectedIds.size })}
           </span>
@@ -497,13 +466,12 @@ function ChatErrorBanner({
   }
 
   return (
-    <div className="mx-4 mb-4 mt-2 rounded-[1.5rem] border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-[inset_0_1px_0_oklch(1_0_0/0.3)] md:mx-6">
+    <div className="mx-4 mb-4 mt-2 rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-[inset_0_1px_0_oklch(1_0_0/0.3)] md:mx-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex items-start gap-2.5">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <div className="space-y-1">
             <p className="font-medium">{message}</p>
-            <p className="text-xs leading-5 text-destructive/80">错误必须显式保留，避免把 unknown 状态伪装成可继续发送。</p>
           </div>
         </div>
         {needsSettings ? (

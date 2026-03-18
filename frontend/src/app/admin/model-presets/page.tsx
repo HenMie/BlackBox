@@ -10,11 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
 import { ModelPresetDialog } from "@/components/settings/model-preset-dialog";
-import {
-  deleteAdminModelPreset,
-  useAdminModelPresets,
-  validateAdminPreset,
-} from "@/hooks/use-admin-model-presets";
+import { deleteAdminModelPreset, useAdminModelPresets, validateAdminPreset } from "@/hooks/use-admin-model-presets";
 import { type ModelPreset } from "@/hooks/use-model-presets";
 import { ApiError } from "@/lib/api";
 import { ModelPresetPricingSummary } from "@/components/model-preset-pricing-summary";
@@ -30,7 +26,6 @@ export default function AdminModelPresetsPage() {
   const t = useTranslations("admin.modelPresets");
   const { presets, loading, error, refresh } = useAdminModelPresets();
   const [presetsVersion, setPresetsVersion] = useState(0);
-
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingPreset, setEditingPreset] = useState<ModelPreset | null>(null);
   const [validatingId, setValidatingId] = useState<string | null>(null);
@@ -53,11 +48,9 @@ export default function AdminModelPresetsPage() {
 
   async function handleValidate(preset: ModelPreset) {
     setValidatingId(preset.id);
-
     try {
       const result = await validateAdminPreset(preset.id);
       await refresh();
-
       if (result.is_valid) {
         toast.success(result.message || t("validateSuccess"));
       } else {
@@ -71,12 +64,8 @@ export default function AdminModelPresetsPage() {
   }
 
   async function handleDelete(preset: ModelPreset) {
-    if (!confirm(t("deleteConfirm", { name: preset.name }))) {
-      return;
-    }
-
+    if (!confirm(t("deleteConfirm", { name: preset.name }))) return;
     setDeletingId(preset.id);
-
     try {
       await deleteAdminModelPreset(preset.id);
       await refreshPresets();
@@ -93,98 +82,67 @@ export default function AdminModelPresetsPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t("title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("description")}</p>
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
+      <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+              模型方案册
+            </p>
+            <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("title")}</h1>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("description")}</p>
+          </div>
+          <Button size="sm" className="gap-1.5 self-start sm:self-auto" onClick={handleAdd}><Plus className="size-4" />{t("add")}</Button>
         </div>
-        <Button size="sm" className="gap-1.5" onClick={handleAdd}>
-          <Plus className="size-4" />
-          {t("add")}
-        </Button>
-      </div>
+      </section>
+
+      <section className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-foreground">阅读顺序</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              先看方案名、提供方与有效性，再往下看模型名和价格摘要；确认无误后再做验证、编辑或删除。
+            </p>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground sm:max-w-56">
+            页面底部还会继续承接任务默认模型，不需要跳页就能完成整套配置。
+          </p>
+        </div>
+      </section>
 
       {loading ? (
-        <div className="space-y-2">
-          {Array.from({ length: 3 }).map((_, index) => (
-            <Card key={index} className="border-border/50 bg-card/50 backdrop-blur-sm">
-              <CardContent className="px-4 py-3">
-                <Skeleton className="mb-2 h-5 w-56" />
-                <Skeleton className="mb-3 h-4 w-72" />
-                <Skeleton className="h-20 w-full" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <div className="space-y-3">{Array.from({ length: 3 }).map((_, index) => <Card key={index} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none"><CardContent className="px-4 py-4"><Skeleton className="mb-2 h-5 w-56" /><Skeleton className="mb-3 h-4 w-72" /><Skeleton className="h-20 w-full" /></CardContent></Card>)}</div>
       ) : presets.length === 0 ? (
-        <Card className="border-dashed border-border/60 bg-card/30">
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            {t("noPresets")}
+        <Card className="rounded-[1.75rem] border-dashed border-paper-border/30 bg-paper/74 shadow-none">
+          <CardContent className="py-10 text-center">
+            <p className="text-sm font-medium text-foreground">{t("noPresets")}</p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              还没有可复用的管理员方案；新建后就能继续为不同任务类型指定默认模型。
+            </p>
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           {presets.map((preset) => (
-            <Card key={preset.id} className="border-border/50 bg-card/50 backdrop-blur-sm">
-              <CardContent className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <Card key={preset.id} className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none shadow-[0_20px_50px_oklch(0.31_0.03_55/0.06)]">
+              <CardContent className="flex flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="truncate text-sm font-medium">{preset.name}</span>
-                    <Badge variant="secondary" className="shrink-0 text-xs">
-                      {preset.provider}
-                    </Badge>
-                    <Badge variant="outline" className="shrink-0 text-xs">
-                      {t(PRESET_TYPE_LABEL_KEYS[preset.preset_type] ?? "typeText")}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className={preset.is_valid
-                        ? "shrink-0 border-green-500/40 text-xs text-green-600 dark:text-green-400"
-                        : "shrink-0 border-destructive/40 text-xs text-destructive"
-                      }
-                    >
-                      {preset.is_valid ? (
-                        <CheckCircle className="mr-1 size-3.5" />
-                      ) : (
-                        <XCircle className="mr-1 size-3.5" />
-                      )}
+                    <Badge variant="secondary" className="shrink-0 text-xs">{preset.provider}</Badge>
+                    <Badge variant="outline" className="shrink-0 text-xs">{t(PRESET_TYPE_LABEL_KEYS[preset.preset_type] ?? "typeText")}</Badge>
+                    <Badge variant="outline" className={preset.is_valid ? "shrink-0 border-primary/20 bg-gold-soft/45 text-xs text-foreground" : "shrink-0 border-destructive/40 text-xs text-destructive"}>
+                      {preset.is_valid ? <CheckCircle className="mr-1 size-3.5" /> : <XCircle className="mr-1 size-3.5" />}
                       {preset.is_valid ? t("valid") : t("invalid")}
                     </Badge>
                   </div>
-                  <p className="break-all text-xs text-muted-foreground">
-                    {t("modelName")}: <code>{preset.model_name}</code>
-                  </p>
+                  <p className="break-all text-xs text-muted-foreground">{t("modelName")}: <code>{preset.model_name}</code></p>
                   <ModelPresetPricingSummary preset={preset} />
                 </div>
-
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => handleValidate(preset)}
-                    disabled={validatingId === preset.id}
-                  >
-                    {validatingId === preset.id ? t("validating") : t("validate")}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => handleEdit(preset)}
-                    title={t("edit")}
-                  >
-                    <Pencil className="size-4" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="text-destructive"
-                    onClick={() => handleDelete(preset)}
-                    disabled={deletingId === preset.id}
-                    title={t("delete")}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
+                <div className="flex shrink-0 flex-wrap items-center gap-1">
+                  <Button variant="outline" size="sm" onClick={() => handleValidate(preset)} disabled={validatingId === preset.id}>{validatingId === preset.id ? t("validating") : t("validate")}</Button>
+                  <Button variant="ghost" size="icon" onClick={() => handleEdit(preset)} title={t("edit")}><Pencil className="size-4" /></Button>
+                  <Button variant="ghost" size="icon" className="text-destructive" onClick={() => handleDelete(preset)} disabled={deletingId === preset.id} title={t("delete")}><Trash2 className="size-4" /></Button>
                 </div>
               </CardContent>
             </Card>
@@ -192,19 +150,9 @@ export default function AdminModelPresetsPage() {
         </div>
       )}
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
-
-      <ModelTaskDefaultsSection
-        presets={presets}
-        presetsVersion={presetsVersion}
-      />
-
-      <ModelPresetDialog
-        open={dialogOpen}
-        onOpenChange={setDialogOpen}
-        preset={editingPreset}
-        onSaved={refreshPresets}
-      />
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
+      <ModelTaskDefaultsSection presets={presets} presetsVersion={presetsVersion} />
+      <ModelPresetDialog open={dialogOpen} onOpenChange={setDialogOpen} preset={editingPreset} onSaved={refreshPresets} />
     </div>
   );
 }

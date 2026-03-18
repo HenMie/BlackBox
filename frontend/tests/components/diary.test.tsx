@@ -117,6 +117,14 @@ describe("DiaryEntryView", () => {
     expect(screen.getByText("Today was a productive day.")).toBeInTheDocument();
   });
 
+  it("shows explicit error when diary loading fails", () => {
+    render(
+      <DiaryEntryView entry={null} loading={false} error="Failed to load diary entry" selectedDate="2026-02-15" />,
+    );
+
+    expect(screen.getByText("Failed to load diary entry")).toBeInTheDocument();
+  });
+
   it("shows placeholder when no entry and no date selected", () => {
     render(
       <DiaryEntryView entry={null} loading={false} selectedDate={null} />,

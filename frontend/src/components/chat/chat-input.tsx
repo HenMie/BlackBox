@@ -135,7 +135,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm dark:prose-invert max-w-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 min-h-[60px] max-h-[160px] overflow-y-auto [font-size:var(--font-size-body-lg)] leading-relaxed",
+          "prose prose-sm dark:prose-invert max-w-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 min-h-[60px] max-h-[180px] overflow-y-auto [font-size:var(--font-size-body-lg)] leading-[1.9] tracking-[0.005em]",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -224,23 +224,19 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
   const hasContent = hasText || attachments.length > 0;
 
   return (
-    <div className={cn("px-3 pb-3 pt-1.5 sm:px-4 sm:pb-4", className)}>
-      <div className="relative mx-auto w-full max-w-3xl">
-        {/* Gradient border glow */}
-        <div className="absolute -inset-px rounded-2xl bg-gradient-to-b from-border to-transparent opacity-60 pointer-events-none" />
-
-        {/* Main container */}
-        <div className="relative rounded-2xl bg-card/80 glass ring-1 ring-border shadow-lg dark:shadow-black/30">
+    <div className={cn("px-3 pb-3 pt-2 sm:px-4 sm:pb-4", className)}>
+      <div className="relative mx-auto w-full max-w-3xl pt-3">
+        <div className="relative overflow-hidden rounded-[0.9rem] border border-transparent bg-transparent shadow-none before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-[linear-gradient(90deg,transparent,var(--ink-blue),transparent)] before:opacity-20">
           {/* Attachment Preview Area */}
           {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 border-b border-border/50 px-4 py-2.5">
+            <div className="flex flex-wrap gap-2 px-3 pb-2 pt-3">
               {attachments.map((att, i) => (
                 <div
                   key={`${att.asset.id}-${i}`}
                   className="group relative"
                 >
                   {att.type === "image" || att.type === "sticker" ? (
-                    <div className="relative h-14 w-14 overflow-hidden rounded-xl border border-border/50 bg-muted/30">
+                    <div className="relative h-14 w-14 overflow-hidden rounded-[0.9rem] bg-paper/40 shadow-[inset_0_0_0_1px_oklch(0.8_0.01_70/0.06)]">
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={getMediaUrl(att.asset.id)}
@@ -252,7 +248,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                       />
                     </div>
                   ) : (
-                    <div className="flex h-14 items-center gap-2 rounded-xl border border-border/50 bg-muted/20 px-3">
+                    <div className="flex h-14 items-center gap-2 rounded-[0.9rem] bg-paper/40 px-3 shadow-[inset_0_0_0_1px_oklch(0.8_0.01_70/0.06)]">
                       <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="max-w-[80px] truncate text-xs text-muted-foreground">
                         {att.asset.filename}
@@ -262,7 +258,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                   <button
                     onClick={() => removeAttachment(i)}
                     aria-label={tc("delete")}
-                    className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                    className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-none transition-opacity md:opacity-0 md:group-hover:opacity-100"
                   >
                     <X className="size-3" />
                   </button>
@@ -272,12 +268,12 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
           )}
 
           {/* Editor Area */}
-          <div className="px-4 pt-4 pb-2">
+          <div className="px-3 pb-1 pt-4">
             <EditorContent editor={editor} />
           </div>
 
           {/* Toolbar */}
-          <div className="flex items-center justify-between px-3 pb-3 pt-0.5">
+          <div className="mx-3 flex items-center justify-between border-t border-paper-border/8 px-0 pb-1.5 pt-2">
             {/* Left: Attach + Sticker */}
             <div className="flex items-center gap-0.5">
               {/* Attach menu */}
@@ -286,7 +282,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                   <button
                     disabled={disabled || isUploadingFiles}
                     aria-label={t("uploadFile")}
-                    className="flex size-8 items-center justify-center rounded-full bg-muted/50 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-muted hover:text-foreground active:scale-95 disabled:opacity-50"
+                    className="flex size-7 items-center justify-center rounded-full bg-transparent text-muted-foreground/76 transition-[background-color,color,transform,opacity] duration-200 hover:bg-paper-muted/10 hover:text-foreground active:scale-95 disabled:opacity-50"
                   >
                     {isUploadingFiles ? (
                       <Loader2 className="size-4 animate-spin" />
@@ -295,17 +291,17 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                     )}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="min-w-[160px] rounded-xl glass">
+                <DropdownMenuContent side="top" align="start" className="min-w-[160px] rounded-[1rem] glass">
                   <DropdownMenuItem
                     onClick={() => fileInputRef.current?.click()}
-                    className="gap-3 rounded-lg px-3 py-2"
+                    className="gap-3 rounded-md px-3 py-2"
                   >
                     <Paperclip className="size-4" />
                     <span>{t("uploadFile")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => imageInputRef.current?.click()}
-                    className="gap-3 rounded-lg px-3 py-2"
+                    className="gap-3 rounded-md px-3 py-2"
                   >
                     <ImageIcon className="size-4" />
                     <span>{t("addImage")}</span>
@@ -339,7 +335,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               {/* Sticker picker */}
               <StickerPicker
                 onSelect={handleStickerSelect}
-                className="size-8 rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="size-7 rounded-full text-muted-foreground/76 hover:bg-paper-muted/10 hover:text-[color:var(--ink-blue)]"
               />
 
               {/* Memory drawer trigger */}
@@ -347,7 +343,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                 <button
                   onClick={() => onMemoryOpen?.()}
                   aria-label={t("promptInspector.memory")}
-                  className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-muted hover:text-foreground active:scale-95"
+                  className="flex size-7 items-center justify-center rounded-full text-muted-foreground/76 transition-[background-color,color,transform] duration-200 hover:bg-paper-muted/10 hover:text-[color:var(--ink-blue)] active:scale-95"
                 >
                   <Brain className="size-4" />
                 </button>
@@ -362,7 +358,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               onClick={handleSend}
               disabled={disabled || isUploadingFiles || !hasContent}
               aria-label={t("send")}
-              className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-md transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/85 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed disabled:shadow-none dark:shadow-glow"
+              className="flex items-center gap-1.5 rounded-full border border-[color:var(--ink-blue)]/18 bg-[color:var(--ink-blue)]/10 px-3.5 py-1.5 text-[13px] font-medium text-[color:var(--ink-blue)] shadow-none transition-[background-color,box-shadow,transform,opacity,color] duration-200 hover:bg-[color:var(--ink-blue)]/14 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
             >
               <span className="hidden sm:inline">{t("send")}</span>
               <Send className="size-4" />

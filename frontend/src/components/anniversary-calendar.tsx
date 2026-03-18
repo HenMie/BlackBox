@@ -2,16 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
-import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2 } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, Trash2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import {
-  type CalendarItem,
-  useCalendar,
-} from "@/hooks/use-calendar";
+import { type CalendarItem, useCalendar } from "@/hooks/use-calendar";
 import { cn } from "@/lib/utils";
 
 interface AnniversaryCalendarProps {
@@ -71,21 +68,15 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
     return map;
   }, [items, festivalsEnabled]);
 
-  const selectedItems = useMemo(
-    () => itemsByDay.get(selectedDate) ?? [],
-    [itemsByDay, selectedDate],
-  );
+  const selectedItems = useMemo(() => itemsByDay.get(selectedDate) ?? [], [itemsByDay, selectedDate]);
+  const visibleItemsCount = useMemo(() => Array.from(itemsByDay.values()).flat().length, [itemsByDay]);
 
   const monthDays = getDaysInMonth(year, month);
   const firstWeekday = getFirstDayOfWeek(year, month);
   const weekdays = t.raw("weekdays") as string[];
 
   const openCreateDialog = useCallback(() => {
-    setForm({
-      title: "",
-      date: selectedDate,
-      note: "",
-    });
+    setForm({ title: "", date: selectedDate, note: "" });
     setDialogOpen(true);
   }, [selectedDate]);
 
@@ -159,30 +150,42 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
   }
 
   return (
-    <div className="space-y-5">
-      <div className="rounded-2xl border bg-card p-4">
-        <div className="mb-4 flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold">
-            <CalendarDays className="size-4" />
-            <span>{t("title")}</span>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(19rem,0.8fr)] lg:items-start">
+      <section className="paper-panel paper-shell overflow-hidden rounded-[1.75rem] border-transparent bg-paper/84 p-5 shadow-none">
+        <div className="paper-divider mb-4 flex flex-col gap-3 border-b border-paper-border/60 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
+              <CalendarDays className="size-5" />
+            </div>
+            <h2 className="text-base font-semibold text-foreground">{t("title")}</h2>
           </div>
-          <Button onClick={openCreateDialog} size="sm" className="gap-1">
+          <Button onClick={openCreateDialog} size="sm" className="gap-1.5 self-start sm:self-auto">
             <Plus className="size-3.5" />
             {t("addAnniversary")}
           </Button>
         </div>
 
-        <div className="mb-4 flex items-center justify-between">
-          <Button variant="ghost" size="icon" onClick={prevMonth}>
+        <div className="mb-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <Button variant="ghost" size="icon" onClick={prevMonth} className="h-9 w-9 rounded-full">
             <ChevronLeft className="size-4" />
           </Button>
-          <h3 className="text-sm font-semibold">{t("yearMonth", { year, month })}</h3>
-          <Button variant="ghost" size="icon" onClick={nextMonth}>
-            <ChevronRight className="size-4" />
-          </Button>
+          <h3 className="text-sm font-semibold tracking-[0.02em]">{t("yearMonth", { year, month })}</h3>
+            <Button variant="ghost" size="icon" onClick={nextMonth} className="h-9 w-9 rounded-full">
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+          <div className="paper-note flex flex-wrap items-center justify-between gap-2 rounded-[1.15rem] px-3 py-2 text-xs text-muted-foreground">
+            <span className="paper-chip rounded-full px-2.5 py-1">{visibleItemsCount}</span>
+            <span>{selectedDate}</span>
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-primary/55" />{t("festival")}</span>
+            <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full bg-rose-400" />{t("anniversary")}</span>
+          </div>
         </div>
 
-        <div className="mb-2 grid grid-cols-7 gap-1 text-center text-[11px] text-muted-foreground">
+        <div className="mb-3 grid grid-cols-7 gap-1 text-center text-[11px] font-medium tracking-[0.08em] text-muted-foreground/90">
           {weekdays.map((label) => (
             <div key={label} className="py-1">
               {label}
@@ -190,9 +193,9 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-1">
+        <div className="grid grid-cols-7 gap-1.5">
           {Array.from({ length: firstWeekday }).map((_, index) => (
-            <div key={`empty-${index}`} className="h-10" />
+            <div key={`empty-${index}`} className="h-12" />
           ))}
           {Array.from({ length: monthDays }).map((_, index) => {
             const day = index + 1;
@@ -208,69 +211,75 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
                 type="button"
                 onClick={() => setSelectedDate(date)}
                 className={cn(
-                  "relative h-10 rounded-md text-sm transition-colors",
+                  "relative h-12 rounded-[1rem] border border-transparent text-sm transition-colors",
                   selected
                     ? "bg-primary text-primary-foreground"
-                    : "hover:bg-muted",
+                    : "bg-paper-strong/50 text-foreground hover:bg-paper-muted/70",
                 )}
               >
                 {day}
-                <span className="absolute bottom-1 left-1/2 flex -translate-x-1/2 items-center gap-1">
-                  {hasFestival && <span className="size-1.5 rounded-full bg-amber-500" />}
-                  {hasAnniversary && <span className="size-1.5 rounded-full bg-rose-500" />}
+                <span className="absolute bottom-1.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5">
+                  {hasFestival && <span className="size-1.5 rounded-full bg-primary/55" />}
+                  {hasAnniversary && <span className="size-1.5 rounded-full bg-rose-400" />}
                 </span>
               </button>
             );
           })}
         </div>
 
-        {loading && <p className="mt-3 text-xs text-muted-foreground">{tc("loading")}</p>}
-        {error && <p className="mt-3 text-xs text-destructive">{t("loadFailed")}</p>}
-      </div>
+        {loading && <p className="mt-4 text-xs text-muted-foreground">{tc("loading")}</p>}
+        {error && <p className="mt-4 text-xs text-destructive">{t("loadFailed")}</p>}
+      </section>
 
-      <div className="rounded-2xl border bg-card p-4">
-        <h4 className="mb-2 text-sm font-semibold">{t("dayItems")}</h4>
-        {selectedItems.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t("noItems")}</p>
-        ) : (
-          <div className="space-y-2">
-            {selectedItems.map((item) => {
-              const isAnniversary = item.type === "anniversary";
-              return (
-                <button
-                  key={item.code}
-                  type="button"
-                  className="w-full rounded-lg border p-3 text-left hover:bg-muted/40"
-                  onClick={() => {
-                    if (isAnniversary) {
-                      openEditDialog(item);
-                    }
-                  }}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium">{item.title}</span>
-                    <span className="text-[11px] text-muted-foreground">
-                      {isAnniversary ? t("anniversary") : t("festival")}
-                    </span>
-                  </div>
-                  {item.note && (
-                    <p className="mt-1 text-xs text-muted-foreground">{item.note}</p>
-                  )}
-                </button>
-              );
-            })}
+      <div className="space-y-5">
+        <section className="paper-note rounded-[1.75rem] p-5 shadow-none">
+          <div className="paper-divider mb-4 border-b border-paper-border/60 pb-4">
+            <h4 className="text-sm font-semibold tracking-[0.02em]">{selectedDate}</h4>
           </div>
-        )}
-      </div>
+          {selectedItems.length === 0 ? (
+            <div className="flex flex-col items-center gap-3 py-8 text-center">
+              <div className="flex h-12 w-12 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
+                <Sparkles className="size-5" />
+              </div>
+              <p className="text-sm leading-7 text-muted-foreground">{t("noItems")}</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {selectedItems.map((item) => {
+                const isAnniversary = item.type === "anniversary";
+                return (
+                  <button
+                    key={item.code}
+                    type="button"
+                    className="paper-note w-full rounded-[1.3rem] border-transparent px-4 py-3 text-left transition-colors hover:bg-paper-strong/90"
+                    onClick={() => {
+                      if (isAnniversary) {
+                        openEditDialog(item);
+                      }
+                    }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium">{item.title}</span>
+                      <span className="paper-chip rounded-full px-2.5 py-1 text-[11px]">
+                        {isAnniversary ? t("anniversary") : t("festival")}
+                      </span>
+                    </div>
+                    {item.note ? <p className="mt-2 text-xs leading-6 text-muted-foreground">{item.note}</p> : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
 
-      <div className="rounded-2xl border bg-card p-4">
-        <div className="flex items-center justify-between">
-          <h4 className="text-sm font-semibold">{t("showFestivals")}</h4>
-          <Switch
-            checked={festivalsEnabled}
-            onCheckedChange={onFestivalsEnabledChange}
-          />
-        </div>
+        <section className="paper-panel rounded-[1.75rem] border-transparent bg-paper/80 p-5 shadow-none">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h4 className="text-sm font-semibold">{t("showFestivals")}</h4>
+            </div>
+            <Switch checked={festivalsEnabled} onCheckedChange={onFestivalsEnabledChange} />
+          </div>
+        </section>
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
@@ -284,9 +293,7 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
               <Label>{t("anniversaryTitle")}</Label>
               <Input
                 value={form.title}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, title: event.target.value }))
-                }
+                onChange={(event) => setForm((prev) => ({ ...prev, title: event.target.value }))}
               />
             </div>
             <div className="space-y-2">
@@ -294,30 +301,21 @@ export function AnniversaryCalendar({ characterId, festivalsEnabled, onFestivals
               <Input
                 type="date"
                 value={form.date}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, date: event.target.value }))
-                }
+                onChange={(event) => setForm((prev) => ({ ...prev, date: event.target.value }))}
               />
             </div>
             <div className="space-y-2">
               <Label>{t("anniversaryNote")}</Label>
               <Input
                 value={form.note}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, note: event.target.value }))
-                }
+                onChange={(event) => setForm((prev) => ({ ...prev, note: event.target.value }))}
               />
             </div>
           </div>
 
           <DialogFooter className="gap-2 sm:justify-between">
             {form.id ? (
-              <Button
-                variant="destructive"
-                onClick={() => void handleDelete()}
-                disabled={saving}
-                className="gap-1"
-              >
+              <Button variant="destructive" onClick={() => void handleDelete()} disabled={saving} className="gap-1">
                 <Trash2 className="size-3.5" />
                 {t("deleteAnniversary")}
               </Button>

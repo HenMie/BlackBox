@@ -57,42 +57,51 @@ export default function CalendarPage() {
   return (
     <AppLayout>
       <div className="flex h-full flex-col" data-module="social">
-        <header className="shrink-0 sticky top-0 z-20 border-b border-border/40 bg-surface-header glass-sm">
-          <div className="flex items-center gap-3 px-4 py-3">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9"
-              onClick={() => router.push("/social")}
-              aria-label={t("backToFeed")}
-            >
-              <ArrowLeft className="size-4" />
-            </Button>
-            <h1 className="text-lg font-semibold text-foreground">
-              {t("calendar")}
-            </h1>
+        <header className="paper-divider sticky top-0 z-20 shrink-0 border-b border-paper-border/70 bg-surface-header/88 backdrop-blur-xl">
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 md:px-6">
+            <div className="flex items-start gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-10 w-10 rounded-full"
+                  onClick={() => router.push("/social")}
+                  aria-label={t("backToFeed")}
+                >
+                  <ArrowLeft className="size-4" />
+                </Button>
+                <div className="min-w-0 space-y-2">
+                  <div>
+                    <h1 className="text-xl font-semibold tracking-[0.01em] text-foreground md:text-2xl">
+                      {t("calendar")}
+                    </h1>
+                    <p className="text-sm leading-6 text-muted-foreground">
+                      {activeCharacter?.name ?? t("calendar")}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <StoriesBar
+              characters={characters}
+              selectedCharacterId={selectedCharacterId}
+              onSelect={setPreferredCharacterId}
+              showAllOption={false}
+            />
           </div>
-          <StoriesBar
-            characters={characters}
-            selectedCharacterId={selectedCharacterId}
-            onSelect={setPreferredCharacterId}
-            showAllOption={false}
-          />
         </header>
 
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl px-4 py-4">
+        <div className="flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_88%,white),var(--paper)_72%)]">
+          <div className="mx-auto max-w-5xl px-4 py-5 md:px-6 md:py-6">
             {saveError ? (
-              <p role="alert" className="mb-4 text-sm text-destructive">
+              <div className="paper-note mb-4 rounded-[1.5rem] px-4 py-3 text-sm leading-6 text-destructive" role="alert">
                 {saveError}
-              </p>
+              </div>
             ) : null}
             <AnniversaryCalendar
               characterId={selectedCharacterId}
               festivalsEnabled={festivalsEnabled}
-              onFestivalsEnabledChange={(enabled) =>
-                void handleFestivalsEnabledChange(enabled)
-              }
+              onFestivalsEnabledChange={(enabled) => void handleFestivalsEnabledChange(enabled)}
             />
           </div>
         </div>

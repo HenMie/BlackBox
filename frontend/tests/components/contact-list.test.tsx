@@ -188,10 +188,10 @@ describe("ContactList", () => {
     expect(onSelect).toHaveBeenCalledWith("conv-1");
   });
 
-  it("shows conversation title as preview text", async () => {
+  it("shows profile name as character preview when no last message exists", async () => {
     await renderContactList();
 
-    expect(screen.getByText("Chat with Alice")).toBeInTheDocument();
+    expect(screen.getAllByText("AliceProfile")).toHaveLength(2);
   });
 
   it("calls onEditCharacter when edit button is clicked", async () => {

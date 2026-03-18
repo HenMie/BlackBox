@@ -2,14 +2,13 @@
 
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
-import { BookOpenText, Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
+import { Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
 import { CharacterDialog } from "@/components/character-dialog";
 import { EmptyState } from "@/components/empty-state";
 import {
@@ -25,6 +24,10 @@ import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { FadeIn, AnimatedCollapse, fadeVariants, MOTION_DURATION } from "@/components/motion";
 import { AnimatePresence, motion } from "framer-motion";
+
+const CARD_SHELL_CLASSNAME = "px-2 py-2";
+const ROW_SHELL_CLASSNAME =
+  "flex min-w-0 flex-1 items-center gap-3 rounded-[0.85rem] px-2 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 hover:bg-paper-muted/10";
 
 interface ContactListProps {
   characters: Character[];
@@ -189,51 +192,29 @@ export function ContactList({
     [defaultProfile?.id],
   );
 
-  const totalConversations = conversations.length;
-
   return (
     <div className={cn("flex h-full flex-col bg-transparent", className)}>
-      <div className="paper-divider border-b border-paper-border/70 px-4 pb-4 pt-5">
+      <div className="paper-divider px-4 pb-4 pt-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Badge variant="outline">Contact ledger</Badge>
-              <span className="paper-eyebrow text-[10px] font-medium">Chat workspace</span>
-            </div>
-            <h1 className="text-xl font-semibold tracking-tight">{t("title")}</h1>
-            <p className="max-w-sm text-sm leading-6 text-muted-foreground">
-              把角色、档案与最近会话放在同一列里，进入后直接回到正在进行的那一页。
-            </p>
-          </div>
           <Button
             variant="outline"
             size="icon"
             onClick={handleNewChat}
             aria-label={t("newChat")}
-            className="h-10 w-10"
+            className="h-10 w-10 rounded-full border-[color:var(--seal-red)]/16 bg-[color:var(--seal-red)]/6 text-[color:var(--seal-red)] shadow-none hover:bg-[color:var(--seal-red)]/10"
           >
             <Plus className="size-5" />
           </Button>
         </div>
 
-        <div className="mt-4 grid gap-3">
-          <div className="paper-note rounded-[1.5rem] px-4 py-3">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="paper-eyebrow text-[10px] font-medium">Desk status</p>
-                <p className="mt-1 text-sm text-foreground">{characters.length} 个角色 · {totalConversations} 段对话</p>
-                <p className="mt-1 text-xs leading-5 text-muted-foreground">搜索角色、展开分组、为当前档案直接续写。</p>
-              </div>
-              <BookOpenText className="size-4 text-primary" />
-            </div>
-          </div>
+        <div className="mt-3 grid gap-3">
           <div className="relative">
             <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("searchPlaceholder")}
-              className="h-11 rounded-full pl-11"
+              className="h-11 rounded-lg pl-11"
             />
           </div>
         </div>
@@ -247,7 +228,7 @@ export function ContactList({
         </div>
       ) : null}
 
-      <div className="flex-1 overflow-y-auto px-2 pb-3 pt-3 md:px-3">
+      <div className="flex-1 overflow-y-auto px-2 pb-3 pt-2 md:px-3">
         <AnimatePresence mode="wait">
           {loading && filteredItems.length === 0 ? (
             <motion.div
@@ -260,7 +241,7 @@ export function ContactList({
               className="space-y-3"
             >
               {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="paper-card rounded-[1.5rem] px-4 py-4">
+                <div key={i} className="px-3 py-3">
                   <div className="flex items-center gap-3">
                     <Skeleton className="h-11 w-11 rounded-[1rem] shrink-0" />
                     <div className="flex-1 space-y-2">
@@ -284,60 +265,65 @@ export function ContactList({
               />
             </motion.div>
           ) : (
-            <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-3">
+            <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1.5">
               {filteredItems.map((item, i) => {
                 const isExpanded = !collapsedCharacters.has(item.character.id);
+                const latestConversation = item.conversations[0];
+                const characterPreview = latestConversation?.last_message_content
+                  || latestConversation?.user_profile_name
+                  || (item.conversations.length > 0
+                    ? `${item.conversations.length} 段来往`
+                    : t("noConversations"));
                 const content = (
-                  <div key={item.character.id} className="paper-card rounded-[1.6rem] px-3 py-3">
+                  <div
+                    key={item.character.id}
+                    className={cn(CARD_SHELL_CLASSNAME, "relative")}
+                  >
                     <div className="group/contact flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => toggleExpand(item.character.id)}
-                        className="flex min-w-0 flex-1 items-center gap-3 rounded-[1.2rem] px-2 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 hover:bg-accent/40"
+                        className={cn(ROW_SHELL_CLASSNAME, "relative")}
                         aria-expanded={isExpanded}
                       >
                         <ChevronRight
                           className={cn(
-                            "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                            "size-3.5 shrink-0 text-muted-foreground/72 transition-transform duration-200",
                             isExpanded && "rotate-90",
                           )}
                         />
                         <div className="relative shrink-0">
-                          <Avatar className="h-11 w-11 border border-paper-border/70 shadow-sm">
+                          <Avatar className="h-11 w-11 border border-paper-border/28 shadow-none">
                             <AvatarImage src={item.character.avatar_url ?? undefined} />
                             <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
                               {item.character.name[0]?.toUpperCase()}
                             </AvatarFallback>
                           </Avatar>
-                          <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-paper bg-emerald-500" />
+                          <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-paper bg-[color:var(--moss-soft)]" />
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold">{item.character.name}</span>
-                            {item.character.is_default ? <Badge variant="outline">Default</Badge> : null}
+                            <span className="truncate text-sm font-semibold tracking-[0.01em]">
+                              {item.character.name}
+                            </span>
                           </div>
-                          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                            {item.conversations.length > 0 ? `${item.conversations.length} 段会话待续写` : "还没有会话，可直接用当前档案开启第一段。"}
+                          <p className="mt-1 truncate text-[11px] leading-5 text-muted-foreground/68">
+                            {characterPreview}
                           </p>
                         </div>
-                        {item.conversations.length > 0 && (
-                          <span className="paper-chip inline-flex h-6 min-w-6 items-center justify-center rounded-full px-2 text-[10px] font-medium">
-                            {item.conversations.length}
-                          </span>
-                        )}
                       </button>
                       <button
                         type="button"
                         onClick={() => onEditCharacter?.(item.character.id)}
                         aria-label={t("editCharacter")}
-                        className="shrink-0 rounded-full p-2 text-muted-foreground transition-[transform,colors,background-color,opacity] duration-150 hover:bg-gold-soft hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 md:opacity-0 md:group-hover/contact:opacity-100 md:group-focus-within/contact:opacity-100"
+                        className="shrink-0 rounded-full p-2 text-muted-foreground/72 transition-[transform,colors,background-color,opacity] duration-150 hover:bg-paper-muted/18 hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 md:opacity-0 md:group-hover/contact:opacity-100 md:group-focus-within/contact:opacity-100"
                       >
                         <Pencil className="size-3.5" />
                       </button>
                     </div>
 
                     <AnimatedCollapse open={isExpanded}>
-                      <div className="space-y-2 pb-1 pt-2">
+                      <div className="space-y-1 pb-1 pt-2">
                         {item.conversations.map((conv) => (
                           <ConversationSubItem
                             key={conv.id}
@@ -351,9 +337,9 @@ export function ContactList({
                         ))}
 
                         {creatingForCharId === item.character.id ? (
-                          <div className="paper-note ml-[3.3rem] flex items-center gap-2 rounded-[1.25rem] px-3 py-2.5">
+                          <div className="ml-[3.3rem] flex items-center gap-2 rounded-[0.85rem] border border-paper-border/8 bg-transparent px-2.5 py-2">
                             <Select value={selectedProfileId} onValueChange={setSelectedProfileId}>
-                              <SelectTrigger className="h-8 flex-1 rounded-full border-paper-border bg-paper text-xs">
+                              <SelectTrigger className="h-8 flex-1 rounded-[0.8rem] border-paper-border/18 bg-paper/50 text-xs shadow-none">
                                 <SelectValue placeholder={t("selectProfile")} />
                               </SelectTrigger>
                               <SelectContent>
@@ -379,12 +365,12 @@ export function ContactList({
                           <button
                             type="button"
                             onClick={() => handlePrepareFirstConversation(item.character.id)}
-                            className="paper-note ml-[3.3rem] flex w-[calc(100%-3.3rem)] items-center gap-3 rounded-[1.25rem] px-3 py-2.5 text-left text-primary transition-[transform,colors,background-color] duration-150 hover:bg-gold-soft/70 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                            className="ml-[3.3rem] flex w-[calc(100%-3.3rem)] items-center gap-2.5 rounded-[0.85rem] border border-transparent bg-transparent px-2.5 py-2 text-left text-primary/88 transition-[transform,colors,background-color] duration-150 hover:bg-paper-muted/10 hover:text-primary active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                           >
-                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-dashed border-primary/30 bg-paper">
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color:var(--seal-red)]/7 text-[color:var(--seal-red)]">
                               <Plus className="size-3.5" />
                             </div>
-                            <span className="text-sm">继续写新一页</span>
+                            <span className="text-sm tracking-[0.01em]">{t("newConversation")}</span>
                           </button>
                         )}
                       </div>
@@ -439,12 +425,14 @@ function ConversationSubItem({
       type="button"
       onClick={() => onSelect(conv.id)}
       className={cn(
-        "ml-[3.3rem] flex w-[calc(100%-3.3rem)] items-start gap-2.5 rounded-[1.2rem] px-3 py-2.5 text-left transition-colors cursor-pointer",
-        "hover:bg-accent/50 active:bg-accent",
-        isActive ? "bg-gold-soft/70 border border-paper-border/70" : "border border-transparent",
+        "ml-[3.3rem] flex w-[calc(100%-3.3rem)] items-start gap-2.5 rounded-[0.85rem] px-2.5 py-2 text-left transition-colors cursor-pointer",
+        "hover:bg-paper-muted/10 active:bg-paper-muted/16",
+        isActive
+          ? "bg-[color:var(--ink-blue)]/4"
+          : "border border-transparent",
       )}
     >
-      <Avatar className="h-8 w-8 shrink-0 border border-paper-border/60">
+      <Avatar className="h-8 w-8 shrink-0 border border-paper-border/24">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
         <AvatarFallback className="bg-paper-muted text-muted-foreground text-xs">
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
@@ -453,11 +441,11 @@ function ConversationSubItem({
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-sm font-medium">{label}</span>
-          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{timeLabel}</span>
+          <span className="truncate text-sm font-medium tracking-[0.01em]">{label}</span>
+          <span className="shrink-0 text-[10px] text-muted-foreground/62 tabular-nums">{timeLabel}</span>
         </div>
         <div className="mt-0.5">
-          <span className="block truncate text-xs text-muted-foreground">{preview}</span>
+          <span className="block truncate text-[11px] leading-5 text-muted-foreground/72">{preview}</span>
         </div>
       </div>
     </button>

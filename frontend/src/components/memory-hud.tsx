@@ -12,6 +12,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { cn } from "@/lib/utils";
 import { useMemoryTable } from "@/hooks/use-memory";
 import { useChatStore } from "@/stores/chat-store";
 import {
@@ -106,7 +107,7 @@ function MemoryHUDContent({ characterId }: { characterId: string }) {
   if (schemes.length === 0) return null;
 
   return (
-    <div className="flex items-center gap-1 border-b border-border px-3 py-1">
+    <div className="mx-3 mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-paper-border/12 px-1 pt-2">
       {pinnedTables.map((table) => (
         <HUDItem
           key={table.key}
@@ -121,19 +122,19 @@ function MemoryHUDContent({ characterId }: { characterId: string }) {
           <Button
             variant="ghost"
             size="icon"
-            className="size-5 shrink-0 text-muted-foreground"
+            className="size-6 shrink-0 rounded-md border border-transparent bg-transparent p-0 text-muted-foreground shadow-none hover:bg-paper-muted/18"
           >
             <Settings2 className="size-3" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-48 p-2" align="end">
-          <p className="text-xs font-medium text-muted-foreground mb-1.5">
+        <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-paper-border/28 p-2 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]" align="end">
+          <p className="paper-eyebrow mb-1.5 px-1 text-[10px] font-medium">
             {t("hudPinnedTables")}
           </p>
           {allTables.map((table) => (
             <label
               key={table.key}
-              className="flex items-center gap-2 rounded px-1 py-1 text-xs cursor-pointer hover:bg-accent/50"
+              className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-xs cursor-pointer hover:bg-paper-muted/45"
             >
               <Switch
                 checked={pinned.includes(table.key)}
@@ -190,7 +191,7 @@ function HUDItem({
 
   if (loading) {
     return (
-      <Badge variant="outline" className="text-[11px] gap-1 shrink-0 py-0.5 px-1.5">
+      <Badge variant="outline" className="text-[11px] gap-1 shrink-0 border-paper-border/16 bg-transparent py-0.5 px-1.5 shadow-none">
         <Skeleton className="size-2 rounded-full" />
         {displayName}
       </Badge>
@@ -202,8 +203,11 @@ function HUDItem({
     <Popover>
       <PopoverTrigger asChild>
         <Badge
-          variant={hasData ? "secondary" : "outline"}
-          className="text-[11px] gap-1 shrink-0 py-0.5 px-1.5 cursor-pointer hover:bg-accent transition-colors"
+          variant="outline"
+          className={cn(
+            "text-[11px] gap-1 shrink-0 rounded-md border-paper-border/16 bg-transparent py-1 px-2 cursor-pointer transition-colors shadow-none hover:bg-paper-muted/18",
+            hasData && "annotation-chip-ink",
+          )}
         >
           {hasData ? (
             <CircleDot className="size-2.5 text-emerald-500" />
@@ -213,12 +217,12 @@ function HUDItem({
           {displayName}
         </Badge>
       </PopoverTrigger>
-      <PopoverContent className="w-64 p-0" align="start">
-        <div className="px-3 py-2 border-b border-border">
-          <p className="text-xs font-medium">{displayName}</p>
+      <PopoverContent className="ui-paper-dialog w-64 rounded-[1rem] border-paper-border/28 p-0 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]" align="start">
+        <div className="border-b border-paper-border/24 px-3 py-2">
+          <p className="text-xs font-medium text-foreground">{displayName}</p>
         </div>
         {hasData ? (
-          <div className="px-3 py-2 space-y-1.5 max-h-48 overflow-y-auto">
+          <div className="max-h-48 space-y-1.5 overflow-y-auto px-3 py-2">
             {pairs.map((pair) => (
               <div key={pair.label} className="text-xs">
                 <span className="text-muted-foreground">{pair.label}</span>

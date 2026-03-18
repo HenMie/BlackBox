@@ -223,14 +223,14 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                     type="button"
                     onClick={() => handleSelectPanel("overview")}
                     className={cn(
-                      "w-full rounded-[28px] border px-4 py-4 text-left transition",
+                      "w-full rounded-xl border px-4 py-4 text-left transition",
                       activePanel === "overview"
                         ? "border-primary/35 bg-primary/10 shadow-sm"
                         : "border-border/60 bg-background hover:border-primary/20 hover:bg-accent/40",
                     )}
                   >
                     <div className="flex items-start gap-3">
-                      <span className="mt-0.5 flex size-10 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+                      <span className="mt-0.5 flex size-10 items-center justify-center rounded-lg bg-primary/12 text-primary">
                         <Sparkles className="size-4" />
                       </span>
                       <div className="space-y-1.5">

@@ -13,7 +13,6 @@ import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
 import { useMemoryHealth } from "@/hooks/use-memory-health";
 import { CharacterSettingsPanel } from "@/components/character-settings-panel";
 import { CharacterDialog } from "@/components/character-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { AnimatePresence, motion } from "framer-motion";
 import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
@@ -26,7 +25,7 @@ import {
 
 function ChatInputSkeleton() {
   return (
-    <div className="paper-divider border-t border-paper-border/70 bg-paper/84 px-4 py-3">
+    <div className="paper-divider bg-paper/84 px-4 py-3">
       <div className="h-[52px] rounded-[1.4rem] bg-paper-muted animate-pulse" />
     </div>
   );
@@ -69,7 +68,6 @@ export default function Home() {
   const [autoCollapsed, setAutoCollapsed] = useState(false);
   const [isMediumScreen, setIsMediumScreen] = useState(false);
   const [isNarrowDesktop, setIsNarrowDesktop] = useState(false);
-
   const authed = useAuthGuard();
 
   useEffect(() => {
@@ -155,6 +153,24 @@ export default function Home() {
       setEditingCharacterId(null);
     }
   }, []);
+
+  useEffect(() => {
+    if (!currentConversationId || !currentChar?.id) {
+      if (!isMediumScreen) {
+        setShowRightPanel(false);
+        setEditingCharacterId(null);
+      }
+      return;
+    }
+
+    if (isMediumScreen) {
+      return;
+    }
+
+    if (showRightPanel) {
+      setEditingCharacterId(currentChar.id);
+    }
+  }, [currentConversationId, currentChar?.id, isMediumScreen, showRightPanel]);
 
   useEffect(() => {
     setMemoryVisibility({
@@ -251,20 +267,6 @@ export default function Home() {
 
         <div className="hidden h-full md:flex">
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="paper-divider border-b border-paper-border/70 px-5 py-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline">Chat workspace / Batch 2</Badge>
-                    <span className="paper-eyebrow text-[10px] font-medium">Conversation atelier</span>
-                  </div>
-                  <h1 className="text-2xl font-semibold tracking-tight text-foreground">把联系人、会话、记忆状态和角色档案收进同一张工作台。</h1>
-                  <p className="max-w-2xl text-sm leading-7 text-muted-foreground">
-                    左栏负责进入与新建，中间纸页负责阅读和发送，右栏保留角色档案，记忆抽屉继续作为独立的档案柜入口。
-                  </p>
-                </div>
-              </div>
-            </div>
             {currentConversationId ? (
               <DesktopChatView
                 conversationId={currentConversationId}
@@ -305,7 +307,7 @@ export default function Home() {
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
                 aria-label="character-settings"
-                className="paper-divider shrink-0 overflow-hidden border-l border-paper-border/70 bg-paper/76 shadow-[inset_1px_0_0_oklch(1_0_0/0.18)]"
+                className="shrink-0 overflow-hidden border-l border-paper-border/14 bg-[#f9f8f4]/92 shadow-none"
               >
                 <CharacterSettingsPanel
                   characterId={editingCharacterId}
@@ -319,7 +321,7 @@ export default function Home() {
 
         {isMediumScreen && (
           <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>
-            <SheetContent side="right" className="w-80 p-0">
+            <SheetContent side="right" className="w-80 border-l border-paper-border/14 bg-[#f9f8f4]/96 p-0 shadow-none">
               <SheetHeader className="sr-only">
                 <SheetTitle>{t("characterSettings")}</SheetTitle>
               </SheetHeader>

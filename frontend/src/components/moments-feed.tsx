@@ -97,7 +97,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     return (
       <div className="flex-1 flex items-center justify-center p-8">
         <div className="text-center max-w-sm space-y-3">
-          <div className="inline-flex items-center justify-center size-16 rounded-full bg-primary/10 mb-2">
+          <div className="inline-flex items-center justify-center size-16 rounded-xl border border-paper-border/70 bg-primary/10 mb-2">
             <Sparkles className="size-8 text-primary" />
           </div>
           <h3 className="text-lg font-medium text-foreground">
@@ -118,7 +118,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
         // Skeleton loading state
         <>
           {[1, 2, 3].map(i => (
-            <div key={i} className="rounded-2xl bg-card p-4 shadow-elevation-sm">
+            <div key={i} className="paper-card rounded-xl p-4">
               <div className="flex items-center gap-3 mb-3">
                 <Skeleton className="h-9 w-9 rounded-full" />
                 <div className="space-y-2">
@@ -144,7 +144,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
           onLike={handleLike}
           onComment={handleComment}
           onInteractionsRefresh={handleInteractionsRefresh}
-          className="rounded-2xl bg-card shadow-elevation-sm hover:shadow-elevation-md transition-shadow duration-200"
+          className="paper-card rounded-xl transition-colors duration-200 hover:bg-paper"
         />
       ))
       )}

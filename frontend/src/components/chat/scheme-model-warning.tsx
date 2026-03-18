@@ -3,7 +3,6 @@
 import { useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { AlertTriangle, Settings } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { Character } from "@/hooks/use-characters";
 import { usePromptSchemes, type PromptScheme } from "@/hooks/use-prompt-schemes";
@@ -74,22 +73,19 @@ export function SchemeModelWarning({
   const needsAdminAction = warningState.some((item) => item.needsAdminAction);
 
   return (
-    <div className="mx-3 my-2 rounded-[1.5rem] border border-amber-500/25 bg-[oklch(0.97_0.03_84/0.9)] px-4 py-3 text-sm text-amber-950 shadow-[0_10px_24px_oklch(0.31_0.03_55/0.08)] dark:text-amber-100">
+    <div className="mx-3 my-2 rounded-[1rem] border border-amber-500/14 bg-[oklch(0.985_0.012_84/0.52)] px-4 py-3 text-sm text-amber-950 shadow-none dark:text-amber-100">
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2.5">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
           <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">Model binding</Badge>
-              <p className="font-medium text-foreground">{t("schemeWarningTitle")}</p>
-            </div>
+            <p className="font-medium text-foreground">{t("schemeWarningTitle")}</p>
             <p className="text-xs leading-5 text-muted-foreground">{t("schemeWarningDesc", { scopes: missingScopes.join("、") })}</p>
             <p className="text-xs leading-5 text-muted-foreground">
               {needsAdminAction ? t("schemeWarningAdminAction") : t("schemeWarningSelfFix")}
             </p>
           </div>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => onOpenSettings?.(character.id)} className="w-fit border-amber-500/35 bg-paper/70 hover:bg-paper">
+        <Button type="button" variant="outline" size="sm" onClick={() => onOpenSettings?.(character.id)} className="w-fit rounded-md border-amber-500/16 bg-transparent shadow-none hover:bg-paper/55">
           <Settings className="size-3.5" />
           {t("schemeWarningAction")}
         </Button>

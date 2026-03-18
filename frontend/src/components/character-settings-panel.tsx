@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { Separator } from "@/components/ui/separator";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -353,7 +352,7 @@ export function CharacterSettingsPanel({
           <Skeleton className="h-16 w-16 rounded-full" />
         </div>
         <Skeleton className="h-8 w-full" />
-        <Separator />
+        <div className="h-px bg-paper-border/30" />
         {Array.from({ length: 4 }).map((_, i) => (
           <div key={i} className="flex items-center justify-between">
             <Skeleton className="h-4 w-32" />
@@ -377,13 +376,9 @@ export function CharacterSettingsPanel({
       <ScrollArea className="h-full">
         <div className="flex flex-col gap-4 p-4">
           {/* Header */}
-          <div className="flex items-center justify-between">
+          <div className="paper-divider flex items-center justify-between pb-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="paper-chip rounded-full px-2.5 py-1 text-[10px] font-medium">Profile atelier</span>
-                <span className="paper-eyebrow text-[10px] font-medium">Character settings</span>
-              </div>
-              <h3 className="mt-1 truncate text-sm font-semibold">{t("characterSettings")}</h3>
+              <h3 className="truncate text-sm font-semibold">{t("characterSettings")}</h3>
             </div>
             <Button
               ref={closeBtnRef}
@@ -391,15 +386,15 @@ export function CharacterSettingsPanel({
               size="icon"
               onClick={onClose}
               aria-label={t("closeSettings")}
-              className="h-7 w-7 shrink-0"
+              className="h-7 w-7 shrink-0 rounded-md border border-transparent bg-transparent shadow-none hover:bg-paper-muted/18"
             >
               <X className="size-4" />
             </Button>
           </div>
 
-          {/* Profile Section — Prominent with glow */}
-          <div className="paper-note flex flex-col items-center gap-3 rounded-[1.75rem] px-4 py-4">
-            <div className="avatar-glow rounded-full">
+          {/* Profile Section */}
+          <div className="flex flex-col items-center gap-3 border-b border-paper-border/12 px-2 pb-4 pt-1">
+            <div className="rounded-full">
               <AvatarUploader
                 currentAvatarUrl={avatarUrl}
                 name={name}
@@ -410,7 +405,7 @@ export function CharacterSettingsPanel({
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={100}
-              className="text-center text-sm h-8 max-w-[200px]"
+              className="h-8 max-w-[200px] border-paper-border/18 bg-transparent text-center text-sm shadow-none"
               placeholder={tCommon("name")}
             />
             {/* Save status indicator */}
@@ -432,14 +427,8 @@ export function CharacterSettingsPanel({
             )}
           </div>
 
-          <Separator />
-
           {/* Prompt scheme */} 
           <div className="space-y-2">
-            <div>
-              <p className="paper-eyebrow text-[10px] font-medium">Prompt deck</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">把聊天、日记与动态提示词放进同一叠卡片里管理。</p>
-            </div>
             <AdvancedSettingRow
               icon={Settings2}
               label={tc("promptScheme")}
@@ -447,10 +436,8 @@ export function CharacterSettingsPanel({
             />
           </div>
 
-          <Separator />
-
           {/* Memory Settings */}
-          <div className="space-y-3 rounded-[1.5rem] border border-paper-border/60 bg-paper/55 px-3 py-3">
+          <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
             <SectionHeader icon={Brain} label={tc("memorySettings")} />
             <SettingSwitch
               label={tc("memoryRecall")}
@@ -466,10 +453,8 @@ export function CharacterSettingsPanel({
             />
           </div>
 
-          <Separator />
-
           {/* Display Settings */}
-          <div className="space-y-3 rounded-[1.5rem] border border-paper-border/60 bg-paper/50 px-3 py-3">
+          <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
             <SectionHeader icon={Eye} label={t("displaySettings")} />
             <SettingSwitch
               label={tc("memoryRecallVisibleInChat")}
@@ -483,10 +468,8 @@ export function CharacterSettingsPanel({
             />
           </div>
 
-          <Separator />
-
           {/* Feature Settings */}
-          <div className="space-y-3 rounded-[1.5rem] border border-paper-border/60 bg-paper/50 px-3 py-3">
+          <div className="space-y-3 border-b border-paper-border/12 px-1 pb-4">
             <SectionHeader icon={Sparkles} label={tc("featureSettings")} />
             <SettingSwitch
               label={tc("diaryEnabled")}
@@ -495,14 +478,14 @@ export function CharacterSettingsPanel({
               onCheckedChange={handleDiaryEnabledChange}
             />
             {diaryEnabled && (
-              <div className="ml-1 space-y-2 rounded-lg border border-border/70 bg-muted/20 p-3">
+              <div className="ml-1 space-y-2 rounded-md border border-paper-border/10 bg-paper-muted/16 p-3">
                 <div className="space-y-1">
                   <Label className="text-xs">{tc("diaryFixedTime")}</Label>
                   <Input
                     type="time"
                     value={diaryAutoRule.time}
                     onChange={(e) => setDiaryAutoRule({ time: e.target.value })}
-                    className="h-8 text-xs"
+                    className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                   />
                   <p className="text-xs text-muted-foreground">
                     {tc("diaryFixedTimeDesc")}
@@ -517,13 +500,13 @@ export function CharacterSettingsPanel({
               onCheckedChange={handleMomentEnabledChange}
             />
             {momentEnabled && (
-              <div className="ml-1 space-y-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+              <div className="ml-1 space-y-3 rounded-md border border-paper-border/10 bg-paper-muted/16 p-3">
                 <div className="space-y-1">
                   <Label className="text-xs">{tc("momentAutoRuleMode")}</Label>
                   <select
                     value={momentAutoRule.mode}
                     onChange={(e) => updateMomentRuleMode(e.target.value as MomentAutoRule["mode"])}
-                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                    className="h-8 w-full rounded-md border border-paper-border/18 bg-transparent px-2 text-xs"
                   >
                     <option value="fixed_time">{tc("momentAutoRuleFixedTime")}</option>
                     <option value="probability">{tc("momentAutoRuleProbability")}</option>
@@ -539,7 +522,7 @@ export function CharacterSettingsPanel({
                     max={5}
                     value={momentAutoRule.daily_max_posts}
                     onChange={(e) => updateMomentDailyMax(e.target.value)}
-                    className="h-8 text-xs"
+                    className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                   />
                 </div>
 
@@ -555,7 +538,7 @@ export function CharacterSettingsPanel({
                           fixed_time: { ...prev.fixed_time, time: e.target.value },
                         }))
                       }
-                      className="h-8 text-xs"
+                      className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                     />
                   </div>
                 )}
@@ -570,7 +553,7 @@ export function CharacterSettingsPanel({
                         max={1440}
                         value={momentAutoRule.probability.interval_minutes}
                         onChange={(e) => updateProbabilityInterval(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                       />
                     </div>
                     <div className="space-y-1">
@@ -582,7 +565,7 @@ export function CharacterSettingsPanel({
                         step="0.01"
                         value={momentAutoRule.probability.probability}
                         onChange={(e) => updateProbabilityValue(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                       />
                     </div>
                   </div>
@@ -605,7 +588,7 @@ export function CharacterSettingsPanel({
                               },
                             }))
                           }
-                          className="h-8 text-xs"
+                          className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                         />
                       </div>
                       <div className="space-y-1">
@@ -622,7 +605,7 @@ export function CharacterSettingsPanel({
                               },
                             }))
                           }
-                          className="h-8 text-xs"
+                          className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                         />
                       </div>
                     </div>
@@ -634,7 +617,7 @@ export function CharacterSettingsPanel({
                         max={5}
                         value={momentAutoRule.random_window.posts_per_day}
                         onChange={(e) => updateRandomPostsPerDay(e.target.value)}
-                        className="h-8 text-xs"
+                        className="h-8 border-paper-border/18 bg-transparent text-xs shadow-none"
                       />
                     </div>
                   </div>
@@ -643,14 +626,8 @@ export function CharacterSettingsPanel({
             )}
           </div>
 
-          <Separator />
-
           {/* Bottom actions */} 
           <div className="space-y-2">
-            <div>
-              <p className="paper-eyebrow text-[10px] font-medium">Operations</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">对话管理、导入记录等高风险操作继续独立陈列，避免混入基础字段。</p>
-            </div>
             <AdvancedSettingRow
               icon={MessageSquare}
               label={t("conversationManagement")}
@@ -712,8 +689,8 @@ export function CharacterSettingsPanel({
 function SectionHeader({ icon: Icon, label }: { icon: React.ComponentType<{ className?: string }>; label: string }) {
   return (
     <div className="flex items-center gap-2">
-      <Icon className="size-3.5 text-primary" />
-      <h4 className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+      <Icon className="size-3.5 text-muted-foreground/72" />
+      <h4 className="paper-eyebrow text-[10px] font-medium text-muted-foreground">
         {label}
       </h4>
     </div>
@@ -734,7 +711,7 @@ function AdvancedSettingRow({
   return (
     <button
       onClick={onClick}
-      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm transition-colors hover:bg-accent/50"
+      className="flex w-full items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 text-sm transition-colors hover:bg-paper-muted/18"
     >
       <Icon className="size-4 text-muted-foreground shrink-0" />
       <span className="flex-1 text-left">{label}</span>
@@ -759,13 +736,14 @@ function SettingSwitch({
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="min-w-0 space-y-0.5">
-        <Label className="text-xs">{label}</Label>
+        <Label className="text-xs text-foreground/88">{label}</Label>
         {description && (
-          <p className="text-[11px] text-muted-foreground leading-tight">{description}</p>
+          <p className="text-[11px] text-muted-foreground/78 leading-tight">{description}</p>
         )}
       </div>
       <Switch
-        className="shrink-0"
+        size="sm"
+        className="shrink-0 data-[state=checked]:bg-primary/78 data-[state=unchecked]:bg-paper-muted border-paper-border/18 shadow-none"
         checked={checked}
         onCheckedChange={onCheckedChange}
       />

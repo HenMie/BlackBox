@@ -2,7 +2,6 @@
 
 import { AlertTriangle, RefreshCw } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import { cn } from "@/lib/utils";
@@ -42,29 +41,26 @@ export function MemoryHealthNotice({
   return (
     <div
       className={cn(
-        "mx-3 mt-3 rounded-[1.5rem] border px-4 py-3 text-sm shadow-[0_10px_24px_oklch(0.31_0.03_55/0.08)]",
+        "mx-3 mt-3 rounded-[1rem] border px-4 py-3 text-sm shadow-none",
         health?.is_stale
-          ? "border-amber-500/25 bg-[oklch(0.97_0.03_84/0.92)] text-amber-900 dark:text-amber-100"
-          : "border-paper-border bg-paper/84 text-muted-foreground",
+          ? "border-amber-500/14 bg-[oklch(0.985_0.012_84/0.52)] text-amber-900 dark:text-amber-100"
+          : "border-paper-border/18 bg-transparent text-muted-foreground",
       )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 gap-2.5">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
           <div className="min-w-0 space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">Memory health</Badge>
-              <p className="font-medium text-foreground">{t("memoryHealthStaleTitle")}</p>
-            </div>
+            <p className="font-medium text-foreground">{t("memoryHealthStaleTitle")}</p>
             <p className="text-xs leading-5 text-amber-800/90 dark:text-amber-100/90">
               {t("memoryHealthStaleDesc")}
             </p>
             {staleTables.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {staleTables.map((label) => (
-                  <Badge key={label} variant="outline" className="border-amber-500/35 bg-transparent text-[11px] text-current">
+                  <span key={label} className="rounded-md border border-amber-500/12 bg-transparent px-2 py-0.5 text-[10px] text-current shadow-none">
                     {label}
-                  </Badge>
+                  </span>
                 ))}
               </div>
             )}
@@ -81,7 +77,7 @@ export function MemoryHealthNotice({
           size="sm"
           variant="outline"
           onClick={onOpenRebuild}
-          className="shrink-0 border-amber-500/35 bg-paper/70 hover:bg-paper"
+          className="shrink-0 rounded-md border-amber-500/16 bg-transparent shadow-none hover:bg-paper/55"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           {t("openMemoryRebuild")}

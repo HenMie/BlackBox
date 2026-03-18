@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { motion } from "framer-motion";
 import { MOTION_DURATION, MOTION_EASE } from "@/components/motion";
 import type { LucideIcon } from "lucide-react";
@@ -29,12 +28,11 @@ export function EmptyState({
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: MOTION_DURATION.slow, ease: MOTION_EASE.out }}
       className={cn(
-        "paper-note mx-4 my-6 flex flex-col items-center justify-center gap-4 rounded-[2rem] px-5 py-10 text-center md:mx-6 md:my-8 md:px-8",
+        "paper-note mx-4 my-6 flex flex-col items-center justify-center gap-4 rounded-[1.5rem] border-transparent bg-paper/70 px-5 py-10 text-center shadow-none md:mx-6 md:my-8 md:px-8",
         className,
       )}
     >
-      <Badge variant="outline">Workspace note</Badge>
-      <div className="flex h-16 w-16 items-center justify-center rounded-[1.4rem] border border-paper-border/80 bg-gold-soft text-primary shadow-sm">
+      <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-gold-soft/80 text-primary">
         <Icon className="size-8" />
       </div>
       <div className="max-w-md space-y-2">

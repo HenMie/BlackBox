@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useUserProfiles, type UserProfile } from "@/hooks/use-user-profiles";
+import { cn } from "@/lib/utils";
 
 export function UserProfilesPanel() {
   const t = useTranslations("userProfile");
@@ -27,6 +28,7 @@ export function UserProfilesPanel() {
   const [deleteTarget, setDeleteTarget] = useState<UserProfile | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [selectedProfileId, setSelectedProfileId] = useState<string | null>(null);
 
   useEffect(() => {
     void loadConversations("all");
@@ -43,6 +45,17 @@ export function UserProfilesPanel() {
     }
     return counts;
   }, [conversations]);
+
+  useEffect(() => {
+    if (profiles.length === 0) {
+      setSelectedProfileId(null);
+      return;
+    }
+    if (selectedProfileId && profiles.some((profile) => profile.id === selectedProfileId)) {
+      return;
+    }
+    setSelectedProfileId(profiles[0].id);
+  }, [profiles, selectedProfileId]);
 
   function getBindCount(profileId: string) {
     return bindCounts.get(profileId) ?? 0;
@@ -117,6 +130,8 @@ export function UserProfilesPanel() {
   }
 
   const statusMessage = message ?? (error ? { type: "error" as const, text: error } : null);
+  const selectedProfile =
+    profiles.find((profile) => profile.id === selectedProfileId) ?? profiles[0] ?? null;
 
   return (
     <div className="space-y-6">
@@ -124,7 +139,7 @@ export function UserProfilesPanel() {
         title={ts("userProfiles")}
         description={ts("userProfilesDesc")}
         action={
-          <Button onClick={openCreate} className="rounded-full px-4 shadow-sm">
+          <Button onClick={openCreate} className="rounded-lg px-4 shadow-sm">
             <Plus className="mr-1 size-4" />
             {t("addProfile")}
           </Button>
@@ -140,34 +155,49 @@ export function UserProfilesPanel() {
       {loading ? (
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
       ) : profiles.length === 0 ? (
-        <Card className="overflow-hidden rounded-[28px] border border-dashed border-border/70 bg-gradient-to-br from-background via-background to-muted/30 shadow-sm">
+        <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-gradient-to-br from-background via-background to-muted/30 shadow-sm">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
-            <div className="flex size-14 items-center justify-center rounded-full border border-border/70 bg-background/90 text-primary shadow-sm">
+            <div className="flex size-14 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary shadow-sm">
               <UserRound className="size-6" />
             </div>
             <div className="space-y-1">
               <p className="text-base font-medium text-foreground">{t("noProfiles")}</p>
               <p className="text-sm text-muted-foreground">{ts("userProfilesDesc")}</p>
             </div>
-            <Button onClick={openCreate} variant="outline" className="rounded-full">
+            <Button onClick={openCreate} variant="outline" className="rounded-lg">
               <Plus className="mr-1 size-4" />
               {t("addProfile")}
             </Button>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 xl:grid-cols-2">
-          {profiles.map((profile) => (
-            <ProfileCard
-              key={profile.id}
-              bindCount={getBindCount(profile.id)}
-              profile={profile}
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(320px,0.95fr)]">
+          <div className="space-y-4">
+            {profiles.map((profile) => (
+              <ProfileCard
+                key={profile.id}
+                bindCount={getBindCount(profile.id)}
+                isSelected={profile.id === selectedProfile?.id}
+                profile={profile}
+                profilesCount={profiles.length}
+                onDelete={() => setDeleteTarget(profile)}
+                onEdit={() => openEdit(profile)}
+                onSelect={() => setSelectedProfileId(profile.id)}
+                onSetDefault={() => handleSetDefault(profile.id)}
+              />
+            ))}
+          </div>
+
+          {selectedProfile ? (
+            <SelectedProfileWorkbench
+              bindCount={getBindCount(selectedProfile.id)}
+              profile={selectedProfile}
               profilesCount={profiles.length}
-              onDelete={() => setDeleteTarget(profile)}
-              onEdit={() => openEdit(profile)}
-              onSetDefault={() => handleSetDefault(profile.id)}
+              onDelete={() => setDeleteTarget(selectedProfile)}
+              onEdit={() => openEdit(selectedProfile)}
+              onSetDefault={() => handleSetDefault(selectedProfile.id)}
             />
-          ))}
+          ) : null}
         </div>
       )}
 
@@ -209,6 +239,141 @@ function ProfileCard({
   profile,
   profilesCount,
   bindCount,
+  isSelected,
+  onEdit,
+  onSelect,
+  onSetDefault,
+  onDelete,
+}: {
+  profile: UserProfile;
+  profilesCount: number;
+  bindCount: number;
+  isSelected: boolean;
+  onEdit: () => void;
+  onSelect: () => void;
+  onSetDefault: () => void;
+  onDelete: () => void;
+}) {
+  const t = useTranslations("userProfile");
+  const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
+  const deleteTitle = canDelete
+    ? t("deleteProfile")
+    : t("cannotDeleteBound", { count: bindCount });
+  const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
+
+  return (
+    <Card
+      className={cn(
+        "overflow-hidden rounded-xl border-border/60 bg-gradient-to-br from-background via-background to-muted/25 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md",
+        isSelected && "border-paper-border bg-[linear-gradient(135deg,oklch(1_0_0/0.48),transparent_28%),linear-gradient(to_bottom_right,var(--paper),var(--paper-muted))] shadow-[0_14px_28px_oklch(0.27_0.018_50/0.1)]",
+      )}
+    >
+      <CardContent
+        className="relative p-5"
+        role="button"
+        tabIndex={0}
+        aria-pressed={isSelected}
+        onClick={onSelect}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelect();
+          }
+        }}
+      >
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.16),transparent_58%)]" />
+        <div className="relative space-y-5">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-4">
+              <Avatar className="size-14 rounded-xl border border-border/70 shadow-sm">
+                <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
+                <AvatarFallback className="rounded-xl bg-primary/10 text-sm font-semibold text-primary">
+                  {avatarFallback}
+                </AvatarFallback>
+              </Avatar>
+
+              <div className="min-w-0 flex-1 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="truncate text-base font-semibold tracking-[0.01em]">
+                    {profile.username}
+                  </span>
+                  {profile.is_default ? (
+                    <Badge variant="secondary" className="rounded-full border border-amber-200/70 bg-amber-100/80 px-2.5 text-[11px] text-amber-900">
+                      {t("default")}
+                    </Badge>
+                  ) : null}
+                </div>
+                <div className="rounded-lg border border-border/60 bg-background/85 px-3 py-2 text-sm leading-6 text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
+                  {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Badge
+                    variant="outline"
+                    className="rounded-full border-border/70 bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground"
+                    title={t("boundCount", { count: bindCount })}
+                    aria-label={t("boundCount", { count: bindCount })}
+                  >
+                    {t("boundCount", { count: bindCount })}
+                  </Badge>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-8 w-8 rounded-full"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onEdit();
+                }}
+                title={t("editProfile")}
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+              {!profile.is_default ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 rounded-full"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onSetDefault();
+                  }}
+                  title={t("setDefault")}
+                >
+                  <Star className="size-3.5" />
+                </Button>
+              ) : null}
+              {!profile.is_default && profilesCount > 1 ? (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-8 w-8 rounded-full text-destructive hover:text-destructive"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (canDelete) onDelete();
+                  }}
+                  disabled={!canDelete}
+                  title={deleteTitle}
+                  aria-label={deleteTitle}
+                >
+                  <Trash2 className="size-3.5" />
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function SelectedProfileWorkbench({
+  profile,
+  profilesCount,
+  bindCount,
   onEdit,
   onSetDefault,
   onDelete,
@@ -222,113 +387,79 @@ function ProfileCard({
 }) {
   const t = useTranslations("userProfile");
   const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
-  const deleteTitle = canDelete
-    ? t("deleteProfile")
-    : t("cannotDeleteBound", { count: bindCount });
-  const avatarFallback = profile.username.trim().charAt(0).toUpperCase() || "?";
-  const detailItems = [
-    {
-      key: "signature",
-      icon: <MessageSquareQuote className="size-3.5" />,
-      label: t("signature"),
-      content: profile.signature,
-    },
-    {
-      key: "birthday",
-      icon: <CalendarDays className="size-3.5" />,
-      label: t("birthday"),
-      content: profile.birthday,
-    },
-  ];
 
   return (
-    <Card className="overflow-hidden rounded-[28px] border-border/60 bg-gradient-to-br from-background via-background to-muted/25 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md">
-      <CardContent className="relative p-5">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.16),transparent_58%)]" />
-        <div className="relative space-y-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex min-w-0 flex-1 items-start gap-4">
-              <Avatar className="size-14 rounded-2xl border border-border/70 shadow-sm">
-                <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
-                <AvatarFallback className="rounded-2xl bg-primary/10 text-sm font-semibold text-primary">
-                  {avatarFallback}
-                </AvatarFallback>
-              </Avatar>
-
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="truncate text-base font-semibold tracking-[0.01em]">
-                      {profile.username}
-                    </span>
-                    {profile.is_default ? (
-                      <Badge variant="secondary" className="rounded-full border border-amber-200/70 bg-amber-100/80 px-2.5 text-[11px] text-amber-900">
-                        {t("default")}
-                      </Badge>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Badge variant="outline" className="rounded-full border-border/70 bg-background/80 px-2.5 py-1 text-[11px] text-muted-foreground">
-                      {t("boundCount", { count: bindCount })}
-                    </Badge>
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-border/60 bg-background/85 px-3 py-2 text-sm leading-6 text-muted-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.35)]">
-                  {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
-                </div>
+    <Card className="overflow-hidden rounded-xl border-paper-border/70 bg-[linear-gradient(180deg,oklch(1_0_0/0.5),transparent_24%),var(--paper)] shadow-[0_18px_36px_oklch(0.27_0.018_50/0.1)]">
+      <CardContent className="space-y-6 p-6">
+        <div className="space-y-4">
+          <div className="flex items-start gap-4">
+            <Avatar className="size-16 rounded-xl border border-paper-border/70 shadow-sm">
+              <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
+              <AvatarFallback className="rounded-xl bg-primary/10 text-base font-semibold text-primary">
+                {profile.username.trim().charAt(0).toUpperCase() || "?"}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-lg font-semibold tracking-tight text-foreground">{profile.username}</h3>
+                {profile.is_default ? (
+                  <Badge variant="secondary" className="rounded-full border border-amber-200/70 bg-amber-100/80 px-2.5 text-[11px] text-amber-900">
+                    {t("default")}
+                  </Badge>
+                ) : null}
               </div>
             </div>
-
-            <div className="flex shrink-0 items-center gap-1">
-              <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full" onClick={onEdit} title={t("editProfile")}>
-                <Pencil className="size-3.5" />
-              </Button>
-              {!profile.is_default ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-full"
-                  onClick={onSetDefault}
-                  title={t("setDefault")}
-                >
-                  <Star className="size-3.5" />
-                </Button>
-              ) : null}
-              {!profile.is_default && profilesCount > 1 ? (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-full text-destructive hover:text-destructive"
-                  onClick={() => canDelete && onDelete()}
-                  disabled={!canDelete}
-                  title={deleteTitle}
-                  aria-label={deleteTitle}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
-              ) : null}
-            </div>
           </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {detailItems.map((item) => (
-              <ProfileSection
-                key={item.key}
-                icon={item.icon}
-                label={item.label}
-                content={item.content}
-                emptyText={t("notProvided")}
-              />
-            ))}
+          <div className="paper-note rounded-lg px-4 py-4 text-sm leading-6 text-muted-foreground">
+            {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
           </div>
+        </div>
 
+        <div className="grid gap-3 sm:grid-cols-2">
           <ProfileSection
-            icon={<UserRound className="size-3.5" />}
-            label={t("persona")}
-            content={profile.persona}
+            icon={<CalendarDays className="size-3.5" />}
+            label={t("birthday")}
+            content={profile.birthday}
             emptyText={t("notProvided")}
-            multiline
           />
+          <ProfileSection
+            icon={<MessageSquareQuote className="size-3.5" />}
+            label={t("signature")}
+            content={profile.signature}
+            emptyText={t("notProvided")}
+          />
+        </div>
+
+        <ProfileSection
+          icon={<UserRound className="size-3.5" />}
+          label={t("persona")}
+          content={profile.persona}
+          emptyText={t("notProvided")}
+          multiline
+        />
+
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={onEdit} className="rounded-lg px-4 shadow-sm">
+            <Pencil className="size-4" />
+            {t("editProfile")}
+          </Button>
+          {!profile.is_default ? (
+            <Button variant="outline" onClick={onSetDefault} className="rounded-lg px-4">
+              <Star className="size-4" />
+              {t("setDefault")}
+            </Button>
+          ) : null}
+          {!profile.is_default && profilesCount > 1 ? (
+            <Button
+              variant="outline"
+              onClick={onDelete}
+              disabled={!canDelete}
+              className="rounded-lg px-4 text-destructive hover:text-destructive"
+            >
+              <Trash2 className="size-4" />
+              {t("deleteProfile")}
+            </Button>
+          ) : null}
         </div>
       </CardContent>
     </Card>
@@ -351,7 +482,7 @@ function ProfileSection({
   const hasContent = !!content?.trim();
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-background/80 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-sm">
+    <div className="rounded-lg border border-border/60 bg-background/80 px-4 py-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] backdrop-blur-sm">
       <div className="mb-2 flex items-center gap-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">
         {icon}
         <span>{label}</span>

@@ -111,7 +111,7 @@ export function ContentBlock({ content, media, imageJobs, metadata, messageId, i
               href={getMediaUrl(file.media_asset_id)}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 rounded-md border bg-muted/30 px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+              className="annotation-chip flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] transition-colors hover:bg-paper-muted/65"
             >
               <FileIcon className="size-4 shrink-0 text-muted-foreground" />
               <span className="flex-1 truncate">{file.filename}</span>
@@ -168,7 +168,7 @@ function TableEditSuggestionCard({
         <button
           type="button"
           onClick={() => setPreviewOpen(true)}
-          className="flex items-center gap-2 rounded-lg border border-dashed border-primary/30 bg-primary/5 px-3 py-2 text-sm text-primary hover:bg-primary/10 transition-colors w-full text-left"
+          className="annotation-chip-gold flex w-full items-center gap-2 rounded-full px-3 py-1.5 text-left text-[13px] text-primary transition-colors hover:bg-paper-muted/65"
         >
           <Sparkles className="h-4 w-4 shrink-0" />
           <span>{t("aiTableFill")} ({edits.length})</span>

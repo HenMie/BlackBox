@@ -53,10 +53,11 @@ export function ConversationProfileSelector({
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-1.5 rounded-full px-2 py-1 text-xs transition-colors hover:bg-accent/50 cursor-pointer text-muted-foreground"
+          className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-transparent bg-transparent transition-colors hover:bg-paper-muted/10 cursor-pointer text-muted-foreground/72"
+          aria-label={currentProfileName || t("noProfileBound")}
           title={t("changeProfile")}
         >
-          <Avatar className="h-4 w-4">
+          <Avatar className="h-5 w-5">
             <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
             <AvatarFallback className="bg-muted text-[8px]">
               {currentProfile
@@ -64,19 +65,14 @@ export function ConversationProfileSelector({
                 : <User className="size-2.5" />}
             </AvatarFallback>
           </Avatar>
-          <span className="max-w-[72px] truncate">
-            {currentProfileName || t("noProfileBound")}
-          </span>
+          <span className="sr-only">{currentProfileName || t("noProfileBound")}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent
-        className="w-52 p-1"
+        className="ui-paper-dialog w-56 rounded-[1rem] border-paper-border/28 p-1.5 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]"
         align="end"
         sideOffset={8}
       >
-        <p className="px-2 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground uppercase tracking-wider">
-          {t("changeProfile")}
-        </p>
         <ScrollArea className="max-h-48">
           {profiles.map((p) => {
             const isSelected = p.id === currentProfileId;
@@ -87,9 +83,9 @@ export function ConversationProfileSelector({
                 disabled={saving}
                 onClick={() => handleSelect(p.id)}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer",
-                  "hover:bg-accent/50",
-                  isSelected && "bg-accent",
+                  "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer",
+                  "hover:bg-paper-muted/28",
+                  isSelected && "bg-gold-soft/18",
                 )}
               >
                 <Avatar className="h-7 w-7 shrink-0">
@@ -109,11 +105,11 @@ export function ConversationProfileSelector({
           })}
         </ScrollArea>
 
-        <div className="border-t border-border mt-1 pt-1">
+        <div className="mt-1 border-t border-paper-border/24 pt-1">
           <Link
             href="/settings?panel=profile"
             onClick={() => setOpen(false)}
-            className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-primary transition-colors hover:bg-accent/50"
+            className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-sm text-primary transition-colors hover:bg-paper-muted/45"
           >
             <Plus className="size-3.5" />
             {t("createProfile")}

@@ -221,7 +221,7 @@
   },
   "auth": {
     "login": "Login",
-    "loginDesc": "Sign in to your BlackBox account",
+    "loginDesc": "Sign in to continue to messages, social, and settings.",
     "email": "Email",
     "emailPlaceholder": "you@example.com",
     "password": "Password",
@@ -229,7 +229,7 @@
     "signIn": "Sign in",
     "noAccount": "Don't have an account?",
     "register": "Register",
-    "registerDesc": "Create a new BlackBox account",
+    "registerDesc": "Create an account to enter BlackBox.",
     "passwordHint": "At least 8 characters",
     "creatingAccount": "Creating account...",
     "createAccount": "Create account",
@@ -242,8 +242,8 @@
     "emailAlreadyRegistered": "This email is already registered. Please sign in directly.",
     "invalidRegistration": "Registration info is invalid. Please check and try again.",
     "registerFailed": "Registration failed. Please try again later.",
-    "heroTagline": "Your AI companion with memories that last.",
-    "heroSubtitle": "Private · Personal · Powerful",
+    "heroTagline": "An AI companion that stays with you over time.",
+    "heroSubtitle": "Private, steady, and built for long-term use.",
     "registrationDisabled": "Public registration is currently disabled.",
     "registrationStatusUnavailableTitle": "Registration status is unavailable",
     "registrationStatusUnavailableDesc": "We could not verify whether public registration is open right now. Please try again later or contact an administrator.",
@@ -251,7 +251,13 @@
     "registrationClosedTitle": "Public registration is disabled",
     "registrationClosedDesc": "New self-service signups are currently disabled by an administrator. Please contact an admin for access.",
     "registrationClosedNotice": "Public registration is currently disabled. Please contact an administrator for access.",
-    "registrationClosedLoginHint": "If you already have an account, sign in below."
+    "registrationClosedLoginHint": "If you already have an account, sign in below.",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "authStatusOpen": "Open",
+    "authStatusClosed": "Closed",
+    "authStatusUnavailable": "Unavailable",
+    "authPanelHint": "Sign in or register to continue to messages, social, and settings."
   },
   "chat": {
     "inputPlaceholder": "Type a message...",

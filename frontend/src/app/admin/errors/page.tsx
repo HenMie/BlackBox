@@ -8,34 +8,17 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  useAdminErrorLogs,
-  useAdminErrorLogDetail,
-  adminDeleteErrorLogs,
-  adminCleanupErrorLogs,
-  type ErrorLog,
-} from "@/hooks/use-admin-error-logs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useAdminErrorLogs, useAdminErrorLogDetail, adminDeleteErrorLogs, adminCleanupErrorLogs, type ErrorLog } from "@/hooks/use-admin-error-logs";
 import { toast } from "sonner";
 
 const LEVEL_COLORS: Record<string, string> = {
-  debug: "border-gray-500/30 text-gray-600 dark:text-gray-400",
-  info: "border-blue-500/30 text-blue-600 dark:text-blue-400",
-  warning: "border-amber-500/30 text-amber-600 dark:text-amber-400",
-  error: "border-red-500/30 text-red-600 dark:text-red-400",
-  critical: "border-purple-500/30 text-purple-600 dark:text-purple-400",
+  debug: "border-paper-border/70 bg-paper text-muted-foreground",
+  info: "border-primary/20 bg-gold-soft/45 text-foreground",
+  warning: "border-amber-500/30 bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300",
+  error: "border-red-500/25 bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300",
+  critical: "border-purple-500/25 bg-purple-50 text-purple-700 dark:bg-purple-500/10 dark:text-purple-300",
 };
 
 const LEVELS = ["debug", "info", "warning", "error", "critical"] as const;
@@ -63,7 +46,6 @@ export default function AdminErrorLogsPage() {
   });
 
   const { data: detail, loading: detailLoading } = useAdminErrorLogDetail(selectedId);
-
   const totalPages = data ? Math.ceil(data.total / data.per_page) : 0;
 
   const toggleSelect = (id: string) => {
@@ -97,279 +79,168 @@ export default function AdminErrorLogsPage() {
   };
 
   return (
-    <div className="p-4 md:p-6 space-y-4 max-w-6xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-4 flex-wrap">
-        <h1 className="text-2xl font-bold tracking-tight">{t("errorLogs")}</h1>
-        <div className="flex items-center gap-2 flex-wrap">
-          {selectedIds.size > 0 && (
-            <Button variant="destructive" size="sm" onClick={handleDeleteSelected}>
-              <Trash2 className="size-4 mr-1" />
-              {tErr("deleteSelected")} ({selectedIds.size})
-            </Button>
-          )}
-          <div className="flex items-center gap-1">
-            <Input
-              type="number"
-              min={1}
-              max={365}
-              value={cleanupDays}
-              onChange={(e) => setCleanupDays(Number(e.target.value) || 30)}
-              className="w-20 h-8 text-xs"
-            />
-            <Button variant="outline" size="sm" onClick={handleCleanup}>
-              <Clock className="size-4 mr-1" />
-              {tErr("cleanup")}
-            </Button>
+    <div className="mx-auto max-w-6xl space-y-5 px-4 py-5 md:px-6 md:py-6">
+      <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-5 shadow-none">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="space-y-2">
+            <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+              异常记录
+            </p>
+            <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("errorLogs")}</h1>
+            <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+              先用级别、来源和路径缩小范围，再点开细节看完整上下文，让排错像翻阅整理好的故障册。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedIds.size > 0 ? (
+              <Button variant="destructive" size="sm" onClick={handleDeleteSelected}>
+                <Trash2 className="mr-1 size-4" />
+                {tErr("deleteSelected")} ({selectedIds.size})
+              </Button>
+            ) : null}
+            <div className="paper-note flex items-center gap-2 rounded-full border-transparent px-2 py-2">
+              <Input type="number" min={1} max={365} value={cleanupDays} onChange={(e) => setCleanupDays(Number(e.target.value) || 30)} className="h-8 w-20 text-xs" />
+              <Button variant="outline" size="sm" onClick={handleCleanup}>
+                <Clock className="mr-1 size-4" />
+                {tErr("cleanup")}
+              </Button>
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* Filters */}
-      <div className="flex gap-2 flex-wrap">
-        <Select
-          value={levelFilter}
-          onValueChange={(v) => { setLevelFilter(v === "all" ? "" : v); setPage(1); }}
-        >
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder={tErr("allLevels")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{tErr("allLevels")}</SelectItem>
-            {LEVELS.map((l) => (
-              <SelectItem key={l} value={l}>
-                {tErr(`level${l.charAt(0).toUpperCase() + l.slice(1)}` as Parameters<typeof tErr>[0])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={sourceFilter}
-          onValueChange={(v) => { setSourceFilter(v === "all" ? "" : v); setPage(1); }}
-        >
-          <SelectTrigger className="w-[160px]">
-            <SelectValue placeholder={tErr("allSources")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">{tErr("allSources")}</SelectItem>
-            {SOURCES.map((s) => (
-              <SelectItem key={s} value={s}>
-                {tErr(`source${s.charAt(0).toUpperCase() + s.slice(1)}` as Parameters<typeof tErr>[0])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Input
-          placeholder={tErr("path")}
-          value={pathFilter}
-          onChange={(e) => { setPathFilter(e.target.value); setPage(1); }}
-          className="w-[200px]"
-        />
-      </div>
+      <section className="paper-note rounded-[1.5rem] border-transparent px-4 py-4">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div>
+            <p className="text-sm font-medium text-foreground">处理建议</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              先批量筛出同一路径或同一来源的错误，再决定是清理、删除还是进入明细继续看堆栈。
+            </p>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground sm:max-w-56">
+            适合和操作日志页一起对照，判断是单点报错还是某次管理动作引发连锁问题。
+          </p>
+        </div>
+      </section>
 
-      {/* Table */}
-      <Card className="border-border/50 bg-card/50 backdrop-blur-sm">
+      <section className="paper-note rounded-[1.75rem] border-transparent px-4 py-4 shadow-none">
+        <div className="flex flex-wrap gap-2">
+          <Select value={levelFilter} onValueChange={(v) => { setLevelFilter(v === "all" ? "" : v); setPage(1); }}>
+            <SelectTrigger className="w-[160px]"><SelectValue placeholder={tErr("allLevels")} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{tErr("allLevels")}</SelectItem>
+              {LEVELS.map((l) => <SelectItem key={l} value={l}>{tErr(`level${l.charAt(0).toUpperCase() + l.slice(1)}` as Parameters<typeof tErr>[0])}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={sourceFilter} onValueChange={(v) => { setSourceFilter(v === "all" ? "" : v); setPage(1); }}>
+            <SelectTrigger className="w-[160px]"><SelectValue placeholder={tErr("allSources")} /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">{tErr("allSources")}</SelectItem>
+              {SOURCES.map((s) => <SelectItem key={s} value={s}>{tErr(`source${s.charAt(0).toUpperCase() + s.slice(1)}` as Parameters<typeof tErr>[0])}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Input placeholder={tErr("path")} value={pathFilter} onChange={(e) => { setPathFilter(e.target.value); setPage(1); }} className="w-[220px]" />
+        </div>
+      </section>
+
+      <Card className="rounded-[1.75rem] border-paper-border/25 bg-paper/80 shadow-none">
         <CardContent className="p-0">
           {loading ? (
-            <div className="p-4 space-y-3">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <Skeleton key={i} className="h-12 w-full" />
-              ))}
-            </div>
+            <div className="space-y-3 p-4">{Array.from({ length: 8 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
           ) : !data?.items.length ? (
-            <div className="flex flex-col items-center justify-center py-16 gap-3">
-              <AlertTriangle className="size-10 text-muted-foreground/50" />
-              <p className="text-sm text-muted-foreground">{tErr("noErrors")}</p>
+            <div className="flex flex-col items-center justify-center gap-3 py-16">
+              <div className="flex h-16 w-16 items-center justify-center rounded-[1.35rem] bg-paper-muted/55 text-muted-foreground">
+                <AlertTriangle className="size-8 text-muted-foreground/60" />
+              </div>
+              <p className="text-sm font-medium text-foreground">{tErr("noErrors")}</p>
+              <p className="max-w-sm text-center text-sm leading-6 text-muted-foreground">
+                目前没有新的异常条目，这一页会在出现问题时按时间顺序整理好来源、路径与详情入口。
+              </p>
             </div>
           ) : (
             <>
-              {/* Desktop table */}
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border/50">
-                      <th className="w-8 px-4 py-3">
-                        <input
-                          type="checkbox"
-                          checked={selectedIds.size === data.items.length && data.items.length > 0}
-                          onChange={(e) => {
-                            if (e.target.checked) {
-                              setSelectedIds(new Set(data.items.map((l: ErrorLog) => l.id)));
-                            } else {
-                              setSelectedIds(new Set());
-                            }
-                          }}
-                          className="rounded"
-                        />
-                      </th>
-                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tErr("time")}</th>
-                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tErr("level")}</th>
-                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tErr("source")}</th>
-                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tErr("path")}</th>
-                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tErr("message")}</th>
-                      <th className="text-left font-medium text-muted-foreground px-4 py-3">{tErr("statusCode")}</th>
+                    <tr className="border-b border-paper-border/60 text-left text-muted-foreground">
+                      <th className="w-8 px-4 py-3"><input type="checkbox" checked={selectedIds.size === data.items.length && data.items.length > 0} onChange={(e) => e.target.checked ? setSelectedIds(new Set(data.items.map((l: ErrorLog) => l.id))) : setSelectedIds(new Set())} className="rounded" /></th>
+                      <th className="px-4 py-3 font-medium">{tErr("time")}</th>
+                      <th className="px-4 py-3 font-medium">{tErr("level")}</th>
+                      <th className="px-4 py-3 font-medium">{tErr("source")}</th>
+                      <th className="px-4 py-3 font-medium">{tErr("path")}</th>
+                      <th className="px-4 py-3 font-medium">{tErr("message")}</th>
+                      <th className="px-4 py-3 font-medium">{tErr("statusCode")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {data.items.map((log: ErrorLog) => (
-                      <tr
-                        key={log.id}
-                        className="border-b border-border/30 hover:bg-muted/30 transition-colors cursor-pointer"
-                        onClick={() => setSelectedId(log.id)}
-                      >
-                        <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(log.id)}
-                            onChange={() => toggleSelect(log.id)}
-                            className="rounded"
-                          />
-                        </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                          {new Date(log.created_at).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>
-                            {log.level}
-                          </Badge>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground">{log.source}</td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground max-w-[160px] truncate font-mono">
-                          {log.path || "—"}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground max-w-[300px] truncate">
-                          {log.message}
-                        </td>
-                        <td className="px-4 py-3 text-xs text-muted-foreground font-mono">
-                          {log.status_code ?? "—"}
-                        </td>
+                      <tr key={log.id} className="border-b border-paper-border/45 transition-colors hover:bg-paper-muted/35 cursor-pointer" onClick={() => setSelectedId(log.id)}>
+                        <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={selectedIds.has(log.id)} onChange={() => toggleSelect(log.id)} className="rounded" /></td>
+                        <td className="px-4 py-4 text-xs text-muted-foreground whitespace-nowrap">{new Date(log.created_at).toLocaleString()}</td>
+                        <td className="px-4 py-4"><Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge></td>
+                        <td className="px-4 py-4 text-xs text-muted-foreground">{log.source}</td>
+                        <td className="px-4 py-4 max-w-[180px] truncate font-mono text-xs text-muted-foreground">{log.path || "—"}</td>
+                        <td className="px-4 py-4 max-w-[320px] truncate text-xs text-muted-foreground">{log.message}</td>
+                        <td className="px-4 py-4 font-mono text-xs text-muted-foreground">{log.status_code ?? "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              {/* Mobile cards */}
-              <div className="md:hidden divide-y divide-border/30">
+              <div className="divide-y divide-paper-border/45 md:hidden">
                 {data.items.map((log: ErrorLog) => (
-                  <div
-                    key={log.id}
-                    className="p-4 space-y-2 cursor-pointer active:bg-muted/30"
-                    onClick={() => setSelectedId(log.id)}
-                  >
-                    <div className="flex items-center justify-between">
-                      <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>
-                        {log.level}
-                      </Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(log.created_at).toLocaleString()}
-                      </span>
+                  <div key={log.id} className="space-y-2 px-4 py-4 active:bg-paper-muted/35" onClick={() => setSelectedId(log.id)}>
+                    <div className="flex items-center justify-between gap-3">
+                      <Badge variant="outline" className={LEVEL_COLORS[log.level] || ""}>{log.level}</Badge>
+                      <span className="rounded-full bg-paper-muted/55 px-2.5 py-1 text-[11px] text-muted-foreground">{new Date(log.created_at).toLocaleString()}</span>
                     </div>
-                    <p className="text-sm truncate">{log.message}</p>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span>{log.source}</span>
-                      {log.path && <span className="font-mono truncate">{log.path}</span>}
-                      {log.status_code && <span className="font-mono">{log.status_code}</span>}
-                    </div>
+                    <p className="text-xs text-muted-foreground">{log.source} · {log.path || "—"}</p>
+                    <p className="text-sm">{log.message}</p>
                   </div>
                 ))}
               </div>
 
-              {/* Pagination */}
-              {totalPages > 1 && (
-                <div className="flex items-center justify-between px-4 py-3 border-t border-border/50">
-                  <span className="text-xs text-muted-foreground">
-                    {tPag("page", { current: page, total: totalPages })}
-                  </span>
+              {totalPages > 1 ? (
+                <div className="flex items-center justify-between border-t border-paper-border/60 px-4 py-3">
+                  <span className="text-xs text-muted-foreground">{tPag("page", { current: page, total: totalPages })}</span>
                   <div className="flex gap-1">
-                    <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                      <ChevronLeft className="size-4" />
-                    </Button>
-                    <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-                      <ChevronRight className="size-4" />
-                    </Button>
+                    <Button variant="outline" size="icon" className="h-8 w-8" disabled={page <= 1} onClick={() => setPage(page - 1)}><ChevronLeft className="size-4" /></Button>
+                    <Button variant="outline" size="icon" className="h-8 w-8" disabled={page >= totalPages} onClick={() => setPage(page + 1)}><ChevronRight className="size-4" /></Button>
                   </div>
                 </div>
-              )}
+              ) : null}
             </>
           )}
         </CardContent>
       </Card>
 
-      {/* Detail Dialog */}
-      <Dialog open={!!selectedId} onOpenChange={(open) => { if (!open) setSelectedId(null); }}>
-        <DialogContent className="max-w-2xl max-h-[80vh] overflow-y-auto">
+      <Dialog open={!!selectedId} onOpenChange={(open) => !open && setSelectedId(null)}>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{tErr("detail")}</DialogTitle>
+            <DialogDescription>
+              {detail?.path || tErr("message")}
+            </DialogDescription>
           </DialogHeader>
           {detailLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-6 w-full" />
-              ))}
-            </div>
+            <Skeleton className="h-32 w-full" />
           ) : detail ? (
             <div className="space-y-4 text-sm">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("level")}</p>
-                  <Badge variant="outline" className={LEVEL_COLORS[detail.level] || ""}>{detail.level}</Badge>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("source")}</p>
-                  <p>{detail.source}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("time")}</p>
-                  <p>{new Date(detail.created_at).toLocaleString()}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("statusCode")}</p>
-                  <p className="font-mono">{detail.status_code ?? "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("path")}</p>
-                  <p className="font-mono truncate">{detail.path || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("requestId")}</p>
-                  <p className="font-mono text-xs truncate">{detail.request_id || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("userId")}</p>
-                  <p className="font-mono text-xs truncate">{detail.user_id || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground text-xs">{tErr("ip")}</p>
-                  <p className="font-mono">{detail.ip_address || "—"}</p>
-                </div>
+              <div className="rounded-[1rem] bg-paper-muted/35 px-4 py-3 text-xs leading-6 text-muted-foreground">
+                先看消息与堆栈，再往下看完整 JSON，便于复制上下文给后端或排查脚本。
               </div>
-              <div>
-                <p className="text-muted-foreground text-xs mb-1">{tErr("message")}</p>
-                <p className="bg-muted/50 rounded-md p-3 break-all">{detail.message}</p>
+              <div className="space-y-1">
+                <p className="text-xs text-muted-foreground">{tErr("message")}</p>
+                <p>{detail.message}</p>
               </div>
-              {detail.user_agent && (
-                <div>
-                  <p className="text-muted-foreground text-xs mb-1">{tErr("userAgent")}</p>
-                  <p className="text-xs text-muted-foreground break-all">{detail.user_agent}</p>
+              {detail.stack_trace ? (
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">{tErr("stackTrace")}</p>
+                  <pre className="max-h-80 overflow-auto rounded-[1rem] bg-paper-muted/50 p-3 text-xs leading-6">{detail.stack_trace}</pre>
                 </div>
-              )}
-              {detail.stack_trace && (
-                <div>
-                  <p className="text-muted-foreground text-xs mb-1">{tErr("stackTrace")}</p>
-                  <pre className="bg-muted/50 rounded-md p-3 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all max-h-[300px] overflow-y-auto">
-                    {detail.stack_trace}
-                  </pre>
-                </div>
-              )}
-              {detail.context && (
-                <div>
-                  <p className="text-muted-foreground text-xs mb-1">{tErr("context")}</p>
-                  <pre className="bg-muted/50 rounded-md p-3 text-xs font-mono overflow-x-auto whitespace-pre-wrap">
-                    {JSON.stringify(detail.context, null, 2)}
-                  </pre>
-                </div>
-              )}
+              ) : null}
+              <pre className="max-h-80 overflow-auto rounded-[1rem] bg-paper-muted/40 p-3 text-xs leading-6 text-muted-foreground">{JSON.stringify(detail, null, 2)}</pre>
             </div>
           ) : null}
         </DialogContent>

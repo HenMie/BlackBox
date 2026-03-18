@@ -42,6 +42,12 @@ vi.mock("@/hooks/use-moments", () => ({
     addComment: mockAddComment,
     loadInteractions: mockLoadInteractions,
   }),
+  enrichMoments: (moments: Moment[], characterMap?: Map<string, { name: string; avatar_url: string | null }>) =>
+    moments.map((moment) => ({
+      ...moment,
+      character_name: characterMap?.get(moment.character_id)?.name ?? null,
+      character_avatar_url: characterMap?.get(moment.character_id)?.avatar_url ?? null,
+    })),
 }));
 
 function makeMoment(id: string, content: string): Moment {
@@ -73,7 +79,7 @@ describe("MomentsFeed", () => {
       hasMore: false,
     };
 
-    render(<MomentsFeed />);
+    render(<MomentsFeed characterMap={new Map()} />);
 
     expect(screen.getByText("First moment content")).toBeInTheDocument();
     expect(screen.getByText("Second moment content")).toBeInTheDocument();
@@ -87,7 +93,7 @@ describe("MomentsFeed", () => {
       hasMore: true,
     };
 
-    render(<MomentsFeed />);
+    render(<MomentsFeed characterMap={new Map()} />);
 
     // When loading with no moments, the loading spinner should be visible
     // (The Loader2 icon spinner is rendered when loading is true)
@@ -103,10 +109,9 @@ describe("MomentsFeed", () => {
       hasMore: false,
     };
 
-    render(<MomentsFeed />);
+    render(<MomentsFeed characterMap={new Map()} />);
 
-    // t("noMoments") => "noMoments"
-    expect(screen.getByText("noMoments")).toBeInTheDocument();
+    expect(screen.getByText("emptyTitleAll")).toBeInTheDocument();
   });
 
   it("shows error state", () => {
@@ -117,7 +122,7 @@ describe("MomentsFeed", () => {
       hasMore: false,
     };
 
-    render(<MomentsFeed />);
+    render(<MomentsFeed characterMap={new Map()} />);
 
     expect(screen.getByText("loadFailed")).toBeInTheDocument();
   });

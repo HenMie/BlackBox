@@ -235,7 +235,7 @@ describe("Chat page views", () => {
     expect(screen.queryByText("online")).not.toBeInTheDocument();
   });
 
-  it("falls back to online label when profile name is missing", () => {
+  it("hides subtitle when profile name is missing", () => {
     render(
       <DesktopChatView
         {...buildDesktopProps({
@@ -244,7 +244,7 @@ describe("Chat page views", () => {
       />
     );
 
-    expect(screen.getByText("online")).toBeInTheDocument();
+    expect(screen.queryByText("online")).not.toBeInTheDocument();
   });
 
   it("renders memory health notice and forwards rebuild action", async () => {

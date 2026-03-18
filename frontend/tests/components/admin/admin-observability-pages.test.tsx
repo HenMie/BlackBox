@@ -1,0 +1,171 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import AdminLogsPage from "@/app/admin/logs/page";
+import AdminErrorLogsPage from "@/app/admin/errors/page";
+
+const useAdminAuditLogsMock = vi.fn();
+const useAdminErrorLogsMock = vi.fn();
+const useAdminErrorLogDetailMock = vi.fn();
+const deleteErrorLogsMock = vi.fn();
+const cleanupErrorLogsMock = vi.fn();
+const toastSuccessMock = vi.fn();
+const toastErrorMock = vi.fn();
+const formatAuditActionLabelMock = vi.fn();
+const formatAuditTargetMock = vi.fn();
+const formatAuditDetailMock = vi.fn();
+
+vi.mock("next-intl", () => ({
+  useTranslations: (ns: string) => {
+    const translator = ((key: string, values?: Record<string, unknown>) => {
+      if (key === "page" && values) return `${ns}.${key}:${values.current}/${values.total}`;
+      return `${ns}.${key}`;
+    }) as ((key: string, values?: Record<string, unknown>) => string) & {
+      raw: (key: string) => Record<string, string>;
+    };
+    translator.raw = () => ({ "user.create": "创建用户" });
+    return translator;
+  },
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    success: (...args: unknown[]) => toastSuccessMock(...args),
+    error: (...args: unknown[]) => toastErrorMock(...args),
+  },
+}));
+
+vi.mock("@/hooks/use-admin", () => ({
+  useAdminAuditLogs: (...args: unknown[]) => useAdminAuditLogsMock(...args),
+}));
+
+vi.mock("@/hooks/use-admin-error-logs", () => ({
+  useAdminErrorLogs: (...args: unknown[]) => useAdminErrorLogsMock(...args),
+  useAdminErrorLogDetail: (...args: unknown[]) => useAdminErrorLogDetailMock(...args),
+  adminDeleteErrorLogs: (...args: unknown[]) => deleteErrorLogsMock(...args),
+  adminCleanupErrorLogs: (...args: unknown[]) => cleanupErrorLogsMock(...args),
+}));
+
+vi.mock("@/lib/admin-audit-log", () => ({
+  formatAuditActionLabel: (...args: unknown[]) => formatAuditActionLabelMock(...args),
+  formatAuditTarget: (...args: unknown[]) => formatAuditTargetMock(...args),
+  formatAuditDetail: (...args: unknown[]) => formatAuditDetailMock(...args),
+}));
+
+describe("Admin observability pages", () => {
+  beforeEach(() => {
+    toastSuccessMock.mockReset();
+    toastErrorMock.mockReset();
+    deleteErrorLogsMock.mockReset().mockResolvedValue({ deleted: 1 });
+    cleanupErrorLogsMock.mockReset().mockResolvedValue({ status: "ok" });
+    formatAuditActionLabelMock.mockReturnValue("创建用户");
+    formatAuditTargetMock.mockReturnValue("用户 Alice");
+    formatAuditDetailMock.mockReturnValue("角色变更");
+
+    useAdminAuditLogsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "log-1",
+            action: "user.create",
+            ip_address: "127.0.0.1",
+            created_at: "2026-03-18T01:02:03Z",
+            detail: null,
+            target_id: "user-1",
+            target_type: "user",
+            admin_id: "admin-1",
+          },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 20,
+      },
+      loading: false,
+    });
+
+    useAdminErrorLogsMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "err-1",
+            level: "error",
+            source: "backend",
+            message: "任务失败",
+            stack_trace: null,
+            request_id: "req-1",
+            path: "/api/v1/jobs",
+            method: "POST",
+            status_code: 500,
+            user_id: "user-1",
+            ip_address: "127.0.0.1",
+            user_agent: "Vitest",
+            context: { phase: "write" },
+            created_at: "2026-03-18T01:02:03Z",
+          },
+        ],
+        total: 1,
+        page: 1,
+        per_page: 20,
+      },
+      loading: false,
+      refetch: vi.fn(),
+    });
+
+    useAdminErrorLogDetailMock.mockReturnValue({
+      data: {
+        id: "err-1",
+        level: "error",
+        source: "backend",
+        message: "任务失败",
+        stack_trace: "Traceback",
+        request_id: "req-1",
+        path: "/api/v1/jobs",
+        method: "POST",
+        status_code: 500,
+        user_id: "user-1",
+        ip_address: "127.0.0.1",
+        user_agent: "Vitest",
+        context: { phase: "write" },
+        created_at: "2026-03-18T01:02:03Z",
+      },
+      loading: false,
+    });
+  });
+
+  it("renders audit logs in lightweight list form", () => {
+    render(<AdminLogsPage />);
+
+    expect(screen.getByRole("heading", { name: "admin.auditLogs" })).toBeInTheDocument();
+    expect(screen.getAllByText("创建用户").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("用户 Alice").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("角色变更").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("127.0.0.1").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows error details and supports explicit cleanup actions", async () => {
+    const user = userEvent.setup();
+    render(<AdminErrorLogsPage />);
+
+    expect(screen.getByRole("heading", { name: "admin.errorLogs" })).toBeInTheDocument();
+    expect(screen.getAllByText("任务失败").length).toBeGreaterThanOrEqual(1);
+
+    await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(screen.getByRole("button", { name: /admin.errorTable.deleteSelected/i }));
+
+    await waitFor(() => {
+      expect(deleteErrorLogsMock).toHaveBeenCalledWith({ ids: ["err-1"] });
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("1 deleted");
+
+    await user.click(screen.getByRole("button", { name: /admin.errorTable.cleanup/i }));
+    await waitFor(() => {
+      expect(cleanupErrorLogsMock).toHaveBeenCalledWith(30);
+    });
+    expect(toastSuccessMock).toHaveBeenCalledWith("admin.errorTable.cleanupSuccess");
+
+    await user.click(screen.getAllByText("任务失败")[0]);
+    expect(await screen.findByText("admin.errorTable.detail")).toBeInTheDocument();
+    expect(screen.getByText("Traceback")).toBeInTheDocument();
+  });
+});

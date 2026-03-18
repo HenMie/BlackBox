@@ -85,13 +85,13 @@ export function MarkdownRenderer({
         </a>
       ),
       p: ({ children, ...props }) => (
-        <p className="text-inherit leading-relaxed [&:not(:last-child)]:mb-2" {...props}>
+        <p className="text-inherit leading-[1.82] [&:not(:last-child)]:mb-4" {...props}>
           {children}
         </p>
       ),
       pre: ({ children, ...props }) => (
         <pre
-          className="overflow-x-auto rounded-md bg-muted p-3 text-[0.92em]"
+          className="my-4 overflow-x-auto rounded-[1rem] border border-paper-border/30 bg-paper-muted/40 px-4 py-3 text-[0.92em]"
           {...props}
         >
           {children}
@@ -108,7 +108,7 @@ export function MarkdownRenderer({
         }
         return (
           <code
-            className="rounded bg-muted px-1.5 py-0.5 text-[0.92em] font-mono"
+            className="rounded-md border border-paper-border/20 bg-paper-muted/42 px-1.5 py-0.5 text-[0.92em] font-mono"
             {...props}
           >
             {children}
@@ -116,7 +116,7 @@ export function MarkdownRenderer({
         );
       },
       table: ({ children, ...props }) => (
-        <div className="overflow-x-auto my-2">
+        <div className="my-4 overflow-x-auto rounded-[1rem] border border-paper-border/22 bg-white/35">
           <table
             className="min-w-full border-collapse text-[0.92em]"
             {...props}
@@ -127,32 +127,32 @@ export function MarkdownRenderer({
       ),
       th: ({ children, ...props }) => (
         <th
-          className="border border-border bg-muted px-3 py-1.5 text-left font-medium"
+          className="border-b border-paper-border/24 bg-paper-muted/38 px-3 py-2 text-left font-medium"
           {...props}
         >
           {children}
         </th>
       ),
       td: ({ children, ...props }) => (
-        <td className="border border-border px-3 py-1.5" {...props}>
+        <td className="border-b border-paper-border/16 px-3 py-2" {...props}>
           {children}
         </td>
       ),
       blockquote: ({ children, ...props }) => (
         <blockquote
-          className="border-l-3 border-primary/40 pl-3 italic text-muted-foreground"
+          className="my-3 border-l border-paper-border/55 pl-4 italic leading-[1.78] text-muted-foreground"
           {...props}
         >
           {children}
         </blockquote>
       ),
       ul: ({ children, ...props }) => (
-        <ul className="list-disc list-inside space-y-0.5" {...props}>
+        <ul className="my-3 list-disc list-inside space-y-2 leading-[1.78]" {...props}>
           {children}
         </ul>
       ),
       ol: ({ children, ...props }) => (
-        <ol className="list-decimal list-inside space-y-0.5" {...props}>
+        <ol className="my-3 list-decimal list-inside space-y-2 leading-[1.78]" {...props}>
           {children}
         </ol>
       ),

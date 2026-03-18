@@ -1,6 +1,6 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { useTranslations } from "next-intl";
 import { useChatStore } from "@/stores/chat-store";
 import { MemoryWriteProgress } from "@/components/chat/memory-write-progress";
 
@@ -11,6 +11,7 @@ interface MemoryStatusStripProps {
 export function MemoryStatusStrip({
   writeVisible = true,
 }: MemoryStatusStripProps) {
+  const t = useTranslations("chat");
   const memoryStatus = useChatStore((s) => s.memoryStatus);
 
   const writeMessageId = memoryStatus.write?.message_id ?? null;
@@ -23,9 +24,11 @@ export function MemoryStatusStrip({
   }
 
   return (
-    <div className="mx-3 mt-2 flex flex-wrap items-center gap-2 rounded-[1.25rem] border border-paper-border/70 bg-paper/86 px-3 py-2 text-xs text-muted-foreground">
-      <Badge variant="outline">Memory write</Badge>
+    <div className="mx-3 mt-2 flex justify-end">
+      <div className="annotation-chip-moss inline-flex flex-wrap items-center gap-2 rounded-md px-2.5 py-1 text-[11px] text-muted-foreground">
+      <span className="paper-eyebrow text-[9px] font-medium text-muted-foreground">{t("memoryWriteStatus")}</span>
       <MemoryWriteProgress messageId={writeMessageId} enabled={writeEnabled} />
+      </div>
     </div>
   );
 }

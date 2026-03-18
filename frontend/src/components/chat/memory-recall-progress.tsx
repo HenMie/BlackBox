@@ -88,12 +88,12 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
       transition={{ duration: MOTION_DURATION.normal }}
-      className="mx-auto w-full max-w-2xl mb-2"
+      className="mb-1.5 w-full"
     >
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
-        <CollapsibleTrigger className="flex items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-muted/40 border border-border/30 hover:bg-muted/60 transition-colors w-full">
-          <Database className="h-3.5 w-3.5 text-purple-400" />
-          <span className="text-muted-foreground font-medium">
+        <CollapsibleTrigger className="annotation-chip inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-paper-muted/55">
+          <Database className="h-3.5 w-3.5 text-primary/45" />
+          <span className="font-medium">
             {isComplete ? t("recallComplete") : t("recallInProgress")}
           </span>
           {!isComplete && <Loader2 className="h-3 w-3 animate-spin text-primary ml-auto" />}
@@ -104,7 +104,7 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
           )}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <div className="mt-1.5 px-3 py-2 rounded-lg bg-muted/20 border border-border/20 space-y-1">
+          <div className="mt-1.5 ml-1 max-w-[50ch] space-y-1.5 border-l border-paper-border/34 pl-2.5">
             <AnimatePresence mode="popLayout">
               {visibleSteps.map((step, i) => (
                 <motion.div
@@ -117,7 +117,7 @@ export function MemoryRecallProgress({ steps, isComplete }: MemoryRecallProgress
                   <span className="text-muted-foreground/60">
                     {STEP_ICONS[step.step] ?? <FileText className="h-3.5 w-3.5" />}
                   </span>
-                  <span className={`text-xs flex-1 ${step.status === "skipped" ? "text-muted-foreground/40 line-through" : "text-muted-foreground"}`}>
+                  <span className={`flex-1 text-[11px] ${step.status === "skipped" ? "text-muted-foreground/40 line-through" : "text-muted-foreground"}`}>
                     {t(STEP_KEYS[step.step] ?? step.step)}
                   </span>
                   <StatusIcon status={step.status} />

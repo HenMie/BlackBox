@@ -27,7 +27,12 @@ export default function DiaryPage() {
     return hasPreferredCharacter ? preferredCharacterId : characters[0].id;
   }, [characters, preferredCharacterId]);
 
-  const { entry, loading: entryLoading, fetchEntry } = useDiaryEntry(selectedCharacterId);
+  const selectedCharacter = useMemo(
+    () => characters.find((character) => character.id === selectedCharacterId) ?? null,
+    [characters, selectedCharacterId],
+  );
+
+  const { entry, loading: entryLoading, error: entryError, fetchEntry } = useDiaryEntry(selectedCharacterId);
   const { dates, fetchDates } = useDiaryDates(selectedCharacterId);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
@@ -57,46 +62,63 @@ export default function DiaryPage() {
   return (
     <AppLayout>
       <div className="flex h-full flex-col" data-module="social">
-        <header className="shrink-0 sticky top-0 z-20 border-b border-border/40 bg-surface-header glass-sm">
-          <div className="flex items-center gap-3 px-4 py-3">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9"
-              onClick={() => router.push("/social")}
-              aria-label={t("backToFeed")}
-            >
-              <ArrowLeft className="size-4" />
-            </Button>
-            <h1 className="text-lg font-semibold text-foreground">
-              {t("diary")}
-            </h1>
+        <header className="paper-divider sticky top-0 z-20 shrink-0 border-b border-paper-border/70 bg-surface-header/88 backdrop-blur-xl">
+          <div className="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-4 md:px-6">
+            <div className="flex items-start gap-3">
+              <div className="flex min-w-0 items-start gap-3">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-10 w-10 rounded-full"
+                  onClick={() => router.push("/social")}
+                  aria-label={t("backToFeed")}
+                >
+                  <ArrowLeft className="size-4" />
+                </Button>
+                <div className="min-w-0 space-y-2">
+                  <div className="space-y-1">
+                    <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground/85">
+                      {selectedCharacter ? selectedCharacter.name : t("diary")}
+                    </p>
+                    <h1 className="text-xl font-semibold tracking-[0.01em] text-foreground md:text-2xl">
+                      {t("diary")}
+                    </h1>
+                    <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                      {selectedDate ?? entry?.entry_date ?? t("backToFeed")}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                    <span className="paper-chip rounded-full px-3 py-1">{dates.length}</span>
+                    <span className="paper-chip rounded-full px-3 py-1">{selectedDate ?? "—"}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <StoriesBar
+              characters={characters}
+              selectedCharacterId={selectedCharacterId}
+              onSelect={handleCharacterSelect}
+              showAllOption={false}
+            />
           </div>
-          <StoriesBar
-            characters={characters}
-            selectedCharacterId={selectedCharacterId}
-            onSelect={handleCharacterSelect}
-            showAllOption={false}
-          />
         </header>
 
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-2xl px-4 py-4">
-            <div className="flex flex-col lg:flex-row gap-6">
-              <div className="w-full lg:w-72 shrink-0">
-                <DiaryCalendar
-                  diaryDates={dates}
-                  selectedDate={selectedDate}
-                  onSelectDate={handleSelectDate}
-                  onMonthChange={handleMonthChange}
-                />
-              </div>
-              <DiaryEntryView
-                entry={entry}
-                loading={entryLoading}
+        <div className="flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_88%,white),var(--paper)_72%)]">
+          <div className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-5 md:px-6 md:py-6 lg:flex-row lg:items-start">
+            <div className="w-full shrink-0 lg:w-[19rem]">
+              <DiaryCalendar
+                diaryDates={dates}
                 selectedDate={selectedDate}
+                onSelectDate={handleSelectDate}
+                onMonthChange={handleMonthChange}
               />
             </div>
+            <DiaryEntryView
+              entry={entry}
+              loading={entryLoading}
+              error={entryError}
+              selectedDate={selectedDate}
+            />
           </div>
         </div>
       </div>
