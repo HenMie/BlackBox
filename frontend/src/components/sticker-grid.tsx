@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { useLocale } from "next-intl";
-import { Plus, Trash2, Package, Pencil, Loader2 } from "lucide-react";
+import { Plus, Trash2, Package, Pencil, Loader2, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -72,24 +72,29 @@ export function StickerGrid() {
   }
 
   return (
-    <div className="flex h-full gap-4">
-      {/* Pack list sidebar */}
-      <div className="flex w-48 shrink-0 flex-col gap-2">
-        <div className="flex gap-1">
-          <Input
-            placeholder={t("packNamePlaceholder")}
-            value={newPackName}
-            onChange={(e) => setNewPackName(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleCreatePack()}
-            className="h-8 text-sm"
-          />
-          <Button size="icon-sm" onClick={handleCreatePack} disabled={!newPackName.trim()}>
-            <Plus className="size-4" />
-          </Button>
+    <div className="flex h-full flex-col gap-4 lg:flex-row">
+      <div className="paper-note flex w-full shrink-0 flex-col gap-3 rounded-[1.5rem] border-transparent px-3 py-3 lg:w-56">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.18em] text-muted-foreground">
+            <Package className="size-3.5" />
+            <span>{t("managementTitle")}</span>
+          </div>
+          <div className="flex gap-2">
+            <Input
+              placeholder={t("packNamePlaceholder")}
+              value={newPackName}
+              onChange={(e) => setNewPackName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleCreatePack()}
+              className="h-9 border-paper-border/40 bg-paper/70 text-sm shadow-none"
+            />
+            <Button size="icon-sm" onClick={handleCreatePack} disabled={!newPackName.trim()} className="shrink-0">
+              <Plus className="size-4" />
+            </Button>
+          </div>
         </div>
 
-        <ScrollArea className="flex-1">
-          <div className="flex flex-col gap-1">
+        <ScrollArea className="min-h-0 flex-1">
+          <div className="flex flex-col gap-2 pr-1">
             {packs.map((pack) => (
               <div
                 key={pack.id}
@@ -103,10 +108,10 @@ export function StickerGrid() {
                     setSelectedPackId(pack.id);
                   }
                 }}
-                className={`group flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors ${
+                className={`group flex items-center gap-2 rounded-[1.15rem] border px-3 py-2 text-left text-sm transition-colors ${
                   selectedPackId === pack.id
-                    ? "bg-primary text-primary-foreground"
-                    : "hover:bg-muted"
+                    ? "border-paper-border/70 bg-[linear-gradient(135deg,oklch(1_0_0/0.42),transparent_26%),var(--paper-strong)] text-foreground shadow-[0_14px_28px_oklch(0.27_0.018_50/0.08)]"
+                    : "border-transparent bg-paper/38 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
                 }`}
               >
                 <Package className="size-4 shrink-0" />
@@ -130,11 +135,10 @@ export function StickerGrid() {
         </ScrollArea>
       </div>
 
-      {/* Sticker content */}
-      <div className="flex flex-1 flex-col gap-3">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         {activePack ? (
           <>
-            <div className="flex items-center justify-between">
+            <div className="paper-divider flex items-center justify-between gap-3 border-b border-paper-border/50 pb-3">
               <h3 className="text-lg font-semibold">{activePack.name}</h3>
               <div className="flex items-center gap-2">
                 <Button variant="outline" size="sm" onClick={handleOpenRenamePack}>
@@ -149,29 +153,35 @@ export function StickerGrid() {
             </div>
 
             {activePack.stickers.length === 0 ? (
-              <div className="flex flex-1 items-center justify-center">
-                <p className="text-sm text-muted-foreground">
-                  {t("noStickersInPack")}
-                </p>
+              <div className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-paper/62 px-6 py-10 text-center shadow-none">
+                <div className="space-y-3">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[1.2rem] bg-paper-muted/80 text-primary">
+                    <Sparkles className="size-5" />
+                  </div>
+                  <p className="text-sm leading-6 text-muted-foreground">{t("noStickersInPack")}</p>
+                </div>
               </div>
             ) : (
               <div className="grid grid-cols-4 gap-3 sm:grid-cols-6 md:grid-cols-8">
                 {activePack.stickers.map((sticker) => (
-                  <Card key={sticker.id} className="group relative overflow-hidden p-1">
+                  <Card
+                    key={sticker.id}
+                    className="group relative gap-2 overflow-hidden rounded-[1.35rem] border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.46),transparent_22%),var(--paper)] p-2 shadow-none"
+                  >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={getMediaUrl(sticker.media_asset_id)}
                       alt={sticker.tags}
-                      className="aspect-square w-full object-contain"
+                      className="aspect-square w-full rounded-[1rem] bg-paper-muted/45 object-contain"
                       loading="lazy"
                     />
-                    <p className="truncate text-center text-xs text-muted-foreground">
+                    <p className="truncate px-1 text-center text-xs text-muted-foreground">
                       {sticker.tags.split(",")[0]?.trim() || sticker.tags}
                     </p>
                     <Button
                       variant="destructive"
                       size="icon-xs"
-                      className="absolute top-1 right-1 md:opacity-0 md:group-hover:opacity-100"
+                      className="absolute top-2 right-2 md:opacity-0 md:group-hover:opacity-100"
                       onClick={() => deleteSticker(sticker.id)}
                     >
                       <Trash2 className="size-3" />
@@ -194,8 +204,8 @@ export function StickerGrid() {
                 if (!v) setRenamePackError("");
               }}
             >
-              <DialogContent className="sm:max-w-md">
-                <DialogHeader>
+              <DialogContent className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md">
+                <DialogHeader className="paper-divider border-b border-paper-border/45 pb-3">
                   <DialogTitle>{t("renamePackDialogTitle")}</DialogTitle>
                 </DialogHeader>
                 <form onSubmit={handleRenamePackSubmit} className="space-y-4">
@@ -233,10 +243,13 @@ export function StickerGrid() {
             </Dialog>
           </>
         ) : (
-          <div className="flex flex-1 items-center justify-center">
-            <p className="text-sm text-muted-foreground">
-              {t("selectOrCreatePack")}
-            </p>
+          <div className="paper-note flex flex-1 items-center justify-center rounded-[1.6rem] border-transparent bg-paper/62 px-6 py-10 text-center shadow-none">
+            <div className="space-y-3">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-[1.2rem] bg-paper-muted/80 text-primary">
+                <Package className="size-5" />
+              </div>
+              <p className="text-sm leading-6 text-muted-foreground">{t("selectOrCreatePack")}</p>
+            </div>
           </div>
         )}
       </div>
@@ -306,8 +319,8 @@ export function AddStickerDialog({ open, onOpenChange, onAdd }: AddStickerDialog
         onOpenChange(v);
       }}
     >
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
+      <DialogContent className="border-paper-border/55 bg-[linear-gradient(180deg,oklch(1_0_0/0.4),transparent_20%),var(--paper)] p-6 shadow-none sm:max-w-md">
+        <DialogHeader className="paper-divider border-b border-paper-border/45 pb-3">
           <DialogTitle>{t("addStickerDialogTitle")}</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">

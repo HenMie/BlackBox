@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Sparkles, Sticker } from "lucide-react";
 import { AppLayout } from "@/components/app-layout";
 import { StickerGrid } from "@/components/sticker-grid";
 import { Button } from "@/components/ui/button";
@@ -17,23 +17,43 @@ export default function StickerSettingsPage() {
 
   return (
     <AppLayout>
-      <div className="flex h-full flex-col">
-        <div className="flex shrink-0 items-center gap-3 border-b px-4 pt-4 pb-3">
-          <Link href="/settings">
-            <Button variant="ghost" size="icon" className="h-8 w-8">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-          </Link>
-          <div className="flex items-center gap-1.5">
-            <span className="text-sm text-muted-foreground">{ts("title")} /</span>
-            <h1 className="text-xl font-bold">{t("managementTitle")}</h1>
+      <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
+        <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-6 shadow-none">
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                <Sticker className="size-3.5" />
+                <span>{ts("title")}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Link href="/settings">
+                  <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full">
+                    <ArrowLeft className="h-4 w-4" />
+                  </Button>
+                </Link>
+                <h1 className="text-2xl font-semibold tracking-[0.01em]">{t("managementTitle")}</h1>
+              </div>
+              <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                在这里整理贴纸包、补充新素材，并保持聊天里使用的贴纸库井然有序。
+              </p>
+            </div>
+            <div className="paper-note flex max-w-md items-start gap-3 rounded-[1.35rem] border-transparent px-4 py-3">
+              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
+                <Sparkles className="size-4" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-medium text-foreground">贴纸管理提示</p>
+                <p className="text-sm leading-6 text-muted-foreground">
+                  先建贴纸包，再逐张上传并校正标签，方便后续搜索与复用。
+                </p>
+              </div>
+            </div>
           </div>
-        </div>
-        <div className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-3xl p-4 md:p-6">
-            <StickerGrid />
-          </div>
-        </div>
+        </section>
+
+        <section className="paper-note min-h-0 flex-1 overflow-hidden rounded-[1.75rem] border-transparent px-4 py-4 md:px-5 md:py-5">
+          <StickerGrid />
+        </section>
       </div>
     </AppLayout>
   );
