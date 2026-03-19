@@ -41,11 +41,11 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0, opacity: 0 }}
           transition={{ type: "spring", stiffness: 400, damping: 25 }}
-          className="fixed right-4 z-30 flex size-11 items-center justify-center rounded-full border border-border/60 bg-card/95 text-foreground shadow-[0_18px_40px_-24px_rgba(15,23,42,0.45)] backdrop-blur-sm md:bottom-[calc(24px+56px+8px)]"
+          className="fixed right-4 z-30 flex size-11 items-center justify-center rounded-full border border-paper-border/80 bg-[color-mix(in_oklab,var(--paper)_84%,var(--primary)_16%)] text-primary shadow-[0_12px_22px_-18px_rgba(39,32,22,0.26)] backdrop-blur-sm dark:border-primary/22 dark:bg-[color-mix(in_oklab,var(--paper)_26%,var(--primary)_18%)] dark:text-primary md:bottom-[calc(24px+56px+10px)]"
           style={{
             bottom: "calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px + 56px + 8px)",
           }}
-          whileHover={{ scale: 1.08 }}
+          whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.9 }}
           onClick={handleGenerate}
           disabled={generating}
@@ -53,9 +53,9 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
           title={generating ? t("generating") : t("generateMoment")}
         >
           {generating ? (
-            <Loader2 className="size-[18px] animate-spin text-primary" />
+            <Loader2 className="size-[18px] animate-spin text-current" />
           ) : (
-            <Sparkles className="size-[18px] text-primary" />
+            <Sparkles className="size-[18px] text-current" />
           )}
         </motion.button>
       )}

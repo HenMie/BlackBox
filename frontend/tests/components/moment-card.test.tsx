@@ -68,22 +68,9 @@ describe("MomentCard", () => {
     const user = userEvent.setup();
     const onLike = vi.fn().mockResolvedValue(true);
 
-    const { container } = render(
-      <MomentCard moment={makeMoment()} onLike={onLike} onComment={defaultProps.onComment} />,
-    );
+    render(<MomentCard moment={makeMoment()} onLike={onLike} onComment={defaultProps.onComment} />);
 
-    // The like button is a <button> that contains an svg Heart icon.
-    // It is inside the actions bar (flex items-center gap-4 px-4 py-2.5).
-    // Find all native <button> elements (not shadcn Button) and click the
-    // one that is a direct child of the actions bar.
-    // The like button is the first <button> inside the actions div.
-    // We need the like button specifically. It wraps the Heart SVG.
-    // The actions area buttons are direct <button> elements (not from shadcn).
-    // Let's find them by the parent with the class "flex items-center gap-4"
-    const actionsDiv = container.querySelector(".flex.items-center.gap-4");
-    const likeButton = actionsDiv?.querySelector("button");
-    expect(likeButton).toBeTruthy();
-    await user.click(likeButton!);
+    await user.click(screen.getByRole("button", { name: "likes" }));
 
     expect(onLike).toHaveBeenCalledWith("moment-1");
   });
@@ -107,8 +94,7 @@ describe("MomentCard", () => {
 
     render(<MomentCard moment={moment} {...defaultProps} />);
 
-    // Click the "viewOneComment" toggle to expand comments
-    const toggleButton = screen.getByText("viewOneComment");
+    const toggleButton = screen.getByRole("button", { name: "viewAllComments" });
     await user.click(toggleButton);
 
     // After expanding, the comment input should be visible

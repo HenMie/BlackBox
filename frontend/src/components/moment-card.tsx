@@ -33,6 +33,9 @@ export function MomentCard({
   const liked = moment.user_liked;
   const likeCount = moment.like_count;
   const comments = moment.interactions.filter((i) => i.interaction_type === "comment");
+  const commentSummary = comments.length > 0
+    ? t("commentsSummary", { count: comments.length })
+    : t("addComment");
   const [commentText, setCommentText] = useState("");
   const [showComments, setShowComments] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -83,12 +86,13 @@ export function MomentCard({
       await onComment(moment.id, commentText.trim());
       setCommentText("");
 
-      // Refresh interactions after a delay to pick up AI reply
       if (onInteractionsRefresh) {
         refreshTimerRef.current = setTimeout(async () => {
           try {
             await onInteractionsRefresh(moment.id);
-          } catch { /* ignore */ }
+          } catch {
+            // ignore background refresh failures
+          }
         }, 5000);
       }
     } finally {
@@ -100,204 +104,200 @@ export function MomentCard({
 
   return (
     <CardReveal>
-    <article className={cn("overflow-hidden bg-paper-strong", className)}>
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Avatar className="h-9 w-9">
-            <AvatarImage src={moment.character_avatar_url ?? undefined} />
-            <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
-              {displayName[0]?.toUpperCase()}
-            </AvatarFallback>
-          </Avatar>
-          <div className="flex flex-col">
-            <span className="[font-size:var(--font-size-body)] font-semibold">{displayName}</span>
-            <span className="[font-size:var(--font-size-micro)] text-muted-foreground">{timeStr}</span>
+      <article
+        className={cn(
+          "overflow-hidden rounded-[1.6rem] bg-paper/82 text-foreground",
+          className,
+        )}
+      >
+        <div className="paper-divider px-4 pb-3 pt-3.5 sm:px-5">
+          <div className="flex items-center gap-3">
+            <Avatar className="avatar-glow h-9 w-9 ring-1 ring-paper-border/60 ring-offset-2 ring-offset-paper">
+              <AvatarImage src={moment.character_avatar_url ?? undefined} />
+              <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+                {displayName[0]?.toUpperCase()}
+              </AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-semibold text-foreground/92">{displayName}</p>
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/80">
+                <span className="font-light">{timeStr}</span>
+                {comments.length > 0 ? (
+                  <>
+                    <span aria-hidden="true" className="text-paper-border/90">·</span>
+                    <span>{commentSummary}</span>
+                  </>
+                ) : null}
+              </div>
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Images */}
-      {images.length > 0 && (
-        <div
-          onDoubleClick={handleDoubleTap}
-          onTouchEnd={handleTouchEnd}
-          className={cn(
-            "w-full relative cursor-pointer select-none",
-            images.length === 1
-              ? ""
-              : images.length <= 4
-                ? "grid grid-cols-2 gap-0.5"
-                : "grid grid-cols-3 gap-0.5",
-          )}
-        >
-          {images.map((img) => (
+        {images.length > 0 && (
+          <div className="px-4 pt-3 sm:px-5">
+            <div
+              onDoubleClick={handleDoubleTap}
+              onTouchEnd={handleTouchEnd}
+              className={cn(
+                "relative w-full cursor-pointer select-none overflow-hidden rounded-[1.4rem] bg-paper-muted/55",
+                images.length === 1
+                  ? ""
+                  : images.length <= 4
+                    ? "grid grid-cols-2 gap-0.5"
+                    : "grid grid-cols-3 gap-0.5",
+              )}
+            >
+              {images.map((img) => (
+                <button
+                  key={img.id}
+                  type="button"
+                  onClick={() => setLightboxImg(getMediaUrl(img.media_asset_id))}
+                  className="block overflow-hidden bg-paper-muted/25"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={getMediaUrl(img.media_asset_id)}
+                    alt={moment.content.slice(0, 100)}
+                    className="h-auto w-full object-cover transition-transform duration-300 hover:scale-[1.01]"
+                    loading="lazy"
+                  />
+                </button>
+              ))}
+
+              {showHeart && (
+                <motion.div
+                  initial={{ scale: 0, opacity: 1 }}
+                  animate={{ scale: 1.2, opacity: 0 }}
+                  transition={{ duration: 0.8 }}
+                  className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center"
+                >
+                  <Heart className="size-24 fill-white text-white drop-shadow-lg" />
+                </motion.div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="px-4 pb-4 pt-3 sm:px-5">
+          <div className="ml-1 border-l border-paper-border/55 pl-4">
+            <p className="text-[15px] leading-7 text-foreground/92">{moment.content}</p>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
-              key={img.id}
               type="button"
-              onClick={() => setLightboxImg(getMediaUrl(img.media_asset_id))}
-              className="block overflow-hidden"
+              onClick={handleLike}
+              aria-label={liked ? t("likes", { count: likeCount }) : t("likes", { count: 0 })}
+              aria-pressed={liked}
+              className={cn(
+                "inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] transition-colors cursor-pointer",
+                liked
+                  ? "annotation-chip-seal"
+                  : "paper-chip hover:bg-paper-muted/90",
+              )}
+            >
+              <LikeBounce active={liked}>
+                <Heart
+                  className={cn(
+                    "size-[16px] transition-colors",
+                    liked ? "fill-current text-current" : "text-muted-foreground",
+                  )}
+                />
+              </LikeBounce>
+              <span className="font-medium">{t("likes", { count: likeCount })}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowComments(!showComments)}
+              aria-label={t("viewAllComments", { count: comments.length })}
+              aria-expanded={showComments}
+              className="paper-chip inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] text-muted-foreground transition-colors cursor-pointer hover:bg-paper-muted/90 hover:text-foreground"
+            >
+              <MessageCircle className="size-[16px]" />
+              <span className="font-medium">{commentSummary}</span>
+            </button>
+          </div>
+
+          <AnimatePresence>
+            {showComments && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
+                className="overflow-hidden"
+              >
+                <div className="mt-3 ml-1 space-y-3 rounded-[1.15rem] bg-black/[0.018] px-4 py-3 dark:bg-white/[0.045]">
+                  {comments.map((c) => (
+                    <div key={c.id} className="text-[13px] leading-6 text-foreground/88">
+                      <span className="mr-1.5 text-[11px] text-muted-foreground">
+                        {c.actor_type === "ai" ? displayName : t("actorYou")}
+                      </span>
+                      <span>{c.content}</span>
+                    </div>
+                  ))}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <Input
+                      value={commentText}
+                      onChange={(e) => setCommentText(e.target.value)}
+                      placeholder={t("addComment")}
+                      maxLength={2000}
+                      className="ui-paper-input h-9 rounded-full border-transparent bg-paper/70 px-3 text-sm shadow-none focus-visible:border-paper-border/50 focus-visible:ring-0"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          handleComment();
+                        }
+                      }}
+                    />
+                    {commentText.trim() && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 shrink-0 rounded-full px-3 text-[13px] font-medium text-primary hover:bg-paper-muted/60"
+                        onClick={handleComment}
+                        disabled={submitting}
+                      >
+                        {t("post")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <AnimatePresence>
+          {lightboxImg && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Image preview"
+              tabIndex={-1}
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm focus:outline-none"
+              onClick={() => setLightboxImg(null)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setLightboxImg(null);
+              }}
+              ref={(el) => el?.focus()}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={getMediaUrl(img.media_asset_id)}
-                alt={moment.content.slice(0, 100)}
-                className="h-auto w-full object-cover"
-                loading="lazy"
+                src={lightboxImg}
+                alt=""
+                className="max-h-[90vh] max-w-[90vw] object-contain"
+                onClick={(e) => e.stopPropagation()}
               />
-            </button>
-          ))}
-
-          {/* Double tap heart animation */}
-          {showHeart && (
-            <motion.div
-              initial={{ scale: 0, opacity: 1 }}
-              animate={{ scale: 1.2, opacity: 0 }}
-              transition={{ duration: 0.8 }}
-              className="absolute inset-0 flex items-center justify-center pointer-events-none z-10"
-            >
-              <Heart className="size-24 fill-white text-white drop-shadow-lg" />
             </motion.div>
           )}
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex items-center gap-4 px-4 py-2.5">
-        <button
-          onClick={handleLike}
-          aria-label={liked ? t("likes", { count: likeCount }) : t("likes", { count: 0 })}
-          aria-pressed={liked}
-          className="flex items-center gap-1.5 text-sm transition-colors cursor-pointer"
-        >
-          <LikeBounce active={liked}>
-          <Heart
-            className={cn(
-              "size-[22px] transition-colors",
-              liked ? "fill-red-500 text-red-500" : "text-foreground hover:text-muted-foreground",
-            )}
-          />
-          </LikeBounce>
-        </button>
-        <button
-          onClick={() => setShowComments(!showComments)}
-          aria-label={t("viewAllComments", { count: comments.length })}
-          aria-expanded={showComments}
-          className="flex items-center gap-1.5 text-sm text-foreground hover:text-muted-foreground transition-colors cursor-pointer"
-        >
-          <MessageCircle className="size-[22px]" />
-        </button>
-      </div>
-
-      {/* Like count */}
-      {likeCount > 0 && (
-        <div className="px-4 pb-1">
-          <span className="text-sm font-semibold">{t("likes", { count: likeCount })}</span>
-        </div>
-      )}
-
-      {/* Content */}
-      <div className="px-4 pb-2">
-        <p className="text-sm leading-relaxed">
-          <span className="font-semibold mr-1.5">{displayName}</span>
-          {moment.content}
-        </p>
-      </div>
-
-      {/* Comment count toggle */}
-      {comments.length > 0 && !showComments && (
-        <button
-          onClick={() => setShowComments(true)}
-          className="px-4 pb-2 text-sm text-muted-foreground cursor-pointer hover:text-foreground transition-colors"
-        >
-          {comments.length === 1
-            ? t("viewOneComment")
-            : t("viewAllComments", { count: comments.length })}
-        </button>
-      )}
-
-      {/* Comments */}
-      <AnimatePresence>
-        {showComments && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
-            className="overflow-hidden"
-          >
-            <div className="px-4 pb-3 space-y-2">
-          {comments.map((c) => (
-            <div key={c.id} className="text-sm">
-              <span className="font-semibold mr-1.5">
-                {c.actor_type === "ai" ? displayName : t("actorYou")}
-              </span>
-              <span className="text-foreground/90">{c.content}</span>
-            </div>
-          ))}
-
-          {/* Comment input */}
-          <div className="flex items-center gap-2 pt-1">
-            <Input
-              value={commentText}
-              onChange={(e) => setCommentText(e.target.value)}
-              placeholder={t("addComment")}
-              maxLength={2000}
-              className="h-8 text-sm border-none bg-transparent px-0 focus-visible:ring-0 focus-visible:border-b focus-visible:border-primary/40 rounded-none placeholder:text-muted-foreground/60"
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleComment();
-                }
-              }}
-            />
-            {commentText.trim() && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-7 text-primary font-semibold text-sm px-2 shrink-0"
-                onClick={handleComment}
-                disabled={submitting}
-              >
-                {t("post")}
-              </Button>
-            )}
-          </div>
-        </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Lightbox overlay */}
-      <AnimatePresence>
-        {lightboxImg && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Image preview"
-            tabIndex={-1}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm focus:outline-none"
-            onClick={() => setLightboxImg(null)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") setLightboxImg(null);
-            }}
-            ref={(el) => el?.focus()}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={lightboxImg}
-              alt=""
-              className="max-h-[90vh] max-w-[90vw] object-contain"
-              onClick={(e) => e.stopPropagation()}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </article>
+        </AnimatePresence>
+      </article>
     </CardReveal>
   );
 }
