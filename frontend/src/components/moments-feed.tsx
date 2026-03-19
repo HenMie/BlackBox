@@ -26,42 +26,54 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     [moments, characterMap],
   );
 
+  const selectedCharacter = characterId ? characterMap.get(characterId) : null;
+  const contextTitle = selectedCharacter
+    ? t("emptyTitle", { name: selectedCharacter.name })
+    : t("emptyTitleAll");
+  const contextDescription = selectedCharacter
+    ? ts("selectCharFirst")
+    : t("emptyDesc");
+
   const handleLike = useCallback(async (momentId: string) => {
     const liked = await toggleLike(momentId);
-    setMoments(prev => prev.map(m =>
-      m.id === momentId
-        ? { ...m, user_liked: liked, like_count: m.like_count + (liked ? 1 : -1) }
-        : m
-    ));
+    setMoments((prev) =>
+      prev.map((m) =>
+        m.id === momentId
+          ? { ...m, user_liked: liked, like_count: m.like_count + (liked ? 1 : -1) }
+          : m,
+      ),
+    );
     return liked;
   }, [toggleLike, setMoments]);
 
   const handleComment = useCallback(async (momentId: string, content: string) => {
     const newComment = await addComment(momentId, content);
-    setMoments(prev => prev.map(m =>
-      m.id === momentId
-        ? { ...m, interactions: [...m.interactions, newComment] }
-        : m
-    ));
+    setMoments((prev) =>
+      prev.map((m) =>
+        m.id === momentId
+          ? { ...m, interactions: [...m.interactions, newComment] }
+          : m,
+      ),
+    );
     return newComment;
   }, [addComment, setMoments]);
 
   const handleInteractionsRefresh = useCallback(async (momentId: string) => {
     const interactions = await loadInteractions(momentId);
-    setMoments(prev => prev.map(m =>
-      m.id === momentId
-        ? { ...m, interactions }
-        : m
-    ));
+    setMoments((prev) =>
+      prev.map((m) =>
+        m.id === momentId
+          ? { ...m, interactions }
+          : m,
+      ),
+    );
     return interactions;
   }, [loadInteractions, setMoments]);
 
-  // Initial load
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  // Infinite scroll via IntersectionObserver
   useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
@@ -79,84 +91,124 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     return () => observer.disconnect();
   }, [hasMore, loading, loadMore]);
 
+  const renderContextHeader = () => (
+    <section className="social-feed-context mx-auto w-full max-w-2xl px-4 pt-4 md:px-6 md:pt-5">
+      <div className="social-feed-context-card overflow-hidden rounded-[28px] border border-border/60 bg-card/95 p-5 shadow-[0_18px_50px_-32px_rgba(15,23,42,0.35)] backdrop-blur-sm md:p-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="space-y-2">
+            <span className="social-feed-context-kicker inline-flex items-center rounded-full border border-primary/15 bg-primary/8 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-primary/80">
+              {characterId ? ts("characterTimeline") : ts("moments")}
+            </span>
+            <div className="space-y-1">
+              <h2 className="text-xl font-semibold tracking-tight text-foreground md:text-2xl">
+                {contextTitle}
+              </h2>
+              <p className="max-w-xl text-sm leading-6 text-muted-foreground md:text-[15px]">
+                {characterId
+                  ? `${selectedCharacter?.name ?? ts("moments")} · ${t("emptyDesc")}`
+                  : t("emptyDesc")}
+              </p>
+            </div>
+          </div>
+          <div className="hidden rounded-full border border-border/60 bg-background/70 px-3 py-1.5 text-[11px] uppercase tracking-[0.22em] text-muted-foreground md:block">
+            {characterId ? ts("generateMoment") : ts("allCharacters")}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+
   if (error) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4">
-        <p className="text-sm text-destructive">{t("loadFailed")}</p>
-        <Button variant="outline" size="sm" onClick={refresh}>
-          {ts("retry")}
-        </Button>
+      <div className="flex flex-1 flex-col overflow-y-auto">
+        {renderContextHeader()}
+        <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
+          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] border border-destructive/20 bg-card/95 p-8 text-center shadow-[0_20px_55px_-35px_rgba(239,68,68,0.35)] backdrop-blur-sm">
+            <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+              <Sparkles className="size-8" />
+            </div>
+            <h3 className="text-lg font-semibold text-foreground">{t("loadFailed")}</h3>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{contextDescription}</p>
+            <Button className="mt-5 rounded-full px-5" variant="outline" size="sm" onClick={refresh}>
+              {ts("retry")}
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }
 
   if (!loading && moments.length === 0) {
-    const charName = characterId
-      ? characterMap.get(characterId)?.name
-      : undefined;
+    const charName = characterId ? characterMap.get(characterId)?.name : undefined;
     return (
-      <div className="flex-1 flex items-center justify-center p-8">
-        <div className="text-center max-w-sm space-y-3">
-          <div className="inline-flex items-center justify-center size-16 rounded-xl border border-paper-border/70 bg-primary/10 mb-2">
-            <Sparkles className="size-8 text-primary" />
+      <div className="flex flex-1 flex-col overflow-y-auto">
+        {renderContextHeader()}
+        <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
+          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] border border-border/60 bg-card/95 p-8 text-center shadow-[0_18px_50px_-32px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+            <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full bg-primary/10 text-primary">
+              <Sparkles className="size-8" />
+            </div>
+            <h3 className="text-lg font-semibold text-foreground">
+              {charName ? t("emptyTitle", { name: charName }) : t("emptyTitleAll")}
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("emptyDesc")}</p>
           </div>
-          <h3 className="text-lg font-medium text-foreground">
-            {charName ? t("emptyTitle", { name: charName }) : t("emptyTitleAll")}
-          </h3>
-          <p className="text-sm text-muted-foreground">
-            {t("emptyDesc")}
-          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="flex-1 overflow-y-auto px-0 md:px-4">
-      <div className="max-w-xl mx-auto space-y-3 md:space-y-4 py-2">
-      {loading && moments.length === 0 ? (
-        // Skeleton loading state
-        <>
-          {[1, 2, 3].map(i => (
-            <div key={i} className="paper-card rounded-xl p-4">
-              <div className="flex items-center gap-3 mb-3">
-                <Skeleton className="h-9 w-9 rounded-full" />
-                <div className="space-y-2">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-3 w-16" />
+    <div className="flex flex-1 flex-col overflow-y-auto">
+      {renderContextHeader()}
+      <div className="flex-1 px-0 pb-6 md:px-4 md:pb-8">
+        <div className="mx-auto max-w-2xl space-y-4 px-4 pt-4 md:space-y-5 md:px-2 md:pt-5">
+          {loading && moments.length === 0 ? (
+            <>
+              {[1, 2, 3].map((i) => (
+                <div
+                  key={i}
+                  className="rounded-[28px] border border-border/60 bg-card/95 p-4 shadow-[0_18px_50px_-32px_rgba(15,23,42,0.35)] backdrop-blur-sm"
+                >
+                  <div className="mb-4 flex items-center gap-3">
+                    <Skeleton className="h-10 w-10 rounded-full" />
+                    <div className="space-y-2">
+                      <Skeleton className="h-4 w-28" />
+                      <Skeleton className="h-3 w-20" />
+                    </div>
+                  </div>
+                  <Skeleton className="mb-3 h-64 w-full rounded-[24px]" />
+                  <div className="mb-3 flex gap-3">
+                    <Skeleton className="h-10 w-28 rounded-full" />
+                    <Skeleton className="h-10 w-32 rounded-full" />
+                  </div>
+                  <Skeleton className="h-4 w-36" />
                 </div>
+              ))}
+            </>
+          ) : (
+            enrichedMoments.map((moment) => (
+              <MomentCard
+                key={moment.id}
+                moment={moment}
+                onLike={handleLike}
+                onComment={handleComment}
+                onInteractionsRefresh={handleInteractionsRefresh}
+              />
+            ))
+          )}
+
+          <div ref={sentinelRef} className="h-1" />
+
+          {loading && moments.length > 0 ? (
+            <div className="py-4 text-center text-sm text-muted-foreground">
+              <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-card/95 px-4 py-2 shadow-[0_12px_30px_-24px_rgba(15,23,42,0.35)]">
+                <Loader2 className="size-4 animate-spin text-primary" />
+                <span>{ts("generating")}</span>
               </div>
-              <Skeleton className="h-80 w-full rounded-xl mb-3" />
-              <div className="flex gap-4 mb-2">
-                <Skeleton className="h-6 w-6" />
-                <Skeleton className="h-6 w-6" />
-              </div>
-              <Skeleton className="h-4 w-32 mb-2" />
-              <Skeleton className="h-16 w-full" />
             </div>
-          ))}
-        </>
-      ) : (
-        enrichedMoments.map((moment) => (
-        <MomentCard
-          key={moment.id}
-          moment={moment}
-          onLike={handleLike}
-          onComment={handleComment}
-          onInteractionsRefresh={handleInteractionsRefresh}
-          className="paper-card rounded-xl transition-colors duration-200 hover:bg-paper"
-        />
-      ))
-      )}
-
-      {/* Sentinel for infinite scroll */}
-      <div ref={sentinelRef} className="h-1" />
-
-      {loading && (
-        <div className="flex items-center justify-center py-4">
-          <Loader2 className="size-5 animate-spin text-muted-foreground" />
+          ) : null}
         </div>
-      )}
       </div>
     </div>
   );

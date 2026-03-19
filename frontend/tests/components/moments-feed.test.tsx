@@ -1,9 +1,13 @@
-import { describe, it, expect, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { MomentsFeed } from "@/components/moments-feed";
 import type { Moment } from "@/hooks/use-moments";
 
-// Mock framer-motion (used by MomentCard -> CardReveal, LikeBounce)
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string) => key,
+  useLocale: () => "en",
+}));
+
 vi.mock("@/components/motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/motion")>();
   return {
@@ -13,7 +17,6 @@ vi.mock("@/components/motion", async (importOriginal) => {
   };
 });
 
-// Mock getMediaUrl
 vi.mock("@/hooks/use-media", () => ({
   getMediaUrl: (id: string) => `/api/v1/media/${id}`,
 }));
@@ -23,6 +26,7 @@ const mockLoadMore = vi.fn();
 const mockToggleLike = vi.fn();
 const mockAddComment = vi.fn();
 const mockLoadInteractions = vi.fn();
+const mockSetMoments = vi.fn();
 
 let mockFeedState: {
   moments: Moment[];
@@ -34,6 +38,7 @@ let mockFeedState: {
 vi.mock("@/hooks/use-moments", () => ({
   useMomentsFeed: () => ({
     ...mockFeedState,
+    setMoments: mockSetMoments,
     loadMore: mockLoadMore,
     refresh: mockRefresh,
   }),
@@ -42,12 +47,15 @@ vi.mock("@/hooks/use-moments", () => ({
     addComment: mockAddComment,
     loadInteractions: mockLoadInteractions,
   }),
-  enrichMoments: (moments: Moment[], characterMap?: Map<string, { name: string; avatar_url: string | null }>) =>
-    moments.map((moment) => ({
-      ...moment,
-      character_name: characterMap?.get(moment.character_id)?.name ?? null,
-      character_avatar_url: characterMap?.get(moment.character_id)?.avatar_url ?? null,
-    })),
+  enrichMoments: (moments: Moment[], characterMap: Map<string, { name: string; avatar_url: string | null }>) =>
+    moments.map((moment) => {
+      const character = characterMap.get(moment.character_id);
+      return {
+        ...moment,
+        character_name: character?.name ?? "AI",
+        character_avatar_url: character?.avatar_url ?? null,
+      };
+    }),
 }));
 
 function makeMoment(id: string, content: string): Moment {
@@ -67,8 +75,19 @@ function makeMoment(id: string, content: string): Moment {
   };
 }
 
+const characterMap = new Map([["char-1", { name: "Alice", avatar_url: null }]]);
+
 describe("MomentsFeed", () => {
-  it("renders moment cards from API data", () => {
+  beforeEach(() => {
+    mockRefresh.mockReset();
+    mockLoadMore.mockReset();
+    mockToggleLike.mockReset();
+    mockAddComment.mockReset();
+    mockLoadInteractions.mockReset();
+    mockSetMoments.mockReset();
+  });
+
+  it("renders moment cards from feed data", () => {
     mockFeedState = {
       moments: [
         makeMoment("m1", "First moment content"),
@@ -79,13 +98,43 @@ describe("MomentsFeed", () => {
       hasMore: false,
     };
 
-    render(<MomentsFeed characterMap={new Map()} />);
+    render(<MomentsFeed characterMap={characterMap} />);
 
     expect(screen.getByText("First moment content")).toBeInTheDocument();
     expect(screen.getByText("Second moment content")).toBeInTheDocument();
+    expect(mockRefresh).toHaveBeenCalledTimes(1);
   });
 
-  it("shows loading state", () => {
+
+  it("renders mixed-feed context header", () => {
+    mockFeedState = {
+      moments: [makeMoment("m1", "First moment content")],
+      loading: false,
+      error: null,
+      hasMore: false,
+    };
+
+    render(<MomentsFeed characterMap={characterMap} />);
+
+    expect(screen.getByText("moments")).toBeInTheDocument();
+    expect(screen.getByText("emptyTitleAll")).toBeInTheDocument();
+  });
+
+  it("renders selected-character context header", () => {
+    mockFeedState = {
+      moments: [makeMoment("m1", "First moment content")],
+      loading: false,
+      error: null,
+      hasMore: false,
+    };
+
+    render(<MomentsFeed characterId="char-1" characterMap={characterMap} />);
+
+    expect(screen.getByText("characterTimeline")).toBeInTheDocument();
+    expect(screen.getAllByText("emptyTitle").length).toBeGreaterThan(0);
+  });
+
+  it("shows skeleton loading state before feed data arrives", () => {
     mockFeedState = {
       moments: [],
       loading: true,
@@ -93,15 +142,12 @@ describe("MomentsFeed", () => {
       hasMore: true,
     };
 
-    render(<MomentsFeed characterMap={new Map()} />);
+    const { container } = render(<MomentsFeed characterMap={characterMap} />);
 
-    // When loading with no moments, the loading spinner should be visible
-    // (The Loader2 icon spinner is rendered when loading is true)
-    const spinners = document.querySelectorAll(".animate-spin");
-    expect(spinners.length).toBeGreaterThanOrEqual(1);
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(0);
   });
 
-  it("shows empty state when no moments and not loading", () => {
+  it("shows mixed-feed empty state when no moments and no filter", () => {
     mockFeedState = {
       moments: [],
       loading: false,
@@ -109,12 +155,26 @@ describe("MomentsFeed", () => {
       hasMore: false,
     };
 
-    render(<MomentsFeed characterMap={new Map()} />);
+    render(<MomentsFeed characterMap={characterMap} />);
 
-    expect(screen.getByText("emptyTitleAll")).toBeInTheDocument();
+    expect(screen.getAllByText("emptyTitleAll").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("emptyDesc").length).toBeGreaterThan(0);
   });
 
-  it("shows error state", () => {
+  it("shows filtered empty state when a character is selected", () => {
+    mockFeedState = {
+      moments: [],
+      loading: false,
+      error: null,
+      hasMore: false,
+    };
+
+    render(<MomentsFeed characterId="char-1" characterMap={characterMap} />);
+
+    expect(screen.getAllByText("emptyTitle").length).toBeGreaterThan(0);
+  });
+
+  it("shows error state and retry affordance", () => {
     mockFeedState = {
       moments: [],
       loading: false,
@@ -122,8 +182,9 @@ describe("MomentsFeed", () => {
       hasMore: false,
     };
 
-    render(<MomentsFeed characterMap={new Map()} />);
+    render(<MomentsFeed characterMap={characterMap} />);
 
     expect(screen.getByText("loadFailed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "retry" })).toBeInTheDocument();
   });
 });

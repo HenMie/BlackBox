@@ -41,7 +41,7 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
           animate={{ scale: 1, opacity: 1 }}
           exit={{ scale: 0, opacity: 0 }}
           transition={{ type: "spring", stiffness: 400, damping: 25 }}
-          className="fixed right-4 z-30 flex items-center justify-center size-11 rounded-full bg-card border border-border text-foreground shadow-elevation-md md:bottom-[calc(24px+56px+8px)]"
+          className="fixed right-4 z-30 flex size-11 items-center justify-center rounded-full border border-border/60 bg-card/95 text-foreground shadow-[0_18px_40px_-24px_rgba(15,23,42,0.45)] backdrop-blur-sm md:bottom-[calc(24px+56px+8px)]"
           style={{
             bottom: "calc(var(--bottom-nav-height) + env(safe-area-inset-bottom, 0px) + 16px + 56px + 8px)",
           }}
@@ -50,11 +50,12 @@ export function GenerateMomentButton({ characterId, onGenerated }: GenerateMomen
           onClick={handleGenerate}
           disabled={generating}
           aria-label={generating ? t("generating") : t("generateMoment")}
+          title={generating ? t("generating") : t("generateMoment")}
         >
           {generating ? (
-            <Loader2 className="size-4.5 animate-spin text-primary" />
+            <Loader2 className="size-[18px] animate-spin text-primary" />
           ) : (
-            <Sparkles className="size-4.5 text-primary" />
+            <Sparkles className="size-[18px] text-primary" />
           )}
         </motion.button>
       )}

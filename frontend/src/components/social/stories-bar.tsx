@@ -23,16 +23,16 @@ export function StoriesBar({
 
   return (
     <div className="relative">
-      <div className="flex items-center gap-3 overflow-x-auto scrollbar-none px-4 py-2">
+      <div className="flex items-start gap-2 overflow-x-auto px-2 py-1.5 scrollbar-none md:gap-3">
         {showAllOption ? (
           <StoriesItem
             label={t("allCharacters")}
             avatarFallback="✦"
             isSelected={selectedCharacterId === null}
             onClick={() => onSelect(null)}
+            highlight="all"
           />
         ) : null}
-        {/* Character items */}
         {characters.map((char) => (
           <StoriesItem
             key={char.id}
@@ -50,8 +50,7 @@ export function StoriesBar({
           />
         ))}
       </div>
-      {/* Right fade mask */}
-      <div className="pointer-events-none absolute right-0 top-0 bottom-0 w-8 bg-gradient-to-l from-surface-header to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-card/95 via-card/70 to-transparent" />
     </div>
   );
 }
@@ -62,32 +61,55 @@ interface StoriesItemProps {
   avatarFallback: string;
   isSelected: boolean;
   onClick: () => void;
+  highlight?: "all" | "character";
 }
 
-function StoriesItem({ label, avatarSrc, avatarFallback, isSelected, onClick }: StoriesItemProps) {
+function StoriesItem({
+  label,
+  avatarSrc,
+  avatarFallback,
+  isSelected,
+  onClick,
+  highlight = "character",
+}: StoriesItemProps) {
   return (
     <motion.button
+      type="button"
       onClick={onClick}
-      className="flex flex-col items-center gap-1 shrink-0"
-      whileTap={{ scale: 0.9 }}
+      aria-label={label}
+      aria-pressed={isSelected}
+      className={cn(
+        "group flex shrink-0 flex-col items-center gap-2 rounded-[22px] border px-3 py-2.5 text-center transition-colors duration-200",
+        isSelected
+          ? "border-primary/30 bg-primary/10 shadow-[0_14px_32px_-24px_rgba(201,162,39,0.8)]"
+          : "border-transparent bg-transparent hover:border-border/60 hover:bg-background/70",
+      )}
+      whileTap={{ scale: 0.96 }}
     >
       <Avatar
         className={cn(
-          "size-10 transition-all",
+          "size-11 ring-1 ring-transparent transition-all duration-200",
           isSelected
-            ? "ring-2 ring-primary ring-offset-2 ring-offset-background"
-            : "opacity-60 hover:opacity-100"
+            ? "ring-primary/40 ring-offset-2 ring-offset-card"
+            : "opacity-75 group-hover:opacity-100",
         )}
       >
         {avatarSrc && <AvatarImage src={avatarSrc} />}
-        <AvatarFallback className="bg-primary/10 text-primary text-xs font-medium">
+        <AvatarFallback
+          className={cn(
+            "text-xs font-semibold",
+            highlight === "all"
+              ? "bg-primary/15 text-primary"
+              : "bg-primary/10 text-primary",
+          )}
+        >
           {avatarFallback}
         </AvatarFallback>
       </Avatar>
       <span
         className={cn(
-          "text-[10px] text-center truncate w-12",
-          isSelected ? "text-foreground font-medium" : "text-muted-foreground"
+          "max-w-[3.8rem] truncate text-[11px] leading-4",
+          isSelected ? "font-semibold text-foreground" : "text-muted-foreground",
         )}
       >
         {label}

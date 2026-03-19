@@ -3,7 +3,7 @@
 import { useState, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
-import { BookOpen, Calendar } from "lucide-react";
+import { BookOpen, Calendar, Sparkles } from "lucide-react";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
 import { MomentsFeed } from "@/components/moments-feed";
@@ -36,6 +36,8 @@ export default function SocialPage() {
     return map;
   }, [characters]);
 
+  const selectedCharacter = selectedCharacterId ? characterMap.get(selectedCharacterId) : null;
+
   const handleCharacterSelect = useCallback(
     (id: string | null) => {
       setSelectedCharacterId(id);
@@ -52,50 +54,67 @@ export default function SocialPage() {
   return (
     <AppLayout>
       <div className="flex h-full flex-col" data-module="social">
-        <header className="shrink-0 sticky top-0 z-20 border-b border-border/40 bg-surface-header glass-sm">
-          <div className="flex items-center justify-between px-4 pt-3 pb-1">
-            <h1 className="text-lg font-semibold text-foreground">
-              {t("title")}
-            </h1>
-            <TooltipProvider>
-              <div className="flex items-center gap-0.5">
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-9 w-9"
-                      onClick={() => router.push("/social/diary")}
-                      aria-label={t("diaryEntry")}
-                    >
-                      <BookOpen className="size-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t("diaryEntry")}</TooltipContent>
-                </Tooltip>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-9 w-9"
-                      onClick={() => router.push("/social/calendar")}
-                      aria-label={t("calendarEntry")}
-                    >
-                      <Calendar className="size-4" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t("calendarEntry")}</TooltipContent>
-                </Tooltip>
+        <header className="social-page-header shrink-0 sticky top-0 z-20 border-b border-border/50 bg-surface-header/95 backdrop-blur-xl">
+          <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-3 pt-4 md:px-6 md:pb-4 md:pt-5">
+            <div className="flex items-start justify-between gap-4">
+              <div className="space-y-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/8 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-primary/80">
+                  <Sparkles className="size-3.5" />
+                  <span>{selectedCharacter ? t("characterTimeline") : t("moments")}</span>
+                </div>
+                <div className="space-y-1">
+                  <h1 className="text-[28px] font-semibold tracking-[-0.03em] text-foreground md:text-[32px]">
+                    {t("title")}
+                  </h1>
+                  <p className="max-w-lg text-sm leading-6 text-muted-foreground md:text-[15px]">
+                    {selectedCharacter
+                      ? `${selectedCharacter.name} · ${t("generateMoment")}`
+                      : t("emptyDesc")}
+                  </p>
+                </div>
               </div>
-            </TooltipProvider>
-          </div>
+              <TooltipProvider>
+                <div className="flex items-center gap-1.5 rounded-full border border-border/60 bg-background/80 p-1 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 rounded-full"
+                        onClick={() => router.push("/social/diary")}
+                        aria-label={t("diaryEntry")}
+                      >
+                        <BookOpen className="size-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t("diaryEntry")}</TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-10 w-10 rounded-full"
+                        onClick={() => router.push("/social/calendar")}
+                        aria-label={t("calendarEntry")}
+                      >
+                        <Calendar className="size-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>{t("calendarEntry")}</TooltipContent>
+                  </Tooltip>
+                </div>
+              </TooltipProvider>
+            </div>
 
-          <StoriesBar
-            characters={characters}
-            selectedCharacterId={selectedCharacterId}
-            onSelect={handleCharacterSelect}
-          />
+            <div className="social-stories-surface rounded-[28px] border border-border/60 bg-card/90 px-1 py-2 shadow-[0_18px_48px_-34px_rgba(15,23,42,0.32)] backdrop-blur-sm">
+              <StoriesBar
+                characters={characters}
+                selectedCharacterId={selectedCharacterId}
+                onSelect={handleCharacterSelect}
+              />
+            </div>
+          </div>
         </header>
 
         <MomentsFeed
