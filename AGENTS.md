@@ -32,6 +32,30 @@ names. Prefer the `@/` alias for frontend imports from `src/*`. Frontend
 linting is defined in `frontend/eslint.config.mjs`; no repo-wide formatter is
 configured.
 
+## Frontend Design Direction
+
+For UI, UX, copy framing, or visual-system work, align with the latest local
+design context in the repo-root `CLAUDE.md` (local artifact, gitignored) and
+the current frontend truth sources in `frontend/src/app/globals.css`,
+`frontend/src/app/layout.tsx`, `frontend/src/components/app-layout.tsx`,
+`frontend/src/components/settings/settings-workspace.tsx`, and
+`frontend/src/app/social/page.tsx`.
+
+Current design direction:
+
+- product framing: **relationship archive / 长期关系档案** before generic AI dashboard
+- brand tone: **淡雅、温暖、可信**
+- visual direction: **纸质感、淡雅、温暖、中国风**
+- avoid loud, ornamental, costume-like “Chinese style”; prefer subtle material,
+  rhythm, spacing, and color relationships
+- prefer paper / ink / seal / folio / reading-room cues over flashy
+  glassmorphism or neon futurism
+- keep chat, social, and settings in one shared shell but with distinct moods
+- trust must stay visible: status, memory state, profile context, recovery
+  paths, and errors should be explicit
+- accessibility remains a hard requirement: target WCAG AA, respect reduced
+  motion, and never rely on color alone for critical state
+
 ## Testing Guidelines
 
 Backend tests use `pytest` with coverage for `backend/app`; place files in
