@@ -68,8 +68,8 @@ export default function SocialPage() {
                   </h1>
                   <p className="max-w-lg text-sm leading-6 text-muted-foreground md:text-[15px]">
                     {selectedCharacter
-                      ? `${selectedCharacter.name} · ${t("generateMoment")}`
-                      : t("emptyDesc")}
+                      ? t("headerDescSelected", { name: selectedCharacter.name })
+                      : t("headerDescAll")}
                   </p>
                 </div>
               </div>

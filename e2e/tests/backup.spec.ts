@@ -1,14 +1,14 @@
 import { test, expect } from "../fixtures/auth.fixture";
 
 test.describe("Backup & Restore", () => {
-  test("should display backup section on settings page", async ({ authenticatedPage }) => {
+  test("should keep backup entry reachable from settings overview or deep link", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
+    await expect(authenticatedPage.getByText(/Safety net|恢复安全网/i).first()).toBeVisible();
 
-    // Verify the backup section heading is visible
-    const backupHeading = authenticatedPage.locator("h2").filter({
-      hasText: /Data & Backups|数据与备份/i,
-    });
-    await expect(backupHeading).toBeVisible();
+    await authenticatedPage.goto("/settings?panel=backup");
+    await expect(
+      authenticatedPage.getByText(/Export Data|导出数据|Data safety & backups|数据安全与备份/i).first(),
+    ).toBeVisible();
   });
 
   test("should list backups via API", async ({ authenticatedPage, authToken }) => {

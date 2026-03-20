@@ -31,8 +31,8 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
     ? t("emptyTitle", { name: selectedCharacter.name })
     : t("emptyTitleAll");
   const contextDescription = selectedCharacter
-    ? ts("selectCharFirst")
-    : t("emptyDesc");
+    ? ts("feedContextSelected", { name: selectedCharacter.name })
+    : ts("feedContextAll");
 
   const handleLike = useCallback(async (momentId: string) => {
     const liked = await toggleLike(momentId);
@@ -104,9 +104,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
                 {contextTitle}
               </h2>
               <p className="max-w-xl text-sm leading-6 text-muted-foreground md:text-[15px]">
-                {characterId
-                  ? `${selectedCharacter?.name ?? ts("moments")} · ${t("emptyDesc")}`
-                  : t("emptyDesc")}
+                {contextDescription}
               </p>
             </div>
           </div>
@@ -128,7 +126,11 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
               <Sparkles className="size-8" />
             </div>
             <h3 className="text-lg font-semibold text-foreground">{t("loadFailed")}</h3>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">{contextDescription}</p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {characterId
+                ? ts("emptyStateHintSelected", { name: selectedCharacter?.name ?? ts("moments") })
+                : ts("emptyStateHintAll")}
+            </p>
             <Button className="mt-5 rounded-full px-5" variant="outline" size="sm" onClick={refresh}>
               {ts("retry")}
             </Button>
@@ -151,7 +153,11 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
             <h3 className="text-lg font-semibold text-foreground">
               {charName ? t("emptyTitle", { name: charName }) : t("emptyTitleAll")}
             </h3>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">{t("emptyDesc")}</p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              {characterId
+                ? ts("emptyStateHintSelected", { name: charName ?? ts("moments") })
+                : ts("emptyStateHintAll")}
+            </p>
           </div>
         </div>
       </div>

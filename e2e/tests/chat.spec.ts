@@ -16,21 +16,15 @@ test.describe("Chat Layout", () => {
     await expect(main).toBeVisible();
   });
 
-  test("should show empty state when no conversation is selected (desktop)", async ({
+  test("should show continuation-first state when no conversation is selected (desktop)", async ({
     authenticatedPage,
   }) => {
-    // Navigate to home without selecting any conversation
     await authenticatedPage.goto("/");
-
-    // Wait for the contact list to load (aside with contacts)
     await authenticatedPage.locator("aside").waitFor({ state: "visible" });
 
-    // On desktop, when no conversation is selected, the empty state is shown
-    // Text: "选择一个对话或开始新聊天" (zh-CN) or "Select a conversation or start a new chat" (en)
-    const emptyStateText = authenticatedPage
-      .locator("main")
-      .getByText(/select|选择|开始/i);
-    await expect(emptyStateText).toBeVisible();
+    await expect(
+      authenticatedPage.locator("main").getByText(/Continue the relationship archive|继续这段关系档案|暂无对话|选择一个对话/i),
+    ).toBeVisible();
   });
 
   test("should display contact list with character info", async ({

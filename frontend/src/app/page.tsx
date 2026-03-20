@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
@@ -46,6 +46,7 @@ export default function Home() {
   const tc = useTranslations("contacts");
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const sendMessage = useChatStore((s) => s.sendMessage);
+  const selectConversation = useChatStore((s) => s.selectConversation);
   const sending = useChatStore((s) => s.sending);
   const lastTokenUsage = useChatStore((s) => s.lastTokenUsage);
   const conversations = useChatStore((s) => s.conversations);
@@ -89,15 +90,22 @@ export default function Home() {
   const hasCharacters = characters.length > 0;
   const hasConversations = conversations.length > 0;
 
+  const latestConversation = useMemo(() => {
+    if (conversations.length === 0) return null;
+    return [...conversations].sort(
+      (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+    )[0] ?? null;
+  }, [conversations]);
+
   const emptyStateTitle = !hasCharacters
     ? tc("noCharacters")
     : hasConversations
-      ? tc("selectConversation")
+      ? tc("continueArchiveTitle")
       : tc("noConversations");
   const emptyStateDescription = !hasCharacters
     ? tc("noCharactersDesc")
     : hasConversations
-      ? tc("selectConversationDesc")
+      ? tc("continueArchiveDesc")
       : tc("noConversationsDesc");
 
   useEffect(() => {
@@ -186,7 +194,10 @@ export default function Home() {
 
   if (!authed) return null;
 
-  const handleSelectConversation = () => {
+  const handleSelectConversation = async (conversationId?: string) => {
+    if (conversationId) {
+      await selectConversation(conversationId);
+    }
     setMobileShowChat(true);
   };
 
@@ -293,8 +304,20 @@ export default function Home() {
               <ChatOnboardingState
                 title={emptyStateTitle}
                 description={emptyStateDescription}
-                actionLabel={!hasCharacters ? tc("createCharacter") : undefined}
-                onAction={!hasCharacters ? () => setCreateCharacterOpen(true) : undefined}
+                actionLabel={
+                  !hasCharacters
+                    ? tc("createCharacter")
+                    : hasConversations
+                      ? tc("continueArchiveAction")
+                      : undefined
+                }
+                onAction={
+                  !hasCharacters
+                    ? () => setCreateCharacterOpen(true)
+                    : latestConversation
+                      ? () => handleSelectConversation(latestConversation.id)
+                      : undefined
+                }
               />
             )}
           </div>

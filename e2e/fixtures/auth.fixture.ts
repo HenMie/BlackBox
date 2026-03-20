@@ -134,45 +134,51 @@ async function bootstrap(baseURL: string): Promise<BootstrapData> {
       authHeaders,
     );
 
-    await patchJSON(
-      baseURL + '/api/v1/settings/models/main_chat',
-      {
-        provider: 'gemini',
-        model: CHAT_MODEL,
-        config: {
-          base_url: LLM_BASE_URL,
-        },
-      },
-      authHeaders,
-    );
-
-    await patchJSON(
-      baseURL + '/api/v1/settings/models/embedding',
-      {
-        provider: 'gemini',
-        model: EMBEDDING_MODEL,
-        config: {
-          base_url: LLM_BASE_URL,
-        },
-      },
-      authHeaders,
-    );
-
     let modelPresetId: string | undefined;
     if (explicitAdminToken) {
       try {
-        const preset = await postJSON<{ id: string }>(
+        const textPreset = await postJSON<{ id: string }>(
           baseURL + '/api/v1/admin/model-presets',
           {
-            name: 'E2E Gemini Preset ' + suffix,
+            name: 'E2E Gemini Chat Preset ' + suffix,
             provider: 'gemini',
             api_key: LLM_API_KEY,
             model_name: CHAT_MODEL,
             base_url: LLM_BASE_URL,
+            preset_type: 'text',
           },
           adminHeaders,
         );
-        modelPresetId = preset.id;
+        modelPresetId = textPreset.id;
+
+        await patchJSON(
+          baseURL + '/api/v1/admin/model-task-defaults/main_chat',
+          {
+            model_preset_id: textPreset.id,
+          },
+          adminHeaders,
+        );
+
+        const embeddingPreset = await postJSON<{ id: string }>(
+          baseURL + '/api/v1/admin/model-presets',
+          {
+            name: 'E2E Gemini Embedding Preset ' + suffix,
+            provider: 'gemini',
+            api_key: LLM_API_KEY,
+            model_name: EMBEDDING_MODEL,
+            base_url: LLM_BASE_URL,
+            preset_type: 'embedding',
+          },
+          adminHeaders,
+        );
+
+        await patchJSON(
+          baseURL + '/api/v1/admin/model-task-defaults/embedding',
+          {
+            model_preset_id: embeddingPreset.id,
+          },
+          adminHeaders,
+        );
       } catch (error) {
         console.warn('Skip global model preset setup in E2E bootstrap:', error);
       }

@@ -39,21 +39,12 @@ test.describe("Navigation", () => {
     await expect(authenticatedPage.getByRole("heading", { name: "404" })).toBeVisible();
   });
 
-  test("should have back buttons on settings sub-pages", async ({ authenticatedPage }) => {
-    // Memory sub-page
-    await authenticatedPage.goto("/settings/memory");
-    const memoryBackLink = authenticatedPage.locator('a[href="/settings"]');
-    await expect(memoryBackLink).toBeVisible();
-
-    // Tokens sub-page
+  test("should keep back buttons on supported settings sub-pages", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings/tokens");
-    const tokensBackLink = authenticatedPage.locator('a[href="/settings"]');
-    await expect(tokensBackLink).toBeVisible();
+    await expect(authenticatedPage.locator('a[href="/settings"]')).toBeVisible();
 
-    // Stickers sub-page
     await authenticatedPage.goto("/settings/stickers");
-    const stickersBackLink = authenticatedPage.locator('a[href="/settings"]');
-    await expect(stickersBackLink).toBeVisible();
+    await expect(authenticatedPage.locator('a[href="/settings"]')).toBeVisible();
   });
 
   test("should return 404 for removed character edit route", async ({

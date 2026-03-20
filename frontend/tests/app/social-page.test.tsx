@@ -93,17 +93,19 @@ describe("SocialPage", () => {
     pushMock.mockReset();
   });
 
-  it("renders scrapbook landing chrome with mixed-feed default and header navigation", async () => {
+  it("renders scrapbook landing chrome with distinct archive framing and header navigation", async () => {
     const user = userEvent.setup();
     render(<SocialPage />);
 
     expect(screen.getByRole("heading", { name: "social.title" })).toBeInTheDocument();
+    expect(screen.getByText("social.headerDescAll")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "social.allCharacters" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Alice" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByRole("button", { name: "social.generateMoment" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Alice" }));
     expect(screen.getByRole("button", { name: "Alice" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("social.headerDescSelected")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "social.generateMoment" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "social.diaryEntry" }));

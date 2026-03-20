@@ -1,0 +1,171 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const chatStoreState = {
+  currentConversationId: null as string | null,
+  sending: false,
+  lastTokenUsage: null,
+  setMemoryVisibility: vi.fn(),
+  sendMessage: vi.fn(),
+  selectConversation: vi.fn(),
+  conversations: [
+    {
+      id: "conv-2",
+      character_id: "char-1",
+      title: "Latest conversation",
+      status: "active",
+      last_message_content: "Most recent page",
+      message_count: 4,
+      user_profile_id: "profile-1",
+      user_profile_name: "Archive profile",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-02-01T10:00:00Z",
+    },
+    {
+      id: "conv-1",
+      character_id: "char-1",
+      title: "Older conversation",
+      status: "active",
+      last_message_content: "Older page",
+      message_count: 2,
+      user_profile_id: "profile-1",
+      user_profile_name: "Archive profile",
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-15T10:00:00Z",
+    },
+  ],
+};
+
+vi.mock("next-intl", () => ({
+  useTranslations: (ns: string) => (key: string) => `${ns}.${key}`,
+}));
+
+vi.mock("next/dynamic", () => ({
+  default: () => () => <div data-testid="dynamic-stub" />,
+}));
+
+vi.mock("@/hooks/use-auth-guard", () => ({
+  useAuthGuard: () => true,
+}));
+
+vi.mock("@/hooks/use-characters", () => ({
+  useCharacters: () => ({
+    characters: [
+      {
+        id: "char-1",
+        name: "Alice",
+        avatar_url: null,
+        is_default: true,
+        embedding_model: null,
+        embedding_dim: 1536,
+        memory_recall_enabled: true,
+        memory_write_enabled: true,
+        memory_recall_visible_in_chat: true,
+        memory_write_visible_in_chat: true,
+        prompt_template_id: null,
+        diary_template_id: null,
+        moment_template_id: null,
+        chat_scheme_id: null,
+        diary_scheme_id: null,
+        moment_scheme_id: null,
+        diary_enabled: false,
+        diary_auto_rule: { time: "23:00" },
+        moment_enabled: false,
+        moment_auto_rule: {
+          mode: "fixed_time",
+          daily_max_posts: 1,
+          fixed_time: { time: "20:00" },
+          probability: { interval_minutes: 60, probability: 0.3 },
+          random_window: { start_time: "09:00", end_time: "22:00", posts_per_day: 1 },
+        },
+        festivals_enabled: true,
+        memory_recall_config: {
+          vector_max_distance: 0.85,
+          characters_recall_k: 8,
+          events_recall_k: 12,
+          tasks_recall_k: 8,
+          characters_keep_k: 4,
+          events_keep_k: 7,
+          tasks_keep_k: 4,
+          chat_recall_k: 10,
+          chat_keep_k: 5,
+          chunk_context_enabled: true,
+          chunk_context_keep_k: 4,
+          recent_summary_skip_turns: 10,
+          recent_summary_load_turns: 12,
+          recent_summary_keep_k: 6,
+        },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ],
+    refresh: vi.fn(),
+  }),
+}));
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: typeof chatStoreState) => unknown) => selector(chatStoreState),
+}));
+
+vi.mock("@/hooks/use-auto-table-fill", () => ({ useAutoTableFill: vi.fn() }));
+vi.mock("@/hooks/use-memory-health", () => ({
+  useMemoryHealth: () => ({ health: null, loading: false, error: null, fetchHealth: vi.fn() }),
+}));
+
+vi.mock("@/components/app-layout", () => ({
+  AppLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("@/components/contact-list", () => ({
+  ContactList: () => <div data-testid="contact-list" />,
+}));
+
+vi.mock("@/components/chat/chat-page-views", () => ({
+  ChatOnboardingState: ({ title, description, actionLabel, onAction }: {
+    title: string;
+    description: string;
+    actionLabel?: string;
+    onAction?: () => void;
+  }) => (
+    <div>
+      <h2>{title}</h2>
+      <p>{description}</p>
+      {actionLabel ? <button onClick={onAction}>{actionLabel}</button> : null}
+    </div>
+  ),
+  DesktopChatView: () => <div>desktop-chat</div>,
+  MobileChatView: () => <div>mobile-chat</div>,
+  MobileSwipeContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("@/components/character-settings-panel", () => ({ CharacterSettingsPanel: () => null }));
+vi.mock("@/components/character-dialog", () => ({ CharacterDialog: () => null }));
+vi.mock("@/components/ui/sheet", () => ({
+  Sheet: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SheetContent: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SheetHeader: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  SheetTitle: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+import Home from "@/app/page";
+
+describe("Home page archive onboarding", () => {
+  beforeEach(() => {
+    chatStoreState.currentConversationId = null;
+    chatStoreState.setMemoryVisibility.mockReset();
+    chatStoreState.selectConversation.mockReset();
+  });
+
+  it("shows continuation-first onboarding for existing users and resumes the latest conversation", async () => {
+    const user = userEvent.setup();
+    render(<Home />);
+
+    expect(screen.getByRole("heading", { name: "contacts.continueArchiveTitle" })).toBeInTheDocument();
+    expect(screen.getByText("contacts.continueArchiveDesc")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "contacts.continueArchiveAction" }));
+
+    expect(chatStoreState.selectConversation).toHaveBeenCalledWith("conv-2");
+  });
+});

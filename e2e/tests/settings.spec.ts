@@ -7,99 +7,40 @@ test.describe("Settings Overview", () => {
     await expect(authenticatedPage.getByRole("heading", { level: 1 })).toBeVisible();
   });
 
-  test("should display all section headings", async ({ authenticatedPage }) => {
+  test("should frame settings as archive controls instead of legacy heading inventory", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
 
-    // Model Presets section (uses modelPresets.title)
+    await expect(authenticatedPage.getByText(/Archive overview|档案总览/i).first()).toBeVisible();
     await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Model Presets|模型方案/i }),
+      authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
+    ).toBeVisible();
+    await expect(
+      authenticatedPage.getByRole("button", { name: /Data safety & backups|数据安全与备份/i }).first(),
     ).toBeVisible();
 
-    // Language section
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Language|语言/i }),
-    ).toBeVisible();
-
-    // Theme section
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Appearance|外观/i }),
-    ).toBeVisible();
-
-    // Prompt Templates section
     await expect(
       authenticatedPage.locator("h2").filter({ hasText: /Prompt Templates|提示词模板/i }),
-    ).toBeVisible();
-
-    // Memory Management section
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Memory Management|记忆管理/i }),
-    ).toBeVisible();
-
-    // Sticker Management section
+    ).toHaveCount(0);
     await expect(
       authenticatedPage.locator("h2").filter({ hasText: /Sticker Management|贴纸管理/i }),
-    ).toBeVisible();
-
-    // Token Usage section
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Token Usage|Token 用量/i }),
-    ).toBeVisible();
-
-    // Data & Backups section
-    await expect(
-      authenticatedPage.locator("h2").filter({ hasText: /Data & Backups|数据与备份/i }),
-    ).toBeVisible();
+    ).toHaveCount(0);
   });
 
-  test("should show quick-nav section pills", async ({ authenticatedPage }) => {
+  test("should keep overview actions focused on panel entry instead of quick-nav pills", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
 
-    // The quick-nav bar contains pill buttons for each section
-    const quickNavContainer = authenticatedPage.locator(".overflow-x-auto .flex.gap-2");
-    await expect(quickNavContainer).toBeVisible();
-
-    // Verify at least the expected number of pill buttons exist
-    const pills = quickNavContainer.locator("button");
-    const pillCount = await pills.count();
-    expect(pillCount).toBeGreaterThanOrEqual(6);
-  });
-});
-
-test.describe("Language & Theme", () => {
-  test("should display language switcher", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    // The LanguageSection renders a LocaleSwitcher component
-    const languageSection = authenticatedPage.locator("#settings-language");
-    await expect(languageSection).toBeVisible();
-    // LocaleSwitcher is within this section
-    await expect(languageSection.locator("h2").filter({ hasText: /Language|语言/i })).toBeVisible();
-  });
-
-  test("should display theme buttons", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    const themeSection = authenticatedPage.locator("#settings-theme");
-    await expect(themeSection).toBeVisible();
-
-    // 3 theme buttons: Light/浅色/明亮, Dark/黑暗, System/跟随系统
     await expect(
-      themeSection.getByRole("button", { name: /Light|明亮/i }),
+      authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
     ).toBeVisible();
     await expect(
-      themeSection.getByRole("button", { name: /Dark|黑暗/i }),
-    ).toBeVisible();
-    await expect(
-      themeSection.getByRole("button", { name: /System|跟随系统/i }),
+      authenticatedPage.getByRole("button", { name: /AI behavior & model routing|AI 行为与模型分工/i }).first(),
     ).toBeVisible();
   });
 });
 
 test.describe("Model Presets", () => {
   test("should show model preset card", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    // The bootstrap creates a preset with gemini provider and gemini-3-flash-preview model
+    await authenticatedPage.goto("/settings?panel=models");
     await expect(authenticatedPage.getByText(/gemini/i).first()).toBeVisible();
   });
 
@@ -165,18 +106,10 @@ test.describe("Settings Links", () => {
     await expect(authenticatedPage).toHaveURL(/\/settings\?panel=tokens/);
   });
 
-  test("should have link to stickers page", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    const stickersLink = authenticatedPage.locator('a[href="/settings/stickers"]');
-    await expect(stickersLink).toBeVisible();
-  });
-
-  test("should have link to tokens page", async ({ authenticatedPage }) => {
-    await authenticatedPage.goto("/settings");
-
-    const tokensLink = authenticatedPage.locator('a[href="/settings/tokens"]');
-    await expect(tokensLink).toBeVisible();
+  test("should keep stickers compatibility route reachable", async ({ authenticatedPage }) => {
+    await authenticatedPage.goto("/settings/stickers");
+    await expect(authenticatedPage).toHaveURL(/\/settings\/stickers/);
+    await expect(authenticatedPage.locator('a[href="/settings"]')).toBeVisible();
   });
 });
 
@@ -188,8 +121,6 @@ test.describe("Logout", () => {
       name: /logout|退出登录|登出|退出/i,
     });
     await expect(logoutButton).toBeVisible();
-
-    // Verify it has destructive styling
     await expect(logoutButton).toHaveClass(/text-destructive/);
   });
 });
