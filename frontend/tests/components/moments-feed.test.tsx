@@ -158,7 +158,8 @@ describe("MomentsFeed", () => {
     render(<MomentsFeed characterMap={characterMap} />);
 
     expect(screen.getAllByText("emptyTitleAll").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("emptyDesc").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("feedContextAll").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("emptyStateHintAll").length).toBeGreaterThan(0);
   });
 
   it("shows filtered empty state when a character is selected", () => {
