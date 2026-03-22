@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback, useMemo, useId } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
 import { ApiError } from "@/lib/api";
@@ -43,6 +44,7 @@ export function ContactList({
   const shouldReduceMotion = Boolean(useReducedMotion());
   const t = useTranslations("contacts");
   const tCharacter = useTranslations("character");
+  const tProfile = useTranslations("userProfile");
   const searchInputId = useId();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
@@ -379,33 +381,51 @@ export function ContactList({
 
                   {/* Inline new conversation button / profile selector */}
                   {creatingForCharId === item.character.id ? (
-                    <div className="mx-2 mb-2 flex items-center gap-2.5 rounded-[1.125rem] border border-dashed border-border/55 bg-background/70 pl-[4.25rem] pr-3 py-2">
-                     <Select
-                        value={selectedProfileId}
-                        onValueChange={setSelectedProfileId}
+                    profiles.length > 0 ? (
+                      <div className="mx-2 mb-2 flex items-center gap-2.5 rounded-[1.125rem] border border-dashed border-border/55 bg-background/70 pl-[4.25rem] pr-3 py-2">
+                        <Select
+                          value={selectedProfileId}
+                          onValueChange={setSelectedProfileId}
+                        >
+                          <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 border-border/60 bg-background/90 text-xs">
+                            <SelectValue placeholder={t("selectProfile")} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {profiles.map((p) => (
+                              <SelectItem key={p.id} value={p.id}>
+                                {p.username}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-9 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/15"
+                          onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
+                          disabled={!selectedProfileId}
+                        >
+                          <Plus className="size-3 mr-1" />
+                          {t("newChat")}
+                        </Button>
+                      </div>
+                    ) : (
+                      <div
+                        data-testid={`profile-required-row-${item.character.id}`}
+                        className="mx-2 mb-2 rounded-[1.125rem] border border-dashed border-border/55 bg-background/70 pl-[4.25rem] pr-3 py-2.5"
                       >
-                        <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 border-border/60 bg-background/90 text-xs">
-                          <SelectValue placeholder={t("selectProfile")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {profiles.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.username}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                     <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-9 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/15"
-                        onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
-                        disabled={!selectedProfileId}
-                      >
-                        <Plus className="size-3 mr-1" />
-                        {t("newChat")}
-                      </Button>
-                    </div>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          {tProfile("noProfiles")}
+                        </p>
+                        <Link
+                          href="/settings?panel=profile"
+                          className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+                        >
+                          <Plus className="size-3" />
+                          {t("createProfile")}
+                        </Link>
+                      </div>
+                    )
                   ) : (
                      <button
                        type="button"
@@ -521,6 +541,7 @@ function ConversationSubItem({
 
 function formatRelativeTimestamp(dateStr: string): string {
   const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return "";
   const diff = date.getTime() - Date.now();
   const minutes = Math.round(diff / 60000);
   const hours = Math.round(diff / 3600000);

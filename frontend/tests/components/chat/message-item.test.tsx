@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MessageItem } from "@/components/chat/message-item";
 import type { Message, MemoryRecallStep } from "@/stores/chat-store";
 
+const mockToastError = vi.hoisted(() => vi.fn());
+
 vi.mock("@/components/motion", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/components/motion")>();
   return {
@@ -50,6 +52,12 @@ vi.mock("@/components/settings/display-preferences-provider", () => ({
     updateDisplaySettings: vi.fn(),
     retrySave: vi.fn(),
   }),
+}));
+
+vi.mock("sonner", () => ({
+  toast: {
+    error: mockToastError,
+  },
 }));
 
 function makeMessage(overrides: Partial<Message> = {}): Message {
@@ -348,6 +356,23 @@ describe("MessageItem", () => {
 
     await user.click(screen.getByTitle("deleteFromHere"));
     expect(onDeleteFromHere).toHaveBeenCalledWith("msg-1");
+  });
+
+  it("shows a toast when clipboard copy fails", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error("clipboard denied"));
+    vi.stubGlobal("navigator", {
+      ...globalThis.navigator,
+      clipboard: { writeText },
+    });
+
+    render(<MessageItem message={makeMessage({ role: "assistant", content: "copy me" })} conversationId="conv-1" />);
+
+    await user.click(screen.getByTitle("copy"));
+
+    expect(writeText).toHaveBeenCalledWith("copy me");
+    expect(mockToastError).toHaveBeenCalledWith("copyFailed");
+    vi.unstubAllGlobals();
   });
 
 });

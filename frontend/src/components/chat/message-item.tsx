@@ -4,6 +4,7 @@ import { memo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
 import { Pencil, RefreshCw, Trash2, Copy, Check, FileText, ScissorsLineDashed } from "lucide-react";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatChatTimestamp } from "@/lib/chat-timestamp-format";
 import { useDisplayPreferences } from "@/components/settings/display-preferences-provider";
@@ -139,11 +140,20 @@ export const MessageItem = memo(function MessageItem({
   const messageRoleLabel = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
 
   function handleCopy() {
-    if (displayContent) {
-      navigator.clipboard.writeText(displayContent);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+    if (!displayContent) return;
+    if (!navigator.clipboard?.writeText) {
+      toast.error(tc("copyFailed"));
+      return;
     }
+
+    void navigator.clipboard.writeText(displayContent)
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 2000);
+      })
+      .catch(() => {
+        toast.error(tc("copyFailed"));
+      });
   }
 
   function handleEditSubmit() {

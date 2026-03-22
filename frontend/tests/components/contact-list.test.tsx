@@ -23,8 +23,10 @@ vi.mock("@/components/character-dialog", () => ({
 }));
 
 // Mock useUserProfiles
+let mockProfiles: Array<{ id: string; username: string; avatar_url: string | null; is_default?: boolean }> = [];
+
 vi.mock("@/hooks/use-user-profiles", () => ({
-  useUserProfiles: () => ({ profiles: [], loading: false, refresh: vi.fn() }),
+  useUserProfiles: () => ({ profiles: mockProfiles, loading: false, refresh: vi.fn() }),
 }));
 
 // Mock next/navigation
@@ -152,6 +154,7 @@ vi.mock("@/stores/chat-store", () => ({
 describe("ContactList", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockProfiles = [];
   });
 
   async function renderContactList(props: Partial<ComponentProps<typeof ContactList>> = {}) {
@@ -212,5 +215,28 @@ describe("ContactList", () => {
     await user.click(editButton);
 
     expect(onEditCharacter).toHaveBeenCalledWith("char-1");
+  });
+
+  it("shows a profile recovery path when starting a conversation without available profiles", async () => {
+    const user = userEvent.setup();
+
+    await renderContactList();
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+
+    expect(screen.getByTestId("profile-required-row-char-1")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "createProfile" })).toHaveAttribute(
+      "href",
+      "/settings?panel=profile",
+    );
+  });
+
+  it("returns empty relative timestamp when date input is invalid", async () => {
+    mockConversations[0].updated_at = "invalid-date";
+    await renderContactList();
+
+    expect(screen.getByTestId("conversation-item-conv-1")).toBeInTheDocument();
+    expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();
+    mockConversations[0].updated_at = "2026-02-01T12:00:00Z";
   });
 });

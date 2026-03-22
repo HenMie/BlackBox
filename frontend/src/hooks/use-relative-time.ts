@@ -14,6 +14,7 @@ export function useRelativeTime(dateStr: string | null | undefined): string {
   return useMemo(() => {
     if (!dateStr) return "";
     const date = new Date(dateStr);
+    if (Number.isNaN(date.getTime())) return "";
     const now = new Date();
     const diff = now.getTime() - date.getTime();
     const minutes = Math.floor(diff / 60000);
