@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useCallback, useMemo, useState } from "react";
+import { useRef, useEffect, useLayoutEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
 import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
@@ -224,7 +224,8 @@ export function MessageList({
 
   const parentRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
-  const prevCountRef = useRef(0);
+  const prevScrollMetricsRef = useRef({ count: 0, scrollHeight: 0 });
+  const scrollAnimationFrameRef = useRef<number | null>(null);
 
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
@@ -260,28 +261,62 @@ export function MessageList({
   // Cleanup RAF on unmount
   useEffect(() => () => cancelAnimationFrame(rafIdRef.current), []);
 
-  // 仅在用户已处于底部时自动滚动
   useEffect(() => {
-    if (displayMessages.length > 0 && isNearBottomRef.current) {
-      virtualizer.scrollToIndex(displayMessages.length - 1, {
-        align: "end",
-        behavior: "auto",
-      });
-    }
-  }, [displayMessages.length, streamingContent, virtualizer]);
+    const initialEl = parentRef.current;
+    const initialWindow = initialEl?.ownerDocument?.defaultView;
+    return () => {
+      if (scrollAnimationFrameRef.current !== null && initialWindow) {
+        initialWindow.cancelAnimationFrame(scrollAnimationFrameRef.current);
+      }
+      scrollAnimationFrameRef.current = null;
+    };
+  }, []);
 
-  // Preserve scroll position when older messages are prepended
-  useEffect(() => {
-    const prevCount = prevCountRef.current;
-    if (prevCount > 0 && displayMessages.length > prevCount && !isNearBottomRef.current) {
-      const added = displayMessages.length - prevCount;
-      virtualizer.scrollToIndex(added, {
-        align: "start",
-        behavior: "auto",
-      });
+  // 仅在用户已处于底部时自动滚动；避免 tanstack virtual 在卸载期间的 requestAnimationFrame 崩溃路径
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    const ownerWindow = el?.ownerDocument?.defaultView;
+    if (!el || !ownerWindow || displayMessages.length === 0 || !isNearBottomRef.current) {
+      return;
     }
-    prevCountRef.current = displayMessages.length;
-  }, [displayMessages.length, virtualizer]);
+
+    if (scrollAnimationFrameRef.current !== null) {
+      ownerWindow.cancelAnimationFrame(scrollAnimationFrameRef.current);
+    }
+
+    scrollAnimationFrameRef.current = ownerWindow.requestAnimationFrame(() => {
+      const currentEl = parentRef.current;
+      if (!currentEl) return;
+      currentEl.scrollTop = currentEl.scrollHeight;
+      scrollAnimationFrameRef.current = null;
+    });
+
+    return () => {
+      if (scrollAnimationFrameRef.current !== null) {
+        ownerWindow.cancelAnimationFrame(scrollAnimationFrameRef.current);
+        scrollAnimationFrameRef.current = null;
+      }
+    };
+  }, [displayMessages.length, streamingContent]);
+
+  // Preserve scroll position when older messages are prepended without using virtualizer.scrollToIndex
+  useLayoutEffect(() => {
+    const el = parentRef.current;
+    if (!el) return;
+
+    const prev = prevScrollMetricsRef.current;
+    if (prev.count > 0 && displayMessages.length > prev.count && !isNearBottomRef.current) {
+      const scrollDelta = el.scrollHeight - prev.scrollHeight;
+      if (scrollDelta > 0) {
+        el.scrollTop += scrollDelta;
+      }
+    }
+
+    prevScrollMetricsRef.current = {
+      count: displayMessages.length,
+      scrollHeight: el.scrollHeight,
+    };
+  }, [displayMessages.length]);
 
   // ARIA live region: announce completed AI responses for screen readers
   const prevStreamingIdRef = useRef<string | null>(null);
