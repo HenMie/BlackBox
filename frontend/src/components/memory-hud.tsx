@@ -55,14 +55,15 @@ function saveHudPinned(characterId: string, tables: string[]) {
 
 interface MemoryHUDProps {
   characterId: string | null;
+  compact?: boolean;
 }
 
-export function MemoryHUD({ characterId }: MemoryHUDProps) {
+export function MemoryHUD({ characterId, compact = false }: MemoryHUDProps) {
   if (!characterId) return null;
-  return <MemoryHUDContent key={characterId} characterId={characterId} />;
+  return <MemoryHUDContent key={characterId} characterId={characterId} compact={compact} />;
 }
 
-function MemoryHUDContent({ characterId }: { characterId: string }) {
+function MemoryHUDContent({ characterId, compact }: { characterId: string; compact: boolean }) {
   const t = useTranslations("memory");
   const { schemes, refresh } = useTableSchemes();
   const [pinned, setPinned] = useState<string[]>(() => getHudPinned(characterId) ?? [...DEFAULT_PINNED]);
@@ -107,7 +108,10 @@ function MemoryHUDContent({ characterId }: { characterId: string }) {
   if (schemes.length === 0) return null;
 
   return (
-    <div className="mx-3 mt-2 flex flex-wrap items-center justify-end gap-1.5 border-t border-paper-border/12 px-1 pt-2">
+    <div className={cn(
+      "flex flex-wrap items-center gap-1.5",
+      compact ? "justify-start" : "mx-3 mt-2 justify-end border-t border-paper-border/12 px-1 pt-2",
+    )}>
       {pinnedTables.map((table) => (
         <HUDItem
           key={table.key}
@@ -115,6 +119,7 @@ function MemoryHUDContent({ characterId }: { characterId: string }) {
           displayName={table.displayName}
           columns={table.columns}
           characterId={characterId}
+          compact={compact}
         />
       ))}
       <Popover>
@@ -122,7 +127,10 @@ function MemoryHUDContent({ characterId }: { characterId: string }) {
           <Button
             variant="ghost"
             size="icon"
-            className="size-6 shrink-0 rounded-md border border-transparent bg-transparent p-0 text-muted-foreground shadow-none hover:bg-paper-muted/18"
+            className={cn(
+              "shrink-0 border border-transparent bg-transparent p-0 text-muted-foreground shadow-none hover:bg-paper-muted/18",
+              compact ? "size-5 rounded-full" : "size-6 rounded-md",
+            )}
           >
             <Settings2 className="size-3" />
           </Button>
@@ -159,11 +167,13 @@ function HUDItem({
   displayName,
   columns,
   characterId,
+  compact,
 }: {
   tableName: string;
   displayName: string;
   columns: TableSchemeColumnDef[];
   characterId: string;
+  compact: boolean;
 }) {
   const memoryVersion = useChatStore((s) => s.memoryVersion);
   const { records, loading } = useMemoryTable(
@@ -205,7 +215,8 @@ function HUDItem({
         <Badge
           variant="outline"
           className={cn(
-            "text-[11px] gap-1 shrink-0 rounded-md border-paper-border/16 bg-transparent py-1 px-2 cursor-pointer transition-colors shadow-none hover:bg-paper-muted/18",
+            "gap-1 shrink-0 border-paper-border/16 bg-transparent cursor-pointer transition-colors shadow-none hover:bg-paper-muted/18",
+            compact ? "rounded-full px-2 py-0.5 text-[10px]" : "rounded-md px-2 py-1 text-[11px]",
             hasData && "annotation-chip-ink",
           )}
         >

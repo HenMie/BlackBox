@@ -194,6 +194,14 @@ describe("ContactList", () => {
     expect(screen.getAllByText("AliceProfile")).toHaveLength(2);
   });
 
+  it("keeps character group and conversation action hierarchy distinct", async () => {
+    await renderContactList();
+
+    expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("conversation-item-conv-1")).toBeInTheDocument();
+    expect(screen.getByTestId("new-conversation-row-char-1")).toBeInTheDocument();
+  });
+
   it("calls onEditCharacter when edit button is clicked", async () => {
     const user = userEvent.setup();
     const onEditCharacter = vi.fn();

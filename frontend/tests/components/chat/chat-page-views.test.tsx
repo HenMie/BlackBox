@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import {
@@ -232,6 +232,12 @@ describe("Chat page views", () => {
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Work Mode")).toBeInTheDocument();
+    expect(screen.getByTestId("desktop-chat-header")).toBeInTheDocument();
+    const statusRow = screen.getByTestId("desktop-archive-status");
+    expect(within(statusRow).getByText("Work Mode")).toBeInTheDocument();
+    expect(within(statusRow).getByTestId("token-display")).toBeInTheDocument();
+    expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
+    expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
     expect(screen.queryByText("online")).not.toBeInTheDocument();
   });
 
@@ -262,5 +268,14 @@ describe("Chat page views", () => {
 
     await user.click(screen.getByTestId("memory-health-notice"));
     expect(onOpenMemoryRebuild).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders mobile archive status row without dropping trust surfaces", () => {
+    render(<MobileChatView {...buildDesktopProps()} />);
+
+    const statusRow = screen.getByTestId("mobile-archive-status");
+    expect(within(statusRow).getByTestId("token-display")).toBeInTheDocument();
+    expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
+    expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
   });
 });

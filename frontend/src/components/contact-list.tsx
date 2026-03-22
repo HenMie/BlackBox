@@ -214,15 +214,15 @@ export function ContactList({
   return (
     <div className={cn("flex h-full flex-col", className)}>
       {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-4 pb-2">
-        <h1 className="text-xl font-bold">{t("title")}</h1>
+      <div className="flex items-center justify-between px-4 pt-4 pb-2.5">
+        <h1 className="text-lg font-semibold tracking-tight text-foreground">{t("title")}</h1>
         <Button
           variant="ghost"
           size="icon"
           onClick={handleNewChat}
           aria-label={t("newChat")}
           title={t("newChat")}
-          className="h-9 w-9 rounded-full text-primary"
+          className="h-9 w-9 rounded-full border border-primary/15 bg-primary/10 text-primary shadow-sm transition-colors hover:bg-primary/15"
         >
           <Plus className="size-5" />
         </Button>
@@ -239,7 +239,7 @@ export function ContactList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="h-9 rounded-full border-none bg-muted pl-9 text-sm"
+            className="h-10 rounded-2xl border border-border/55 bg-background/80 pl-9 text-sm shadow-sm transition-colors focus-visible:border-primary/30 focus-visible:ring-1 focus-visible:ring-primary/20"
           />
         </div>
       </div>
@@ -252,12 +252,12 @@ export function ContactList({
       ) : null}
 
       {/* Contact Tree */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto px-2 pb-4">
         <AnimatePresence mode="wait">
         {loading && filteredItems.length === 0 ? (
           <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="flex items-center gap-3 px-4 py-3">
+              <div key={i} className="mx-2 flex items-center gap-3 rounded-[1.25rem] border border-border/30 bg-background/60 px-4 py-3">
                 <Skeleton className="h-12 w-12 rounded-full shrink-0" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-4 w-24" />
@@ -292,16 +292,24 @@ export function ContactList({
           const content = (
               <div key={item.character.id}>
                {/* Character row */}
-               <div className="group/contact flex items-center gap-2 px-4 py-3 hover:bg-accent/40">
+               <div
+                 className={cn(
+                   "group/contact mx-2 rounded-[1.25rem] border px-2 py-1 transition-[background-color,border-color,box-shadow]",
+                   isExpanded
+                     ? "border-border/45 bg-card/75 shadow-[0_12px_28px_-26px_rgba(15,23,42,0.28)]"
+                     : "border-transparent bg-transparent hover:border-border/30 hover:bg-accent/15",
+                 )}
+               >
                  <button
                    type="button"
                    onClick={() => toggleExpand(item.character.id)}
-                   className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                   data-testid={`character-row-${item.character.id}`}
+                   className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-[1rem] px-2 py-2 text-left"
                    aria-expanded={isExpanded}
                  >
                    <ChevronRight
                      className={cn(
-                        "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                        "size-4 shrink-0 text-muted-foreground/80 transition-transform duration-200",
                         isExpanded && "rotate-90"
                      )}
                    />
@@ -322,32 +330,32 @@ export function ContactList({
                        <motion.span
                          layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
                          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-                         className="truncate text-sm font-semibold"
+                         className="truncate text-sm font-semibold text-foreground"
                        >
                          {item.character.name}
                        </motion.span>
+                       {item.conversations.length > 0 && (
+                         <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted/80 px-1.5 text-[10px] font-medium text-muted-foreground/85">
+                           {item.conversations.length}
+                         </span>
+                       )}
                        {latestTimeLabel ? (
-                         <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                         <span className="shrink-0 text-[10px] text-muted-foreground/80 tabular-nums">
                            {latestTimeLabel}
                          </span>
                        ) : null}
                      </div>
-                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                     <p className="mt-1 truncate text-xs leading-5 text-muted-foreground">
                        {latestPreview}
                      </p>
                    </div>
-                   {item.conversations.length > 0 && (
-                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
-                       {item.conversations.length}
-                     </span>
-                   )}
                  </button>
                  <button
                    type="button"
                    onClick={() => onEditCharacter?.(item.character.id)}
                    aria-label={tCharacter("editCharacter")}
                    title={tCharacter("editCharacter")}
-                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-accent hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
                  >
                    <Pencil className="size-3.5" />
                  </button>
@@ -355,7 +363,7 @@ export function ContactList({
 
               {/* Conversation sub-items */}
               <AnimatedCollapse open={isExpanded}>
-                <div>
+                <div className="pt-1">
                   {item.conversations.map((conv) => (
                     <ConversationSubItem
                       key={conv.id}
@@ -371,12 +379,12 @@ export function ContactList({
 
                   {/* Inline new conversation button / profile selector */}
                   {creatingForCharId === item.character.id ? (
-                    <div className="flex items-center gap-2.5 pl-[4.25rem] pr-4 py-2">
+                    <div className="mx-2 mb-2 flex items-center gap-2.5 rounded-[1.125rem] border border-dashed border-border/55 bg-background/70 pl-[4.25rem] pr-3 py-2">
                      <Select
                         value={selectedProfileId}
                         onValueChange={setSelectedProfileId}
                       >
-                        <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 text-xs">
+                        <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 border-border/60 bg-background/90 text-xs">
                           <SelectValue placeholder={t("selectProfile")} />
                         </SelectTrigger>
                         <SelectContent>
@@ -402,9 +410,10 @@ export function ContactList({
                      <button
                        type="button"
                        onClick={() => handlePrepareFirstConversation(item.character.id)}
-                       className="flex min-h-11 w-full items-center gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer text-primary hover:bg-primary/5 hover:text-primary"
+                       data-testid={`new-conversation-row-${item.character.id}`}
+                       className="mx-2 mb-2 flex min-h-11 w-[calc(100%-1rem)] items-center gap-2.5 rounded-[1.125rem] border border-transparent pl-[4.25rem] pr-3 py-2.5 text-left text-primary transition-[background-color,border-color,color] cursor-pointer hover:border-primary/10 hover:bg-primary/5 hover:text-primary"
                      >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/7">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 ring-1 ring-primary/10">
                         <Plus className="size-3.5" />
                       </div>
                       <span className="text-sm font-medium">{t("newConversation")}</span>
@@ -471,14 +480,15 @@ function ConversationSubItem({
     <button
       type="button"
       onClick={() => onSelect(conv.id)}
+      data-testid={`conversation-item-${conv.id}`}
       className={cn(
-        "flex min-h-11 w-full items-start gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer",
-        "hover:bg-accent/50 active:bg-accent",
-        isActive && "bg-accent/80",
+        "mx-2 mb-1 flex min-h-11 w-[calc(100%-1rem)] items-start gap-2.5 rounded-[1.125rem] border border-transparent pl-[4.25rem] pr-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] cursor-pointer",
+        "hover:border-border/30 hover:bg-background/70 active:bg-accent/30",
+        isActive && "border-primary/20 bg-primary/5 shadow-[0_12px_24px_-24px_rgba(176,124,40,0.55)]",
       )}
     >
       {/* Profile avatar */}
-      <Avatar className="h-8 w-8 shrink-0">
+      <Avatar className="h-8 w-8 shrink-0 ring-1 ring-border/35">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
         <AvatarFallback className="bg-muted text-muted-foreground text-xs">
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
@@ -491,16 +501,16 @@ function ConversationSubItem({
           <motion.span
             layoutId={reduceMotion ? undefined : `chat-conversation-context-${conv.id}`}
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            className="text-sm font-medium truncate"
+            className="truncate text-sm font-medium text-foreground"
           >
             {label}
           </motion.span>
-          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+          <span className="shrink-0 text-[10px] text-muted-foreground/80 tabular-nums">
             {timeLabel}
           </span>
         </div>
-        <div className="mt-0.5">
-          <span className="text-xs text-muted-foreground truncate block">
+        <div className="mt-1">
+          <span className="block truncate text-xs leading-5 text-muted-foreground">
             {preview}
           </span>
         </div>

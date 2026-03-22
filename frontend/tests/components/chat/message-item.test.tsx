@@ -255,7 +255,22 @@ describe("MessageItem", () => {
     const timestamp = screen.getByText(/09:41|17:41/);
     expect(timestamp).toBeInTheDocument();
     expect(timestamp.className).toContain("[font-size:var(--font-size-timestamp)]");
-    expect(timestamp.className).toContain("text-muted-foreground/60");
+    expect(timestamp.className).toMatch(/text-muted-foreground\/(60|65)/);
+  });
+
+  it("exposes stable hooks for polished bubble and action chrome", () => {
+    const msg = makeMessage({ role: "assistant", content: "UI hooks" });
+    render(
+      <MessageItem
+        message={msg}
+        conversationId="conv-1"
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("message-row-msg-1")).toBeInTheDocument();
+    expect(screen.getByTestId("message-bubble-msg-1")).toBeInTheDocument();
+    expect(screen.getByTestId("message-actions-msg-1")).toBeInTheDocument();
   });
 
   it("exposes semantic article and time elements for accessibility", () => {

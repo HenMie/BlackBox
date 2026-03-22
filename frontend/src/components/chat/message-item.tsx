@@ -171,8 +171,9 @@ export const MessageItem = memo(function MessageItem({
     )}
     <article
       aria-label={messageRoleLabel}
+      data-testid={`message-row-${message.id}`}
       className={cn(
-        "group flex gap-2.5 px-4 py-2",
+        "group flex gap-2.5 px-4 py-2.5",
         isUser ? "flex-row-reverse" : "flex-row",
         selectMode && isSelected && "bg-destructive/10",
       )}
@@ -195,7 +196,7 @@ export const MessageItem = memo(function MessageItem({
       {/* Message body */}
       <div
         className={cn(
-          "flex flex-col gap-1 max-w-[80%] sm:max-w-[70%]",
+          "flex max-w-[82%] flex-col gap-1.5 sm:max-w-[72%]",
           isUser ? "items-end" : "items-start",
         )}
       >
@@ -225,15 +226,16 @@ export const MessageItem = memo(function MessageItem({
 
         {/* Content bubble — Apple-style with micro-interactions */}
         <div
+          data-testid={`message-bubble-${message.id}`}
           className={cn(
             "[font-size:var(--font-size-body)] leading-relaxed transition-all duration-200",
             isSticker
               ? "bg-transparent p-0"
               : cn(
-                  "rounded-3xl px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
+                  "rounded-[1.5rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
                   isUser
-                    ? "rounded-tr-lg bubble-user text-white"
-                    : "rounded-tl-lg bubble-ai border border-border/20 hover-lift",
+                    ? "rounded-tr-md bubble-user text-white shadow-[0_12px_24px_-20px_rgba(176,124,40,0.55)]"
+                    : "rounded-tl-md bubble-ai border border-border/30 hover-lift",
                 ),
           )}
         >
@@ -268,7 +270,7 @@ export const MessageItem = memo(function MessageItem({
         {/* Timestamp */}
         {!editing && !isStreaming && timestampLabel && (
           <time dateTime={message.created_at ?? undefined} className={cn(
-            "mt-1 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60",
+            "mt-0.5 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/65",
             isUser ? "text-right" : "text-left",
           )}>
             {timestampLabel}
@@ -277,7 +279,12 @@ export const MessageItem = memo(function MessageItem({
 
         {/* Action buttons */}
         {!editing && !isStreaming && !selectMode && (
-          <div role="group" aria-label="Message actions" className="flex gap-0.5 opacity-70 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+          <div
+            role="group"
+            aria-label="Message actions"
+            data-testid={`message-actions-${message.id}`}
+            className="flex gap-0.5 rounded-full bg-background/70 px-1 py-0.5 opacity-80 shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+          >
             <Button
               size="icon-xs"
               variant="ghost"
@@ -389,7 +396,6 @@ export const MessageItem = memo(function MessageItem({
     prev.userAvatarUrl === next.userAvatarUrl &&
     prev.userDisplayName === next.userDisplayName &&
     prev.assistantAvatarUrl === next.assistantAvatarUrl &&
-    prev.assistantDisplayName === next.assistantDisplayName &&
-    prev.message.created_at === next.message.created_at
+    prev.assistantDisplayName === next.assistantDisplayName
   );
 });

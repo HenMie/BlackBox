@@ -193,6 +193,14 @@ describe("MessageList", () => {
     expect(screen.getByText("Hi there")).toBeInTheDocument();
   });
 
+  it("keeps the scroll surface hook for message rhythm polish", () => {
+    mockMessages = [makeMessage("msg-1", "assistant", "Hello again")];
+
+    render(<MessageList conversationId="conv-1" />);
+
+    expect(screen.getByTestId("message-list-scroll")).toBeInTheDocument();
+  });
+
   it("mounts recall progress inside the matching assistant message item", () => {
     mockMessages = [
       makeMessage("msg-1", "user", "Question"),

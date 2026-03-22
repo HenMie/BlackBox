@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, type ComponentType, type ReactNode } from "react";
+import { type ComponentType, type ReactNode } from "react";
 import type { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
@@ -21,56 +21,15 @@ import type { Character } from "@/hooks/use-characters";
 
 const SHARED_EASE = [0.22, 1, 0.36, 1] as const;
 
-function buildTrustStateSignature({
-  conversationId,
-  conv,
-  character,
-  lastTokenUsage,
-  showRightPanel,
+function ConversationContextChip({
+  label,
 }: {
-  conversationId: string;
-  conv: ChatViewProps["conv"];
-  character: ChatViewProps["character"];
-  lastTokenUsage: ChatViewProps["lastTokenUsage"];
-  showRightPanel?: boolean;
-}): string {
-  return [
-    conversationId,
-    character?.id ?? "no-character",
-    conv?.id ?? "no-conversation",
-    String(lastTokenUsage?.completion_tokens ?? 0),
-    character?.memory_write_visible_in_chat ? "write" : "no-write",
-    character?.memory_recall_visible_in_chat ? "recall" : "no-recall",
-    showRightPanel ? "panel-open" : "panel-closed",
-  ].join(":");
-}
-
-function TrustSurfaceTray({
-  children,
-  stateSignature,
-}: {
-  children: ReactNode;
-  stateSignature: string;
+  label: string;
 }) {
-  const items = Children.toArray(children);
-  const shouldReduceMotion = useReducedMotion();
-  const trayAnimateKey = shouldReduceMotion ? "rest" : stateSignature;
-
-  if (items.length === 0) return null;
-
   return (
-    <motion.div
-      initial={false}
-      animate={trayAnimateKey}
-      variants={{
-        rest: { y: 0, opacity: 1 },
-        [stateSignature]: { y: [8, 0], opacity: [0.74, 1] },
-      }}
-      transition={{ duration: 0.42, ease: SHARED_EASE }}
-      className="mx-3 mt-1 overflow-hidden rounded-[1.15rem] bg-background/42 px-3 py-1.5 backdrop-blur-sm"
-    >
-      <div className="flex flex-wrap items-center gap-2">{items}</div>
-    </motion.div>
+    <span className="inline-flex max-w-full items-center rounded-full border border-paper-border/18 bg-paper-muted/36 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+      <span className="truncate">{label}</span>
+    </span>
   );
 }
 
@@ -124,41 +83,39 @@ export function DesktopChatView({
   canToggleLeftPanel,
   reduceMotionOverride,
 }: ChatViewProps) {
-  const trustStateSignature = buildTrustStateSignature({
-    conversationId,
-    conv,
-    character,
-    lastTokenUsage,
-    showRightPanel,
-  });
   const systemReduceMotion = useReducedMotion();
   const useReducedMotionFlag = reduceMotionOverride ?? systemReduceMotion;
+  const conversationContext = conv?.user_profile_name || conv?.title || null;
 
   return (
     <>
-      <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between bg-background/78 px-4 py-2.5 shadow-[0_12px_28px_-28px_rgba(15,23,42,0.55)] backdrop-blur-md">
-        <div className="flex items-center gap-2">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToggleLeftPanel}
-            disabled={!canToggleLeftPanel}
-            aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
-            className="h-9 w-9 shrink-0 rounded-full bg-background/72 text-muted-foreground hover:bg-accent/35 hover:text-foreground"
-          >
-            {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-          </Button>
-          <button
-            type="button"
-            onClick={() => onOpenSettings?.(character?.id)}
-            className="flex cursor-pointer items-center gap-2.5 rounded-full bg-background/62 px-3 py-1.5 transition-colors hover:bg-accent/30"
-          >
-            {character && (
-              <motion.div
-                layoutId={useReducedMotionFlag ? undefined : `chat-character-avatar-${character.id}`}
-                transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
-              >
+      <div className="sticky top-0 z-10 shrink-0 border-b border-paper-border/12 bg-background/90 px-4 py-3 backdrop-blur-md">
+        <div
+          data-testid="desktop-chat-header"
+          className="flex items-start justify-between gap-3"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleLeftPanel}
+              disabled={!canToggleLeftPanel}
+              aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
+              className="h-9 w-9 shrink-0 rounded-full bg-background/72 text-muted-foreground hover:bg-accent/35 hover:text-foreground"
+            >
+              {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+            </Button>
+            <button
+              type="button"
+              onClick={() => onOpenSettings?.(character?.id)}
+              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.15rem] bg-background/62 px-3 py-2 transition-colors hover:bg-accent/30"
+            >
+              {character && (
+                <motion.div
+                  layoutId={useReducedMotionFlag ? undefined : `chat-character-avatar-${character.id}`}
+                  transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
+                >
                   {character.avatar_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
@@ -173,69 +130,72 @@ export function DesktopChatView({
                       {character.name[0]?.toUpperCase()}
                     </span>
                   )}
-              </motion.div>
-            )}
-            <div>
-              {character ? (
-                <motion.div
-                  layoutId={useReducedMotionFlag ? undefined : `chat-character-name-${character.id}`}
-                  transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
-                >
-                  <h2 className="text-sm font-semibold">{character.name}</h2>
                 </motion.div>
-              ) : (
-                <h2 className="text-sm font-semibold">{t("newChat")}</h2>
               )}
-              {(conv?.user_profile_name || conv?.title) ? (
-                conv?.id ? (
+              <div className="min-w-0">
+                {character ? (
                   <motion.div
-                    layoutId={useReducedMotionFlag ? undefined : `chat-conversation-context-${conv.id}`}
-                    transition={useReducedMotionFlag ? undefined : { duration: 0.28, ease: SHARED_EASE }}
+                    layoutId={useReducedMotionFlag ? undefined : `chat-character-name-${character.id}`}
+                    transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
                   >
-                    <p className="max-w-[14rem] truncate text-[11px] leading-tight text-muted-foreground">
-                      {conv?.user_profile_name || conv?.title}
-                    </p>
+                    <h2 className="text-sm font-semibold">{character.name}</h2>
                   </motion.div>
                 ) : (
-                  <p className="max-w-[14rem] truncate text-[11px] leading-tight text-muted-foreground">
-                    {conv?.user_profile_name || conv?.title}
-                  </p>
-                )
-              ) : null}
-            </div>
-          </button>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {conv && (
-            <ConversationProfileSelector
-              conversationId={conv.id}
-              currentProfileId={conv.user_profile_id}
-              currentProfileName={conv.user_profile_name}
-            />
-          )}
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => onOpenSettings?.(character?.id)}
-            aria-label={t("openSettings")}
-            aria-expanded={showRightPanel}
-            className="h-9 w-9 rounded-full bg-background/72 text-muted-foreground hover:bg-accent/35 hover:text-foreground"
-          >
-            <Settings className="size-4" />
-          </Button>
+                  <h2 className="text-sm font-semibold">{t("newChat")}</h2>
+                )}
+                <p className="text-[11px] leading-tight text-muted-foreground/78">
+                  {t("characterSettings")}
+                </p>
+              </div>
+            </button>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {conv && (
+              <ConversationProfileSelector
+                conversationId={conv.id}
+                currentProfileId={conv.user_profile_id}
+                currentProfileName={conv.user_profile_name}
+              />
+            )}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onOpenSettings?.(character?.id)}
+              aria-label={t("openSettings")}
+              aria-expanded={showRightPanel}
+              className="h-9 w-9 rounded-full bg-background/72 text-muted-foreground hover:bg-accent/35 hover:text-foreground"
+            >
+              <Settings className="size-4" />
+            </Button>
+          </div>
         </div>
       </div>
-
-      <TrustSurfaceTray stateSignature={useReducedMotionFlag ? "rest" : trustStateSignature}>
+      <div
+        data-testid="desktop-archive-status"
+        className="flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-4 py-2"
+      >
+        {conversationContext ? (
+          conv?.id ? (
+            <motion.div
+              layoutId={useReducedMotionFlag ? undefined : `chat-conversation-context-${conv.id}`}
+              transition={useReducedMotionFlag ? undefined : { duration: 0.28, ease: SHARED_EASE }}
+            >
+              <ConversationContextChip label={conversationContext} />
+            </motion.div>
+          ) : (
+            <ConversationContextChip label={conversationContext} />
+          )
+        ) : null}
         <TokenDisplay
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
           tokens={lastTokenUsage?.completion_tokens}
+          className="rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
         />
-        {conv ? <MemoryHUD characterId={conv.character_id} /> : null}
-        {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} /> : null}
-        {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
-      </TrustSurfaceTray>
+        {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
+        {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
+      </div>
+      {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
         <MemoryHealthNotice
           health={memoryHealth}
@@ -280,27 +240,25 @@ export function MobileChatView({
   onOpenSettings,
   reduceMotionOverride,
 }: ChatViewProps) {
-  const trustStateSignature = buildTrustStateSignature({
-    conversationId,
-    conv,
-    character,
-    lastTokenUsage,
-  });
   const systemReduceMotion = useReducedMotion();
-  const useReducedMotionFlag = reduceMotionOverride ?? systemReduceMotion;
+  void (reduceMotionOverride ?? systemReduceMotion);
 
   return (
     <>
-      <TrustSurfaceTray stateSignature={useReducedMotionFlag ? "rest" : trustStateSignature}>
-        {conv ? <MemoryHUD characterId={conv.character_id} /> : null}
-        {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} /> : null}
+      <div
+        data-testid="mobile-archive-status"
+        className="flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-3 py-2"
+      >
         <TokenDisplay
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
           tokens={lastTokenUsage?.completion_tokens}
+          className="rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
         />
-        {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
-      </TrustSurfaceTray>
+        {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
+        {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
+      </div>
+      {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
         <MemoryHealthNotice
           health={memoryHealth}

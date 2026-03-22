@@ -366,7 +366,8 @@ export function MessageList({
     <>
       <div
         ref={parentRef}
-        className="flex-1 overflow-y-auto bg-background"
+        data-testid="message-list-scroll"
+        className="flex-1 overflow-y-auto bg-background/95"
         role="log"
         aria-live="polite"
         aria-relevant="additions text"
@@ -374,7 +375,7 @@ export function MessageList({
       >
         {/* Loading older messages indicator */}
         {loadingOlder && (
-          <div className="flex items-center justify-center py-3">
+          <div className="flex items-center justify-center py-3 text-muted-foreground">
             <Loader2 className="size-4 animate-spin text-muted-foreground" />
           </div>
         )}
@@ -382,7 +383,7 @@ export function MessageList({
           <div className="flex items-center justify-center py-2">
             <button
               onClick={loadOlderMessages}
-              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+              className="rounded-full bg-muted/40 px-3 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
             >
               {t("scrollUpForMore")}
             </button>
@@ -465,7 +466,7 @@ export function MessageList({
       </div>
       {/* 勾选删除底部操作栏 */}
       {selectMode && (
-        <div className="flex items-center justify-between border-t bg-background px-4 py-3">
+        <div className="flex items-center justify-between border-t border-border/40 bg-background/96 px-4 py-3">
           <span className="text-sm text-muted-foreground">
             {t("deleteSelectedCount", { count: selectedIds.size })}
           </span>

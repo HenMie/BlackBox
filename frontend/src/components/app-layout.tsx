@@ -111,18 +111,20 @@ export function AppLayout({
           data-module={dataModule}
           className="relative z-10 flex min-w-0 flex-1 flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
         >
-          <div className="paper-divider bg-surface-header/80 px-4 py-3 backdrop-blur-xl md:hidden">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-foreground">
-                  {mobileShowBack ? mobileTitle : t(TAB_ITEMS.find((item) => item.id === activeTab)?.labelKey ?? "chat")}
-                </p>
+          {!mobileShowBack && (
+            <div className="paper-divider bg-surface-header/80 px-4 py-3 backdrop-blur-xl md:hidden">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {t(TAB_ITEMS.find((item) => item.id === activeTab)?.labelKey ?? "chat")}
+                  </p>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {mobileShowBack && (
-            <div className="paper-divider flex items-center gap-2 bg-surface-header/82 px-3 py-3 backdrop-blur-xl md:hidden">
+            <div className="paper-divider flex items-center gap-2 bg-surface-header/82 px-3 py-2.5 backdrop-blur-xl md:hidden">
               <Button
                 variant="outline"
                 size="icon"

@@ -3,13 +3,16 @@
 import { useTranslations } from "next-intl";
 import { useChatStore } from "@/stores/chat-store";
 import { MemoryWriteProgress } from "@/components/chat/memory-write-progress";
+import { cn } from "@/lib/utils";
 
 interface MemoryStatusStripProps {
   writeVisible?: boolean;
+  compact?: boolean;
 }
 
 export function MemoryStatusStrip({
   writeVisible = true,
+  compact = false,
 }: MemoryStatusStripProps) {
   const t = useTranslations("chat");
   const memoryStatus = useChatStore((s) => s.memoryStatus);
@@ -24,9 +27,12 @@ export function MemoryStatusStrip({
   }
 
   return (
-    <div className="mx-3 mt-2 flex justify-end">
-      <div className="annotation-chip-moss inline-flex flex-wrap items-center gap-2 rounded-md px-2.5 py-1 text-[11px] text-muted-foreground">
-      <span className="paper-eyebrow text-[9px] font-medium text-muted-foreground">{t("memoryWriteStatus")}</span>
+    <div className={cn(compact ? "" : "mx-3 mt-2 flex justify-end")}>
+      <div className={cn(
+        "annotation-chip-moss inline-flex flex-wrap items-center gap-2 text-muted-foreground",
+        compact ? "rounded-full px-2 py-0.5 text-[10px]" : "rounded-md px-2.5 py-1 text-[11px]",
+      )}>
+      <span className={cn("paper-eyebrow font-medium text-muted-foreground", compact ? "text-[8px]" : "text-[9px]")}>{t("memoryWriteStatus")}</span>
       <MemoryWriteProgress messageId={writeMessageId} enabled={writeEnabled} />
       </div>
     </div>
