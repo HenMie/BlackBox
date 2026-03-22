@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
-import { Pencil, RefreshCw, Trash2, Copy, Check, FileText, ScissorsLineDashed } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, Copy, Check, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatChatTimestamp } from "@/lib/chat-timestamp-format";
 import { useDisplayPreferences } from "@/components/settings/display-preferences-provider";
@@ -20,14 +20,9 @@ import { MemoryRecallProgress } from "./memory-recall-progress";
 import { useChatStore } from "@/stores/chat-store";
 import type { Message, ImageJobState, PromptInspectData, MemoryRecallStep } from "@/stores/chat-store";
 
-const ACTION_BUTTON_CLASSNAME =
-  "h-8 w-8 md:h-7 md:w-7 rounded-full text-muted-foreground/72 transition-[transform,colors,background-color,box-shadow] duration-150 hover:text-foreground hover:bg-paper-muted/10 active:scale-95 focus-visible:ring-2 focus-visible:ring-primary/40";
-
-const DESTRUCTIVE_ACTION_BUTTON_CLASSNAME = `${ACTION_BUTTON_CLASSNAME} hover:text-destructive`;
-
 const PromptInspector = dynamic(
-  () => import("./prompt-inspector").then((m) => ({ default: m.PromptInspector })),
-  { ssr: false },
+  () => import("./prompt-inspector").then(m => ({ default: m.PromptInspector })),
+  { ssr: false }
 );
 
 interface MessageItemProps {
@@ -42,7 +37,6 @@ interface MessageItemProps {
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, content: string) => void;
   onDelete?: (messageId: string) => void;
-  onDeleteFromHere?: (messageId: string) => void;
   selectMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (messageId: string) => void;
@@ -97,7 +91,6 @@ export const MessageItem = memo(function MessageItem({
   onRegenerate,
   onEdit,
   onDelete,
-  onDeleteFromHere,
   selectMode,
   isSelected,
   onToggleSelect,
@@ -119,11 +112,14 @@ export const MessageItem = memo(function MessageItem({
   const { displaySettings } = useDisplayPreferences();
   const tc = useTranslations("common");
 
-  const pendingEdits = useChatStore((s) => (message.id ? s.pendingTableEdits[message.id] : undefined));
+  const pendingEdits = useChatStore((s) => message.id ? s.pendingTableEdits[message.id] : undefined);
   const clearPendingTableEdits = useChatStore((s) => s.clearPendingTableEdits);
 
   const isUser = message.role === "user";
-  const isSticker = !!(message.metadata?.sticker_id || (message.metadata?.sticker_ids as string[] | undefined)?.length);
+  const isSticker = !!(
+    message.metadata?.sticker_id ||
+    (message.metadata?.sticker_ids as string[] | undefined)?.length
+  );
   const displayContent = isStreaming ? streamingContent : message.content;
   const thinkingIsStreaming = Boolean(isStreaming && !(streamingContent && streamingContent.length > 0));
   const avatarSrc = isUser ? userAvatarUrl : assistantAvatarUrl;
@@ -137,8 +133,7 @@ export const MessageItem = memo(function MessageItem({
     : null;
   const avatarName = isUser ? userDisplayName : assistantDisplayName;
   const avatarFallback = getAvatarFallback(avatarName, isUser ? "U" : "AI");
-  const avatarAlt = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
-  const messageRoleLabel = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
+  const avatarAlt = avatarName ?? (isUser ? "User" : "Assistant");
 
   function handleCopy() {
     if (displayContent) {
@@ -162,197 +157,192 @@ export const MessageItem = memo(function MessageItem({
 
   return (
     <ConditionalSlideIn enabled={isNew} fromRight={isUser}>
-      <div className="px-4 py-3 md:px-6 md:py-3.5">
-        {selectMode && (
-          <div className="flex justify-center pb-2 pt-1.5">
-            <Checkbox checked={isSelected} aria-label={tc("select")} onCheckedChange={() => onToggleSelect?.(message.id)} />
+    {selectMode && (
+      <div className="flex justify-center pt-1.5">
+        <Checkbox
+          checked={isSelected}
+          onCheckedChange={() => onToggleSelect?.(message.id)}
+        />
+      </div>
+    )}
+    <div
+      className={cn(
+        "group flex gap-2.5 px-4 py-2",
+        isUser ? "flex-row-reverse" : "flex-row",
+        selectMode && isSelected && "bg-destructive/10",
+      )}
+    >
+      {/* Avatar */}
+      <Avatar className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 transition-all duration-200">
+        {avatarSrc ? <AvatarImage src={avatarSrc} alt={avatarAlt} /> : null}
+        <AvatarFallback
+          className={cn(
+            "[font-size:var(--font-size-caption)] font-semibold",
+            isUser
+              ? "bg-primary text-primary-foreground"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
+          {avatarFallback}
+        </AvatarFallback>
+      </Avatar>
+
+      {/* Message body */}
+      <div
+        className={cn(
+          "flex flex-col gap-1 max-w-[80%] sm:max-w-[70%]",
+          isUser ? "items-end" : "items-start",
+        )}
+      >
+        {/* Branch navigator */}
+        {message.parent_id && (
+          <BranchNavigator
+            conversationId={conversationId}
+            parentId={message.parent_id}
+            currentMessageId={message.id}
+          />
+        )}
+
+        {showRecall && recallSteps && !isUser && (
+          <MemoryRecallProgress
+            steps={recallSteps}
+            isComplete={Boolean(recallComplete)}
+          />
+        )}
+
+        {/* Thinking block */}
+        {(message.thinking || (isStreaming && streamingThinking)) && (
+          <ThinkingBlock
+            thinking={isStreaming ? (streamingThinking ?? "") : (message.thinking ?? "")}
+            isStreaming={thinkingIsStreaming}
+          />
+        )}
+
+        {/* Content bubble — Apple-style with micro-interactions */}
+        <div
+          className={cn(
+            "[font-size:var(--font-size-body)] leading-relaxed transition-all duration-200",
+            isSticker
+              ? "bg-transparent p-0"
+              : cn(
+                  "rounded-3xl px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
+                  isUser
+                    ? "rounded-tr-lg bubble-user text-white"
+                    : "rounded-tl-lg bubble-ai border border-border/20 hover-lift",
+                ),
+          )}
+        >
+          {editing ? (
+            <div className="flex flex-col gap-2">
+              <Textarea
+                value={editContent}
+                onChange={(e) => setEditContent(e.target.value)}
+                className="min-h-[60px] bg-background text-foreground"
+                autoFocus
+              />
+              <div className="flex gap-2">
+                <Button size="xs" onClick={handleEditSubmit}>
+                  {t("save")}
+                </Button>
+                <Button size="xs" variant="ghost" onClick={handleEditCancel}>
+                  {tc("cancel")}
+                </Button>
+              </div>
+            </div>
+          ) : isStreaming && !displayContent ? (
+            <div className="flex items-center gap-1.5 px-1 py-1">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.15s]" />
+              <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.3s]" />
+            </div>
+          ) : (
+            <ContentBlock content={displayContent || ""} media={message.media} imageJobs={imageJobs} metadata={message.metadata} messageId={message.id} isStreaming={isStreaming} pendingEdits={pendingEdits} characterId={characterId} onClearPendingEdits={clearPendingTableEdits} />
+          )}
+        </div>
+
+        {/* Timestamp */}
+        {!editing && !isStreaming && timestampLabel && (
+          <span className={cn(
+            "mt-1 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60",
+            isUser ? "text-right" : "text-left",
+          )}>
+            {timestampLabel}
+          </span>
+        )}
+
+        {/* Action buttons */}
+        {!editing && !isStreaming && !selectMode && (
+          <div role="group" aria-label="Message actions" className="flex gap-0.5 opacity-70 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              onClick={handleCopy}
+              title={t("copy")}
+              aria-label={t("copy")}
+              className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+            >
+              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+            </Button>
+            {!isUser && promptInspectData && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => setShowPromptInspector(true)}
+                title={t("viewPrompt")}
+                aria-label={t("viewPrompt")}
+                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+              >
+                <FileText className="h-3 w-3" />
+              </Button>
+            )}
+            {onEdit && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => setEditing(true)}
+                title={t("edit")}
+                aria-label={t("edit")}
+                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+              >
+                <Pencil className="h-3 w-3" />
+              </Button>
+            )}
+            {!isUser && onRegenerate && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => onRegenerate(message.id)}
+                title={t("regenerate")}
+                aria-label={t("regenerate")}
+                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+              >
+                <RefreshCw className="h-3 w-3" />
+              </Button>
+            )}
+            {onDelete && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => onDelete(message.id)}
+                title={t("deleteFromHere")}
+                aria-label={t("deleteFromHere")}
+                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+              >
+                <Trash2 className="h-3 w-3" />
+              </Button>
+            )}
           </div>
         )}
-        <article
-          className={cn(
-            "group flex gap-3 px-2 py-2.5 transition-colors",
-            isUser ? "flex-row-reverse" : "flex-row",
-            selectMode && isSelected && "rounded-xl bg-destructive/10",
-          )}
-          aria-label={messageRoleLabel}
-        >
-          <Avatar className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 bg-paper/55 shadow-[inset_0_0_0_1px_oklch(0.8_0.01_70/0.12)] transition-all duration-200">
-            {avatarSrc ? <AvatarImage src={avatarSrc} alt={avatarAlt} /> : null}
-            <AvatarFallback
-              className={cn(
-                "[font-size:var(--font-size-caption)] font-semibold",
-                isUser ? "bg-[color:var(--ink-blue)]/16 text-[color:var(--ink-blue)]" : "bg-paper-muted text-muted-foreground",
-              )}
-            >
-              {avatarFallback}
-            </AvatarFallback>
-          </Avatar>
-
-          <div
-            className={cn(
-              "flex w-full max-w-[min(82%,70ch)] flex-col gap-1.5 sm:max-w-[min(70%,66ch)]",
-              isUser ? "items-end" : "items-start",
-            )}
-          >
-            {timestampLabel ? (
-              <div className={cn("flex items-center px-0.5 pb-0.5", isUser ? "justify-end" : "justify-start")}>
-                <time
-                  dateTime={message.created_at ?? undefined}
-                  className="[font-size:var(--font-size-timestamp)] font-normal tracking-[0.015em] tabular-nums text-muted-foreground/60"
-                >
-                  {timestampLabel}
-                </time>
-              </div>
-            ) : null}
-
-            {message.parent_id && (
-              <BranchNavigator conversationId={conversationId} parentId={message.parent_id} currentMessageId={message.id} />
-            )}
-
-            {showRecall && recallSteps && !isUser && <MemoryRecallProgress steps={recallSteps} isComplete={Boolean(recallComplete)} />}
-
-            {(message.thinking || (isStreaming && streamingThinking)) && (
-              <ThinkingBlock
-                thinking={isStreaming ? streamingThinking ?? "" : message.thinking ?? ""}
-                isStreaming={thinkingIsStreaming}
-              />
-            )}
-
-            <div
-              className={cn(
-                "[font-size:var(--font-size-body)] leading-[1.9] tracking-[0.005em] transition-all duration-200",
-                isSticker
-                  ? "bg-transparent p-0"
-                  : cn(
-                      "max-w-full px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-none",
-                      isUser
-                        ? "rounded-[1rem] rounded-tr-sm bg-[color:var(--moss-soft)]/10 text-foreground"
-                        : "editorial-serif rounded-[1rem] rounded-tl-sm bg-[oklch(0.989_0.004_84/0.68)] text-foreground",
-                    ),
-              )}
-            >
-              {editing ? (
-                <div className="flex flex-col gap-2">
-                  <Textarea
-                    value={editContent}
-                    onChange={(e) => setEditContent(e.target.value)}
-                    className="min-h-[60px] rounded-lg border-paper-border bg-paper text-foreground"
-                    autoFocus
-                  />
-                  <div className="flex gap-2">
-                    <Button size="xs" onClick={handleEditSubmit}>
-                      {t("save")}
-                    </Button>
-                    <Button size="xs" variant="ghost" onClick={handleEditCancel}>
-                      {tc("cancel")}
-                    </Button>
-                  </div>
-                </div>
-              ) : isStreaming && !displayContent ? (
-                <div className="flex items-center gap-1.5 px-1 py-1">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60" />
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.15s]" />
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-primary/60 [animation-delay:0.3s]" />
-                </div>
-              ) : (
-                <ContentBlock
-                  content={displayContent || ""}
-                  media={message.media}
-                  imageJobs={imageJobs}
-                  metadata={message.metadata}
-                  messageId={message.id}
-                  isStreaming={isStreaming}
-                  pendingEdits={pendingEdits}
-                  characterId={characterId}
-                  onClearPendingEdits={clearPendingTableEdits}
-                />
-              )}
-            </div>
-
-            {!editing && !isStreaming && !selectMode && (
-              <div
-                role="group"
-                aria-label="Message actions"
-                className="flex gap-1 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
-              >
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  onClick={handleCopy}
-                  title={t("copy")}
-                  aria-label={t("copy")}
-                  className={ACTION_BUTTON_CLASSNAME}
-                >
-                  {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                </Button>
-                {!isUser && promptInspectData && (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={() => setShowPromptInspector(true)}
-                    title={t("viewPrompt")}
-                    aria-label={t("viewPrompt")}
-                    className={ACTION_BUTTON_CLASSNAME}
-                  >
-                    <FileText className="h-3 w-3" />
-                  </Button>
-                )}
-                {onEdit && (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={() => setEditing(true)}
-                    title={t("edit")}
-                    aria-label={t("edit")}
-                    className={ACTION_BUTTON_CLASSNAME}
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </Button>
-                )}
-                {!isUser && onRegenerate && (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={() => onRegenerate(message.id)}
-                    title={t("regenerate")}
-                    aria-label={t("regenerate")}
-                    className={ACTION_BUTTON_CLASSNAME}
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                  </Button>
-                )}
-                {onDelete && (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={() => onDelete(message.id)}
-                    title={tc("delete")}
-                    aria-label={tc("delete")}
-                    className={DESTRUCTIVE_ACTION_BUTTON_CLASSNAME}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </Button>
-                )}
-                {onDeleteFromHere && (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={() => onDeleteFromHere(message.id)}
-                    title={t("deleteFromHere")}
-                    aria-label={t("deleteFromHere")}
-                    className={DESTRUCTIVE_ACTION_BUTTON_CLASSNAME}
-                  >
-                    <ScissorsLineDashed className="h-3 w-3" />
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-        </article>
       </div>
-      {!isUser && (
-        <PromptInspector open={showPromptInspector} onOpenChange={setShowPromptInspector} data={promptInspectData ?? null} thinking={message.thinking} />
-      )}
+    </div>
+    {!isUser && (
+      <PromptInspector
+        open={showPromptInspector}
+        onOpenChange={setShowPromptInspector}
+        data={promptInspectData ?? null}
+        thinking={message.thinking}
+      />
+    )}
     </ConditionalSlideIn>
   );
 }, (prev, next) => {
@@ -373,7 +363,6 @@ export const MessageItem = memo(function MessageItem({
     prev.isSelected === next.isSelected &&
     prev.imageJobs === next.imageJobs &&
     prev.promptInspectData === next.promptInspectData &&
-    prev.onDeleteFromHere === next.onDeleteFromHere &&
     prev.conversationId === next.conversationId &&
     prev.characterId === next.characterId &&
     prev.showRecall === next.showRecall &&

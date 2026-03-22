@@ -7,6 +7,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import { useTranslations } from "next-intl";
 import { Send, Paperclip, X, Loader2, Plus, ImageIcon, Brain } from "lucide-react";
 import { toast } from "sonner";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
@@ -17,6 +18,8 @@ import {
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
 import { useMediaUpload, getMediaUrl, type MediaAsset } from "@/hooks/use-media";
+
+const MOTION_EASE = [0.22, 1, 0.36, 1] as const;
 
 const StickerPicker = dynamic(
   () => import("@/components/sticker-picker").then(m => ({ default: m.StickerPicker })),
@@ -31,6 +34,7 @@ interface ChatInputProps {
   className?: string;
   characterId?: string | null;
   onMemoryOpen?: () => void;
+  reduceMotionOverride?: boolean;
 }
 
 interface QueuedAttachment {
@@ -58,16 +62,73 @@ function extractClipboardFiles(clipboardData: DataTransfer | null): File[] {
   return Array.from(clipboardData.files ?? []);
 }
 
-export function ChatInput({ onSend, disabled, className, characterId, onMemoryOpen }: ChatInputProps) {
+function getComposerMotionState({
+  isFocused,
+  shouldReduceMotion,
+}: {
+  isFocused: boolean;
+  shouldReduceMotion: boolean;
+}): {
+  className: string;
+  motionProps?: {
+    animate: {
+      y: number;
+      scale: number;
+      boxShadow: string;
+    };
+    transition: {
+      duration: number;
+      ease: typeof MOTION_EASE;
+    };
+  };
+} {
+  const className = isFocused ? "bg-background/94" : "bg-background/88";
+
+  if (shouldReduceMotion) {
+    return { className };
+  }
+
+  if (isFocused) {
+    return {
+      className,
+      motionProps: {
+        animate: {
+          y: -2,
+          scale: 1.002,
+          boxShadow: "0 24px 48px -28px rgba(15,23,42,0.34)",
+        },
+        transition: { duration: 0.24, ease: MOTION_EASE },
+      },
+    };
+  }
+
+  return {
+    className,
+    motionProps: {
+      animate: {
+        y: 0,
+        scale: 1,
+        boxShadow: "0 18px 40px -28px rgba(15,23,42,0.45)",
+      },
+      transition: { duration: 0.24, ease: MOTION_EASE },
+    },
+  };
+}
+
+export function ChatInput({ onSend, disabled, className, characterId, onMemoryOpen, reduceMotionOverride }: ChatInputProps) {
   const [attachments, setAttachments] = useState<QueuedAttachment[]>([]);
   const [hasText, setHasText] = useState(false);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   const [queuedUploadBatches, setQueuedUploadBatches] = useState(0);
+  const [isFocused, setIsFocused] = useState(false);
+  const [sendBurst, setSendBurst] = useState(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
   const uploadQueueRef = useRef<Promise<void>>(Promise.resolve());
   const { upload, uploading } = useMediaUpload();
   const sendRef = useRef<() => void>(() => {});
+  const systemReduceMotion = Boolean(useReducedMotion());
+  const shouldReduceMotion = reduceMotionOverride ?? systemReduceMotion;
   const t = useTranslations("chat");
   const tc = useTranslations("common");
   const tu = useTranslations("upload");
@@ -135,7 +196,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm dark:prose-invert max-w-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 min-h-[60px] max-h-[180px] overflow-y-auto [font-size:var(--font-size-body-lg)] leading-[1.9] tracking-[0.005em]",
+          "ProseMirror prose prose-sm dark:prose-invert max-w-none outline-none focus:outline-none focus-visible:outline-none min-h-[60px] max-h-[160px] overflow-y-auto [font-size:var(--font-size-body-lg)] leading-relaxed",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -180,10 +241,13 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
     }
 
     onSend(payload);
+    if (!shouldReduceMotion) {
+      setSendBurst((prev) => prev + 1);
+    }
     editor?.commands.clearContent();
     setHasText(false);
     setAttachments([]);
-  }, [editor, attachments, disabled, isUploadingFiles, onSend]);
+  }, [editor, attachments, disabled, isUploadingFiles, onSend, shouldReduceMotion]);
 
   useEffect(() => {
     sendRef.current = handleSend;
@@ -222,67 +286,107 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
   }, []);
 
   const hasContent = hasText || attachments.length > 0;
+  const composerMotionState = getComposerMotionState({
+    isFocused,
+    shouldReduceMotion,
+  });
 
   return (
     <div className={cn("px-3 pb-3 pt-2 sm:px-4 sm:pb-4", className)}>
-      <div className="relative mx-auto w-full max-w-3xl pt-3">
-        <div className="relative overflow-hidden rounded-[0.9rem] border border-transparent bg-transparent shadow-none before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-[linear-gradient(90deg,transparent,var(--ink-blue),transparent)] before:opacity-20">
-          {/* Attachment Preview Area */}
-          {attachments.length > 0 && (
-            <div className="flex flex-wrap gap-2 px-3 pb-2 pt-3">
-              {attachments.map((att, i) => (
-                <div
-                  key={`${att.asset.id}-${i}`}
-                  className="group relative"
-                >
-                  {att.type === "image" || att.type === "sticker" ? (
-                    <div className="relative h-14 w-14 overflow-hidden rounded-[0.9rem] bg-paper/40 shadow-[inset_0_0_0_1px_oklch(0.8_0.01_70/0.06)]">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={getMediaUrl(att.asset.id)}
-                        alt={att.asset.filename}
-                        width={56}
-                        height={56}
-                        loading="lazy"
-                        className="h-full w-full object-cover"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex h-14 items-center gap-2 rounded-[0.9rem] bg-paper/40 px-3 shadow-[inset_0_0_0_1px_oklch(0.8_0.01_70/0.06)]">
-                      <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="max-w-[80px] truncate text-xs text-muted-foreground">
-                        {att.asset.filename}
-                      </span>
-                    </div>
-                  )}
-                  <button
-                    onClick={() => removeAttachment(i)}
-                    aria-label={tc("delete")}
-                    className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-none transition-opacity md:opacity-0 md:group-hover:opacity-100"
-                  >
-                    <X className="size-3" />
-                  </button>
-                </div>
-              ))}
-            </div>
+      <div className="relative mx-auto w-full max-w-3xl">
+        {/* Main container */}
+        <motion.div
+          layout={!shouldReduceMotion}
+          animate={composerMotionState.motionProps?.animate}
+          transition={composerMotionState.motionProps?.transition}
+          className={cn(
+            "relative rounded-[28px] ring-1 ring-border/60 backdrop-blur-md dark:shadow-black/20",
+            composerMotionState.className,
           )}
+        >
+          {/* Attachment Preview Area */}
+          <AnimatePresence initial={false}>
+            {attachments.length > 0 && (
+              <motion.div
+                key="attachments"
+                initial={shouldReduceMotion ? false : { opacity: 0, y: -8, height: 0 }}
+                animate={shouldReduceMotion ? undefined : { opacity: 1, y: 0, height: "auto" }}
+                exit={shouldReduceMotion ? undefined : { opacity: 0, y: -8, height: 0 }}
+                transition={{ duration: 0.24, ease: MOTION_EASE }}
+                className="overflow-hidden"
+              >
+                <div className="flex flex-wrap gap-2 border-b border-border/30 px-4 py-2.5">
+                  {attachments.map((att, i) => (
+                    <motion.div
+                      key={`${att.asset.id}-${i}`}
+                      layout={!shouldReduceMotion}
+                      initial={shouldReduceMotion ? false : { opacity: 0, scale: 0.96, y: 6 }}
+                      animate={shouldReduceMotion ? undefined : { opacity: 1, scale: 1, y: 0 }}
+                      exit={shouldReduceMotion ? undefined : { opacity: 0, scale: 0.96, y: -4 }}
+                      transition={{ duration: 0.2, delay: i * 0.02, ease: MOTION_EASE }}
+                      className="group relative"
+                    >
+                      {att.type === "image" || att.type === "sticker" ? (
+                        <div className="relative h-14 w-14 overflow-hidden rounded-xl border border-border/35 bg-muted/30">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={getMediaUrl(att.asset.id)}
+                            alt={att.asset.filename}
+                            width={56}
+                            height={56}
+                            loading="lazy"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                      ) : (
+                        <div className="flex h-14 items-center gap-2 rounded-xl border border-border/35 bg-muted/20 px-3">
+                          <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
+                          <span className="max-w-[80px] truncate text-xs text-muted-foreground">
+                            {att.asset.filename}
+                          </span>
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => removeAttachment(i)}
+                        aria-label={tc("delete")}
+                        className="absolute -right-1.5 -top-1.5 flex size-5 items-center justify-center rounded-full bg-destructive text-destructive-foreground shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </motion.div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           {/* Editor Area */}
-          <div className="px-3 pb-1 pt-4">
-            <EditorContent editor={editor} />
+          <div className="px-4 pb-1.5 pt-4">
+            <div
+              onFocusCapture={() => setIsFocused(true)}
+              onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setIsFocused(false);
+                }
+              }}
+            >
+              <EditorContent editor={editor} />
+            </div>
           </div>
 
           {/* Toolbar */}
-          <div className="mx-3 flex items-center justify-between border-t border-paper-border/8 px-0 pb-1.5 pt-2">
+          <div className="flex items-center justify-between px-3 pb-3 pt-1">
             {/* Left: Attach + Sticker */}
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-1">
               {/* Attach menu */}
               <DropdownMenu open={showAttachMenu} onOpenChange={setShowAttachMenu}>
                 <DropdownMenuTrigger asChild>
                   <button
+                    type="button"
                     disabled={disabled || isUploadingFiles}
                     aria-label={t("uploadFile")}
-                    className="flex size-7 items-center justify-center rounded-full bg-transparent text-muted-foreground/76 transition-[background-color,color,transform,opacity] duration-200 hover:bg-paper-muted/10 hover:text-foreground active:scale-95 disabled:opacity-50"
+                    className="flex size-10 items-center justify-center rounded-full bg-background/70 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-accent/35 hover:text-foreground active:scale-95 disabled:opacity-50"
                   >
                     {isUploadingFiles ? (
                       <Loader2 className="size-4 animate-spin" />
@@ -291,17 +395,17 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                     )}
                   </button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent side="top" align="start" className="min-w-[160px] rounded-[1rem] glass">
+                <DropdownMenuContent side="top" align="start" className="min-w-[160px] rounded-xl glass">
                   <DropdownMenuItem
                     onClick={() => fileInputRef.current?.click()}
-                    className="gap-3 rounded-md px-3 py-2"
+                    className="gap-3 rounded-lg px-3 py-2"
                   >
                     <Paperclip className="size-4" />
                     <span>{t("uploadFile")}</span>
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onClick={() => imageInputRef.current?.click()}
-                    className="gap-3 rounded-md px-3 py-2"
+                    className="gap-3 rounded-lg px-3 py-2"
                   >
                     <ImageIcon className="size-4" />
                     <span>{t("addImage")}</span>
@@ -312,6 +416,8 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               {/* Hidden file inputs */}
               <input
                 ref={fileInputRef}
+                id="chat-upload-file"
+                name="chat-upload-file"
                 type="file"
                 multiple
                 className="hidden"
@@ -322,6 +428,8 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               />
               <input
                 ref={imageInputRef}
+                id="chat-upload-image"
+                name="chat-upload-image"
                 type="file"
                 multiple
                 accept="image/*"
@@ -335,15 +443,16 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               {/* Sticker picker */}
               <StickerPicker
                 onSelect={handleStickerSelect}
-                className="size-7 rounded-full text-muted-foreground/76 hover:bg-paper-muted/10 hover:text-[color:var(--ink-blue)]"
+                className="size-10 rounded-full text-muted-foreground hover:bg-accent/35 hover:text-foreground"
               />
 
               {/* Memory drawer trigger */}
               {characterId && (
                 <button
+                  type="button"
                   onClick={() => onMemoryOpen?.()}
                   aria-label={t("promptInspector.memory")}
-                  className="flex size-7 items-center justify-center rounded-full text-muted-foreground/76 transition-[background-color,color,transform] duration-200 hover:bg-paper-muted/10 hover:text-[color:var(--ink-blue)] active:scale-95"
+                  className="flex size-10 items-center justify-center rounded-full bg-background/70 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-accent/35 hover:text-foreground active:scale-95"
                 >
                   <Brain className="size-4" />
                 </button>
@@ -354,17 +463,59 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
             <div className="flex-1" />
 
             {/* Right: Send */}
-            <button
+            <motion.button
+              key={sendBurst}
+              type="button"
               onClick={handleSend}
               disabled={disabled || isUploadingFiles || !hasContent}
               aria-label={t("send")}
-              className="flex items-center gap-1.5 rounded-full border border-[color:var(--ink-blue)]/18 bg-[color:var(--ink-blue)]/10 px-3.5 py-1.5 text-[13px] font-medium text-[color:var(--ink-blue)] shadow-none transition-[background-color,box-shadow,transform,opacity,color] duration-200 hover:bg-[color:var(--ink-blue)]/14 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+              animate={
+                shouldReduceMotion
+                  ? undefined
+                  : sendBurst > 0
+                    ? {
+                        scale: [1, 0.94, 1.04, 1],
+                        boxShadow: [
+                          "0 1px 2px rgba(15,23,42,0.12)",
+                          "0 6px 18px rgba(227,187,104,0.24)",
+                          "0 8px 22px rgba(227,187,104,0.18)",
+                          "0 1px 2px rgba(15,23,42,0.12)",
+                        ],
+                      }
+                    : undefined
+              }
+              transition={{ duration: 0.34, ease: MOTION_EASE }}
+              className="flex items-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/85 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
             >
-              <span className="hidden sm:inline">{t("send")}</span>
-              <Send className="size-4" />
-            </button>
+              <motion.span
+                animate={
+                  shouldReduceMotion
+                    ? undefined
+                    : sendBurst > 0
+                      ? { x: [0, 2, 0] }
+                      : undefined
+                }
+                transition={{ duration: 0.28, ease: MOTION_EASE }}
+                className="hidden sm:inline"
+              >
+                {t("send")}
+              </motion.span>
+              <motion.span
+                animate={
+                  shouldReduceMotion
+                    ? undefined
+                    : sendBurst > 0
+                      ? { x: [0, 3, 0], rotate: [0, -8, 0] }
+                      : undefined
+                }
+                transition={{ duration: 0.28, ease: MOTION_EASE }}
+                className="inline-flex"
+              >
+                <Send className="size-4" />
+              </motion.span>
+            </motion.button>
           </div>
-        </div>
+        </motion.div>
       </div>
 
     </div>

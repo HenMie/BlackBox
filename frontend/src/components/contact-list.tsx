@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useId } from "react";
 import { useTranslations } from "next-intl";
 import { Plus, Search, MessageSquare, Pencil, ChevronRight, User } from "lucide-react";
 import { ApiError } from "@/lib/api";
@@ -23,11 +23,7 @@ import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { useRelativeTime } from "@/hooks/use-relative-time";
 import { useChatStore, type Conversation } from "@/stores/chat-store";
 import { FadeIn, AnimatedCollapse, fadeVariants, MOTION_DURATION } from "@/components/motion";
-import { AnimatePresence, motion } from "framer-motion";
-
-const CARD_SHELL_CLASSNAME = "px-2 py-2";
-const ROW_SHELL_CLASSNAME =
-  "flex min-w-0 flex-1 items-center gap-3 rounded-[0.85rem] px-2 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 hover:bg-paper-muted/10";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 
 interface ContactListProps {
   characters: Character[];
@@ -44,7 +40,10 @@ export function ContactList({
   onEditCharacter,
   className,
 }: ContactListProps) {
+  const shouldReduceMotion = Boolean(useReducedMotion());
   const t = useTranslations("contacts");
+  const tCharacter = useTranslations("character");
+  const searchInputId = useId();
   const conversations = useChatStore((s) => s.conversations);
   const currentConversationId = useChatStore((s) => s.currentConversationId);
   const loadConversations = useChatStore((s) => s.loadConversations);
@@ -57,9 +56,11 @@ export function ContactList({
   const [loading, setLoading] = useState(true);
   const [hasAnimated, setHasAnimated] = useState(false);
   const [conversationError, setConversationError] = useState("");
-  const [collapsedCharacters, setCollapsedCharacters] = useState<Set<string>>(new Set());
+
+  const [collapsedOverrides, setCollapsedOverrides] = useState<Record<string, boolean>>({});
+  // Track which character is showing the profile selector for new conversation
   const [creatingForCharId, setCreatingForCharId] = useState<string | null>(null);
-  const [selectedProfileId, setSelectedProfileId] = useState("");
+  const [selectedProfileId, setSelectedProfileId] = useState<string>("");
 
   useEffect(() => {
     let animationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -76,12 +77,14 @@ export function ContactList({
     };
   }, [loadConversations]);
 
+  // Build character lookup
   const charMap = useMemo(() => {
     const map = new Map<string, Character>();
     characters.forEach((c) => map.set(c.id, c));
     return map;
   }, [characters]);
 
+  // Group conversations by character, include ALL conversations
   const treeItems = useMemo(() => {
     const grouped = new Map<string, Conversation[]>();
     conversations.forEach((conv) => {
@@ -95,21 +98,24 @@ export function ContactList({
       conversations: Conversation[];
     }> = [];
 
+    // Characters with conversations first
     grouped.forEach((convs, charId) => {
       const char = charMap.get(charId);
       if (!char) return;
       const sorted = [...convs].sort(
-        (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime(),
+        (a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
       );
       items.push({ character: char, conversations: sorted });
     });
 
+    // Characters without conversations
     characters.forEach((char) => {
       if (!grouped.has(char.id)) {
         items.push({ character: char, conversations: [] });
       }
     });
 
+    // Sort: characters with recent conversations first, then by name
     items.sort((a, b) => {
       if (a.conversations.length > 0 && b.conversations.length > 0) {
         return new Date(b.conversations[0].updated_at).getTime() - new Date(a.conversations[0].updated_at).getTime();
@@ -122,6 +128,7 @@ export function ContactList({
     return items;
   }, [conversations, characters, charMap]);
 
+  // Filter by search (character name or profile name)
   const filteredItems = useMemo(() => {
     if (!search.trim()) return treeItems;
     const q = search.toLowerCase();
@@ -129,7 +136,10 @@ export function ContactList({
       .map((item) => {
         const charMatch = item.character.name.toLowerCase().includes(q);
         if (charMatch) return item;
-        const matchedConvs = item.conversations.filter((conv) => conv.user_profile_name?.toLowerCase().includes(q));
+        // Filter conversations by profile name
+        const matchedConvs = item.conversations.filter(
+          (conv) => conv.user_profile_name?.toLowerCase().includes(q)
+        );
         if (matchedConvs.length > 0) {
           return { ...item, conversations: matchedConvs };
         }
@@ -139,23 +149,24 @@ export function ContactList({
   }, [treeItems, search]);
 
   const toggleExpand = useCallback((charId: string) => {
-    setCollapsedCharacters((prev) => {
-      const next = new Set(prev);
-      if (next.has(charId)) {
-        next.delete(charId);
-      } else {
-        next.add(charId);
-      }
-      return next;
+    setCollapsedOverrides((prev) => {
+      const defaultCollapsed = !treeItems.some(
+        (item) => item.character.id === charId && item.conversations.length > 0
+      );
+      const current = prev[charId] ?? defaultCollapsed;
+      return {
+        ...prev,
+        [charId]: !current,
+      };
     });
-  }, []);
+  }, [treeItems]);
 
   const handleSelectConv = useCallback(
     async (convId: string) => {
       await selectConversation(convId);
       onSelectConversation?.(convId);
     },
-    [selectConversation, onSelectConversation],
+    [selectConversation, onSelectConversation]
   );
 
   const handleNewConversation = useCallback(
@@ -167,221 +178,251 @@ export function ContactList({
       const charName = charMap.get(characterId)?.name ?? "";
       const title = `${charName} ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
       try {
-        const conv = await createConversation(characterId, title, profileId);
+        const conv = await createConversation(
+          characterId,
+          title,
+          profileId,
+        );
+        setCollapsedOverrides((prev) => ({
+          ...prev,
+          [characterId]: false,
+        }));
         await selectConversation(conv.id);
         onSelectConversation?.(conv.id);
       } catch (error) {
         setConversationError(
-          error instanceof ApiError ? error.message || t("newConversationFailed") : t("newConversationFailed"),
+          error instanceof ApiError ? error.message || t("newConversationFailed") : t("newConversationFailed")
         );
       }
       setCreatingForCharId(null);
       setSelectedProfileId(defaultProfile?.id ?? "");
     },
-    [charMap, createConversation, selectConversation, onSelectConversation, defaultProfile?.id, t],
+    [charMap, createConversation, selectConversation, onSelectConversation, defaultProfile?.id, t]
   );
 
-  const handleNewChat = useCallback(() => setCharDialogOpen(true), []);
-
-  const handlePrepareFirstConversation = useCallback(
-    (characterId: string) => {
-      setConversationError("");
-      setCreatingForCharId(characterId);
-      setSelectedProfileId(defaultProfile?.id ?? "");
-    },
-    [defaultProfile?.id],
+  const handleNewChat = useCallback(
+    () => setCharDialogOpen(true),
+    []
   );
+
+  const handlePrepareFirstConversation = useCallback((characterId: string) => {
+    setConversationError("");
+    setCreatingForCharId(characterId);
+    setSelectedProfileId(defaultProfile?.id ?? "");
+  }, [defaultProfile?.id]);
 
   return (
-    <div className={cn("flex h-full flex-col bg-transparent", className)}>
-      <div className="paper-divider px-4 pb-4 pt-4">
-        <div className="flex items-start justify-between gap-3">
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={handleNewChat}
-            aria-label={t("newChat")}
-            className="h-10 w-10 rounded-full border-[color:var(--seal-red)]/16 bg-[color:var(--seal-red)]/6 text-[color:var(--seal-red)] shadow-none hover:bg-[color:var(--seal-red)]/10"
-          >
-            <Plus className="size-5" />
-          </Button>
-        </div>
-
-        <div className="mt-3 grid gap-3">
-          <div className="relative">
-            <Search className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("searchPlaceholder")}
-              className="h-11 rounded-lg pl-11"
-            />
-          </div>
-        </div>
+    <div className={cn("flex h-full flex-col", className)}>
+      {/* Header */}
+      <div className="flex items-center justify-between px-4 pt-4 pb-2">
+        <h1 className="text-xl font-bold">{t("title")}</h1>
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={handleNewChat}
+          aria-label={t("newChat")}
+          title={t("newChat")}
+          className="h-9 w-9 rounded-full text-primary"
+        >
+          <Plus className="size-5" />
+        </Button>
       </div>
 
+      {/* Search */}
+      <div className="px-4 pb-3">
+        <div className="relative">
+          <Search className="absolute left-3 top-1/2 size-4 [transform:translateY(-50%)] text-muted-foreground" />
+          <Input
+            id={searchInputId}
+            name="conversation-search"
+            aria-label={t("searchPlaceholder")}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t("searchPlaceholder")}
+            className="h-9 rounded-full border-none bg-muted pl-9 text-sm"
+          />
+        </div>
+      </div>
       {conversationError ? (
-        <div className="px-4 pb-2 pt-3">
-          <p className="rounded-[1.25rem] border border-destructive/20 bg-destructive/10 px-4 py-3 text-xs leading-5 text-destructive">
+        <div className="px-4 pb-2">
+          <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
             {conversationError}
           </p>
         </div>
       ) : null}
 
-      <div className="flex-1 overflow-y-auto px-2 pb-3 pt-2 md:px-3">
+      {/* Contact Tree */}
+      <div className="flex-1 overflow-y-auto">
         <AnimatePresence mode="wait">
-          {loading && filteredItems.length === 0 ? (
-            <motion.div
-              key="skeleton"
-              variants={fadeVariants}
-              initial="initial"
-              animate="animate"
-              exit="exit"
-              transition={{ duration: MOTION_DURATION.fast }}
-              className="space-y-3"
-            >
-              {Array.from({ length: 5 }).map((_, i) => (
-                <div key={i} className="px-3 py-3">
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="h-11 w-11 rounded-[1rem] shrink-0" />
-                    <div className="flex-1 space-y-2">
-                      <Skeleton className="h-4 w-24" />
-                      <Skeleton className="h-3 w-40" />
-                    </div>
-                  </div>
+        {loading && filteredItems.length === 0 ? (
+          <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-4 py-3">
+                <Skeleton className="h-12 w-12 rounded-full shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-3 w-40" />
                 </div>
-              ))}
-            </motion.div>
-          ) : !loading && filteredItems.length === 0 ? (
-            <motion.div key="empty" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
-              <EmptyState
-                icon={MessageSquare}
-                title={characters.length === 0 ? t("noCharacters") : t("noConversations")}
-                description={
-                  characters.length === 0
-                    ? t("noCharactersDesc")
-                    : t("noConversationsDesc")
-                }
-              />
-            </motion.div>
-          ) : (
-            <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1.5">
-              {filteredItems.map((item, i) => {
-                const isExpanded = !collapsedCharacters.has(item.character.id);
-                const latestConversation = item.conversations[0];
-                const characterPreview = latestConversation?.last_message_content
-                  || latestConversation?.user_profile_name
-                  || (item.conversations.length > 0
-                    ? `${item.conversations.length} 段来往`
-                    : t("noConversations"));
-                const content = (
-                  <div
-                    key={item.character.id}
-                    className={cn(CARD_SHELL_CLASSNAME, "relative")}
-                  >
-                    <div className="group/contact flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => toggleExpand(item.character.id)}
-                        className={cn(ROW_SHELL_CLASSNAME, "relative")}
-                        aria-expanded={isExpanded}
+              </div>
+            ))}
+          </motion.div>
+        ) : !loading && filteredItems.length === 0 ? (
+          <motion.div key="empty" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
+          <EmptyState
+            icon={MessageSquare}
+            title={characters.length === 0 ? t("noCharacters") : t("noConversations")}
+            description={
+              characters.length === 0
+                ? t("noCharactersDesc")
+                : t("noConversationsDesc")
+            }
+          />
+          </motion.div>
+        ) : (
+          <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
+        {filteredItems.map((item, i) => {
+          const isExpanded = !(collapsedOverrides[item.character.id] ?? item.conversations.length === 0);
+          const latestConversation = item.conversations[0];
+          const latestTimeLabel = latestConversation
+            ? formatRelativeTimestamp(latestConversation.updated_at)
+            : null;
+          const latestPreview = latestConversation
+            ? latestConversation.last_message_content || t("lastMessage")
+            : t("noConversationsDesc");
+          const content = (
+              <div key={item.character.id}>
+               {/* Character row */}
+               <div className="group/contact flex items-center gap-2 px-4 py-3 hover:bg-accent/40">
+                 <button
+                   type="button"
+                   onClick={() => toggleExpand(item.character.id)}
+                   className="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                   aria-expanded={isExpanded}
+                 >
+                   <ChevronRight
+                     className={cn(
+                        "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                        isExpanded && "rotate-90"
+                     )}
+                   />
+                   <motion.div
+                     layoutId={shouldReduceMotion ? undefined : `chat-character-avatar-${item.character.id}`}
+                     transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                     className="relative shrink-0"
+                   >
+                     <Avatar className="h-10 w-10">
+                       <AvatarImage src={item.character.avatar_url ?? undefined} />
+                       <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
+                         {item.character.name[0]?.toUpperCase()}
+                       </AvatarFallback>
+                     </Avatar>
+                   </motion.div>
+                   <div className="min-w-0 flex-1">
+                     <div className="flex items-center gap-2">
+                       <motion.span
+                         layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
+                         transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                         className="truncate text-sm font-semibold"
+                       >
+                         {item.character.name}
+                       </motion.span>
+                       {latestTimeLabel ? (
+                         <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                           {latestTimeLabel}
+                         </span>
+                       ) : null}
+                     </div>
+                     <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                       {latestPreview}
+                     </p>
+                   </div>
+                   {item.conversations.length > 0 && (
+                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[10px] font-medium text-muted-foreground">
+                       {item.conversations.length}
+                     </span>
+                   )}
+                 </button>
+                 <button
+                   type="button"
+                   onClick={() => onEditCharacter?.(item.character.id)}
+                   aria-label={tCharacter("editCharacter")}
+                   title={tCharacter("editCharacter")}
+                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                 >
+                   <Pencil className="size-3.5" />
+                 </button>
+               </div>
+
+              {/* Conversation sub-items */}
+              <AnimatedCollapse open={isExpanded}>
+                <div>
+                  {item.conversations.map((conv) => (
+                    <ConversationSubItem
+                      key={conv.id}
+                      conv={conv}
+                      isActive={conv.id === currentConversationId}
+                      fallbackLabel={t("newChat")}
+                      noMessageLabel={t("lastMessage")}
+                      profiles={profiles}
+                      reduceMotion={shouldReduceMotion}
+                      onSelect={handleSelectConv}
+                    />
+                  ))}
+
+                  {/* Inline new conversation button / profile selector */}
+                  {creatingForCharId === item.character.id ? (
+                    <div className="flex items-center gap-2.5 pl-[4.25rem] pr-4 py-2">
+                     <Select
+                        value={selectedProfileId}
+                        onValueChange={setSelectedProfileId}
                       >
-                        <ChevronRight
-                          className={cn(
-                            "size-3.5 shrink-0 text-muted-foreground/72 transition-transform duration-200",
-                            isExpanded && "rotate-90",
-                          )}
-                        />
-                        <div className="relative shrink-0">
-                          <Avatar className="h-11 w-11 border border-paper-border/28 shadow-none">
-                            <AvatarImage src={item.character.avatar_url ?? undefined} />
-                            <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
-                              {item.character.name[0]?.toUpperCase()}
-                            </AvatarFallback>
-                          </Avatar>
-                          <span aria-hidden="true" className="absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-paper bg-[color:var(--moss-soft)]" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="truncate text-sm font-semibold tracking-[0.01em]">
-                              {item.character.name}
-                            </span>
-                          </div>
-                          <p className="mt-1 truncate text-[11px] leading-5 text-muted-foreground/68">
-                            {characterPreview}
-                          </p>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onEditCharacter?.(item.character.id)}
-                        aria-label={t("editCharacter")}
-                        className="shrink-0 rounded-full p-2 text-muted-foreground/72 transition-[transform,colors,background-color,opacity] duration-150 hover:bg-paper-muted/18 hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 md:opacity-0 md:group-hover/contact:opacity-100 md:group-focus-within/contact:opacity-100"
+                        <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 text-xs">
+                          <SelectValue placeholder={t("selectProfile")} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {profiles.map((p) => (
+                            <SelectItem key={p.id} value={p.id}>
+                              {p.username}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                     <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-9 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/15"
+                        onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
+                        disabled={!selectedProfileId}
                       >
-                        <Pencil className="size-3.5" />
-                      </button>
+                        <Plus className="size-3 mr-1" />
+                        {t("newChat")}
+                      </Button>
                     </div>
-
-                    <AnimatedCollapse open={isExpanded}>
-                      <div className="space-y-1 pb-1 pt-2">
-                        {item.conversations.map((conv) => (
-                          <ConversationSubItem
-                            key={conv.id}
-                            conv={conv}
-                            isActive={conv.id === currentConversationId}
-                            fallbackLabel={t("newChat")}
-                            noMessageLabel={t("lastMessage")}
-                            profiles={profiles}
-                            onSelect={handleSelectConv}
-                          />
-                        ))}
-
-                        {creatingForCharId === item.character.id ? (
-                          <div className="ml-[3.3rem] flex items-center gap-2 rounded-[0.85rem] border border-paper-border/8 bg-transparent px-2.5 py-2">
-                            <Select value={selectedProfileId} onValueChange={setSelectedProfileId}>
-                              <SelectTrigger className="h-8 flex-1 rounded-[0.8rem] border-paper-border/18 bg-paper/50 text-xs shadow-none">
-                                <SelectValue placeholder={t("selectProfile")} />
-                              </SelectTrigger>
-                              <SelectContent>
-                                {profiles.map((p) => (
-                                  <SelectItem key={p.id} value={p.id}>
-                                    {p.username}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-8 px-3 text-xs"
-                              onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
-                              disabled={!selectedProfileId}
-                            >
-                              <Plus className="size-3 mr-1" />
-                              {t("newChat")}
-                            </Button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handlePrepareFirstConversation(item.character.id)}
-                            className="ml-[3.3rem] flex w-[calc(100%-3.3rem)] items-center gap-2.5 rounded-[0.85rem] border border-transparent bg-transparent px-2.5 py-2 text-left text-primary/88 transition-[transform,colors,background-color] duration-150 hover:bg-paper-muted/10 hover:text-primary active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-                          >
-                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color:var(--seal-red)]/7 text-[color:var(--seal-red)]">
-                              <Plus className="size-3.5" />
-                            </div>
-                            <span className="text-sm tracking-[0.01em]">{t("newConversation")}</span>
-                          </button>
-                        )}
+                  ) : (
+                     <button
+                       type="button"
+                       onClick={() => handlePrepareFirstConversation(item.character.id)}
+                       className="flex min-h-11 w-full items-center gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer text-primary hover:bg-primary/5 hover:text-primary"
+                     >
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/7">
+                        <Plus className="size-3.5" />
                       </div>
-                    </AnimatedCollapse>
-                  </div>
-                );
+                      <span className="text-sm font-medium">{t("newConversation")}</span>
+                     </button>
+                   )}
+                 </div>
+               </AnimatedCollapse>
+            </div>
+          );
 
-                return hasAnimated ? <div key={item.character.id}>{content}</div> : <FadeIn key={item.character.id} delay={i * 0.03}>{content}</FadeIn>;
-              })}
-            </motion.div>
-          )}
+          return hasAnimated ? (
+            <div key={item.character.id}>{content}</div>
+          ) : (
+            <FadeIn key={item.character.id} delay={i * 0.03}>{content}</FadeIn>
+          );
+        })}
+          </motion.div>
+        )}
         </AnimatePresence>
       </div>
 
@@ -400,12 +441,15 @@ export function ContactList({
   );
 }
 
+// ── Conversation sub-item component ─────────────────────────────
+
 function ConversationSubItem({
   conv,
   isActive,
   fallbackLabel,
   noMessageLabel,
   profiles,
+  reduceMotion,
   onSelect,
 }: {
   conv: Conversation;
@@ -413,10 +457,13 @@ function ConversationSubItem({
   fallbackLabel: string;
   noMessageLabel: string;
   profiles: { id: string; username: string; avatar_url: string | null }[];
+  reduceMotion: boolean;
   onSelect: (id: string) => void;
 }) {
   const timeLabel = useRelativeTime(conv.updated_at);
-  const profile = conv.user_profile_id ? profiles.find((p) => p.id === conv.user_profile_id) : undefined;
+  const profile = conv.user_profile_id
+    ? profiles.find((p) => p.id === conv.user_profile_id)
+    : undefined;
   const label = conv.user_profile_name || conv.title || fallbackLabel;
   const preview = conv.last_message_content || conv.title || noMessageLabel;
 
@@ -425,29 +472,53 @@ function ConversationSubItem({
       type="button"
       onClick={() => onSelect(conv.id)}
       className={cn(
-        "ml-[3.3rem] flex w-[calc(100%-3.3rem)] items-start gap-2.5 rounded-[0.85rem] px-2.5 py-2 text-left transition-colors cursor-pointer",
-        "hover:bg-paper-muted/10 active:bg-paper-muted/16",
-        isActive
-          ? "bg-[color:var(--ink-blue)]/4"
-          : "border border-transparent",
+        "flex min-h-11 w-full items-start gap-2.5 pl-[4.25rem] pr-4 py-2.5 text-left transition-colors cursor-pointer",
+        "hover:bg-accent/50 active:bg-accent",
+        isActive && "bg-accent/80",
       )}
     >
-      <Avatar className="h-8 w-8 shrink-0 border border-paper-border/24">
+      {/* Profile avatar */}
+      <Avatar className="h-8 w-8 shrink-0">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
-        <AvatarFallback className="bg-paper-muted text-muted-foreground text-xs">
+        <AvatarFallback className="bg-muted text-muted-foreground text-xs">
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
         </AvatarFallback>
       </Avatar>
 
-      <div className="min-w-0 flex-1">
+      {/* Text content */}
+      <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-sm font-medium tracking-[0.01em]">{label}</span>
-          <span className="shrink-0 text-[10px] text-muted-foreground/62 tabular-nums">{timeLabel}</span>
+          <motion.span
+            layoutId={reduceMotion ? undefined : `chat-conversation-context-${conv.id}`}
+            transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            className="text-sm font-medium truncate"
+          >
+            {label}
+          </motion.span>
+          <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+            {timeLabel}
+          </span>
         </div>
         <div className="mt-0.5">
-          <span className="block truncate text-[11px] leading-5 text-muted-foreground/72">{preview}</span>
+          <span className="text-xs text-muted-foreground truncate block">
+            {preview}
+          </span>
         </div>
       </div>
     </button>
   );
+}
+
+function formatRelativeTimestamp(dateStr: string): string {
+  const date = new Date(dateStr);
+  const diff = date.getTime() - Date.now();
+  const minutes = Math.round(diff / 60000);
+  const hours = Math.round(diff / 3600000);
+  const days = Math.round(diff / 86400000);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+  if (Math.abs(minutes) < 60) return rtf.format(minutes, "minute");
+  if (Math.abs(hours) < 24) return rtf.format(hours, "hour");
+  if (Math.abs(days) < 7) return rtf.format(days, "day");
+  return date.toLocaleDateString();
 }

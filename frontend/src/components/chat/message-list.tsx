@@ -3,22 +3,12 @@
 import { useRef, useEffect, useCallback, useMemo, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2, MessageSquareDashed, Settings } from "lucide-react";
+import { AlertCircle, Loader2, Settings } from "lucide-react";
 import Link from "next/link";
 import { useChatStore } from "@/stores/chat-store";
 import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { MessageItem } from "./message-item";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 
 interface MessageListProps {
   conversationId: string;
@@ -27,7 +17,6 @@ interface MessageListProps {
   assistantDisplayName?: string;
   userProfileId?: string | null;
   userProfileName?: string | null;
-  onMemoryHealthRefresh?: () => Promise<unknown>;
 }
 
 export function MessageList({
@@ -37,14 +26,12 @@ export function MessageList({
   assistantDisplayName,
   userProfileId,
   userProfileName,
-  onMemoryHealthRefresh,
 }: MessageListProps) {
   const messages = useChatStore((s) => s.messages);
   const streamingMessageId = useChatStore((s) => s.streamingMessageId);
   const streamingContent = useChatStore((s) => s.streamingContent);
   const regenerateMessage = useChatStore((s) => s.regenerateMessage);
   const editMessage = useChatStore((s) => s.editMessage);
-  const deleteMessage = useChatStore((s) => s.deleteMessage);
   const deleteMessagesFrom = useChatStore((s) => s.deleteMessagesFrom);
   const imageJobs = useChatStore((s) => s.imageJobs);
   const promptInspectData = useChatStore((s) => s.promptInspectData);
@@ -58,14 +45,17 @@ export function MessageList({
   const { profiles } = useUserProfiles();
   const currentConversation = useMemo(
     () => conversations.find((c) => c.id === conversationId),
-    [conversations, conversationId],
+    [conversations, conversationId]
   );
   const currentCharacterId = currentConversation?.character_id ?? undefined;
   const activeUserProfileId = userProfileId ?? currentConversation?.user_profile_id ?? null;
-  const activeUserProfile = useMemo(() => {
-    if (!activeUserProfileId) return undefined;
-    return profiles.find((profile) => profile.id === activeUserProfileId);
-  }, [profiles, activeUserProfileId]);
+  const profilesById = useMemo(
+    () => new Map(profiles.map((profile) => [profile.id, profile])),
+    [profiles]
+  );
+  const activeUserProfile = activeUserProfileId
+    ? profilesById.get(activeUserProfileId)
+    : undefined;
   const resolvedUserAvatarUrl = activeUserProfile?.avatar_url ?? undefined;
   const resolvedUserDisplayName =
     userProfileName ??
@@ -75,24 +65,17 @@ export function MessageList({
   const t = useTranslations("chat");
   const tc = useTranslations("common");
 
+  // 勾选删除模式：anchor 为起始消息，从 anchor 到末尾全部选中
   const [selectAnchorId, setSelectAnchorId] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<
-    | { mode: "single"; anchorId: string }
-    | { mode: "range"; anchorId: string; count: number }
-    | null
-  >(null);
   const selectMode = selectAnchorId !== null;
 
+  // 只显示活跃且未删除的消息
   const visibleMessages = useMemo(
     () => messages.filter((m) => m.is_active && !m.is_deleted),
-    [messages],
+    [messages]
   );
 
-  const pendingDeleteMessage = useMemo(() => {
-    if (!pendingDelete) return null;
-    return visibleMessages.find((message) => message.id === pendingDelete.anchorId) ?? null;
-  }, [pendingDelete, visibleMessages]);
-
+  // 从锚点到末尾的所有消息被选中
   const selectedIds = useMemo(() => {
     if (!selectAnchorId) return new Set<string>();
     const idx = visibleMessages.findIndex((m) => m.id === selectAnchorId);
@@ -100,18 +83,12 @@ export function MessageList({
     return new Set(visibleMessages.slice(idx).map((m) => m.id));
   }, [selectAnchorId, visibleMessages]);
 
-  const clearPendingDelete = useCallback(() => {
-    setPendingDelete(null);
-  }, []);
-
+  // 点击删除按钮 → 进入勾选模式
   const handleDeleteClick = useCallback((messageId: string) => {
-    setPendingDelete({ mode: "single", anchorId: messageId });
-  }, []);
-
-  const handleDeleteFromHereClick = useCallback((messageId: string) => {
     setSelectAnchorId(messageId);
   }, []);
 
+  // 勾选切换：取消勾选时移除该消息及其上方的选中，勾选时设为新锚点
   const handleToggleSelect = useCallback((messageId: string) => {
     const idx = visibleMessages.findIndex((m) => m.id === messageId);
     if (idx === -1) return;
@@ -122,6 +99,7 @@ export function MessageList({
     const isSelected = anchorIdx !== -1 && idx >= anchorIdx;
 
     if (isSelected) {
+      // 取消勾选：锚点下移到下一条，若无下一条则退出勾选模式
       const nextIdx = idx + 1;
       if (nextIdx >= visibleMessages.length) {
         setSelectAnchorId(null);
@@ -129,53 +107,29 @@ export function MessageList({
         setSelectAnchorId(visibleMessages[nextIdx].id);
       }
     } else {
+      // 勾选：设为新锚点，从此处到末尾全选
       setSelectAnchorId(messageId);
     }
   }, [visibleMessages, selectAnchorId]);
 
-  const handleConfirmDelete = useCallback(() => {
+  // 确认删除
+  const handleConfirmDelete = useCallback(async () => {
     if (!selectAnchorId) return;
-    setPendingDelete({
-      mode: "range",
-      anchorId: selectAnchorId,
-      count: selectedIds.size,
-    });
-  }, [selectAnchorId, selectedIds.size]);
-
-  const handleExecuteDelete = useCallback(async () => {
-    if (!pendingDelete) return;
-
-    if (pendingDelete.mode === "single") {
-      await deleteMessage(pendingDelete.anchorId);
-      await onMemoryHealthRefresh?.();
-      if (selectAnchorId === pendingDelete.anchorId) {
-        setSelectAnchorId(null);
-      }
-      setPendingDelete(null);
-      return;
-    }
-
-    await deleteMessagesFrom(pendingDelete.anchorId);
-    await onMemoryHealthRefresh?.();
+    await deleteMessagesFrom(selectAnchorId);
     setSelectAnchorId(null);
-    setPendingDelete(null);
-  }, [deleteMessage, deleteMessagesFrom, onMemoryHealthRefresh, pendingDelete, selectAnchorId]);
+  }, [selectAnchorId, deleteMessagesFrom]);
 
-  useEffect(() => {
-    if (!selectAnchorId) return;
-    const stillExists = visibleMessages.some((message) => message.id === selectAnchorId);
-    if (!stillExists) {
-      setSelectAnchorId(null);
-    }
-  }, [selectAnchorId, visibleMessages]);
-
+  // 取消勾选模式
   const handleCancelSelect = useCallback(() => {
     setSelectAnchorId(null);
   }, []);
 
+  // 如果有流式消息且不在列表中，追加一个临时消息用于渲染
   const displayMessages = useMemo(() => {
     const result = [...visibleMessages];
-    const hasStreamingInList = visibleMessages.some((m) => m.id === streamingMessageId);
+    const hasStreamingInList = visibleMessages.some(
+      (m) => m.id === streamingMessageId,
+    );
     if (streamingMessageId && !hasStreamingInList) {
       result.push({
         id: streamingMessageId,
@@ -194,6 +148,7 @@ export function MessageList({
     return result;
   }, [visibleMessages, streamingMessageId, streamingContent, conversationId]);
 
+  // Track known message IDs to avoid re-playing animations on virtual remount
   const knownIdsRef = useRef<Set<string>>(new Set());
   const newMessageIds = useMemo(() => {
     const newIds = new Set<string>();
@@ -205,6 +160,7 @@ export function MessageList({
     return newIds;
   }, [displayMessages]);
 
+  // Sync known IDs after render (avoid side effects in useMemo)
   useEffect(() => {
     knownIdsRef.current = new Set(displayMessages.map((m) => m.id));
   }, [displayMessages]);
@@ -221,27 +177,33 @@ export function MessageList({
     overscan: 5,
   });
 
+  // 检测用户是否在底部附近 + 加载旧消息
   const rafIdRef = useRef<number>(0);
 
   const handleScroll = useCallback(() => {
     const el = parentRef.current;
     if (!el) return;
 
+    // 数据加载：立即触发（不需要 RAF，避免延迟导致顶部空白）
     if (el.scrollTop < 100 && hasOlderMessages && !loadingOlder) {
       loadOlderMessages();
     }
 
+    // 布局读取：通过 RAF 节流
     if (rafIdRef.current) return;
     rafIdRef.current = requestAnimationFrame(() => {
       rafIdRef.current = 0;
-      const nextEl = parentRef.current;
-      if (!nextEl) return;
-      isNearBottomRef.current = nextEl.scrollHeight - nextEl.scrollTop - nextEl.clientHeight < 100;
+      const el = parentRef.current;
+      if (!el) return;
+      isNearBottomRef.current =
+        el.scrollHeight - el.scrollTop - el.clientHeight < 100;
     });
   }, [hasOlderMessages, loadingOlder, loadOlderMessages]);
 
+  // Cleanup RAF on unmount
   useEffect(() => () => cancelAnimationFrame(rafIdRef.current), []);
 
+  // 仅在用户已处于底部时自动滚动
   useEffect(() => {
     if (displayMessages.length > 0 && isNearBottomRef.current) {
       virtualizer.scrollToIndex(displayMessages.length - 1, {
@@ -251,6 +213,7 @@ export function MessageList({
     }
   }, [displayMessages.length, streamingContent, virtualizer]);
 
+  // Preserve scroll position when older messages are prepended
   useEffect(() => {
     const prevCount = prevCountRef.current;
     if (prevCount > 0 && displayMessages.length > prevCount && !isNearBottomRef.current) {
@@ -263,6 +226,7 @@ export function MessageList({
     prevCountRef.current = displayMessages.length;
   }, [displayMessages.length, virtualizer]);
 
+  // ARIA live region: announce completed AI responses for screen readers
   const prevStreamingIdRef = useRef<string | null>(null);
   const [ariaAnnouncement, setAriaAnnouncement] = useState("");
 
@@ -270,10 +234,12 @@ export function MessageList({
     const prevId = prevStreamingIdRef.current;
     prevStreamingIdRef.current = streamingMessageId ?? null;
 
+    // When streaming just finished (had an ID, now null), announce the message
     if (prevId && !streamingMessageId) {
       const completedMsg = displayMessages.find((m) => m.id === prevId);
       if (completedMsg?.content) {
         setAriaAnnouncement(t("aiReplied", { content: completedMsg.content.slice(0, 200) }));
+        // Clear after screen reader has time to read it
         const timer = setTimeout(() => setAriaAnnouncement(""), 5000);
         return () => clearTimeout(timer);
       }
@@ -282,21 +248,9 @@ export function MessageList({
 
   if (displayMessages.length === 0) {
     return (
-      <section className="flex flex-1 items-center justify-center px-6 py-6 text-center" aria-labelledby="chat-empty-state-title" aria-describedby="chat-empty-state-description">
-        <div className="paper-note flex max-w-xl flex-col items-center gap-4 rounded-[1.5rem] border-transparent bg-paper/70 px-6 py-10 shadow-none md:px-8">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-gold-soft/80 text-primary">
-            <MessageSquareDashed className="size-8" aria-hidden="true" />
-          </div>
-          <div className="space-y-2">
-            <h2 id="chat-empty-state-title" className="text-lg font-semibold text-foreground">
-              {t("startNewChat")}
-            </h2>
-            <p id="chat-empty-state-description" className="max-w-md text-sm leading-7 text-muted-foreground">
-              {t("selectOrStart")}
-            </p>
-          </div>
-        </div>
-      </section>
+      <div className="flex flex-1 items-center justify-center text-muted-foreground">
+        {t("startNewChat")}
+      </div>
     );
   }
 
@@ -304,32 +258,28 @@ export function MessageList({
     <>
       <div
         ref={parentRef}
-        className="flex-1 overflow-y-auto bg-transparent"
-        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto bg-background"
         role="log"
         aria-live="polite"
         aria-relevant="additions text"
-        aria-label={t("selectOrStart")}
+        onScroll={handleScroll}
       >
-        <div className="mx-auto w-full max-w-[980px] space-y-3 px-4 pb-4 pt-5 md:px-8">
-          {loadingOlder && (
-            <div className="flex items-center justify-center py-2 text-muted-foreground">
-              <Loader2 className="size-4 animate-spin" />
-            </div>
-          )}
-          {hasOlderMessages && !loadingOlder && (
-            <div className="flex items-center justify-center py-1">
-              <button
-                onClick={loadOlderMessages}
-                aria-label={t("scrollUpForMore")}
-                className="annotation-chip rounded-full px-4 py-1.5 text-[11px] tracking-[0.02em] transition-colors hover:text-foreground"
-              >
-                {t("scrollUpForMore")}
-              </button>
-            </div>
-          )}
-        </div>
-
+        {/* Loading older messages indicator */}
+        {loadingOlder && (
+          <div className="flex items-center justify-center py-3">
+            <Loader2 className="size-4 animate-spin text-muted-foreground" />
+          </div>
+        )}
+        {hasOlderMessages && !loadingOlder && (
+          <div className="flex items-center justify-center py-2">
+            <button
+              onClick={loadOlderMessages}
+              className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+            >
+              {t("scrollUpForMore")}
+            </button>
+          </div>
+        )}
         <div
           style={{
             height: `${virtualizer.getTotalSize()}px`,
@@ -350,7 +300,8 @@ export function MessageList({
                 : false;
             const showRecall = Boolean(recallSteps && recallSteps.length > 0);
 
-            const imageEntries = msg.content?.includes("[generating_image:")
+            // 仅提取该消息相关的 imageJobs（大多数消息为 undefined）
+            const imageEntries = msg.content?.includes('[generating_image:')
               ? Object.entries(imageJobs).filter(([id]) => msg.content!.includes(id))
               : undefined;
             const msgImageJobs = imageEntries && imageEntries.length > 0
@@ -383,7 +334,6 @@ export function MessageList({
                   onRegenerate={regenerateMessage}
                   onEdit={editMessage}
                   onDelete={handleDeleteClick}
-                  onDeleteFromHere={handleDeleteFromHereClick}
                   selectMode={selectMode}
                   isSelected={selectedIds.has(msg.id)}
                   onToggleSelect={handleToggleSelect}
@@ -400,10 +350,13 @@ export function MessageList({
             );
           })}
         </div>
-        {error && <ChatErrorBanner error={error} t={t} />}
+        {error && (
+          <ChatErrorBanner error={error} t={t} />
+        )}
       </div>
+      {/* 勾选删除底部操作栏 */}
       {selectMode && (
-        <div className="paper-divider flex items-center justify-between bg-transparent px-4 py-3" role="toolbar" aria-label={t("deleteSelectedCount", { count: selectedIds.size })}>
+        <div className="flex items-center justify-between border-t bg-background px-4 py-3">
           <span className="text-sm text-muted-foreground">
             {t("deleteSelectedCount", { count: selectedIds.size })}
           </span>
@@ -411,38 +364,26 @@ export function MessageList({
             <Button variant="outline" size="sm" onClick={handleCancelSelect}>
               {tc("cancel")}
             </Button>
-            <Button variant="destructive" size="sm" onClick={handleConfirmDelete} disabled={selectedIds.size === 0}>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={handleConfirmDelete}
+              disabled={selectedIds.size === 0}
+            >
               {tc("delete")}
             </Button>
           </div>
         </div>
       )}
-      <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+      {/* ARIA live region for screen readers */}
+      <div
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="sr-only"
+      >
         {ariaAnnouncement}
       </div>
-      <AlertDialog open={pendingDelete !== null} onOpenChange={(open) => { if (!open) clearPendingDelete(); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tc("confirm")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {pendingDelete?.mode === "range"
-                ? `${t("deleteSelectedCount", { count: pendingDelete.count })} · ${t("deleteFromHere")}`
-                : pendingDeleteMessage?.content?.trim() || tc("delete")}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              className="border border-destructive/40 bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              onClick={() => {
-                void handleExecuteDelete();
-              }}
-            >
-              {pendingDelete?.mode === "range" ? t("deleteFromHere") : tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
@@ -454,7 +395,9 @@ function ChatErrorBanner({
   error: string;
   t: ReturnType<typeof useTranslations>;
 }) {
-  const needsSettings = error.includes("No model configured") || error.includes("No valid API key");
+  const needsSettings =
+    error.includes("No model configured") ||
+    error.includes("No valid API key");
 
   let message: string;
   if (error.includes("No model configured")) {
@@ -466,23 +409,20 @@ function ChatErrorBanner({
   }
 
   return (
-    <div className="mx-4 mb-4 mt-2 rounded-lg border border-destructive/20 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-[inset_0_1px_0_oklch(1_0_0/0.3)] md:mx-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex items-start gap-2.5">
-          <AlertCircle className="mt-0.5 size-4 shrink-0" />
-          <div className="space-y-1">
-            <p className="font-medium">{message}</p>
-          </div>
-        </div>
-        {needsSettings ? (
-          <Button asChild variant="outline" size="sm" className="border-destructive/25 bg-white/40 hover:bg-white/60 dark:bg-black/20 dark:hover:bg-black/30">
-            <Link href="/settings?panel=models">
-              <Settings className="size-4" />
-              {t("goToSettings")}
-            </Link>
-          </Button>
-        ) : null}
+    <div className="mx-4 my-3 flex flex-col gap-2.5 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      <div className="flex items-start gap-2.5">
+        <AlertCircle className="mt-0.5 size-4 shrink-0" />
+        <span>{message}</span>
       </div>
+      {needsSettings && (
+        <Link
+          href="/settings"
+          className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/85"
+        >
+          <Settings className="size-3.5" />
+          {t("goToSettings")}
+        </Link>
+      )}
     </div>
   );
 }
