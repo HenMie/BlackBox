@@ -6,12 +6,14 @@ import { Button } from "@/components/ui/button";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { MemoryHUD } from "@/components/memory-hud";
 import { MemoryStatusStrip } from "@/components/memory-status-strip";
+import { MemoryHealthNotice } from "@/components/chat/memory-health-notice";
 import { TokenDisplay } from "@/components/token-display";
 import { SchemeModelWarning } from "@/components/chat/scheme-model-warning";
 import { MessageList } from "@/components/chat/message-list";
 import type { SendMessagePayload } from "@/stores/chat-store";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
+import type { MemoryHealthSummary } from "@/hooks/use-memory-health";
 import { MessageSquare, Settings, PanelLeftClose, PanelLeftOpen, Sparkles, Clock3, Plus } from "lucide-react";
 import { motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
 import type { Conversation } from "@/stores/chat-store";
@@ -87,6 +89,11 @@ export interface ChatViewProps {
   lastTokenUsage: ReturnType<typeof useChatStore.getState>["lastTokenUsage"];
   t: ReturnType<typeof useTranslations>;
   onMemoryOpen: () => void;
+  memoryHealth?: MemoryHealthSummary | null;
+  memoryHealthLoading?: boolean;
+  memoryHealthError?: string | null;
+  onOpenMemoryRebuild?: () => void;
+  onMemoryHealthRefresh?: () => Promise<unknown>;
   onOpenSettings?: (characterId?: string) => void;
   showRightPanel?: boolean;
   onToggleLeftPanel?: () => void;
@@ -105,6 +112,11 @@ export function DesktopChatView({
   lastTokenUsage,
   t,
   onMemoryOpen,
+  memoryHealth,
+  memoryHealthLoading,
+  memoryHealthError,
+  onOpenMemoryRebuild,
+  onMemoryHealthRefresh,
   onOpenSettings,
   showRightPanel,
   onToggleLeftPanel,
@@ -224,6 +236,14 @@ export function DesktopChatView({
         {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} /> : null}
         {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       </TrustSurfaceTray>
+      {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
+        <MemoryHealthNotice
+          health={memoryHealth}
+          loading={memoryHealthLoading}
+          error={memoryHealthError}
+          onOpenRebuild={onOpenMemoryRebuild}
+        />
+      ) : null}
       <MessageList
         conversationId={conversationId}
         recallVisible={character?.memory_recall_visible_in_chat ?? true}
@@ -231,6 +251,7 @@ export function DesktopChatView({
         assistantDisplayName={character?.name}
         userProfileId={conv?.user_profile_id ?? null}
         userProfileName={conv?.user_profile_name ?? null}
+        onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
         onSend={sendMessage}
@@ -251,6 +272,11 @@ export function MobileChatView({
   sending,
   lastTokenUsage,
   onMemoryOpen,
+  memoryHealth,
+  memoryHealthLoading,
+  memoryHealthError,
+  onOpenMemoryRebuild,
+  onMemoryHealthRefresh,
   onOpenSettings,
   reduceMotionOverride,
 }: ChatViewProps) {
@@ -275,6 +301,14 @@ export function MobileChatView({
         />
         {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       </TrustSurfaceTray>
+      {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
+        <MemoryHealthNotice
+          health={memoryHealth}
+          loading={memoryHealthLoading}
+          error={memoryHealthError}
+          onOpenRebuild={onOpenMemoryRebuild}
+        />
+      ) : null}
       <MessageList
         conversationId={conversationId}
         recallVisible={character?.memory_recall_visible_in_chat ?? true}
@@ -282,6 +316,7 @@ export function MobileChatView({
         assistantDisplayName={character?.name}
         userProfileId={conv?.user_profile_id ?? null}
         userProfileName={conv?.user_profile_name ?? null}
+        onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
         onSend={sendMessage}
@@ -324,6 +359,10 @@ export function MobileSwipeContainer({
 }
 
 export function ChatOnboardingState({
+  title,
+  description,
+  actionLabel,
+  onAction,
   tc,
   hasCharacters,
   latestConversation,
@@ -331,13 +370,51 @@ export function ChatOnboardingState({
   onResumeLatestConversation,
   onCreateCharacter,
 }: {
-  tc: ReturnType<typeof useTranslations>;
-  hasCharacters: boolean;
+  title?: string;
+  description?: string;
+  actionLabel?: string;
+  onAction?: () => void | Promise<void>;
+  tc?: ReturnType<typeof useTranslations>;
+  hasCharacters?: boolean;
   latestConversation?: Conversation | null;
   latestConversationCharacter?: Character | undefined;
   onResumeLatestConversation?: () => void | Promise<void>;
   onCreateCharacter?: () => void;
 }) {
+  if (title || description) {
+    return (
+      <div className="flex flex-1 items-center justify-center px-6 py-10">
+        <div className="w-full max-w-2xl rounded-[2rem] border border-border/60 bg-background/95 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+          <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
+            <div className="space-y-4 text-left">
+              <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-muted/35 px-3 py-1 text-xs font-medium text-muted-foreground">
+                <MessageSquare className="size-3.5" />
+                {title}
+              </div>
+              {description ? (
+                <p className="max-w-lg text-sm leading-6 text-muted-foreground">{description}</p>
+              ) : null}
+            </div>
+            {actionLabel ? (
+              <Button
+                size="lg"
+                className="h-11 rounded-full px-5"
+                onClick={() => void onAction?.()}
+              >
+                <Plus className="mr-2 size-4" />
+                {actionLabel}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!tc) {
+    return null;
+  }
+
   if (!hasCharacters) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
@@ -374,8 +451,8 @@ export function ChatOnboardingState({
     );
   }
 
-  const title = tc("resumeConversationTitle");
-  const description = tc("resumeConversationDesc");
+  const resumeTitle = tc("resumeConversationTitle");
+  const resumeDescription = tc("resumeConversationDesc");
   const conversationLabel = latestConversation?.title || latestConversation?.user_profile_name || tc("newChat");
   const preview = latestConversation?.last_message_content || tc("resumeConversationFallback");
 
@@ -389,8 +466,8 @@ export function ChatOnboardingState({
               {tc("recentConversationBadge")}
             </div>
             <div className="space-y-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground">{title}</h2>
-              <p className="max-w-lg text-sm leading-6 text-muted-foreground">{description}</p>
+              <h2 className="text-2xl font-semibold tracking-tight text-foreground">{resumeTitle}</h2>
+              <p className="max-w-lg text-sm leading-6 text-muted-foreground">{resumeDescription}</p>
             </div>
           </div>
           <Button

@@ -3,7 +3,7 @@
 import { memo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useLocale, useTranslations } from "next-intl";
-import { Pencil, RefreshCw, Trash2, Copy, Check, FileText } from "lucide-react";
+import { Pencil, RefreshCw, Trash2, Copy, Check, FileText, ScissorsLineDashed } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatChatTimestamp } from "@/lib/chat-timestamp-format";
 import { useDisplayPreferences } from "@/components/settings/display-preferences-provider";
@@ -37,6 +37,7 @@ interface MessageItemProps {
   onRegenerate?: (messageId: string) => void;
   onEdit?: (messageId: string, content: string) => void;
   onDelete?: (messageId: string) => void;
+  onDeleteFromHere?: (messageId: string) => void;
   selectMode?: boolean;
   isSelected?: boolean;
   onToggleSelect?: (messageId: string) => void;
@@ -91,6 +92,7 @@ export const MessageItem = memo(function MessageItem({
   onRegenerate,
   onEdit,
   onDelete,
+  onDeleteFromHere,
   selectMode,
   isSelected,
   onToggleSelect,
@@ -133,7 +135,8 @@ export const MessageItem = memo(function MessageItem({
     : null;
   const avatarName = isUser ? userDisplayName : assistantDisplayName;
   const avatarFallback = getAvatarFallback(avatarName, isUser ? "U" : "AI");
-  const avatarAlt = avatarName ?? (isUser ? "User" : "Assistant");
+  const avatarAlt = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
+  const messageRoleLabel = isUser ? t("promptInspector.user") : t("promptInspector.assistant");
 
   function handleCopy() {
     if (displayContent) {
@@ -161,11 +164,13 @@ export const MessageItem = memo(function MessageItem({
       <div className="flex justify-center pt-1.5">
         <Checkbox
           checked={isSelected}
+          aria-label={tc("select")}
           onCheckedChange={() => onToggleSelect?.(message.id)}
         />
       </div>
     )}
-    <div
+    <article
+      aria-label={messageRoleLabel}
       className={cn(
         "group flex gap-2.5 px-4 py-2",
         isUser ? "flex-row-reverse" : "flex-row",
@@ -262,12 +267,12 @@ export const MessageItem = memo(function MessageItem({
 
         {/* Timestamp */}
         {!editing && !isStreaming && timestampLabel && (
-          <span className={cn(
+          <time dateTime={message.created_at ?? undefined} className={cn(
             "mt-1 px-1 [font-size:var(--font-size-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60",
             isUser ? "text-right" : "text-left",
           )}>
             {timestampLabel}
-          </span>
+          </time>
         )}
 
         {/* Action buttons */}
@@ -324,17 +329,29 @@ export const MessageItem = memo(function MessageItem({
                 size="icon-xs"
                 variant="ghost"
                 onClick={() => onDelete(message.id)}
-                title={t("deleteFromHere")}
-                aria-label={t("deleteFromHere")}
+                title={tc("delete")}
+                aria-label={tc("delete")}
                 className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
               >
                 <Trash2 className="h-3 w-3" />
               </Button>
             )}
+            {onDeleteFromHere && (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                onClick={() => onDeleteFromHere(message.id)}
+                title={t("deleteFromHere")}
+                aria-label={t("deleteFromHere")}
+                className="h-6 w-6 rounded-full text-muted-foreground/80 hover:bg-foreground/5 hover:text-foreground transition-colors duration-150"
+              >
+                <ScissorsLineDashed className="h-3 w-3" />
+              </Button>
+            )}
           </div>
         )}
       </div>
-    </div>
+    </article>
     {!isUser && (
       <PromptInspector
         open={showPromptInspector}
@@ -363,6 +380,7 @@ export const MessageItem = memo(function MessageItem({
     prev.isSelected === next.isSelected &&
     prev.imageJobs === next.imageJobs &&
     prev.promptInspectData === next.promptInspectData &&
+    prev.onDeleteFromHere === next.onDeleteFromHere &&
     prev.conversationId === next.conversationId &&
     prev.characterId === next.characterId &&
     prev.showRecall === next.showRecall &&

@@ -287,7 +287,7 @@ export function ContactList({
             ? formatRelativeTimestamp(latestConversation.updated_at)
             : null;
           const latestPreview = latestConversation
-            ? latestConversation.last_message_content || t("lastMessage")
+            ? latestConversation.last_message_content || latestConversation.user_profile_name || t("lastMessage")
             : t("noConversationsDesc");
           const content = (
               <div key={item.character.id}>
