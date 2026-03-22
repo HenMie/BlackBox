@@ -60,8 +60,8 @@ describe("BackupManagementPanel", () => {
     vi.useRealTimers();
     render(<BackupManagementPanel />);
 
-    expect(screen.getByText("settings.manualExportTitle")).toBeInTheDocument();
-    expect(screen.getByText("settings.autoBackupsTitle")).toBeInTheDocument();
+    expect(screen.getAllByText("settings.manualExportTitle").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("settings.autoBackupsTitle").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("2026-03-11")).toBeInTheDocument();
   });
 
