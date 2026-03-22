@@ -95,7 +95,14 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className={className}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label={t("manageStickers")}
+          title={t("manageStickers")}
+          className={className}
+        >
           <Smile className="size-5" />
         </Button>
       </PopoverTrigger>
@@ -105,6 +112,9 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
           <div className="flex items-center gap-2 border-b p-2">
             <Search className="size-4 shrink-0 text-muted-foreground" />
             <Input
+              id="sticker-search"
+              name="sticker-search"
+              aria-label={t("searchPlaceholder")}
               placeholder={t("searchPlaceholder")}
               value={query}
               onChange={(e) => handleSearch(e.target.value)}
@@ -118,6 +128,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
               {packs.map((pack) => (
                 <button
                   key={pack.id}
+                  type="button"
                   onClick={() => setActivePack(pack.id)}
                   className={cn(
                     "shrink-0 rounded-md px-2 py-1 text-xs transition-colors",
@@ -149,6 +160,7 @@ export function StickerPicker({ onSelect, className }: StickerPickerProps) {
                 {stickersToShow.map((sticker) => (
                   <button
                     key={sticker.id}
+                    type="button"
                     onClick={() => handleSelect(sticker)}
                     title={sticker.tags}
                     className="group relative aspect-square overflow-hidden rounded-md transition-colors hover:bg-muted"

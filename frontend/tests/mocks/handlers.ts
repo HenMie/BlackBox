@@ -216,6 +216,32 @@ export const handlers = [
     HttpResponse.json(null)
   ),
 
+  http.get(`${API}/v1/memory/table-schemes`, () =>
+    HttpResponse.json([
+      {
+        id: "table-scheme-1",
+        user_id: "00000000-0000-0000-0000-000000000001",
+        name: "Default Table Scheme",
+        description: null,
+        is_system: true,
+        tables: {
+          world_anchor: {
+            display_name: "World",
+            description: "World state",
+            single_row: true,
+            columns: [
+              { key: "location", name: "Location", description: "", examples: [] },
+            ],
+            rules: { init: "", insert: "", update: "", delete: "" },
+            checks: "",
+          },
+        },
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ])
+  ),
+
   // Media
   http.get(`${API}/v1/media`, () => HttpResponse.json([mockMediaAsset])),
   http.post(`${API}/v1/media/upload`, () =>

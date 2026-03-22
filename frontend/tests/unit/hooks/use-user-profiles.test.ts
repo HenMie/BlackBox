@@ -1,11 +1,16 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { useUserProfiles } from "@/hooks/use-user-profiles";
+import { useUserProfiles, invalidateUserProfileCache } from "@/hooks/use-user-profiles";
 
 describe("useUserProfiles", () => {
   beforeEach(() => {
     localStorage.clear();
     localStorage.setItem("blackbox_access_token", "test-token");
+    invalidateUserProfileCache();
+  });
+
+  afterEach(() => {
+    invalidateUserProfileCache();
   });
 
   it("fetches profiles on mount", async () => {
@@ -80,5 +85,20 @@ describe("useUserProfiles", () => {
 
     expect(result.current.error).toBeNull();
     expect(result.current.profiles).toHaveLength(1);
+  });
+
+  it("deduplicates concurrent initial profile requests", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const first = renderHook(() => useUserProfiles());
+    const second = renderHook(() => useUserProfiles());
+
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+
+    const profileCalls = fetchSpy.mock.calls.filter(([url]) =>
+      typeof url === "string" && url.includes("/v1/user-profiles")
+    );
+    expect(profileCalls).toHaveLength(1);
   });
 });

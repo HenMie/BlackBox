@@ -55,4 +55,10 @@ describe("StickerPicker", () => {
     const { container } = render(<StickerPicker onSelect={onSelect} />);
     expect(container).toBeInTheDocument();
   });
+
+  it("exposes an accessible trigger name", () => {
+    render(<StickerPicker onSelect={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "manageStickers" })).toBeInTheDocument();
+  });
 });

@@ -3,10 +3,36 @@
 import { useState, useCallback, useEffect } from "react";
 import { api } from "@/lib/api";
 
-// Request dedup cache – not a data source. Call invalidateTableSchemeCache() after writes.
 let _cache: TableScheme[] | null = null;
 let _cacheTime = 0;
+let _inFlight: Promise<TableScheme[]> | null = null;
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+
+function hasFreshCache() {
+  return _cache !== null && Date.now() - _cacheTime < STALE_MS;
+}
+
+async function fetchTableSchemes(force = false) {
+  if (!force && hasFreshCache()) {
+    return _cache ?? [];
+  }
+
+  if (_inFlight) {
+    return _inFlight;
+  }
+
+  _inFlight = api<TableScheme[]>("/v1/memory/table-schemes")
+    .then((data) => {
+      _cache = data;
+      _cacheTime = Date.now();
+      return data;
+    })
+    .finally(() => {
+      _inFlight = null;
+    });
+
+  return _inFlight;
+}
 
 export function invalidateTableSchemeCache() {
   _cache = null;
@@ -62,20 +88,19 @@ export interface TableScheme {
 }
 
 export function useTableSchemes() {
-  const [schemes, setSchemes] = useState<TableScheme[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [schemes, setSchemes] = useState<TableScheme[]>(() =>
+    hasFreshCache() ? (_cache ?? []) : []
+  );
+  const [loading, setLoading] = useState(() => !hasFreshCache());
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (options?: { force?: boolean }) => {
+    const force = options?.force ?? true;
+
     setLoading(true);
     setError(null);
     try {
-      invalidateTableSchemeCache();
-      const data = await api<TableScheme[]>("/v1/memory/table-schemes");
-      if (data.length > 0) {
-        _cache = data;
-        _cacheTime = Date.now();
-      }
+      const data = await fetchTableSchemes(force);
       setSchemes(data);
     } catch {
       setError("Failed to load table schemes");
@@ -86,12 +111,13 @@ export function useTableSchemes() {
   }, []);
 
   useEffect(() => {
-    if (_cache && Date.now() - _cacheTime < STALE_MS) {
-      setSchemes(_cache);
+    if (hasFreshCache()) {
+      setSchemes(_cache ?? []);
       setLoading(false);
       return;
     }
-    refresh();
+
+    void refresh({ force: false });
   }, [refresh]);
 
   return { schemes, loading, error, refresh };
@@ -104,6 +130,7 @@ export async function createTableScheme(body: {
   description?: string;
   tables?: Record<string, TableSchemeTableDef>;
 }) {
+  invalidateTableSchemeCache();
   return api<TableScheme>("/v1/memory/table-schemes", {
     method: "POST",
     body: JSON.stringify(body),
@@ -118,6 +145,7 @@ export async function updateTableScheme(
     tables: Record<string, TableSchemeTableDef>;
   }>
 ) {
+  invalidateTableSchemeCache();
   return api<TableScheme>(`/v1/memory/table-schemes/${id}`, {
     method: "PATCH",
     body: JSON.stringify(body),
@@ -125,10 +153,12 @@ export async function updateTableScheme(
 }
 
 export async function deleteTableScheme(id: string) {
+  invalidateTableSchemeCache();
   return api(`/v1/memory/table-schemes/${id}`, { method: "DELETE" });
 }
 
 export async function duplicateTableScheme(id: string) {
+  invalidateTableSchemeCache();
   return api<TableScheme>(`/v1/memory/table-schemes/${id}/duplicate`, {
     method: "POST",
   });
