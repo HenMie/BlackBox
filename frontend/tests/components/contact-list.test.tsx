@@ -267,7 +267,7 @@ describe("ContactList", () => {
     await user.click(screen.getByTestId("new-conversation-row-char-1"));
     await user.click(screen.getByRole("combobox", { name: "selectProfile" }));
     await user.click(screen.getByRole("option", { name: "Archive" }));
-    await user.click(screen.getByRole("button", { name: "newChat" }));
+    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
 
     expect(mockCreateConversation).toHaveBeenCalledWith(
       "char-1",
