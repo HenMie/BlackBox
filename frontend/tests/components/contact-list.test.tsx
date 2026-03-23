@@ -120,6 +120,7 @@ const mockCharacters: Character[] = [
 ];
 
 const mockRefreshCharacters = vi.fn();
+let mockCurrentConversationId: string | null = null;
 
 const mockConversations: Conversation[] = [
   {
@@ -144,7 +145,7 @@ vi.mock("@/stores/chat-store", () => ({
   useChatStore: (selector: (s: Record<string, unknown>) => unknown) =>
     selector({
       conversations: mockConversations,
-      currentConversationId: null,
+      currentConversationId: mockCurrentConversationId,
       loadConversations: mockLoadConversations,
       selectConversation: mockSelectConversation,
       createConversation: mockCreateConversation,
@@ -155,6 +156,8 @@ describe("ContactList", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockProfiles = [];
+    mockCurrentConversationId = null;
+    mockConversations[0].updated_at = "2026-02-01T12:00:00Z";
   });
 
   async function renderContactList(props: Partial<ComponentProps<typeof ContactList>> = {}) {
@@ -207,7 +210,21 @@ describe("ContactList", () => {
 
     expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByTestId("conversation-item-conv-1")).toBeInTheDocument();
-    expect(screen.getByTestId("new-conversation-row-char-1")).toBeInTheDocument();
+    const newConversationRow = screen.getByTestId("new-conversation-row-char-1");
+
+    expect(newConversationRow).toBeInTheDocument();
+    expect(newConversationRow.className).toContain("pl-[4.25rem]");
+    expect(newConversationRow.className).toContain("hover:bg-paper-muted/34");
+  });
+
+  it("shows the active conversation as a child row within its character group", async () => {
+    mockCurrentConversationId = "conv-1";
+
+    await renderContactList();
+
+    const conversationRow = screen.getByTestId("conversation-item-conv-1");
+    expect(conversationRow).toHaveClass("bg-paper/88");
+    expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("calls onEditCharacter when edit button is clicked", async () => {
@@ -236,6 +253,42 @@ describe("ContactList", () => {
     );
   });
 
+  it("creates a grouped conversation after choosing a profile", async () => {
+    const user = userEvent.setup();
+    mockProfiles = [
+      { id: "profile-1", username: "AliceProfile", avatar_url: null, is_default: true },
+      { id: "profile-2", username: "Archive", avatar_url: null },
+    ];
+    mockCreateConversation.mockResolvedValue({ id: "conv-new" });
+    mockSelectConversation.mockResolvedValue(undefined);
+
+    await renderContactList();
+
+    await user.click(screen.getByTestId("new-conversation-row-char-1"));
+    await user.click(screen.getByRole("combobox", { name: "selectProfile" }));
+    await user.click(screen.getByRole("option", { name: "Archive" }));
+    await user.click(screen.getAllByRole("button", { name: "newChat" })[1]);
+
+    expect(mockCreateConversation).toHaveBeenCalledWith(
+      "char-1",
+      expect.stringMatching(/^Alice \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
+      "profile-2",
+    );
+    expect(mockSelectConversation).toHaveBeenCalledWith("conv-new");
+  });
+
+  it("keeps search filtering scoped to grouped character and profile rows", async () => {
+    const user = userEvent.setup();
+
+    await renderContactList();
+
+    await user.type(screen.getByRole("textbox", { name: "searchPlaceholder" }), "aliceprofile");
+
+    expect(screen.getByTestId("character-row-char-1")).toBeInTheDocument();
+    expect(screen.getByTestId("conversation-item-conv-1")).toHaveTextContent("AliceProfile");
+    expect(screen.queryByTestId("character-row-char-2")).not.toBeInTheDocument();
+  });
+
   it("uses cold white paper surfaces for the conversation list chrome", async () => {
     await renderContactList();
 
@@ -254,6 +307,5 @@ describe("ContactList", () => {
 
     expect(screen.getByTestId("conversation-item-conv-1")).toBeInTheDocument();
     expect(screen.queryByText(/invalid date/i)).not.toBeInTheDocument();
-    mockConversations[0].updated_at = "2026-02-01T12:00:00Z";
   });
 });
