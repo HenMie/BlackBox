@@ -209,6 +209,10 @@ export function ContactList({
 
   const handlePrepareFirstConversation = useCallback((characterId: string) => {
     setConversationError("");
+    setCollapsedOverrides((prev) => ({
+      ...prev,
+      [characterId]: false,
+    }));
     setCreatingForCharId(characterId);
     setSelectedProfileId(defaultProfile?.id ?? "");
   }, [defaultProfile?.id]);
@@ -282,152 +286,167 @@ export function ContactList({
           </motion.div>
         ) : (
           <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
-        {filteredItems.map((item, i) => {
-          const isExpanded = !(collapsedOverrides[item.character.id] ?? item.conversations.length === 0);
-          const content = (
-              <div key={item.character.id}>
-               {/* Character row */}
-               <div
-                 className={cn(
-                   "group/contact mx-2 flex min-w-0 items-center gap-1 overflow-hidden rounded-[1.25rem] border px-2 py-1 transition-[background-color,border-color,box-shadow]",
-                   isExpanded
-                     ? "border-paper-border/34 bg-paper/84 shadow-[0_12px_28px_-26px_rgba(15,23,42,0.18)]"
-                     : "border-transparent bg-transparent hover:border-paper-border/24 hover:bg-paper-muted/28",
-                 )}
-               >
-                 <button
-                   type="button"
-                   onClick={() => toggleExpand(item.character.id)}
-                   data-testid={`character-row-${item.character.id}`}
-                   className="flex min-h-11 min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-[1rem] px-2 py-2 text-left"
-                   aria-expanded={isExpanded}
-                 >
-                   <ChevronRight
-                     className={cn(
-                        "size-4 shrink-0 text-muted-foreground/80 transition-transform duration-200",
-                        isExpanded && "rotate-90"
-                     )}
-                   />
-                   <motion.div
-                     layoutId={shouldReduceMotion ? undefined : `chat-character-avatar-${item.character.id}`}
-                     transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-                     className="relative shrink-0"
-                   >
-                     <Avatar className="h-10 w-10">
-                       <AvatarImage src={item.character.avatar_url ?? undefined} />
-                       <AvatarFallback className="bg-paper-muted/76 text-primary text-sm font-semibold">
-                         {item.character.name[0]?.toUpperCase()}
-                       </AvatarFallback>
-                     </Avatar>
-                   </motion.div>
-                   <div className="min-w-0 flex-1 overflow-hidden">
-                     <motion.span
-                       layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
-                       transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-                       className="block truncate text-sm font-semibold text-foreground"
-                     >
-                       {item.character.name}
-                     </motion.span>
-                   </div>
-                 </button>
-                 <button
-                   type="button"
-                   onClick={() => onEditCharacter?.(item.character.id)}
-                   aria-label={tCharacter("editCharacter")}
-                   title={tCharacter("editCharacter")}
-                   className="shrink-0 self-center rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-paper-muted/52 hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
-                 >
-                   <Pencil className="size-3.5" />
-                 </button>
-               </div>
-
-              {/* Conversation sub-items */}
-              <AnimatedCollapse open={isExpanded}>
-                <div className="pt-1">
-                  {item.conversations.map((conv) => (
-                    <ConversationSubItem
-                      key={conv.id}
-                      conv={conv}
-                      isActive={conv.id === currentConversationId}
-                      fallbackLabel={t("newChat")}
-                      noMessageLabel={t("lastMessage")}
-                      profiles={profiles}
-                      reduceMotion={shouldReduceMotion}
-                      onSelect={handleSelectConv}
-                    />
-                  ))}
-
-                  {/* Inline new conversation button / profile selector */}
-                  {creatingForCharId === item.character.id ? (
-                    profiles.length > 0 ? (
-                      <div className="mx-2 mb-2 flex items-center gap-2.5 rounded-[1.125rem] border border-dashed border-paper-border/30 bg-paper/74 pl-[4.25rem] pr-3 py-2">
-                        <Select
-                          value={selectedProfileId}
-                          onValueChange={setSelectedProfileId}
-                        >
-                          <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 border-paper-border/28 bg-paper/92 text-xs">
-                            <SelectValue placeholder={t("selectProfile")} />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {profiles.map((p) => (
-                              <SelectItem key={p.id} value={p.id}>
-                                {p.username}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-9 rounded-full bg-paper-muted/76 px-3 text-xs font-medium text-primary hover:bg-paper-muted/92"
-                          onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
-                          disabled={!selectedProfileId}
-                        >
-                          <Plus className="size-3 mr-1" />
-                          {t("newChat")}
-                        </Button>
-                      </div>
-                    ) : (
-                      <div
-                        data-testid={`profile-required-row-${item.character.id}`}
-                        className="mx-2 mb-2 rounded-[1.125rem] border border-dashed border-paper-border/30 bg-paper/74 pl-[4.25rem] pr-3 py-2.5"
+            {filteredItems.map((item, i) => {
+              const isExpanded = !(collapsedOverrides[item.character.id] ?? item.conversations.length === 0);
+              const isPreparingConversation = creatingForCharId === item.character.id;
+              const content = (
+                <section
+                  key={item.character.id}
+                  className="mx-2 mb-2 rounded-[1.5rem] border border-paper-border/22 bg-paper/48 p-1.5 shadow-[0_18px_40px_-34px_rgba(15,23,42,0.22)]"
+                >
+                  <div
+                    className={cn(
+                      "group/contact flex min-w-0 items-center gap-1 overflow-hidden rounded-[1.25rem] border px-2 py-1 transition-[background-color,border-color,box-shadow]",
+                      isExpanded
+                        ? "border-paper-border/34 bg-paper/84 shadow-[0_12px_28px_-26px_rgba(15,23,42,0.18)]"
+                        : "border-transparent bg-transparent hover:border-paper-border/24 hover:bg-paper-muted/28",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => toggleExpand(item.character.id)}
+                      data-testid={`character-row-${item.character.id}`}
+                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-[1rem] px-2 py-2 text-left"
+                      aria-expanded={isExpanded}
+                    >
+                      <ChevronRight
+                        className={cn(
+                          "size-4 shrink-0 text-muted-foreground/80 transition-transform duration-200",
+                          isExpanded && "rotate-90",
+                        )}
+                      />
+                      <motion.div
+                        layoutId={shouldReduceMotion ? undefined : `chat-character-avatar-${item.character.id}`}
+                        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                        className="relative shrink-0"
                       >
-                        <p className="text-xs leading-5 text-muted-foreground">
-                          {tProfile("noProfiles")}
-                        </p>
-                        <Link
-                          href="/settings?panel=profile"
-                          className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-paper-muted/76 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-paper-muted/92"
+                        <Avatar className="h-10 w-10">
+                          <AvatarImage src={item.character.avatar_url ?? undefined} />
+                          <AvatarFallback className="bg-paper-muted/76 text-primary text-sm font-semibold">
+                            {item.character.name[0]?.toUpperCase()}
+                          </AvatarFallback>
+                        </Avatar>
+                      </motion.div>
+                      <div className="min-w-0 flex-1 overflow-hidden">
+                        <motion.span
+                          layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
+                          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                          className="block truncate text-sm font-semibold text-foreground"
                         >
-                          <Plus className="size-3" />
-                          {t("createProfile")}
-                        </Link>
+                          {item.character.name}
+                        </motion.span>
                       </div>
-                    )
-                  ) : (
-                     <button
-                       type="button"
-                       onClick={() => handlePrepareFirstConversation(item.character.id)}
-                       data-testid={`new-conversation-row-${item.character.id}`}
-                       className="mx-2 mb-2 flex min-h-11 w-[calc(100%-1rem)] items-center gap-2.5 rounded-[1.125rem] border border-transparent pl-[4.25rem] pr-3 py-2.5 text-left text-primary transition-[background-color,border-color,color] cursor-pointer hover:border-paper-border/26 hover:bg-paper-muted/34 hover:text-primary"
-                     >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-muted/76 ring-1 ring-paper-border/24">
-                        <Plus className="size-3.5" />
-                      </div>
-                      <span className="text-sm font-medium">{t("newConversation")}</span>
-                     </button>
-                   )}
-                 </div>
-               </AnimatedCollapse>
-            </div>
-          );
+                    </button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => handlePrepareFirstConversation(item.character.id)}
+                      data-testid={`new-conversation-row-${item.character.id}`}
+                      className="h-8 shrink-0 rounded-full border border-paper-border/22 bg-paper/72 px-2.5 text-xs font-medium text-primary shadow-sm transition-[background-color,border-color,color] hover:border-paper-border/34 hover:bg-paper-muted/48"
+                    >
+                      <Plus className="mr-1 size-3.5" />
+                      {t("newConversation")}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => onEditCharacter?.(item.character.id)}
+                      aria-label={tCharacter("editCharacter")}
+                      title={tCharacter("editCharacter")}
+                      className="shrink-0 self-center rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-paper-muted/52 hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                    >
+                      <Pencil className="size-3.5" />
+                    </button>
+                  </div>
 
-          return hasAnimated ? (
-            <div key={item.character.id}>{content}</div>
-          ) : (
-            <FadeIn key={item.character.id} delay={i * 0.03}>{content}</FadeIn>
-          );
-        })}
+                  <AnimatedCollapse open={isExpanded}>
+                    <div className="px-2 pb-2 pt-1">
+                      <div className="rounded-[1.125rem] border border-paper-border/18 bg-paper/52 p-2">
+                        {item.conversations.length > 0 ? (
+                          <div className="space-y-1">
+                            {item.conversations.map((conv) => (
+                              <ConversationSubItem
+                                key={conv.id}
+                                conv={conv}
+                                isActive={conv.id === currentConversationId}
+                                fallbackLabel={t("newChat")}
+                                noMessageLabel={t("lastMessage")}
+                                profiles={profiles}
+                                reduceMotion={shouldReduceMotion}
+                                onSelect={handleSelectConv}
+                              />
+                            ))}
+                          </div>
+                        ) : !isPreparingConversation ? (
+                          <p className="px-3 py-2 text-xs leading-5 text-muted-foreground">
+                            {t("noConversationsDesc")}
+                          </p>
+                        ) : null}
+
+                        {isPreparingConversation ? (
+                          profiles.length > 0 ? (
+                            <div className="mt-1 flex items-center gap-2.5 rounded-[1rem] border border-dashed border-paper-border/30 bg-paper/74 px-3 py-2">
+                              <Select
+                                value={selectedProfileId}
+                                onValueChange={setSelectedProfileId}
+                              >
+                                <SelectTrigger
+                                  aria-label={t("selectProfile")}
+                                  className="h-9 flex-1 border-paper-border/28 bg-paper/92 text-xs"
+                                >
+                                  <SelectValue placeholder={t("selectProfile")} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {profiles.map((p) => (
+                                    <SelectItem key={p.id} value={p.id}>
+                                      {p.username}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-9 rounded-full bg-paper-muted/76 px-3 text-xs font-medium text-primary hover:bg-paper-muted/92"
+                                onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
+                                disabled={!selectedProfileId}
+                              >
+                                <Plus className="mr-1 size-3" />
+                                {t("newChat")}
+                              </Button>
+                            </div>
+                          ) : (
+                            <div
+                              data-testid={`profile-required-row-${item.character.id}`}
+                              className="mt-1 rounded-[1rem] border border-dashed border-paper-border/30 bg-paper/74 px-3 py-2.5"
+                            >
+                              <p className="text-xs leading-5 text-muted-foreground">
+                                {tProfile("noProfiles")}
+                              </p>
+                              <Link
+                                href="/settings?panel=profile"
+                                className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-paper-muted/76 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-paper-muted/92"
+                              >
+                                <Plus className="size-3" />
+                                {t("createProfile")}
+                              </Link>
+                            </div>
+                          )
+                        ) : null}
+                      </div>
+                    </div>
+                  </AnimatedCollapse>
+                </section>
+              );
+
+              return hasAnimated ? (
+                <div key={item.character.id}>{content}</div>
+              ) : (
+                <FadeIn key={item.character.id} delay={i * 0.03}>
+                  {content}
+                </FadeIn>
+              );
+            })}
           </motion.div>
         )}
         </AnimatePresence>
@@ -516,4 +535,3 @@ function ConversationSubItem({
     </button>
   );
 }
-
