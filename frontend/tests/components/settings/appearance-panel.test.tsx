@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  displaySettings: { font_scale: "md", chat_timestamp_format: "time_only" },
+  displaySettings: {
+    font_scale: "md",
+    chat_timestamp_format: "time_only",
+    theme_preset: "warm_gold",
+  },
   status: "idle_synced",
   lastError: null as string | null,
   isReady: true,
@@ -25,7 +29,12 @@ vi.mock("next-intl", () => ({
 vi.mock("@/components/settings/display-preferences-provider", () => ({
   FONT_SCALE_OPTIONS: ["sm", "md", "lg", "xl"],
   CHAT_TIMESTAMP_FORMAT_OPTIONS: ["time_only", "time_with_date", "relative"],
-  getDefaultDisplaySettings: () => ({ font_scale: "md", chat_timestamp_format: "time_only" }),
+  THEME_PRESET_OPTIONS: ["warm_gold", "ink_amber", "moss_jade"],
+  getDefaultDisplaySettings: () => ({
+    font_scale: "md",
+    chat_timestamp_format: "time_only",
+    theme_preset: "warm_gold",
+  }),
   useDisplayPreferences: () => ({
     displaySettings: mocks.displaySettings,
     status: mocks.status,
@@ -40,7 +49,7 @@ import { AppearancePanel } from "@/components/settings/appearance-panel";
 
 describe("AppearancePanel", () => {
   beforeEach(() => {
-    mocks.displaySettings = { font_scale: "md", chat_timestamp_format: "time_only" };
+    mocks.displaySettings = { font_scale: "md", chat_timestamp_format: "time_only", theme_preset: "warm_gold" };
     mocks.status = "idle_synced";
     mocks.lastError = null;
     mocks.isReady = true;
@@ -53,6 +62,7 @@ describe("AppearancePanel", () => {
 
     expect(screen.getByText("appearancePanel")).toBeInTheDocument();
     expect(screen.getByText("appearancePreviewTitle")).toBeInTheDocument();
+    expect(screen.getByText("themePresetTitle")).toBeInTheDocument();
     expect(
       screen.getByText("appearancePreviewConversation"),
     ).toBeInTheDocument();
@@ -69,6 +79,7 @@ describe("AppearancePanel", () => {
     expect(mocks.updateDisplaySettings).toHaveBeenCalledWith({
       font_scale: "lg",
       chat_timestamp_format: "time_only",
+      theme_preset: "warm_gold",
     });
   });
 
@@ -83,7 +94,22 @@ describe("AppearancePanel", () => {
     expect(mocks.updateDisplaySettings).toHaveBeenCalledWith({
       font_scale: "md",
       chat_timestamp_format: "relative",
+      theme_preset: "warm_gold",
     });
+  });
+
+  it("updates theme preset through provider state and uses themed preview surface", async () => {
+    const user = userEvent.setup();
+    render(<AppearancePanel />);
+
+    await user.click(screen.getByRole("radio", { name: /themePreset_ink_amber/i }));
+
+    expect(mocks.updateDisplaySettings).toHaveBeenCalledWith({
+      font_scale: "md",
+      chat_timestamp_format: "time_only",
+      theme_preset: "ink_amber",
+    });
+    expect(document.querySelector(".theme-appearance-preset-preview-surface")).not.toBeNull();
   });
 
   it("shows retry action when save is unsynced", async () => {

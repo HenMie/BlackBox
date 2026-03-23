@@ -41,6 +41,8 @@ def _normalized_display_settings(raw: object) -> DisplaySettings:
         return DisplaySettings(**DEFAULT_DISPLAY_SETTINGS)
     if isinstance(raw, DisplaySettings):
         return raw
+    if isinstance(raw, dict):
+        return DisplaySettings.model_validate({**DEFAULT_DISPLAY_SETTINGS, **raw})
     return DisplaySettings.model_validate(raw)
 
 

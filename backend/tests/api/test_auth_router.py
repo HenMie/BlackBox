@@ -1,6 +1,5 @@
 """Tests for the auth router (register, login, refresh)."""
 
-import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -275,6 +274,20 @@ async def test_get_me_includes_last_online_at(client, mock_user):
 
 
 @pytest.mark.asyncio
+async def test_get_me_falls_back_for_legacy_missing_theme_preset(client, mock_user):
+    mock_user.display_settings = {"font_scale": "lg", "chat_timestamp_format": "relative"}
+
+    resp = await client.get("/api/v1/auth/me")
+
+    assert resp.status_code == 200
+    assert resp.json()["display_settings"] == {
+        "font_scale": "lg",
+        "chat_timestamp_format": "relative",
+        "theme_preset": "warm_gold",
+    }
+
+
+@pytest.mark.asyncio
 async def test_get_me_falls_back_for_legacy_null_display_settings(client, mock_user):
     mock_user.display_settings = None
 
@@ -293,11 +306,13 @@ async def test_update_me_accepts_valid_timezone(client):
 
 
 @pytest.mark.asyncio
-async def test_update_me_accepts_valid_display_settings(client):
+@pytest.mark.parametrize("theme_preset", ["warm_gold", "ink_amber", "moss_jade"])
+async def test_update_me_accepts_valid_display_settings(client, theme_preset):
     payload = {
         "display_settings": {
             "font_scale": "lg",
             "chat_timestamp_format": "relative",
+            "theme_preset": theme_preset,
         }
     }
 
@@ -311,11 +326,37 @@ async def test_update_me_accepts_valid_display_settings(client):
 @pytest.mark.parametrize(
     "payload",
     [
-        {"display_settings": {"font_scale": "huge", "chat_timestamp_format": "relative"}},
-        {"display_settings": {"font_scale": "lg", "chat_timestamp_format": "full"}},
-        {"display_settings": {"font_scale": "lg"}},
+        {
+            "display_settings": {
+                "font_scale": "huge",
+                "chat_timestamp_format": "relative",
+                "theme_preset": "warm_gold",
+            }
+        },
+        {
+            "display_settings": {
+                "font_scale": "lg",
+                "chat_timestamp_format": "full",
+                "theme_preset": "warm_gold",
+            }
+        },
+        {"display_settings": {"font_scale": "lg", "chat_timestamp_format": "relative"}},
+        {
+            "display_settings": {
+                "font_scale": "lg",
+                "chat_timestamp_format": "relative",
+                "theme_preset": "sunset_coral",
+            }
+        },
         {"display_settings": None},
-        {"display_settings": {"font_scale": "lg", "chat_timestamp_format": "relative", "extra": True}},
+        {
+            "display_settings": {
+                "font_scale": "lg",
+                "chat_timestamp_format": "relative",
+                "theme_preset": "warm_gold",
+                "extra": True,
+            }
+        },
     ],
 )
 async def test_update_me_rejects_invalid_display_settings(client, payload):

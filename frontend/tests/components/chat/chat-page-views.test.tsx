@@ -34,7 +34,9 @@ vi.mock("@/components/chat/memory-health-notice", () => ({
 }));
 
 vi.mock("@/components/token-display", () => ({
-  TokenDisplay: () => <div data-testid="token-display" />,
+  TokenDisplay: ({ className }: { className?: string }) => (
+    <div data-testid="token-display" className={className} />
+  ),
 }));
 
 vi.mock("@/components/chat/scheme-model-warning", () => ({
@@ -232,10 +234,12 @@ describe("Chat page views", () => {
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Work Mode")).toBeInTheDocument();
-    expect(screen.getByTestId("desktop-chat-header")).toBeInTheDocument();
+    expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
     const statusRow = screen.getByTestId("desktop-archive-status");
+    expect(statusRow).toHaveClass("theme-archive-status-surface");
     expect(within(statusRow).getByText("Work Mode")).toBeInTheDocument();
-    expect(within(statusRow).getByTestId("token-display")).toBeInTheDocument();
+    const tokenDisplay = within(statusRow).getByTestId("token-display");
+    expect(tokenDisplay).toHaveClass("theme-archive-accent-surface");
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
     expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
     expect(screen.queryByText("online")).not.toBeInTheDocument();
@@ -274,7 +278,8 @@ describe("Chat page views", () => {
     render(<MobileChatView {...buildDesktopProps()} />);
 
     const statusRow = screen.getByTestId("mobile-archive-status");
-    expect(within(statusRow).getByTestId("token-display")).toBeInTheDocument();
+    expect(statusRow).toHaveClass("theme-archive-status-surface");
+    expect(within(statusRow).getByTestId("token-display")).toHaveClass("theme-archive-accent-surface");
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
     expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
   });

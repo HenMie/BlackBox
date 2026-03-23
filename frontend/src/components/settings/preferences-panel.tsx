@@ -100,7 +100,11 @@ export function PreferencesPanel() {
         </SettingsPanelCard>
 
         <SettingsPanelCard title={t("theme")} description={t("themeDesc")}>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="space-y-4">
+            <p className="rounded-2xl border border-border/60 bg-muted/25 px-4 py-3 text-sm leading-6 text-muted-foreground">
+              {t("themeModeToneHint")}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
             {[
               { value: "light", label: t("themeLight") },
               { value: "dark", label: t("themeDark") },
@@ -114,6 +118,7 @@ export function PreferencesPanel() {
                 {option.label}
               </Button>
             ))}
+            </div>
           </div>
         </SettingsPanelCard>
 

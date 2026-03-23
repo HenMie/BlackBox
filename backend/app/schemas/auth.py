@@ -9,9 +9,11 @@ from app.schemas.base import OrmBase
 
 DISPLAY_FONT_SCALES = ("sm", "md", "lg", "xl")
 DISPLAY_CHAT_TIMESTAMP_FORMATS = ("time_only", "time_with_date", "relative")
+DISPLAY_THEME_PRESETS = ("warm_gold", "ink_amber", "moss_jade")
 DEFAULT_DISPLAY_SETTINGS = {
     "font_scale": "md",
     "chat_timestamp_format": "time_only",
+    "theme_preset": "warm_gold",
 }
 
 
@@ -45,6 +47,7 @@ class DisplaySettings(BaseModel):
 
     font_scale: str
     chat_timestamp_format: str
+    theme_preset: str
 
     @field_validator("font_scale")
     @classmethod
@@ -58,6 +61,13 @@ class DisplaySettings(BaseModel):
     def validate_chat_timestamp_format(cls, value: str) -> str:
         if value not in DISPLAY_CHAT_TIMESTAMP_FORMATS:
             raise ValueError("Invalid chat timestamp format")
+        return value
+
+    @field_validator("theme_preset")
+    @classmethod
+    def validate_theme_preset(cls, value: str) -> str:
+        if value not in DISPLAY_THEME_PRESETS:
+            raise ValueError("Invalid theme preset")
         return value
 
 

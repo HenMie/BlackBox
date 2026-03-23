@@ -92,7 +92,7 @@ export function DesktopChatView({
       <div className="sticky top-0 z-10 shrink-0 border-b border-paper-border/12 bg-background/90 px-4 py-3 backdrop-blur-md">
         <div
           data-testid="desktop-chat-header"
-          className="flex items-start justify-between gap-3"
+          className="theme-chat-header-surface flex items-start justify-between gap-3 rounded-[1.25rem]"
         >
           <div className="flex min-w-0 items-center gap-2">
             <Button
@@ -172,7 +172,7 @@ export function DesktopChatView({
       </div>
       <div
         data-testid="desktop-archive-status"
-        className="flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-4 py-2"
+        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-4 py-2"
       >
         {conversationContext ? (
           conv?.id ? (
@@ -190,7 +190,7 @@ export function DesktopChatView({
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
           tokens={lastTokenUsage?.completion_tokens}
-          className="rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
+          className="theme-archive-accent-surface rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
         />
         {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
         {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
@@ -247,13 +247,13 @@ export function MobileChatView({
     <>
       <div
         data-testid="mobile-archive-status"
-        className="flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-3 py-2"
+        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-3 py-2"
       >
         <TokenDisplay
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
           tokens={lastTokenUsage?.completion_tokens}
-          className="rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
+          className="theme-archive-accent-surface rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
         />
         {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
         {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}

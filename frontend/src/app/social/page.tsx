@@ -54,7 +54,7 @@ export default function SocialPage() {
   return (
     <AppLayout>
       <div className="flex h-full flex-col" data-module="social">
-        <header className="social-page-header shrink-0 sticky top-0 z-20 border-b border-border/50 bg-surface-header/95 backdrop-blur-xl">
+        <header className="theme-social-header-surface social-page-header shrink-0 sticky top-0 z-20 border-b border-border/50 backdrop-blur-xl">
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-3 pt-4 md:px-6 md:pb-4 md:pt-5">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-2">
@@ -107,7 +107,7 @@ export default function SocialPage() {
               </TooltipProvider>
             </div>
 
-            <div className="social-stories-surface rounded-[28px] border border-border/60 bg-card/90 px-1 py-2 shadow-[0_18px_48px_-34px_rgba(15,23,42,0.32)] backdrop-blur-sm">
+            <div className="theme-social-stories-surface social-stories-surface rounded-[28px] border border-border/60 px-1 py-2 shadow-[0_18px_48px_-34px_rgba(15,23,42,0.32)] backdrop-blur-sm">
               <StoriesBar
                 characters={characters}
                 selectedCharacterId={selectedCharacterId}

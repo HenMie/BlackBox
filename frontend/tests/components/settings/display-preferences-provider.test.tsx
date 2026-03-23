@@ -48,6 +48,7 @@ function Harness() {
           updateDisplaySettings({
             font_scale: "xl",
             chat_timestamp_format: "relative",
+            theme_preset: "moss_jade",
           })
         }
       >
@@ -76,6 +77,7 @@ describe("DisplayPreferencesProvider", () => {
       display_settings: {
         font_scale: "lg",
         chat_timestamp_format: "time_with_date",
+        theme_preset: "ink_amber",
       },
     });
 
@@ -91,6 +93,7 @@ describe("DisplayPreferencesProvider", () => {
       expect(document.documentElement.style.getPropertyValue("--font-size-body")).toBe("16px");
       expect(document.documentElement.style.getPropertyValue("--font-size-timestamp")).toBe("11px");
       expect(document.documentElement.style.getPropertyValue("--chat-avatar-size")).toBe("2.25rem");
+      expect(document.documentElement).toHaveAttribute("data-theme-preset", "ink_amber");
     });
   });
 
@@ -99,6 +102,7 @@ describe("DisplayPreferencesProvider", () => {
       display_settings: {
         font_scale: "md",
         chat_timestamp_format: "time_only",
+        theme_preset: "warm_gold",
       },
     });
     mocks.api.mockResolvedValueOnce({});
@@ -124,6 +128,7 @@ describe("DisplayPreferencesProvider", () => {
             display_settings: {
               font_scale: "xl",
               chat_timestamp_format: "relative",
+              theme_preset: "moss_jade",
             },
           }),
         });

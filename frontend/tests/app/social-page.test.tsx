@@ -98,6 +98,9 @@ describe("SocialPage", () => {
     render(<SocialPage />);
 
     expect(screen.getByRole("heading", { name: "social.title" })).toBeInTheDocument();
+    const themedHeader = screen.getByRole("heading", { name: "social.title" }).closest("header");
+    expect(themedHeader).toHaveClass("theme-social-header-surface");
+    expect(document.querySelector(".theme-social-stories-surface")).not.toBeNull();
     expect(screen.getByText("social.headerDescAll")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "social.allCharacters" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("button", { name: "Alice" })).toHaveAttribute("aria-pressed", "false");

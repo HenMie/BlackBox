@@ -32,6 +32,11 @@ type TabId = (typeof TAB_ITEMS)[number]["id"];
 const DESKTOP_TOP_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id !== "settings");
 const DESKTOP_BOTTOM_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id === "settings");
 
+const SHELL_TAB_ACTIVE_CLASS =
+  "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-none";
+const SHELL_TAB_IDLE_CLASS =
+  "text-muted-foreground hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground";
+
 interface AppLayoutProps {
   children: React.ReactNode;
   leftPanel?: React.ReactNode;
@@ -85,14 +90,23 @@ export function AppLayout({
         </a>
 
         <div className="pointer-events-none absolute inset-0 z-0">
-          <div className="absolute inset-[20px] rounded-[1rem] bg-[oklch(0.994_0.004_84/0.62)] shadow-none md:inset-[18px]" />
-          <div className="absolute inset-x-8 top-6 h-20 rounded-full bg-[radial-gradient(circle,var(--ink-blue),transparent_68%)] opacity-10 blur-3xl" />
-          <div className="absolute right-16 top-20 h-16 w-28 rounded-full bg-[radial-gradient(circle,var(--moss-soft),transparent_72%)] opacity-10 blur-2xl" />
+          <div
+            className="absolute inset-[20px] rounded-[1rem] shadow-none md:inset-[18px]"
+            style={{ background: "var(--theme-app-shell-frame-surface)" }}
+          />
+          <div
+            className="absolute inset-x-8 top-6 h-20 rounded-full opacity-10 blur-3xl"
+            style={{ background: "radial-gradient(circle, var(--theme-shell-accent-glow), transparent 68%)" }}
+          />
+          <div
+            className="absolute right-16 top-20 h-16 w-28 rounded-full opacity-10 blur-2xl"
+            style={{ background: "radial-gradient(circle, var(--theme-shell-secondary-glow), transparent 72%)" }}
+          />
         </div>
 
         <aside
           className={cn(
-            "relative z-10 hidden overflow-hidden bg-[oklch(0.992_0.004_84/0.34)] text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
+            "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
             leftPanel && !leftPanelCollapsed ? "w-[360px]" : "w-16",
           )}
         >
@@ -112,7 +126,7 @@ export function AppLayout({
           className="relative z-10 flex min-w-0 flex-1 flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
         >
           {!mobileShowBack && (
-            <div className="paper-divider bg-surface-header/80 px-4 py-3 backdrop-blur-xl md:hidden">
+            <div className="theme-app-shell-mobile-header-surface paper-divider px-4 py-3 backdrop-blur-xl md:hidden">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">
@@ -124,7 +138,7 @@ export function AppLayout({
           )}
 
           {mobileShowBack && (
-            <div className="paper-divider flex items-center gap-2 bg-surface-header/82 px-3 py-2.5 backdrop-blur-xl md:hidden">
+            <div className="theme-app-shell-mobile-header-surface paper-divider flex items-center gap-2 px-3 py-2.5 backdrop-blur-xl md:hidden">
               <Button
                 variant="outline"
                 size="icon"
@@ -175,7 +189,7 @@ export function AppLayout({
               )}
             >
               <div className="flex min-h-0 flex-1 flex-col md:p-4">
-                <div className="paper-panel paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-x-0 border-b-0 border-t-0 md:rounded-xl md:border md:[border-color:transparent] md:bg-[oklch(0.996_0.003_84/0.76)]">
+                <div className="theme-app-shell-chat-surface paper-panel paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-x-0 border-b-0 border-t-0 md:rounded-xl md:border">
                   {children}
                 </div>
               </div>
@@ -195,7 +209,7 @@ export function AppLayout({
             </button>
             <button
               onClick={dismiss}
-              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-gold-soft hover:text-foreground"
+              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-foreground"
               aria-label={tc("close")}
               title={tc("close")}
             >
@@ -236,8 +250,8 @@ function DesktopLeftPanelWithContent({
                     className={cn(
                       "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
                       isActive
-                        ? "border-[color:var(--ink-blue)]/40 bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-none"
-                        : "text-muted-foreground hover:bg-paper-muted/16 hover:text-sidebar-foreground",
+                        ? SHELL_TAB_ACTIVE_CLASS
+                        : SHELL_TAB_IDLE_CLASS,
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
@@ -267,8 +281,8 @@ function DesktopLeftPanelWithContent({
                     className={cn(
                       "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
                       isActive
-                        ? "border-[color:var(--ink-blue)]/40 bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-none"
-                        : "text-muted-foreground hover:bg-paper-muted/16 hover:text-sidebar-foreground",
+                        ? SHELL_TAB_ACTIVE_CLASS
+                        : SHELL_TAB_IDLE_CLASS,
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
@@ -291,7 +305,7 @@ function DesktopLeftPanelWithContent({
               <TooltipTrigger asChild>
                 <button
                   onClick={() => router.push("/admin")}
-                  className="flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:bg-paper-muted/16 hover:text-sidebar-foreground"
+                  className="flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground"
                   aria-label={t("admin" as Parameters<typeof t>[0])}
                 >
                   <Shield className="size-[18px]" />
@@ -336,8 +350,8 @@ function DesktopTabSidebar({
                   className={cn(
                     "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
                     isActive
-                      ? "border-[color:var(--ink-blue)]/40 bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-none"
-                      : "text-muted-foreground hover:bg-paper-muted/16 hover:text-sidebar-foreground",
+                      ? SHELL_TAB_ACTIVE_CLASS
+                      : SHELL_TAB_IDLE_CLASS,
                   )}
                   aria-label={t(item.labelKey)}
                   aria-current={isActive ? "page" : undefined}
@@ -367,8 +381,8 @@ function DesktopTabSidebar({
                   className={cn(
                     "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
                     isActive
-                      ? "border-[color:var(--ink-blue)]/40 bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-none"
-                      : "text-muted-foreground hover:bg-paper-muted/16 hover:text-sidebar-foreground",
+                      ? SHELL_TAB_ACTIVE_CLASS
+                      : SHELL_TAB_IDLE_CLASS,
                   )}
                   aria-label={t(item.labelKey)}
                   aria-current={isActive ? "page" : undefined}
@@ -391,7 +405,7 @@ function DesktopTabSidebar({
             <TooltipTrigger asChild>
               <button
                 onClick={() => router.push("/admin")}
-                className="flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:bg-paper-muted/16 hover:text-sidebar-foreground"
+                className="flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground"
                 aria-label={t("admin" as Parameters<typeof t>[0])}
               >
                 <Shield className="size-[18px]" />
@@ -436,7 +450,7 @@ function MobileBottomNav({
             <motion.div
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-full",
-                isActive && "bg-gold-soft text-primary",
+                isActive && "bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]",
               )}
               animate={isActive ? { scale: [1, 1.08, 1] } : { scale: 1 }}
               transition={{ duration: 0.3 }}

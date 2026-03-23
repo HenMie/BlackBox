@@ -11,10 +11,12 @@ import {
 } from "@/components/settings/settings-panel-layout";
 import {
   getDefaultDisplaySettings,
+  THEME_PRESET_OPTIONS,
   useDisplayPreferences,
   type ChatTimestampFormat,
   type DisplaySettings,
   type FontScale,
+  type ThemePreset,
 } from "./display-preferences-provider";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -51,6 +53,13 @@ function withTimestampFormat(
   return { ...settings, chat_timestamp_format: format };
 }
 
+function withThemePreset(
+  settings: DisplaySettings,
+  themePreset: ThemePreset,
+): DisplaySettings {
+  return { ...settings, theme_preset: themePreset };
+}
+
 export function AppearancePanel() {
   const locale = useLocale();
   const t = useTranslations("settings");
@@ -84,6 +93,15 @@ export function AppearancePanel() {
       description: t("timestampOptionDesc_relative"),
     },
   ];
+  const themePresetOptions: Array<{
+    value: ThemePreset;
+    label: string;
+    description: string;
+  }> = THEME_PRESET_OPTIONS.map((value) => ({
+    value,
+    label: t(`themePreset_${value}`),
+    description: t(`themePresetDesc_${value}`),
+  }));
   const previewTimestamp = formatChatTimestamp({
     createdAt: PREVIEW_MESSAGE_TIME,
     locale,
@@ -100,6 +118,61 @@ export function AppearancePanel() {
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)] xl:items-start">
         <div className="space-y-5">
+          <SettingsPanelCard
+            title={t("themePresetTitle")}
+            description={t("themePresetDesc")}
+          >
+            <div role="radiogroup" className="grid gap-3">
+              {themePresetOptions.map((option) => {
+                const selected = displaySettings.theme_preset === option.value;
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() =>
+                      updateDisplaySettings(
+                        withThemePreset(displaySettings, option.value),
+                      )
+                    }
+                    className={cn(
+                      "theme-appearance-preset-preview-surface flex items-start gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
+                      selected
+                        ? "border-primary/40 bg-primary/10 shadow-sm"
+                        : "border-border/60 bg-background hover:bg-accent/70",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border/80",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "size-2 rounded-full",
+                          selected ? "bg-current" : "bg-transparent",
+                        )}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium text-foreground">
+                        {option.label}
+                      </span>
+                      <span className="block text-xs leading-5 text-muted-foreground">
+                        {option.description}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </SettingsPanelCard>
+
           <SettingsPanelCard
             title={t("fontScaleTitle")}
             description={t("fontScaleDesc")}
@@ -238,12 +311,12 @@ export function AppearancePanel() {
         <SettingsPanelCard
           title={t("appearancePreviewTitle")}
           description={t("appearancePreviewDesc")}
-          className="xl:sticky xl:top-6"
+            className="xl:sticky xl:top-6"
           contentClassName="space-y-4"
         >
           <div
             className={cn(
-              "overflow-hidden rounded-[28px] border border-border/60 bg-gradient-to-br from-card via-card to-muted/30 shadow-inner",
+              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-border/60 bg-gradient-to-br from-card via-card to-muted/30 shadow-inner",
               PREVIEW_SCALE_CLASS[displaySettings.font_scale],
             )}
           >
@@ -307,6 +380,12 @@ export function AppearancePanel() {
                     (option) => option.value === displaySettings.chat_timestamp_format,
                   )?.label
                 }
+              </span>
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <span>{t("appearanceCurrentThemePreset")}</span>
+              <span className="font-medium text-foreground">
+                {t(`themePreset_${displaySettings.theme_preset}`)}
               </span>
             </div>
           </div>

@@ -18,9 +18,15 @@ export const CHAT_TIMESTAMP_FORMAT_OPTIONS = [
   "time_with_date",
   "relative",
 ] as const;
+export const THEME_PRESET_OPTIONS = [
+  "warm_gold",
+  "ink_amber",
+  "moss_jade",
+] as const;
 
 export type FontScale = (typeof FONT_SCALE_OPTIONS)[number];
 export type ChatTimestampFormat = (typeof CHAT_TIMESTAMP_FORMAT_OPTIONS)[number];
+export type ThemePreset = (typeof THEME_PRESET_OPTIONS)[number];
 export type DisplayPreferencesStatus =
   | "bootstrapping"
   | "idle_synced"
@@ -31,6 +37,7 @@ export type DisplayPreferencesStatus =
 export interface DisplaySettings {
   font_scale: FontScale;
   chat_timestamp_format: ChatTimestampFormat;
+  theme_preset: ThemePreset;
 }
 
 interface AuthMeResponse {
@@ -49,6 +56,7 @@ interface DisplayPreferencesContextValue {
 const DEFAULT_DISPLAY_SETTINGS: DisplaySettings = {
   font_scale: "md",
   chat_timestamp_format: "time_only",
+  theme_preset: "warm_gold",
 };
 
 const FONT_SCALE_VARIABLES: Record<FontScale, Record<string, string>> = {
@@ -96,6 +104,7 @@ const FONT_SCALE_VARIABLES: Record<FontScale, Record<string, string>> = {
 
 const SAVE_DEBOUNCE_MS = 800;
 const AUTH_ROUTE_PREFIX = "/auth";
+const THEME_PRESET_ATTRIBUTE = "data-theme-preset";
 
 const DisplayPreferencesContext =
   createContext<DisplayPreferencesContextValue | null>(null);
@@ -108,6 +117,11 @@ function applyFontScale(fontScale: FontScale) {
   }
 }
 
+function applyThemePreset(themePreset: ThemePreset) {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute(THEME_PRESET_ATTRIBUTE, themePreset);
+}
+
 function isDisplaySettings(value: unknown): value is DisplaySettings {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Record<string, unknown>;
@@ -115,7 +129,8 @@ function isDisplaySettings(value: unknown): value is DisplaySettings {
     FONT_SCALE_OPTIONS.includes(candidate.font_scale as FontScale) &&
     CHAT_TIMESTAMP_FORMAT_OPTIONS.includes(
       candidate.chat_timestamp_format as ChatTimestampFormat,
-    )
+    ) &&
+    THEME_PRESET_OPTIONS.includes(candidate.theme_preset as ThemePreset)
   );
 }
 
@@ -146,6 +161,10 @@ export function DisplayPreferencesProvider({
   useEffect(() => {
     applyFontScale(displaySettings.font_scale);
   }, [displaySettings.font_scale]);
+
+  useEffect(() => {
+    applyThemePreset(displaySettings.theme_preset);
+  }, [displaySettings.theme_preset]);
 
   const saveSnapshot = useCallback(async (snapshot: DisplaySettings) => {
     const requestId = requestIdRef.current + 1;
