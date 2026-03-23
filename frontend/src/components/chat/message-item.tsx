@@ -242,10 +242,10 @@ export const MessageItem = memo(function MessageItem({
             isSticker
               ? "bg-transparent p-0"
               : cn(
-                  "rounded-[1.5rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
+                "rounded-[1.5rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
                   isUser
-                    ? "rounded-tr-md bubble-user text-white shadow-[0_12px_24px_-20px_rgba(176,124,40,0.55)]"
-                    : "rounded-tl-md bubble-ai border border-border/30 hover-lift",
+                    ? "rounded-tr-md bubble-user border border-paper-border/30 text-slate-900 shadow-[0_12px_24px_-20px_rgba(15,23,42,0.12)]"
+                    : "rounded-tl-md bubble-ai border border-paper-border/24 hover-lift",
                 ),
           )}
         >
@@ -293,7 +293,7 @@ export const MessageItem = memo(function MessageItem({
             role="group"
             aria-label="Message actions"
             data-testid={`message-actions-${message.id}`}
-            className="flex gap-0.5 rounded-full bg-background/70 px-1 py-0.5 opacity-80 shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+            className="flex gap-0.5 rounded-full bg-paper/72 px-1 py-0.5 opacity-80 shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
           >
             <Button
               size="icon-xs"

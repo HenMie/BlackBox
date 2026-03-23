@@ -281,6 +281,32 @@ describe("MessageItem", () => {
     expect(screen.getByTestId("message-actions-msg-1")).toBeInTheDocument();
   });
 
+  it("uses cool neutral bubble chrome for user and assistant messages", () => {
+    const { rerender } = render(
+      <MessageItem
+        message={makeMessage({ role: "user", content: "User bubble" })}
+        conversationId="conv-1"
+      />,
+    );
+
+    const userBubble = screen.getByTestId("message-bubble-msg-1");
+    expect(userBubble.className).toContain("bubble-user");
+    expect(userBubble.className).toContain("text-slate-900");
+    expect(userBubble.className).toContain("border-paper-border/30");
+    expect(userBubble.className).not.toContain("text-white");
+
+    rerender(
+      <MessageItem
+        message={makeMessage({ role: "assistant", content: "Assistant bubble" })}
+        conversationId="conv-1"
+      />,
+    );
+
+    const assistantBubble = screen.getByTestId("message-bubble-msg-1");
+    expect(assistantBubble.className).toContain("bubble-ai");
+    expect(assistantBubble.className).toContain("border-paper-border/24");
+  });
+
   it("exposes semantic article and time elements for accessibility", () => {
     const msg = makeMessage({ role: "assistant", content: "Semantic reply" });
     const { container } = render(<MessageItem message={msg} conversationId="conv-1" />);

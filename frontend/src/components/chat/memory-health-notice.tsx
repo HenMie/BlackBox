@@ -43,29 +43,29 @@ export function MemoryHealthNotice({
       className={cn(
         "mx-3 mt-3 rounded-[1rem] border px-4 py-3 text-sm shadow-none",
         health?.is_stale
-          ? "border-amber-500/14 bg-[oklch(0.985_0.012_84/0.52)] text-amber-900 dark:text-amber-100"
+          ? "border-paper-border/24 bg-paper/86 text-foreground"
           : "border-paper-border/18 bg-transparent text-muted-foreground",
       )}
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-primary/80" />
           <div className="min-w-0 space-y-1.5">
             <p className="font-medium text-foreground">{t("memoryHealthStaleTitle")}</p>
-            <p className="text-xs leading-5 text-amber-800/90 dark:text-amber-100/90">
+            <p className="text-xs leading-5 text-muted-foreground">
               {t("memoryHealthStaleDesc")}
             </p>
             {staleTables.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-0.5">
                 {staleTables.map((label) => (
-                  <span key={label} className="rounded-md border border-amber-500/12 bg-transparent px-2 py-0.5 text-[10px] text-current shadow-none">
+                  <span key={label} className="rounded-md border border-paper-border/20 bg-paper-muted/46 px-2 py-0.5 text-[10px] text-current shadow-none">
                     {label}
                   </span>
                 ))}
               </div>
             )}
             {error && (
-              <p className="text-xs text-amber-800/90 dark:text-amber-100/90">
+              <p className="text-xs text-muted-foreground">
                 {t("memoryHealthFetchError")}
               </p>
             )}
@@ -77,7 +77,7 @@ export function MemoryHealthNotice({
           size="sm"
           variant="outline"
           onClick={onOpenRebuild}
-          className="shrink-0 rounded-md border-amber-500/16 bg-transparent shadow-none hover:bg-paper/55"
+          className="shrink-0 rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52"
         >
           <RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
           {t("openMemoryRebuild")}

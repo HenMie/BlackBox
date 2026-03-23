@@ -231,6 +231,18 @@ describe("ContactList", () => {
     );
   });
 
+  it("uses cold white paper surfaces for the conversation list chrome", async () => {
+    await renderContactList();
+
+    const search = screen.getByRole("textbox", { name: "searchPlaceholder" });
+    const characterRow = screen.getByTestId("character-row-char-1").closest(".group\\/contact");
+    const conversationRow = screen.getByTestId("conversation-item-conv-1");
+
+    expect(search.className).toContain("bg-paper/88");
+    expect(characterRow?.className).toContain("bg-paper/84");
+    expect(conversationRow.className).toContain("hover:bg-paper-muted/34");
+  });
+
   it("returns empty relative timestamp when date input is invalid", async () => {
     mockConversations[0].updated_at = "invalid-date";
     await renderContactList();

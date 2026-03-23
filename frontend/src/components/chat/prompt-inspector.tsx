@@ -51,16 +51,16 @@ const SECTION_STYLES: Record<string, { border: string; bg: string; text: string;
     accent: "bg-emerald-500 dark:bg-emerald-400",
   },
   chat_history: {
-    border: "border-amber-200 dark:border-amber-500/30",
-    bg: "bg-amber-50/50 dark:bg-amber-500/10",
-    text: "text-amber-950 dark:text-amber-200",
-    accent: "bg-amber-500 dark:bg-amber-400",
+    border: "border-slate-200 dark:border-slate-500/30",
+    bg: "bg-slate-50/60 dark:bg-slate-500/10",
+    text: "text-slate-900 dark:text-slate-200",
+    accent: "bg-slate-400 dark:bg-slate-300",
   },
   template_messages: {
-    border: "border-amber-200 dark:border-amber-500/30",
-    bg: "bg-amber-50/50 dark:bg-amber-500/10",
-    text: "text-amber-950 dark:text-amber-200",
-    accent: "bg-amber-500 dark:bg-amber-400",
+    border: "border-slate-200 dark:border-slate-500/30",
+    bg: "bg-slate-50/60 dark:bg-slate-500/10",
+    text: "text-slate-900 dark:text-slate-200",
+    accent: "bg-slate-400 dark:bg-slate-300",
   },
 };
 
@@ -91,7 +91,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl h-[90vh] max-h-[90vh] min-h-0 flex flex-col p-0 gap-0 overflow-hidden sm:rounded-xl border-border/60">
-        <DialogHeader className="px-6 py-4 pr-16 border-b border-border/40 bg-muted/20 sm:pr-18">
+        <DialogHeader className="border-b border-paper-border/28 bg-paper-muted/22 px-6 py-4 pr-16 sm:pr-18">
           <div className="flex items-center justify-between">
             <DialogTitle className="flex items-center gap-2.5 text-base font-semibold">
               <Cpu className="h-5 w-5 text-primary/80" />
@@ -102,7 +102,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                 size="sm"
                 variant="outline"
                 onClick={handleCopyAll}
-                className="h-8 gap-2 text-xs font-medium border-border/50 hover:bg-muted/50 transition-all"
+                className="h-8 gap-2 border-paper-border/35 text-xs font-medium hover:bg-paper-muted/52 transition-all"
               >
                 {copiedAll ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 {copiedAll ? t("copied") : t("copyAll")}
@@ -117,23 +117,23 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
           </div>
         ) : (
           <Tabs defaultValue="overview" className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <TabsList className="px-6 py-2 h-auto bg-transparent border-b border-border/20 justify-start gap-1 rounded-none">
+            <TabsList className="h-auto justify-start gap-1 rounded-none border-b border-paper-border/20 bg-transparent px-6 py-2">
               <TabsTrigger
                 value="overview"
-                className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
+                className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-paper-muted/72 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
               >
                 {t("overview")}
               </TabsTrigger>
               <TabsTrigger
                 value="raw"
-                className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
+                className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-paper-muted/72 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
               >
                 {t("rawPrompt")}
               </TabsTrigger>
               {thinking && (
                 <TabsTrigger
                   value="thinking"
-                  className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-primary/10 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
+                  className="px-4 py-2 text-xs font-medium rounded-full data-[state=active]:bg-paper-muted/72 data-[state=active]:text-primary data-[state=active]:shadow-none transition-all"
                 >
                   <Brain className="h-3.5 w-3.5 mr-1.5" />
                   {ct("thinkingTab")}
@@ -179,7 +179,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                         )}
                       </div>
                       {data.model_info.token_estimate_reason && (
-                        <div className="mt-3 flex items-start gap-2 px-3 py-2 rounded-lg bg-muted/30 border border-border/20">
+                        <div className="mt-3 flex items-start gap-2 rounded-lg border border-paper-border/20 bg-paper-muted/32 px-3 py-2">
                           <span className="text-[10px] font-bold text-muted-foreground uppercase shrink-0 mt-0.5">
                             {t("tokenEstimateReason")}:
                           </span>
@@ -212,9 +212,9 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                       </div>
 
                       {/* Total */}
-                      <div className="mt-6 p-4 rounded-xl bg-primary/5 border border-primary/10 flex items-center justify-between">
+                      <div className="mt-6 flex items-center justify-between rounded-xl border border-paper-border/24 bg-paper-muted/26 p-4">
                         <div className="flex items-center gap-3">
-                          <div className="p-2 rounded-lg bg-primary/10">
+                          <div className="rounded-lg bg-paper/84 p-2">
                             <Cpu className="h-4 w-4 text-primary" />
                           </div>
                           <span className="text-sm font-semibold text-foreground">
@@ -223,7 +223,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                         </div>
                         <Badge
                           variant="secondary"
-                          className="bg-primary/10 text-primary border-primary/20 hover:bg-primary/20 px-3 py-1 text-sm font-mono"
+                          className="border-paper-border/22 bg-paper/84 px-3 py-1 text-sm font-mono text-primary hover:bg-paper-muted/60"
                         >
                           {data.total_token_estimate.toLocaleString()}
                         </Badge>
@@ -277,7 +277,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                           <IndividualCopyButton content={msg.content} label={ct("copy")} />
                         </div>
                         <div className="relative">
-                          <pre className="text-xs leading-relaxed whitespace-pre-wrap break-all rounded-lg bg-muted/40 p-4 border border-border/40 font-mono max-h-[400px] overflow-auto">
+                          <pre className="max-h-[400px] overflow-auto rounded-lg border border-paper-border/34 bg-paper-muted/44 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
                             {msg.content}
                           </pre>
                         </div>
@@ -291,7 +291,7 @@ export function PromptInspector({ open, onOpenChange, data, thinking }: PromptIn
                 <TabsContent value="thinking" className="h-full min-h-0 m-0">
                   <ScrollArea className="h-full min-h-0">
                     <div className="px-6 py-6">
-                      <div className="text-xs leading-relaxed rounded-xl bg-primary/5 border border-primary/10 p-5 shadow-sm">
+                      <div className="rounded-xl border border-paper-border/24 bg-paper-muted/24 p-5 text-xs leading-relaxed shadow-sm">
                         <MarkdownRenderer content={thinking} />
                       </div>
                     </div>
@@ -337,7 +337,7 @@ function IndividualCopyButton({
 
 function InfoCell({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-xl bg-muted/30 border border-border/20 px-4 py-3 hover:bg-muted/50 transition-colors">
+    <div className="rounded-xl border border-paper-border/20 bg-paper-muted/32 px-4 py-3 transition-colors hover:bg-paper-muted/48">
       <div className="text-[10px] font-bold text-muted-foreground/80 uppercase tracking-tight mb-1">
         {label}
       </div>
@@ -372,7 +372,7 @@ function SectionRow({
   const icon = SECTION_ICONS[sectionKey];
   const style = SECTION_STYLES[sectionKey] || {
     border: "border-border/30",
-    bg: "bg-muted/40",
+    bg: "bg-paper-muted/40",
     text: "text-muted-foreground",
     accent: "bg-muted-foreground/30",
   };
@@ -387,7 +387,7 @@ function SectionRow({
     >
       <div className={cn("absolute left-0 top-3 bottom-3 w-1 rounded-r-full", style.accent)} />
       <div className="flex items-center gap-3 pl-3">
-        <div className={cn("p-1.5 rounded-lg bg-background/50 group-hover:bg-background transition-colors", style.text)}>
+        <div className={cn("rounded-lg bg-paper/58 p-1.5 transition-colors group-hover:bg-paper/74", style.text)}>
           {icon}
         </div>
         <span className={cn("text-sm font-semibold", style.text)}>{label}</span>
@@ -430,7 +430,7 @@ function MessageRow({
   t: ReturnType<typeof useTranslations>;
 }) {
   return (
-    <div className="group flex items-start gap-4 rounded-xl bg-muted/20 border border-border/10 p-4 transition-all hover:bg-muted/40 hover:border-border/20">
+    <div className="group flex items-start gap-4 rounded-xl border border-paper-border/12 bg-paper-muted/24 p-4 transition-all hover:border-paper-border/20 hover:bg-paper-muted/40">
       <Badge
         className={cn(
           "text-[10px] font-bold uppercase tracking-tight shrink-0 mt-0.5 px-2 py-0.5",

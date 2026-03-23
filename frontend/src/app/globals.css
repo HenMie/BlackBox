@@ -369,6 +369,30 @@ html.dark[data-theme-preset="moss_jade"] {
   --theme-app-shell-mobile-header-border: oklch(0.64 0.018 158 / 0.14);
 }
 
+[data-module="chat"] {
+  --primary: oklch(0.56 0.03 246);
+  --primary-foreground: oklch(0.99 0.002 240);
+  --accent: oklch(0.978 0.006 244);
+  --accent-foreground: oklch(0.34 0.018 245);
+  --ring: oklch(0.76 0.018 246);
+  --gold-soft: oklch(0.93 0.01 244 / 24%);
+  --ink-blue: oklch(0.5 0.032 244 / 78%);
+  --paper: oklch(0.998 0 0 / 94%);
+  --paper-strong: oklch(1 0 0 / 98%);
+  --paper-muted: oklch(0.986 0.001 240 / 92%);
+  --paper-border: oklch(0.87 0.002 240 / 26%);
+  --surface-overlay: oklch(1 0 0 / 72%);
+  --surface-panel: oklch(1 0 0 / 80%);
+  --surface-header: oklch(1 0 0 / 88%);
+  --surface-popover: oklch(1 0 0 / 96%);
+  --bubble-user-from: oklch(0.948 0.004 240);
+  --bubble-user-to: oklch(0.918 0.010 240);
+  --bubble-ai-from: oklch(0.998 0 0);
+  --bubble-ai-to: oklch(0.982 0.002 240);
+  --ambient-warm-1: oklch(0.97 0.002 240 / 0%);
+  --ambient-warm-2: oklch(0.97 0.002 240 / 0%);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

@@ -175,10 +175,13 @@ describe("MessageList", () => {
   });
 
   it("shows empty state when no messages", () => {
-    render(<MessageList conversationId="conv-1" />);
+    const { container } = render(<MessageList conversationId="conv-1" />);
 
     expect(screen.getByText("startNewChat")).toBeInTheDocument();
     expect(screen.getByText("selectOrStart")).toBeInTheDocument();
+    const iconShell = container.querySelector(".rounded-xl");
+    expect(iconShell?.className).toContain("bg-[color:var(--ink-blue)]/8");
+    expect(iconShell?.className).toContain("text-[color:var(--ink-blue)]");
   });
 
   it("renders messages from chat store", () => {

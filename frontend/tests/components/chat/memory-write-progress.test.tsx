@@ -31,13 +31,14 @@ describe("MemoryWriteProgress", () => {
   });
 
   it("renders enqueued state when enabled but no steps yet", () => {
-    render(<MemoryWriteProgress messageId="assistant-msg-1" enabled={true} />);
+    const { container } = render(<MemoryWriteProgress messageId="assistant-msg-1" enabled={true} />);
 
     expect(useWritebackStatusMock).toHaveBeenCalledWith({
       messageId: "assistant-msg-1",
       enabled: true,
     });
     expect(screen.getByText("writeEnqueued")).toBeInTheDocument();
+    expect(container.firstChild).toHaveClass("bg-paper-muted/36");
   });
 
   it("renders step progress when writeback steps arrive", () => {

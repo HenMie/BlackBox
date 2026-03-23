@@ -85,12 +85,12 @@ export function ConversationProfileSelector({
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer",
                   "hover:bg-paper-muted/28",
-                  isSelected && "bg-gold-soft/18",
+                  isSelected && "bg-paper-muted/56",
                 )}
               >
                 <Avatar className="h-7 w-7 shrink-0">
                   <AvatarImage src={p.avatar_url ?? undefined} />
-                  <AvatarFallback className="bg-primary/10 text-primary text-[10px] font-medium">
+                  <AvatarFallback className="bg-paper-muted/76 text-primary text-[10px] font-medium">
                     {p.username[0]?.toUpperCase()}
                   </AvatarFallback>
                 </Avatar>

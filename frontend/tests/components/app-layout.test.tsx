@@ -96,4 +96,21 @@ describe("AppLayout mobile header", () => {
     expect(screen.getByText("chat")).toBeInTheDocument();
     expect(screen.queryByLabelText("backToList")).not.toBeInTheDocument();
   });
+
+  it("uses a white chat shell on the messages route", () => {
+    const { container } = render(
+      <AppLayout hideBottomNav>
+        <div>content</div>
+      </AppLayout>,
+    );
+
+    const shell = container.querySelector(".paper-shell");
+    const sidebar = container.querySelector("aside");
+    const root = container.firstElementChild as HTMLElement | null;
+
+    expect(root?.dataset.module).toBe("chat");
+    expect(shell?.className).toContain("border-0");
+    expect(shell?.className).toContain("bg-[oklch(1_0_0/0.96)]");
+    expect(sidebar?.className).toContain("bg-[oklch(1_0_0/0.52)]");
+  });
 });

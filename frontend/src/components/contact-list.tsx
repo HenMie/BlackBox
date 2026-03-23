@@ -224,7 +224,7 @@ export function ContactList({
           onClick={handleNewChat}
           aria-label={t("newChat")}
           title={t("newChat")}
-          className="h-9 w-9 rounded-full border border-primary/15 bg-primary/10 text-primary shadow-sm transition-colors hover:bg-primary/15"
+          className="h-9 w-9 rounded-full border border-paper-border/30 bg-paper/90 text-primary shadow-sm transition-colors hover:bg-paper-muted/70"
         >
           <Plus className="size-5" />
         </Button>
@@ -241,7 +241,7 @@ export function ContactList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="h-10 rounded-2xl border border-border/55 bg-background/80 pl-9 text-sm shadow-sm transition-colors focus-visible:border-primary/30 focus-visible:ring-1 focus-visible:ring-primary/20"
+            className="h-10 rounded-2xl border border-paper-border/30 bg-paper/88 pl-9 text-sm shadow-sm transition-colors focus-visible:border-primary/24 focus-visible:ring-1 focus-visible:ring-primary/12"
           />
         </div>
       </div>
@@ -259,7 +259,7 @@ export function ContactList({
         {loading && filteredItems.length === 0 ? (
           <motion.div key="skeleton" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }} className="space-y-1">
             {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="mx-2 flex items-center gap-3 rounded-[1.25rem] border border-border/30 bg-background/60 px-4 py-3">
+              <div key={i} className="mx-2 flex items-center gap-3 rounded-[1.25rem] border border-paper-border/24 bg-paper/72 px-4 py-3">
                 <Skeleton className="h-12 w-12 rounded-full shrink-0" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-4 w-24" />
@@ -298,8 +298,8 @@ export function ContactList({
                  className={cn(
                    "group/contact mx-2 rounded-[1.25rem] border px-2 py-1 transition-[background-color,border-color,box-shadow]",
                    isExpanded
-                     ? "border-border/45 bg-card/75 shadow-[0_12px_28px_-26px_rgba(15,23,42,0.28)]"
-                     : "border-transparent bg-transparent hover:border-border/30 hover:bg-accent/15",
+                     ? "border-paper-border/34 bg-paper/84 shadow-[0_12px_28px_-26px_rgba(15,23,42,0.18)]"
+                     : "border-transparent bg-transparent hover:border-paper-border/24 hover:bg-paper-muted/28",
                  )}
                >
                  <button
@@ -322,7 +322,7 @@ export function ContactList({
                    >
                      <Avatar className="h-10 w-10">
                        <AvatarImage src={item.character.avatar_url ?? undefined} />
-                       <AvatarFallback className="bg-primary/10 text-primary text-sm font-semibold">
+                       <AvatarFallback className="bg-paper-muted/76 text-primary text-sm font-semibold">
                          {item.character.name[0]?.toUpperCase()}
                        </AvatarFallback>
                      </Avatar>
@@ -337,7 +337,7 @@ export function ContactList({
                          {item.character.name}
                        </motion.span>
                        {item.conversations.length > 0 && (
-                         <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-muted/80 px-1.5 text-[10px] font-medium text-muted-foreground/85">
+                         <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-paper-muted/78 px-1.5 text-[10px] font-medium text-muted-foreground/85">
                            {item.conversations.length}
                          </span>
                        )}
@@ -357,7 +357,7 @@ export function ContactList({
                    onClick={() => onEditCharacter?.(item.character.id)}
                    aria-label={tCharacter("editCharacter")}
                    title={tCharacter("editCharacter")}
-                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-accent hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-paper-muted/52 hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
                  >
                    <Pencil className="size-3.5" />
                  </button>
@@ -382,12 +382,12 @@ export function ContactList({
                   {/* Inline new conversation button / profile selector */}
                   {creatingForCharId === item.character.id ? (
                     profiles.length > 0 ? (
-                      <div className="mx-2 mb-2 flex items-center gap-2.5 rounded-[1.125rem] border border-dashed border-border/55 bg-background/70 pl-[4.25rem] pr-3 py-2">
+                      <div className="mx-2 mb-2 flex items-center gap-2.5 rounded-[1.125rem] border border-dashed border-paper-border/30 bg-paper/74 pl-[4.25rem] pr-3 py-2">
                         <Select
                           value={selectedProfileId}
                           onValueChange={setSelectedProfileId}
                         >
-                          <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 border-border/60 bg-background/90 text-xs">
+                          <SelectTrigger aria-label={t("selectProfile")} className="h-9 flex-1 border-paper-border/28 bg-paper/92 text-xs">
                             <SelectValue placeholder={t("selectProfile")} />
                           </SelectTrigger>
                           <SelectContent>
@@ -401,7 +401,7 @@ export function ContactList({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-9 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/15"
+                          className="h-9 rounded-full bg-paper-muted/76 px-3 text-xs font-medium text-primary hover:bg-paper-muted/92"
                           onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
                           disabled={!selectedProfileId}
                         >
@@ -412,14 +412,14 @@ export function ContactList({
                     ) : (
                       <div
                         data-testid={`profile-required-row-${item.character.id}`}
-                        className="mx-2 mb-2 rounded-[1.125rem] border border-dashed border-border/55 bg-background/70 pl-[4.25rem] pr-3 py-2.5"
+                        className="mx-2 mb-2 rounded-[1.125rem] border border-dashed border-paper-border/30 bg-paper/74 pl-[4.25rem] pr-3 py-2.5"
                       >
                         <p className="text-xs leading-5 text-muted-foreground">
                           {tProfile("noProfiles")}
                         </p>
                         <Link
                           href="/settings?panel=profile"
-                          className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/15"
+                          className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-paper-muted/76 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-paper-muted/92"
                         >
                           <Plus className="size-3" />
                           {t("createProfile")}
@@ -431,9 +431,9 @@ export function ContactList({
                        type="button"
                        onClick={() => handlePrepareFirstConversation(item.character.id)}
                        data-testid={`new-conversation-row-${item.character.id}`}
-                       className="mx-2 mb-2 flex min-h-11 w-[calc(100%-1rem)] items-center gap-2.5 rounded-[1.125rem] border border-transparent pl-[4.25rem] pr-3 py-2.5 text-left text-primary transition-[background-color,border-color,color] cursor-pointer hover:border-primary/10 hover:bg-primary/5 hover:text-primary"
+                       className="mx-2 mb-2 flex min-h-11 w-[calc(100%-1rem)] items-center gap-2.5 rounded-[1.125rem] border border-transparent pl-[4.25rem] pr-3 py-2.5 text-left text-primary transition-[background-color,border-color,color] cursor-pointer hover:border-paper-border/26 hover:bg-paper-muted/34 hover:text-primary"
                      >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 ring-1 ring-primary/10">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-muted/76 ring-1 ring-paper-border/24">
                         <Plus className="size-3.5" />
                       </div>
                       <span className="text-sm font-medium">{t("newConversation")}</span>
@@ -503,14 +503,14 @@ function ConversationSubItem({
       data-testid={`conversation-item-${conv.id}`}
       className={cn(
         "mx-2 mb-1 flex min-h-11 w-[calc(100%-1rem)] items-start gap-2.5 rounded-[1.125rem] border border-transparent pl-[4.25rem] pr-3 py-2.5 text-left transition-[background-color,border-color,box-shadow] cursor-pointer",
-        "hover:border-border/30 hover:bg-background/70 active:bg-accent/30",
-        isActive && "border-primary/20 bg-primary/5 shadow-[0_12px_24px_-24px_rgba(176,124,40,0.55)]",
+        "hover:border-paper-border/24 hover:bg-paper-muted/34 active:bg-paper-muted/46",
+        isActive && "border-paper-border/34 bg-paper/88 shadow-[0_12px_24px_-24px_rgba(15,23,42,0.18)]",
       )}
     >
       {/* Profile avatar */}
       <Avatar className="h-8 w-8 shrink-0 ring-1 ring-border/35">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
-        <AvatarFallback className="bg-muted text-muted-foreground text-xs">
+        <AvatarFallback className="bg-paper-muted/74 text-muted-foreground text-xs">
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
         </AvatarFallback>
       </Avatar>

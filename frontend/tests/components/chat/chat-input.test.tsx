@@ -142,7 +142,9 @@ describe("ChatInput", () => {
     render(<ChatInput onSend={onSend} />);
 
     expect(screen.getByTestId("tiptap-editor")).toBeInTheDocument();
-    expect(screen.getByTestId("chat-composer-shell")).toBeInTheDocument();
+    const composer = screen.getByTestId("chat-composer-shell");
+    expect(composer).toBeInTheDocument();
+    expect(composer.className).toContain("bg-paper/92");
   });
 
   it("renders without crashing and shows send button", () => {

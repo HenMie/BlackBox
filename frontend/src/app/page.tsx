@@ -330,7 +330,7 @@ export default function Home() {
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ duration: MOTION_DURATION.normal, ease: MOTION_EASE.out }}
                 aria-label="character-settings"
-                className="shrink-0 overflow-hidden border-l border-paper-border/14 bg-[#f9f8f4]/92 shadow-none"
+                className="shrink-0 overflow-hidden border-l border-paper-border/14 bg-paper/92 shadow-none"
               >
                 <CharacterSettingsPanel
                   characterId={editingCharacterId}
@@ -344,7 +344,7 @@ export default function Home() {
 
         {isMediumScreen && (
           <Sheet open={showRightPanel && !!editingCharacterId} onOpenChange={handleRightPanelOpenChange}>
-            <SheetContent side="right" className="w-80 border-l border-paper-border/14 bg-[#f9f8f4]/96 p-0 shadow-none">
+            <SheetContent side="right" className="w-80 border-l border-paper-border/14 bg-paper/96 p-0 shadow-none">
               <SheetHeader className="sr-only">
                 <SheetTitle>{t("characterSettings")}</SheetTitle>
               </SheetHeader>

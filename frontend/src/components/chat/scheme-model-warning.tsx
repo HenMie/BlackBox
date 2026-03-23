@@ -73,10 +73,10 @@ export function SchemeModelWarning({
   const needsAdminAction = warningState.some((item) => item.needsAdminAction);
 
   return (
-    <div className="mx-3 my-2 rounded-[1rem] border border-amber-500/14 bg-[oklch(0.985_0.012_84/0.52)] px-4 py-3 text-sm text-amber-950 shadow-none dark:text-amber-100">
+    <div className="mx-3 my-2 rounded-[1rem] border border-paper-border/24 bg-paper/86 px-4 py-3 text-sm text-foreground shadow-none">
       <div className="flex flex-col gap-3">
         <div className="flex items-start gap-2.5">
-          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-primary/80" />
           <div className="space-y-1.5">
             <p className="font-medium text-foreground">{t("schemeWarningTitle")}</p>
             <p className="text-xs leading-5 text-muted-foreground">{t("schemeWarningDesc", { scopes: missingScopes.join("、") })}</p>
@@ -85,7 +85,7 @@ export function SchemeModelWarning({
             </p>
           </div>
         </div>
-        <Button type="button" variant="outline" size="sm" onClick={() => onOpenSettings?.(character.id)} className="w-fit rounded-md border-amber-500/16 bg-transparent shadow-none hover:bg-paper/55">
+        <Button type="button" variant="outline" size="sm" onClick={() => onOpenSettings?.(character.id)} className="w-fit rounded-md border-paper-border/24 bg-transparent shadow-none hover:bg-paper-muted/52">
           <Settings className="size-3.5" />
           {t("schemeWarningAction")}
         </Button>

@@ -82,7 +82,7 @@ function getComposerMotionState({
     };
   };
 } {
-  const className = isFocused ? "bg-background/94" : "bg-background/88";
+  const className = isFocused ? "bg-paper/96" : "bg-paper/92";
 
   if (shouldReduceMotion) {
     return { className };
@@ -95,7 +95,7 @@ function getComposerMotionState({
         animate: {
           y: -2,
           scale: 1.002,
-          boxShadow: "0 24px 48px -28px rgba(15,23,42,0.34)",
+            boxShadow: "0 24px 48px -28px rgba(51,65,85,0.26)",
         },
         transition: { duration: 0.24, ease: MOTION_EASE },
       },
@@ -108,7 +108,7 @@ function getComposerMotionState({
       animate: {
         y: 0,
         scale: 1,
-        boxShadow: "0 18px 40px -28px rgba(15,23,42,0.45)",
+          boxShadow: "0 18px 40px -28px rgba(51,65,85,0.34)",
       },
       transition: { duration: 0.24, ease: MOTION_EASE },
     },
@@ -316,7 +316,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                 transition={{ duration: 0.24, ease: MOTION_EASE }}
                 className="overflow-hidden"
               >
-                <div className="flex flex-wrap gap-2 border-b border-border/35 bg-background/45 px-4 py-2.5">
+                <div className="flex flex-wrap gap-2 border-b border-paper-border/24 bg-paper-muted/34 px-4 py-2.5">
                   {attachments.map((att, i) => (
                     <motion.div
                       key={`${att.asset.id}-${i}`}
@@ -328,7 +328,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                       className="group relative"
                     >
                       {att.type === "image" || att.type === "sticker" ? (
-                        <div className="relative h-14 w-14 overflow-hidden rounded-2xl border border-border/35 bg-muted/30">
+                        <div className="relative h-14 w-14 overflow-hidden rounded-2xl border border-paper-border/24 bg-paper-muted/44">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={getMediaUrl(att.asset.id)}
@@ -340,7 +340,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                           />
                         </div>
                       ) : (
-                        <div className="flex h-14 items-center gap-2 rounded-2xl border border-border/35 bg-muted/20 px-3">
+                        <div className="flex h-14 items-center gap-2 rounded-2xl border border-paper-border/24 bg-paper-muted/34 px-3">
                           <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                           <span className="max-w-[80px] truncate text-xs text-muted-foreground">
                             {att.asset.filename}
@@ -377,9 +377,9 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
           </div>
 
           {/* Toolbar */}
-          <div className="flex items-center justify-between border-t border-border/20 bg-background/35 px-3 pb-3 pt-2.5">
+          <div className="flex items-center justify-between border-t border-paper-border/24 bg-paper-muted/28 px-3 pb-3 pt-2.5">
             {/* Left: Attach + Sticker */}
-            <div className="flex items-center gap-1.5 rounded-full bg-muted/35 p-1">
+            <div className="flex items-center gap-1.5 rounded-full bg-[color:var(--ink-blue)]/6 p-1">
               {/* Attach menu */}
               <DropdownMenu open={showAttachMenu} onOpenChange={setShowAttachMenu}>
                 <DropdownMenuTrigger asChild>
@@ -387,7 +387,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                     type="button"
                     disabled={disabled || isUploadingFiles}
                     aria-label={t("uploadFile")}
-                    className="flex size-9 items-center justify-center rounded-full bg-background/80 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-accent/45 hover:text-foreground active:scale-95 disabled:opacity-50"
+                    className="flex size-9 items-center justify-center rounded-full bg-paper/80 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-[color:var(--ink-blue)]/10 hover:text-foreground active:scale-95 disabled:opacity-50"
                   >
                     {isUploadingFiles ? (
                       <Loader2 className="size-4 animate-spin" />
@@ -444,7 +444,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               {/* Sticker picker */}
               <StickerPicker
                 onSelect={handleStickerSelect}
-                className="size-9 rounded-full text-muted-foreground hover:bg-accent/45 hover:text-foreground"
+                className="size-9 rounded-full text-muted-foreground hover:bg-[color:var(--ink-blue)]/10 hover:text-foreground"
               />
 
               {/* Memory drawer trigger */}
@@ -453,7 +453,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                   type="button"
                   onClick={() => onMemoryOpen?.()}
                   aria-label={t("promptInspector.memory")}
-                  className="flex size-9 items-center justify-center rounded-full bg-background/80 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-accent/45 hover:text-foreground active:scale-95"
+                  className="flex size-9 items-center justify-center rounded-full bg-paper/80 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-[color:var(--ink-blue)]/10 hover:text-foreground active:scale-95"
                 >
                   <Brain className="size-4" />
                 </button>
@@ -478,8 +478,8 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                         scale: [1, 0.94, 1.04, 1],
                         boxShadow: [
                           "0 1px 2px rgba(15,23,42,0.12)",
-                          "0 6px 18px rgba(227,187,104,0.24)",
-                          "0 8px 22px rgba(227,187,104,0.18)",
+                          "0 6px 18px rgba(71,85,105,0.24)",
+                          "0 8px 22px rgba(71,85,105,0.18)",
                           "0 1px 2px rgba(15,23,42,0.12)",
                         ],
                       }

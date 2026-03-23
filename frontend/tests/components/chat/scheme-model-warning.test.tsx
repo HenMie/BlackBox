@@ -107,10 +107,11 @@ describe("SchemeModelWarning", () => {
   });
 
   it("shows warning when bound schemes and templates are missing model and no global fallback", () => {
-    render(<SchemeModelWarning character={buildCharacter()} />);
+    const { container } = render(<SchemeModelWarning character={buildCharacter()} />);
 
     expect(screen.getByText("schemeWarningTitle")).toBeInTheDocument();
     expect(screen.getByText("schemeWarningAction")).toBeInTheDocument();
+    expect(container.firstChild).toHaveClass("bg-paper/86");
   });
 
   it("calls onOpenSettings with character id when action is clicked", async () => {

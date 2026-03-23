@@ -88,7 +88,7 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
         animate={{ opacity: 1, height: "auto" }}
         exit={{ opacity: 0, height: 0 }}
         transition={{ duration: MOTION_DURATION.normal }}
-        className="flex items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-muted/30 border border-border/20"
+        className="flex items-center gap-2 rounded-lg border border-paper-border/22 bg-paper-muted/36 px-3 py-1.5 text-xs"
       >
         {hasError ? (
           <>
@@ -116,7 +116,7 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
       className="w-full"
     >
       <Collapsible open={isOpen} onOpenChange={setIsOpen}>
-        <CollapsibleTrigger className="flex items-center gap-2 px-3 py-1.5 text-xs rounded-lg bg-muted/40 border border-border/30 hover:bg-muted/60 transition-colors w-full">
+        <CollapsibleTrigger className="flex w-full items-center gap-2 rounded-lg border border-paper-border/24 bg-paper-muted/44 px-3 py-1.5 text-xs transition-colors hover:bg-paper-muted/64">
           <PenTool className="h-3.5 w-3.5 text-blue-400" />
           <span className="text-muted-foreground font-medium">
             {isDone ? t("writeComplete") : t("writeInProgress")}
@@ -129,7 +129,7 @@ export function MemoryWriteProgress({ messageId, enabled }: MemoryWriteProgressP
           )}
         </CollapsibleTrigger>
         <CollapsibleContent>
-          <div className="mt-1.5 px-3 py-2 rounded-lg bg-muted/20 border border-border/20 space-y-1">
+          <div className="mt-1.5 space-y-1 rounded-lg border border-paper-border/20 bg-paper-muted/26 px-3 py-2">
             <AnimatePresence mode="popLayout">
               {visibleSteps.map((step, i) => (
                 <motion.div

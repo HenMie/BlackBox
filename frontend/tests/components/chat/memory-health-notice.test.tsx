@@ -28,7 +28,7 @@ const mockHealth: MemoryHealthSummary = {
 
 describe("MemoryHealthNotice", () => {
   it("renders stale summary and table badges", () => {
-    render(
+    const { container } = render(
       <MemoryHealthNotice
         health={mockHealth}
         onOpenRebuild={vi.fn()}
@@ -38,6 +38,7 @@ describe("MemoryHealthNotice", () => {
     expect(screen.getByText("memoryHealthStaleTitle")).toBeInTheDocument();
     expect(screen.getByText("worldAnchor")).toBeInTheDocument();
     expect(screen.getByText("chatSummaries")).toBeInTheDocument();
+    expect(container.firstChild).toHaveClass("bg-paper/86");
   });
 
   it("opens rebuild flow when CTA is clicked", async () => {

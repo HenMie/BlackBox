@@ -229,15 +229,33 @@ describe("Chat page views", () => {
     expect(onAction).toHaveBeenCalledTimes(1);
   });
 
+  it("uses cool ink accents for the no-character onboarding state", () => {
+    const { container } = render(
+      <ChatOnboardingState
+        tc={((key: string) => key) as ComponentProps<typeof ChatOnboardingState>["tc"]}
+        hasCharacters={false}
+        onCreateCharacter={vi.fn()}
+      />
+    );
+
+    const iconShell = container.querySelector(".rounded-3xl");
+
+    expect(iconShell?.className).toContain("bg-[color:var(--ink-blue)]/8");
+    expect(iconShell?.className).toContain("text-[color:var(--ink-blue)]");
+  });
+
   it("shows user profile name in desktop header when available", () => {
     render(<DesktopChatView {...buildDesktopProps()} />);
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
     expect(screen.getByText("Work Mode")).toBeInTheDocument();
     expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
+    expect(screen.getByTestId("desktop-chat-header-shell").className).toContain("bg-paper/88");
     const statusRow = screen.getByTestId("desktop-archive-status");
     expect(statusRow).toHaveClass("theme-archive-status-surface");
+    expect(statusRow.className).toContain("bg-[color:var(--ink-blue)]/3");
     expect(within(statusRow).getByText("Work Mode")).toBeInTheDocument();
+    expect(within(statusRow).getByText("Work Mode").parentElement?.className).toContain("text-[color:var(--ink-blue)]");
     const tokenDisplay = within(statusRow).getByTestId("token-display");
     expect(tokenDisplay).toHaveClass("theme-archive-accent-surface");
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();

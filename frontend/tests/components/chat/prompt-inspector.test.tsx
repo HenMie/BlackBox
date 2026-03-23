@@ -114,6 +114,7 @@ describe("PromptInspector", () => {
     expect(dialogContent?.className).toContain('h-[90vh]');
     expect(dialogContent?.className).toContain('min-h-0');
     expect(dialogHeader?.className).toContain('pr-16');
+    expect(dialogHeader?.className).toContain('bg-paper-muted/22');
     expect(overviewContent?.className).toContain('min-h-0');
     expect(scrollArea?.className).toContain('h-full');
     expect(scrollArea?.className).toContain('min-h-0');
@@ -135,8 +136,8 @@ describe("PromptInspector", () => {
 
     expect(systemSection?.className).toContain("bg-blue-50/50");
     expect(screen.getByText("systemPrompt").className).toContain("text-blue-900");
-    expect(historySection?.className).toContain("bg-amber-50/50");
-    expect(screen.getByText("chatHistory").className).toContain("text-amber-950");
+    expect(historySection?.className).toContain("bg-slate-50/60");
+    expect(screen.getByText("chatHistory").className).toContain("text-slate-900");
 
     await user.click(screen.getByRole("tab", { name: "rawPrompt" }));
 

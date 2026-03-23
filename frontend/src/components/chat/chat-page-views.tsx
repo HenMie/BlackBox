@@ -27,7 +27,7 @@ function ConversationContextChip({
   label: string;
 }) {
   return (
-    <span className="inline-flex max-w-full items-center rounded-full border border-paper-border/18 bg-paper-muted/36 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+    <span className="inline-flex max-w-full items-center rounded-full border border-[color:var(--ink-blue)]/12 bg-[color:var(--ink-blue)]/7 px-2.5 py-1 text-[11px] font-medium text-[color:var(--ink-blue)] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)]">
       <span className="truncate">{label}</span>
     </span>
   );
@@ -89,7 +89,10 @@ export function DesktopChatView({
 
   return (
     <>
-      <div className="sticky top-0 z-10 shrink-0 border-b border-paper-border/12 bg-background/90 px-4 py-3 backdrop-blur-md">
+      <div
+        data-testid="desktop-chat-header-shell"
+        className="sticky top-0 z-10 shrink-0 border-b border-paper-border/12 bg-paper/88 px-4 py-3 backdrop-blur-md"
+      >
         <div
           data-testid="desktop-chat-header"
           className="theme-chat-header-surface flex items-start justify-between gap-3 rounded-[1.25rem]"
@@ -101,20 +104,20 @@ export function DesktopChatView({
               onClick={onToggleLeftPanel}
               disabled={!canToggleLeftPanel}
               aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
-              className="h-9 w-9 shrink-0 rounded-full bg-background/72 text-muted-foreground hover:bg-accent/35 hover:text-foreground"
+              className="h-9 w-9 shrink-0 rounded-full bg-paper/72 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
             >
               {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
             </Button>
             <button
               type="button"
               onClick={() => onOpenSettings?.(character?.id)}
-              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.15rem] bg-background/62 px-3 py-2 transition-colors hover:bg-accent/30"
+              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.15rem] bg-[color:var(--ink-blue)]/5 px-3 py-2 transition-colors hover:bg-[color:var(--ink-blue)]/9"
             >
               {character && (
                 <motion.div
                   layoutId={useReducedMotionFlag ? undefined : `chat-character-avatar-${character.id}`}
                   transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[color:var(--ink-blue)]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
                 >
                   {character.avatar_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -163,7 +166,7 @@ export function DesktopChatView({
               onClick={() => onOpenSettings?.(character?.id)}
               aria-label={t("openSettings")}
               aria-expanded={showRightPanel}
-              className="h-9 w-9 rounded-full bg-background/72 text-muted-foreground hover:bg-accent/35 hover:text-foreground"
+              className="h-9 w-9 rounded-full bg-paper/72 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
             >
               <Settings className="size-4" />
             </Button>
@@ -172,7 +175,7 @@ export function DesktopChatView({
       </div>
       <div
         data-testid="desktop-archive-status"
-        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-4 py-2"
+        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 bg-[color:var(--ink-blue)]/3 px-4 py-2"
       >
         {conversationContext ? (
           conv?.id ? (
@@ -342,10 +345,10 @@ export function ChatOnboardingState({
   if (title || description) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-2xl rounded-[2rem] border border-border/60 bg-background/95 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+        <div className="w-full max-w-2xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-4 text-left">
-              <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-muted/35 px-3 py-1 text-xs font-medium text-muted-foreground">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)]">
                 <MessageSquare className="size-3.5" />
                 {title}
               </div>
@@ -376,9 +379,9 @@ export function ChatOnboardingState({
   if (!hasCharacters) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-xl rounded-[2rem] border border-border/60 bg-background/95 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+        <div className="w-full max-w-xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
           <div className="flex flex-col items-start gap-6 text-left sm:flex-row sm:items-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-primary/10 text-primary shadow-inner">
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-inner">
               <Sparkles className="size-7" />
             </div>
             <div className="space-y-2">
@@ -416,10 +419,10 @@ export function ChatOnboardingState({
 
   return (
     <div className="flex flex-1 items-center justify-center px-6 py-10">
-      <div className="w-full max-w-2xl rounded-[2rem] border border-border/60 bg-background/95 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+      <div className="w-full max-w-2xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-4 text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-border/70 bg-muted/35 px-3 py-1 text-xs font-medium text-muted-foreground">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)]">
               <Clock3 className="size-3.5" />
               {tc("recentConversationBadge")}
             </div>
@@ -439,9 +442,9 @@ export function ChatOnboardingState({
           </Button>
         </div>
 
-        <div className="mt-8 rounded-[1.5rem] border border-border/60 bg-muted/25 p-5">
+        <div className="mt-8 rounded-[1.5rem] border border-paper-border/40 bg-[color:var(--ink-blue)]/4 p-5">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)]">
               {latestConversationCharacter?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img

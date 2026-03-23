@@ -36,6 +36,10 @@ const SHELL_TAB_ACTIVE_CLASS =
   "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-none";
 const SHELL_TAB_IDLE_CLASS =
   "text-muted-foreground hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground";
+const CHAT_TAB_ACTIVE_CLASS =
+  "border-[color:var(--ink-blue)]/40 bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-none";
+const CHAT_TAB_IDLE_CLASS =
+  "text-muted-foreground hover:bg-paper-muted/16 hover:text-sidebar-foreground";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -78,10 +82,11 @@ export function AppLayout({
     : pathname.startsWith("/settings")
       ? "settings"
       : "chat";
+  const isChatModule = dataModule === "chat";
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="relative flex h-dvh overflow-hidden bg-transparent">
+      <div data-module={dataModule} className="relative flex h-dvh overflow-hidden bg-transparent">
         <a
           href="#main-content"
           className="sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:z-50 focus-visible:top-2 focus-visible:left-2 focus-visible:rounded-full focus-visible:bg-primary focus-visible:px-4 focus-visible:py-2 focus-visible:text-sm focus-visible:font-medium focus-visible:text-primary-foreground focus-visible:shadow-lg focus-visible:outline-none"
@@ -91,31 +96,40 @@ export function AppLayout({
 
         <div className="pointer-events-none absolute inset-0 z-0">
           <div
-            className="absolute inset-[20px] rounded-[1rem] shadow-none md:inset-[18px]"
-            style={{ background: "var(--theme-app-shell-frame-surface)" }}
+            className={cn(
+              "absolute shadow-none",
+              isChatModule ? "inset-0 rounded-none bg-[oklch(1_0_0/0.82)]" : "inset-[20px] rounded-[1rem] md:inset-[18px]",
+            )}
+            style={isChatModule ? undefined : { background: "var(--theme-app-shell-frame-surface)" }}
           />
-          <div
-            className="absolute inset-x-8 top-6 h-20 rounded-full opacity-10 blur-3xl"
-            style={{ background: "radial-gradient(circle, var(--theme-shell-accent-glow), transparent 68%)" }}
-          />
-          <div
-            className="absolute right-16 top-20 h-16 w-28 rounded-full opacity-10 blur-2xl"
-            style={{ background: "radial-gradient(circle, var(--theme-shell-secondary-glow), transparent 72%)" }}
-          />
+          {!isChatModule && (
+            <>
+              <div
+                className="absolute inset-x-8 top-6 h-20 rounded-full opacity-10 blur-3xl"
+                style={{ background: "radial-gradient(circle, var(--theme-shell-accent-glow), transparent 68%)" }}
+              />
+              <div
+                className="absolute right-16 top-20 h-16 w-28 rounded-full opacity-10 blur-2xl"
+                style={{ background: "radial-gradient(circle, var(--theme-shell-secondary-glow), transparent 72%)" }}
+              />
+            </>
+          )}
         </div>
 
         <aside
           className={cn(
-            "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
+            isChatModule
+              ? "relative z-10 hidden overflow-hidden bg-[oklch(1_0_0/0.52)] text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col"
+              : "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
             leftPanel && !leftPanelCollapsed ? "w-[360px]" : "w-16",
           )}
         >
           {leftPanel ? (
-            <DesktopLeftPanelWithContent activeTab={activeTab} collapsed={leftPanelCollapsed}>
+            <DesktopLeftPanelWithContent activeTab={activeTab} collapsed={leftPanelCollapsed} isChatModule={isChatModule}>
               {leftPanel}
             </DesktopLeftPanelWithContent>
           ) : (
-            <DesktopTabSidebar activeTab={activeTab} />
+            <DesktopTabSidebar activeTab={activeTab} isChatModule={isChatModule} />
           )}
         </aside>
 
@@ -126,7 +140,12 @@ export function AppLayout({
           className="relative z-10 flex min-w-0 flex-1 flex-col focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-inset"
         >
           {!mobileShowBack && (
-            <div className="theme-app-shell-mobile-header-surface paper-divider px-4 py-3 backdrop-blur-xl md:hidden">
+            <div
+              className={cn(
+                "paper-divider px-4 py-3 backdrop-blur-xl md:hidden",
+                isChatModule ? "bg-surface-header/80" : "theme-app-shell-mobile-header-surface",
+              )}
+            >
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold text-foreground">
@@ -138,7 +157,12 @@ export function AppLayout({
           )}
 
           {mobileShowBack && (
-            <div className="theme-app-shell-mobile-header-surface paper-divider flex items-center gap-2 px-3 py-2.5 backdrop-blur-xl md:hidden">
+            <div
+              className={cn(
+                "paper-divider flex items-center gap-2 px-3 py-2.5 backdrop-blur-xl md:hidden",
+                isChatModule ? "bg-surface-header/82" : "theme-app-shell-mobile-header-surface",
+              )}
+            >
               <Button
                 variant="outline"
                 size="icon"
@@ -188,8 +212,15 @@ export function AppLayout({
                 leftPanel && !mobileShowChat && "hidden md:flex",
               )}
             >
-              <div className="flex min-h-0 flex-1 flex-col md:p-4">
-                <div className="theme-app-shell-chat-surface paper-panel paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none border-x-0 border-b-0 border-t-0 md:rounded-xl md:border">
+              <div className={cn("flex min-h-0 flex-1 flex-col", isChatModule ? "md:p-0" : "md:p-4")}>
+                <div
+                  className={cn(
+                    "paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none",
+                    isChatModule
+                      ? "border-0 bg-[oklch(1_0_0/0.96)] md:rounded-none md:border-0"
+                      : "theme-app-shell-chat-surface paper-panel border-x-0 border-b-0 border-t-0 md:rounded-xl md:border",
+                  )}
+                >
                   {children}
                 </div>
               </div>
@@ -209,7 +240,10 @@ export function AppLayout({
             </button>
             <button
               onClick={dismiss}
-              className="rounded-md p-1 text-muted-foreground transition-colors hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-foreground"
+              className={cn(
+                "rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground",
+                isChatModule ? "hover:bg-paper-muted/72" : "hover:bg-[color:var(--theme-shell-hover-surface)]",
+              )}
               aria-label={tc("close")}
               title={tc("close")}
             >
@@ -218,7 +252,7 @@ export function AppLayout({
           </div>
         )}
 
-        {!hideBottomNav && <MobileBottomNav activeTab={activeTab} />}
+        {!hideBottomNav && <MobileBottomNav activeTab={activeTab} isChatModule={isChatModule} />}
       </div>
     </MotionConfig>
   );
@@ -228,10 +262,12 @@ function DesktopLeftPanelWithContent({
   activeTab,
   children,
   collapsed,
+  isChatModule,
 }: {
   activeTab: TabId;
   children: React.ReactNode;
   collapsed?: boolean;
+  isChatModule?: boolean;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
@@ -250,8 +286,8 @@ function DesktopLeftPanelWithContent({
                     className={cn(
                       "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
                       isActive
-                        ? SHELL_TAB_ACTIVE_CLASS
-                        : SHELL_TAB_IDLE_CLASS,
+                        ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
+                        : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
@@ -281,8 +317,8 @@ function DesktopLeftPanelWithContent({
                     className={cn(
                       "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
                       isActive
-                        ? SHELL_TAB_ACTIVE_CLASS
-                        : SHELL_TAB_IDLE_CLASS,
+                        ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
+                        : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
@@ -305,7 +341,10 @@ function DesktopLeftPanelWithContent({
               <TooltipTrigger asChild>
                 <button
                   onClick={() => router.push("/admin")}
-                  className="flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground"
+                  className={cn(
+                    "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
+                    isChatModule ? "hover:bg-paper-muted/16" : "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                  )}
                   aria-label={t("admin" as Parameters<typeof t>[0])}
                 >
                   <Shield className="size-[18px]" />
@@ -331,8 +370,10 @@ function DesktopLeftPanelWithContent({
 
 function DesktopTabSidebar({
   activeTab,
+  isChatModule,
 }: {
   activeTab: TabId;
+  isChatModule?: boolean;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
@@ -405,7 +446,10 @@ function DesktopTabSidebar({
             <TooltipTrigger asChild>
               <button
                 onClick={() => router.push("/admin")}
-                className="flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground"
+                className={cn(
+                  "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
+                  isChatModule ? "hover:bg-paper-muted/16" : "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                )}
                 aria-label={t("admin" as Parameters<typeof t>[0])}
               >
                 <Shield className="size-[18px]" />
@@ -421,8 +465,10 @@ function DesktopTabSidebar({
 
 function MobileBottomNav({
   activeTab,
+  isChatModule,
 }: {
   activeTab: TabId;
+  isChatModule?: boolean;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
@@ -450,7 +496,11 @@ function MobileBottomNav({
             <motion.div
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-full",
-                isActive && "bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]",
+                isActive && (
+                  isChatModule
+                    ? "bg-paper-muted/80 text-primary"
+                    : "bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]"
+                ),
               )}
               animate={isActive ? { scale: [1, 1.08, 1] } : { scale: 1 }}
               transition={{ duration: 0.3 }}
