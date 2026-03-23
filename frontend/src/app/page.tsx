@@ -244,7 +244,7 @@ export default function Home() {
         hideBottomNav={mobileShowChat}
         mobileHeaderExtra={
           mobileShowChat && currentConv && currentChar ? (
-            <div className="ml-auto">
+            <div className="ml-auto min-w-0">
               <ConversationProfileSelector
                 conversationId={currentConv.id}
                 currentProfileId={currentConv.user_profile_id}

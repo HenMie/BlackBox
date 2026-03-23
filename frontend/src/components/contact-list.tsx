@@ -284,19 +284,12 @@ export function ContactList({
           <motion.div key="content" variants={fadeVariants} initial="initial" animate="animate" exit="exit" transition={{ duration: MOTION_DURATION.fast }}>
         {filteredItems.map((item, i) => {
           const isExpanded = !(collapsedOverrides[item.character.id] ?? item.conversations.length === 0);
-          const latestConversation = item.conversations[0];
-          const latestTimeLabel = latestConversation
-            ? formatRelativeTimestamp(latestConversation.updated_at)
-            : null;
-          const latestPreview = latestConversation
-            ? latestConversation.last_message_content || latestConversation.user_profile_name || t("lastMessage")
-            : t("noConversationsDesc");
           const content = (
               <div key={item.character.id}>
                {/* Character row */}
                <div
                  className={cn(
-                   "group/contact mx-2 rounded-[1.25rem] border px-2 py-1 transition-[background-color,border-color,box-shadow]",
+                   "group/contact mx-2 flex min-w-0 items-center gap-1 overflow-hidden rounded-[1.25rem] border px-2 py-1 transition-[background-color,border-color,box-shadow]",
                    isExpanded
                      ? "border-paper-border/34 bg-paper/84 shadow-[0_12px_28px_-26px_rgba(15,23,42,0.18)]"
                      : "border-transparent bg-transparent hover:border-paper-border/24 hover:bg-paper-muted/28",
@@ -306,7 +299,7 @@ export function ContactList({
                    type="button"
                    onClick={() => toggleExpand(item.character.id)}
                    data-testid={`character-row-${item.character.id}`}
-                   className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-[1rem] px-2 py-2 text-left"
+                   className="flex min-h-11 min-w-0 flex-1 items-center gap-3 overflow-hidden rounded-[1rem] px-2 py-2 text-left"
                    aria-expanded={isExpanded}
                  >
                    <ChevronRight
@@ -327,29 +320,14 @@ export function ContactList({
                        </AvatarFallback>
                      </Avatar>
                    </motion.div>
-                   <div className="min-w-0 flex-1">
-                     <div className="flex items-center gap-2">
-                       <motion.span
-                         layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
-                         transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
-                         className="truncate text-sm font-semibold text-foreground"
-                       >
-                         {item.character.name}
-                       </motion.span>
-                       {item.conversations.length > 0 && (
-                         <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-paper-muted/78 px-1.5 text-[10px] font-medium text-muted-foreground/85">
-                           {item.conversations.length}
-                         </span>
-                       )}
-                       {latestTimeLabel ? (
-                         <span className="shrink-0 text-[10px] text-muted-foreground/80 tabular-nums">
-                           {latestTimeLabel}
-                         </span>
-                       ) : null}
-                     </div>
-                     <p className="mt-1 truncate text-xs leading-5 text-muted-foreground">
-                       {latestPreview}
-                     </p>
+                   <div className="min-w-0 flex-1 overflow-hidden">
+                     <motion.span
+                       layoutId={shouldReduceMotion ? undefined : `chat-character-name-${item.character.id}`}
+                       transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                       className="block truncate text-sm font-semibold text-foreground"
+                     >
+                       {item.character.name}
+                     </motion.span>
                    </div>
                  </button>
                  <button
@@ -357,7 +335,7 @@ export function ContactList({
                    onClick={() => onEditCharacter?.(item.character.id)}
                    aria-label={tCharacter("editCharacter")}
                    title={tCharacter("editCharacter")}
-                   className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-paper-muted/52 hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
+                   className="shrink-0 self-center rounded-full p-1.5 text-muted-foreground transition-[opacity,background-color,color] hover:bg-paper-muted/52 hover:text-foreground md:opacity-0 md:group-hover/contact:opacity-100"
                  >
                    <Pencil className="size-3.5" />
                  </button>
@@ -539,17 +517,3 @@ function ConversationSubItem({
   );
 }
 
-function formatRelativeTimestamp(dateStr: string): string {
-  const date = new Date(dateStr);
-  if (Number.isNaN(date.getTime())) return "";
-  const diff = date.getTime() - Date.now();
-  const minutes = Math.round(diff / 60000);
-  const hours = Math.round(diff / 3600000);
-  const days = Math.round(diff / 86400000);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-
-  if (Math.abs(minutes) < 60) return rtf.format(minutes, "minute");
-  if (Math.abs(hours) < 24) return rtf.format(hours, "hour");
-  if (Math.abs(days) < 7) return rtf.format(days, "day");
-  return date.toLocaleDateString();
-}

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import userEvent from "@testing-library/user-event";
 import { ContactList } from "@/components/contact-list";
@@ -191,10 +191,15 @@ describe("ContactList", () => {
     expect(onSelect).toHaveBeenCalledWith("conv-1");
   });
 
-  it("shows profile name as character preview when no last message exists", async () => {
+  it("keeps the character row focused on the AI name only", async () => {
     await renderContactList();
 
-    expect(screen.getAllByText("AliceProfile")).toHaveLength(2);
+    const characterRow = screen.getByTestId("character-row-char-1");
+
+    expect(within(characterRow).getByText("Alice")).toBeInTheDocument();
+    expect(characterRow).not.toHaveTextContent("AliceProfile");
+    expect(characterRow).not.toHaveTextContent(/ago|yesterday|today/i);
+    expect(screen.getByTestId("conversation-item-conv-1")).toHaveTextContent("AliceProfile");
   });
 
   it("keeps character group and conversation action hierarchy distinct", async () => {
@@ -243,7 +248,7 @@ describe("ContactList", () => {
     expect(conversationRow.className).toContain("hover:bg-paper-muted/34");
   });
 
-  it("returns empty relative timestamp when date input is invalid", async () => {
+  it("keeps conversation timestamp rendering resilient when date input is invalid", async () => {
     mockConversations[0].updated_at = "invalid-date";
     await renderContactList();
 

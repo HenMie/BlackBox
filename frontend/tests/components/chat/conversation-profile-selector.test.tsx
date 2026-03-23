@@ -1,0 +1,97 @@
+import { describe, expect, it, vi, beforeEach } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
+
+const mockUpdateConversation = vi.fn();
+let mockProfiles: Array<{ id: string; username: string; avatar_url: string | null; is_default?: boolean }> = [];
+
+vi.mock("@/hooks/use-user-profiles", () => ({
+  useUserProfiles: () => ({ profiles: mockProfiles, loading: false, refresh: vi.fn() }),
+}));
+
+vi.mock("@/stores/chat-store", () => ({
+  useChatStore: (selector: (s: { updateConversation: typeof mockUpdateConversation }) => unknown) =>
+    selector({ updateConversation: mockUpdateConversation }),
+}));
+
+describe("ConversationProfileSelector", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockProfiles = [
+      { id: "profile-1", username: "工作模式", avatar_url: null, is_default: true },
+      { id: "profile-2", username: "长期关系记录档案（超长名称测试）", avatar_url: null },
+    ];
+    mockUpdateConversation.mockResolvedValue(undefined);
+  });
+
+  it("renders a compact trigger with current profile label", () => {
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /工作模式/i });
+    expect(trigger).toBeInTheDocument();
+    expect(trigger.className).toContain("max-w-[9.5rem]");
+    expect(trigger.className).toContain("rounded-full");
+  });
+
+  it("shows fallback label when no profile is bound", () => {
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId={null}
+        currentProfileName={null}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "noProfileBound" })).toBeInTheDocument();
+  });
+
+  it("opens the popover and updates the conversation when selecting a different profile", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+    const option = await screen.findByRole("button", { name: /长期关系记录档案（超长名称测试）/i });
+    await user.click(option);
+
+    expect(mockUpdateConversation).toHaveBeenCalledWith("conv-1", {
+      user_profile_id: "profile-2",
+    });
+  });
+
+  it("marks the current profile inside the popover", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+
+    const dialog = await screen.findByRole("dialog");
+    const currentOption = within(dialog).getByRole("button", { name: /工作模式/i });
+    expect(currentOption).toHaveAttribute("aria-pressed", "true");
+    expect(currentOption.className).toContain("box-border");
+    expect(within(dialog).getByRole("link", { name: "createProfile" })).toHaveAttribute(
+      "href",
+      "/settings?panel=profile",
+    );
+  });
+});
