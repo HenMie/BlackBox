@@ -36,4 +36,12 @@ describe("TokenDisplay", () => {
     rerender(<TokenDisplay provider="openai" model="gpt-5-mini" />);
     expect(screen.queryByText(/tokens$/)).not.toBeInTheDocument();
   });
+
+  it("uses a softened modern control shell for the trigger", () => {
+    render(<TokenDisplay provider="openai" model="gpt-5-mini" tokens={1234} />);
+
+    const trigger = screen.getByRole("button");
+    expect(trigger.className).toContain("bg-background/38");
+    expect(trigger.className).toContain("border-white/6");
+  });
 });

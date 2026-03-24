@@ -27,7 +27,7 @@ function ConversationContextChip({
   label: string;
 }) {
   return (
-    <span className="inline-flex max-w-full items-center rounded-full border border-[color:var(--ink-blue)]/12 bg-[color:var(--ink-blue)]/7 px-2.5 py-1 text-[11px] font-medium text-[color:var(--ink-blue)] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)] border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
+    <span className="inline-flex max-w-full items-center rounded-full border border-transparent bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)]">
       <span className="truncate">{label}</span>
     </span>
   );
@@ -91,112 +91,114 @@ export function DesktopChatView({
     <>
       <div
         data-testid="desktop-chat-header-shell"
-        className="sticky top-0 z-10 shrink-0 border-b border-paper-border/12 bg-paper/88 px-4 py-3 backdrop-blur-md"
+        className="sticky top-0 z-10 shrink-0 bg-transparent px-4 pb-3 pt-4"
       >
         <div
           data-testid="desktop-chat-header"
-          className="theme-chat-header-surface flex items-start justify-between gap-3 rounded-[1.25rem]"
+          className="theme-chat-header-surface flex flex-col gap-1 rounded-[1.55rem] px-3 py-2.5 backdrop-blur-xl"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleLeftPanel}
-              disabled={!canToggleLeftPanel}
-              aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
-              className="h-9 w-9 shrink-0 rounded-full bg-paper/72 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
-            >
-              {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
-            </Button>
-            <button
-              type="button"
-              onClick={() => onOpenSettings?.(character?.id)}
-              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.15rem] bg-[color:var(--ink-blue)]/5 px-3 py-2 transition-colors hover:bg-[color:var(--ink-blue)]/9 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] hover:bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_72%,white_28%)]"
-            >
-              {character && (
-                <motion.div
-                  layoutId={useReducedMotionFlag ? undefined : `chat-character-avatar-${character.id}`}
-                  transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[color:var(--ink-blue)]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] bg-[color:var(--theme-shell-accent-soft)]"
-                >
-                  {character.avatar_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={character.avatar_url}
-                      alt={character.name}
-                      width={32}
-                      height={32}
-                      className="h-8 w-8 rounded-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-sm font-semibold text-primary">
-                      {character.name[0]?.toUpperCase()}
-                    </span>
-                  )}
-                </motion.div>
-              )}
-              <div className="min-w-0">
-                {character ? (
+          <div className="flex min-w-0 items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={onToggleLeftPanel}
+                disabled={!canToggleLeftPanel}
+                aria-label={leftPanelCollapsed ? t("expandPanel") : t("collapsePanel")}
+                className="h-9 w-9 shrink-0 rounded-full bg-background/42 text-muted-foreground hover:bg-background/58 hover:text-foreground"
+              >
+                {leftPanelCollapsed ? <PanelLeftOpen className="size-4" /> : <PanelLeftClose className="size-4" />}
+              </Button>
+              <button
+                type="button"
+                onClick={() => onOpenSettings?.(character?.id)}
+                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.2rem] bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_72%,white_28%)] px-3 py-2.5 text-[color:var(--theme-shell-accent)] transition-colors hover:bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_60%,white_40%)]"
+              >
+                {character && (
                   <motion.div
-                    layoutId={useReducedMotionFlag ? undefined : `chat-character-name-${character.id}`}
+                    layoutId={useReducedMotionFlag ? undefined : `chat-character-avatar-${character.id}`}
                     transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[color:var(--theme-shell-accent-soft)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
                   >
-                    <h2 className="text-sm font-semibold">{character.name}</h2>
+                    {character.avatar_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={character.avatar_url}
+                        alt={character.name}
+                        width={32}
+                        height={32}
+                        className="h-8 w-8 rounded-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-sm font-semibold text-primary">
+                        {character.name[0]?.toUpperCase()}
+                      </span>
+                    )}
                   </motion.div>
-                ) : (
-                  <h2 className="text-sm font-semibold">{t("newChat")}</h2>
                 )}
-                <p className="text-[11px] leading-tight text-muted-foreground/78">
-                  {t("characterSettings")}
-                </p>
-              </div>
-            </button>
+                <div className="min-w-0">
+                  {character ? (
+                    <motion.div
+                      layoutId={useReducedMotionFlag ? undefined : `chat-character-name-${character.id}`}
+                      transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
+                    >
+                      <h2 className="text-sm font-semibold">{character.name}</h2>
+                    </motion.div>
+                  ) : (
+                    <h2 className="text-sm font-semibold">{t("newChat")}</h2>
+                  )}
+                  <p className="text-[11px] leading-tight text-muted-foreground/78">
+                    {t("characterSettings")}
+                  </p>
+                </div>
+              </button>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {conv && (
+                <ConversationProfileSelector
+                  conversationId={conv.id}
+                  currentProfileId={conv.user_profile_id}
+                  currentProfileName={conv.user_profile_name}
+                />
+              )}
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => onOpenSettings?.(character?.id)}
+                aria-label={t("openSettings")}
+                aria-expanded={showRightPanel}
+                className="h-9 w-9 rounded-full bg-background/42 text-muted-foreground hover:bg-background/58 hover:text-foreground"
+              >
+                <Settings className="size-4" />
+              </Button>
+            </div>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {conv && (
-              <ConversationProfileSelector
-                conversationId={conv.id}
-                currentProfileId={conv.user_profile_id}
-                currentProfileName={conv.user_profile_name}
-              />
-            )}
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => onOpenSettings?.(character?.id)}
-              aria-label={t("openSettings")}
-              aria-expanded={showRightPanel}
-              className="h-9 w-9 rounded-full bg-paper/72 text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"
-            >
-              <Settings className="size-4" />
-            </Button>
+          <div
+            data-testid="desktop-archive-status"
+            className="theme-archive-status-surface flex flex-wrap items-center gap-2 px-1 pb-0.5 pt-1"
+          >
+            {conversationContext ? (
+              conv?.id ? (
+                <motion.div
+                  layoutId={useReducedMotionFlag ? undefined : `chat-conversation-context-${conv.id}`}
+                  transition={useReducedMotionFlag ? undefined : { duration: 0.28, ease: SHARED_EASE }}
+                >
+                  <ConversationContextChip label={conversationContext} />
+                </motion.div>
+              ) : (
+                <ConversationContextChip label={conversationContext} />
+              )
+            ) : null}
+            <TokenDisplay
+              provider={lastTokenUsage?.provider}
+              model={lastTokenUsage?.model}
+              tokens={lastTokenUsage?.completion_tokens}
+              className="theme-archive-accent-surface rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
+            />
+            {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
+            {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
           </div>
         </div>
-      </div>
-      <div
-        data-testid="desktop-archive-status"
-        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 bg-[color:var(--ink-blue)]/3 px-4 py-2 border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]"
-      >
-        {conversationContext ? (
-          conv?.id ? (
-            <motion.div
-              layoutId={useReducedMotionFlag ? undefined : `chat-conversation-context-${conv.id}`}
-              transition={useReducedMotionFlag ? undefined : { duration: 0.28, ease: SHARED_EASE }}
-            >
-              <ConversationContextChip label={conversationContext} />
-            </motion.div>
-          ) : (
-            <ConversationContextChip label={conversationContext} />
-          )
-        ) : null}
-        <TokenDisplay
-          provider={lastTokenUsage?.provider}
-          model={lastTokenUsage?.model}
-          tokens={lastTokenUsage?.completion_tokens}
-          className="theme-archive-accent-surface rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
-        />
-        {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
-        {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
       </div>
       {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}
       {onOpenMemoryRebuild && (memoryHealth?.is_stale || memoryHealthError) ? (
@@ -250,13 +252,13 @@ export function MobileChatView({
     <>
       <div
         data-testid="mobile-archive-status"
-        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 px-3 py-2"
+        className="theme-archive-status-surface mx-3 mb-2 mt-2 flex flex-wrap items-center gap-2 rounded-[1.1rem] border border-white/8 bg-background/48 px-3 py-2.5 backdrop-blur-xl"
       >
         <TokenDisplay
           provider={lastTokenUsage?.provider}
           model={lastTokenUsage?.model}
           tokens={lastTokenUsage?.completion_tokens}
-          className="theme-archive-accent-surface rounded-full border border-paper-border/16 bg-transparent px-0.5 py-0.5"
+          className="theme-archive-accent-surface rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
         />
         {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
         {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
@@ -345,10 +347,10 @@ export function ChatOnboardingState({
   if (title || description) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-2xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+        <div className="w-full max-w-2xl rounded-[2rem] border border-white/10 bg-background/66 p-8 shadow-[0_28px_72px_-44px_rgba(15,23,42,0.3)] backdrop-blur-2xl">
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-4 text-left">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)] border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-xs font-medium text-[color:var(--theme-shell-accent)] backdrop-blur-sm">
                 <MessageSquare className="size-3.5" />
                 {title}
               </div>
@@ -379,9 +381,9 @@ export function ChatOnboardingState({
   if (!hasCharacters) {
     return (
       <div className="flex flex-1 items-center justify-center px-6 py-10">
-        <div className="w-full max-w-xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+        <div className="w-full max-w-xl rounded-[2rem] border border-white/10 bg-background/66 p-8 shadow-[0_28px_72px_-44px_rgba(15,23,42,0.3)] backdrop-blur-2xl">
           <div className="flex flex-col items-start gap-6 text-left sm:flex-row sm:items-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-inner bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
               <Sparkles className="size-7" />
             </div>
             <div className="space-y-2">
@@ -419,10 +421,10 @@ export function ChatOnboardingState({
 
   return (
     <div className="flex flex-1 items-center justify-center px-6 py-10">
-      <div className="w-full max-w-2xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
+      <div className="w-full max-w-2xl rounded-[2rem] border border-white/10 bg-background/66 p-8 shadow-[0_28px_72px_-44px_rgba(15,23,42,0.3)] backdrop-blur-2xl">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-4 text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)] border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-white/8 bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-xs font-medium text-[color:var(--theme-shell-accent)] backdrop-blur-sm">
               <Clock3 className="size-3.5" />
               {tc("recentConversationBadge")}
             </div>
@@ -442,9 +444,9 @@ export function ChatOnboardingState({
           </Button>
         </div>
 
-        <div className="mt-8 rounded-[1.5rem] border border-paper-border/40 bg-[color:var(--ink-blue)]/4 p-5 border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]">
+        <div className="mt-8 rounded-[1.5rem] border border-white/8 bg-background/42 p-5 backdrop-blur-xl">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
               {latestConversationCharacter?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img

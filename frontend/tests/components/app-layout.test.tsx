@@ -117,6 +117,7 @@ describe("AppLayout mobile header", () => {
     expect(shell?.className).toContain("border-0");
     expect(shell?.className).toContain("bg-[oklch(1_0_0/0.96)]");
     expect(sidebar?.className).toContain("bg-[oklch(1_0_0/0.52)]");
+    expect(container.querySelector("button.rounded-2xl")?.className).toContain("bg-background/52");
   });
 
   it("uses theme-aware shell chrome on the settings route without recoloring the main reading shell", () => {

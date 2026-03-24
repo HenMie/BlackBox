@@ -233,7 +233,7 @@ export function ContactList({
             backgroundColor: "var(--theme-shell-accent-soft)",
             color: "var(--theme-shell-accent)",
           }}
-          className="h-9 w-9 rounded-full border border-paper-border/30 bg-paper/90 text-primary shadow-sm transition-colors hover:bg-paper-muted/70"
+          className="h-9 w-9 rounded-full border border-white/10 bg-background/52 text-primary shadow-[0_12px_24px_-20px_rgba(15,23,42,0.18)] backdrop-blur-sm transition-colors hover:bg-background/68"
         >
           <Plus className="size-5" />
         </Button>
@@ -250,7 +250,7 @@ export function ContactList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="h-10 rounded-2xl border border-paper-border/30 bg-paper/88 pl-9 text-sm shadow-sm transition-colors focus-visible:border-primary/24 focus-visible:ring-1 focus-visible:ring-primary/12"
+            className="h-10 rounded-2xl border border-white/12 bg-background/52 pl-9 text-sm shadow-[0_10px_24px_-24px_rgba(15,23,42,0.3)] backdrop-blur-sm transition-colors focus-visible:border-primary/24 focus-visible:ring-1 focus-visible:ring-primary/12"
           />
         </div>
       </div>
@@ -297,14 +297,14 @@ export function ContactList({
               const content = (
                 <section
                   key={item.character.id}
-                  className="mx-2 mb-2 rounded-[1.4rem] bg-paper/26 p-1.5"
+                  className="mx-2 mb-2 rounded-[1.35rem] bg-transparent p-0"
                 >
                   <div
                     className={cn(
                       "group/contact relative flex min-w-0 items-center gap-1 overflow-hidden rounded-[1.18rem] px-2 py-1.5 transition-[background-color,box-shadow]",
                       isExpanded
-                        ? "bg-paper/86 shadow-[0_12px_28px_-30px_rgba(15,23,42,0.2)]"
-                        : "bg-transparent hover:bg-paper/58",
+                        ? "bg-background/34 shadow-[0_14px_32px_-30px_rgba(15,23,42,0.18)] backdrop-blur-sm"
+                        : "bg-transparent hover:bg-background/18",
                     )}
                   >
                     <button
@@ -355,7 +355,7 @@ export function ContactList({
                           backgroundColor: "var(--theme-shell-accent-soft)",
                           color: "var(--theme-shell-accent)",
                         }}
-                        className="h-8 w-8 rounded-full bg-paper/62 text-muted-foreground transition-[background-color,color,opacity,transform] hover:bg-paper-muted/38 hover:text-foreground"
+                        className="h-8 w-8 rounded-full bg-background/38 text-muted-foreground transition-[background-color,color,opacity,transform] hover:bg-background/56 hover:text-foreground"
                       >
                         <Plus className="size-3.5" />
                       </Button>
@@ -364,7 +364,7 @@ export function ContactList({
                         onClick={() => onEditCharacter?.(item.character.id)}
                         aria-label={tCharacter("editCharacter")}
                         title={tCharacter("editCharacter")}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-full bg-paper/62 text-muted-foreground transition-[background-color,color] hover:bg-paper-muted/38 hover:text-foreground"
+                        className="flex h-8 w-8 shrink-0 items-center justify-center self-center rounded-full bg-background/38 text-muted-foreground transition-[background-color,color] hover:bg-background/56 hover:text-foreground"
                       >
                         <Pencil className="size-3.5" />
                       </button>
@@ -372,8 +372,8 @@ export function ContactList({
                   </div>
 
                   <AnimatedCollapse open={isExpanded}>
-                    <div className="px-2 pb-2 pt-1">
-                      <div className="rounded-[1.05rem] bg-paper/44 p-1.5">
+                    <div className="px-2 pb-1.5 pt-0.5">
+                      <div className="rounded-[1.05rem] bg-transparent p-1 pl-12">
                         {item.conversations.length > 0 ? (
                           <div className="space-y-1">
                             {item.conversations.map((conv) => (
@@ -397,14 +397,14 @@ export function ContactList({
 
                         {isPreparingConversation ? (
                           profiles.length > 0 ? (
-                            <div className="mt-1 flex items-center gap-2.5 rounded-[0.95rem] bg-paper/68 px-3 py-2">
+                            <div className="mt-1 flex items-center gap-2.5 rounded-[0.95rem] bg-background/44 px-3 py-2.5 backdrop-blur-sm">
                               <Select
                                 value={selectedProfileId}
                                 onValueChange={setSelectedProfileId}
                               >
                                 <SelectTrigger
                                   aria-label={t("selectProfile")}
-                                  className="h-9 flex-1 border-paper-border/28 bg-paper/92 text-xs"
+                                  className="h-9 flex-1 border-white/12 bg-background/72 text-xs"
                                 >
                                   <SelectValue placeholder={t("selectProfile")} />
                                 </SelectTrigger>
@@ -419,7 +419,7 @@ export function ContactList({
                               <Button
                                 size="sm"
                                 variant="ghost"
-                                className="h-9 rounded-full bg-paper-muted/76 px-3 text-xs font-medium text-primary hover:bg-paper-muted/92"
+                                className="h-9 rounded-full bg-background/64 px-3 text-xs font-medium text-primary hover:bg-background/78"
                                 onClick={() => handleNewConversation(item.character.id, selectedProfileId)}
                                 disabled={!selectedProfileId}
                               >
@@ -430,14 +430,14 @@ export function ContactList({
                           ) : (
                             <div
                               data-testid={`profile-required-row-${item.character.id}`}
-                              className="mt-1 rounded-[0.95rem] bg-paper/68 px-3 py-2.5"
+                              className="mt-1 rounded-[0.95rem] bg-background/44 px-3 py-2.5 backdrop-blur-sm"
                             >
                               <p className="text-xs leading-5 text-muted-foreground">
                                 {tProfile("noProfiles")}
                               </p>
                               <Link
                                 href="/settings?panel=profile"
-                                className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-paper-muted/76 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-paper-muted/92"
+                                className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-background/64 px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-background/78"
                               >
                                 <Plus className="size-3" />
                                 {t("createProfile")}
@@ -513,15 +513,15 @@ function ConversationSubItem({
       style={
         isActive
           ? {
-              backgroundColor: "var(--theme-shell-accent-soft)",
-              boxShadow: "0 0 0 1px var(--theme-shell-accent-border), 0 12px 24px -26px rgba(15,23,42,0.16)",
+              backgroundColor: "color-mix(in oklab, var(--theme-shell-accent-soft) 78%, white 22%)",
+              boxShadow: "inset 0 0 0 1px color-mix(in oklab, var(--theme-shell-accent-border) 38%, transparent), 0 14px 28px -28px rgba(15,23,42,0.14)",
             }
           : undefined
       }
       className={cn(
         "flex min-h-10 w-full items-start gap-2.5 rounded-[0.95rem] px-3 py-2.5 text-left transition-[background-color,box-shadow] cursor-pointer",
-        "hover:bg-paper-muted/28 active:bg-paper-muted/38",
-        isActive && "bg-paper/84 shadow-[0_12px_24px_-26px_rgba(15,23,42,0.16)]",
+        "hover:bg-background/26 active:bg-background/36",
+        isActive && "bg-background/60 shadow-[0_12px_24px_-26px_rgba(15,23,42,0.14)] backdrop-blur-sm",
       )}
     >
       {/* Profile avatar */}
@@ -532,7 +532,7 @@ function ConversationSubItem({
             backgroundColor: "var(--theme-shell-accent-soft)",
             color: "var(--theme-shell-accent)",
           }}
-          className="bg-paper-muted/72 text-muted-foreground text-xs"
+          className="bg-background/48 text-muted-foreground text-xs"
         >
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
         </AvatarFallback>

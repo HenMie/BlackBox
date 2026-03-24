@@ -55,12 +55,12 @@ export function ConversationProfileSelector({
         <button
           type="button"
           disabled={saving}
-          className="group inline-flex h-9 max-w-[7.75rem] items-center gap-1.5 rounded-full border border-paper-border/55 bg-paper/88 pl-1.5 pr-2 text-left text-foreground shadow-[0_1px_0_rgba(255,255,255,0.72),0_10px_24px_-20px_rgba(15,23,42,0.45)] transition-[border-color,background-color,box-shadow,color] duration-200 hover:border-[color:var(--ink-blue)]/20 hover:bg-paper-muted/45 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[9.5rem] md:max-w-[11rem]"
+          className="group inline-flex h-9 max-w-[7.75rem] items-center gap-1.5 rounded-full border border-white/10 bg-background/46 pl-1.5 pr-2 text-left text-foreground shadow-[0_12px_28px_-24px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-[border-color,background-color,box-shadow,color] duration-200 hover:border-white/16 hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[9.5rem] md:max-w-[11rem]"
           title={t("changeProfile")}
         >
-          <Avatar className="h-7 w-7 shrink-0 border border-paper-border/45 bg-paper-muted/70">
+          <Avatar className="h-7 w-7 shrink-0 border border-white/10 bg-background/42">
             <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
-            <AvatarFallback className="bg-paper-muted/82 text-[11px] font-semibold text-primary">
+            <AvatarFallback className="bg-background/58 text-[11px] font-semibold text-primary">
               {hasProfile
                 ? profileLabel[0]?.toUpperCase()
                 : <User className="size-3.5 text-muted-foreground/78" />}
@@ -73,7 +73,7 @@ export function ConversationProfileSelector({
         </button>
       </PopoverTrigger>
       <PopoverContent
-        className="ui-paper-dialog w-[min(17rem,calc(100vw-1rem))] overflow-hidden rounded-[1rem] border-paper-border/28 p-1.5 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]"
+        className="ui-paper-dialog w-[min(17rem,calc(100vw-1rem))] overflow-hidden rounded-[1.1rem] border-white/10 bg-background/88 p-1.5 shadow-[0_20px_40px_-32px_rgba(15,23,42,0.3)] backdrop-blur-2xl"
         align="end"
         sideOffset={8}
       >
@@ -89,13 +89,13 @@ export function ConversationProfileSelector({
                 onClick={() => handleSelect(p.id)}
                 className={cn(
                   "box-border flex w-full items-center gap-2.5 rounded-[0.95rem] border border-transparent px-2.5 py-2.5 text-left transition-[border-color,background-color,color] cursor-pointer",
-                  "hover:border-paper-border/34 hover:bg-paper-muted/24",
-                  isSelected && "border-[color:var(--ink-blue)]/12 bg-[color:var(--ink-blue)]/6",
+                  "hover:border-white/8 hover:bg-background/42",
+                  isSelected && "border-white/10 bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_70%,white_30%)]",
                 )}
               >
-                <Avatar className="h-8 w-8 shrink-0 border border-paper-border/40">
+                <Avatar className="h-8 w-8 shrink-0 border border-white/10">
                   <AvatarImage src={p.avatar_url ?? undefined} />
-                  <AvatarFallback className="bg-paper-muted/76 text-[10px] font-medium text-primary">
+                  <AvatarFallback className="bg-background/58 text-[10px] font-medium text-primary">
                     {p.username[0]?.toUpperCase()}
                   </AvatarFallback>
                 </Avatar>
@@ -110,11 +110,11 @@ export function ConversationProfileSelector({
           })}
         </div>
 
-        <div className="mt-1 border-t border-paper-border/24 pt-1">
+        <div className="mt-1 border-t border-white/8 pt-1">
           <Link
             href="/settings?panel=profile"
             onClick={() => setOpen(false)}
-            className="flex items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-paper-muted/45"
+            className="flex items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-primary transition-colors hover:bg-background/42"
           >
             <Plus className="size-3.5" />
             {t("createProfile")}

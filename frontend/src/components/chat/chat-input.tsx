@@ -82,20 +82,20 @@ function getComposerMotionState({
     };
   };
 } {
-  const className = isFocused ? "bg-paper/96" : "bg-paper/92";
+  const softenedClassName = isFocused ? "bg-background/78" : "bg-background/64";
 
   if (shouldReduceMotion) {
-    return { className };
+    return { className: softenedClassName };
   }
 
   if (isFocused) {
     return {
-      className,
+      className: softenedClassName,
       motionProps: {
         animate: {
           y: -2,
           scale: 1.002,
-            boxShadow: "0 24px 48px -28px rgba(51,65,85,0.26)",
+          boxShadow: "0 24px 48px -30px rgba(51,65,85,0.18)",
         },
         transition: { duration: 0.24, ease: MOTION_EASE },
       },
@@ -103,12 +103,12 @@ function getComposerMotionState({
   }
 
   return {
-    className,
+    className: softenedClassName,
     motionProps: {
       animate: {
         y: 0,
         scale: 1,
-          boxShadow: "0 18px 40px -28px rgba(51,65,85,0.34)",
+        boxShadow: "0 18px 40px -32px rgba(51,65,85,0.16)",
       },
       transition: { duration: 0.24, ease: MOTION_EASE },
     },
@@ -301,7 +301,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
           animate={composerMotionState.motionProps?.animate}
           transition={composerMotionState.motionProps?.transition}
           className={cn(
-            "relative overflow-hidden rounded-[30px] border border-border/55 ring-1 ring-border/35 shadow-[0_18px_40px_-32px_rgba(15,23,42,0.45)]",
+            "relative overflow-hidden rounded-[30px] border border-white/10 ring-0 shadow-[0_18px_40px_-32px_rgba(15,23,42,0.14)] backdrop-blur-xl",
             composerMotionState.className,
           )}
         >
@@ -316,7 +316,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                 transition={{ duration: 0.24, ease: MOTION_EASE }}
                 className="overflow-hidden"
               >
-                <div className="flex flex-wrap gap-2 border-b border-paper-border/24 bg-paper-muted/34 px-4 py-2.5">
+                <div className="flex flex-wrap gap-2 border-b border-white/8 bg-background/24 px-4 py-2.5">
                   {attachments.map((att, i) => (
                     <motion.div
                       key={`${att.asset.id}-${i}`}
@@ -340,7 +340,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                           />
                         </div>
                       ) : (
-                        <div className="flex h-14 items-center gap-2 rounded-2xl border border-paper-border/24 bg-paper-muted/34 px-3">
+                        <div className="flex h-14 items-center gap-2 rounded-2xl border border-white/8 bg-background/36 px-3 backdrop-blur-sm">
                           <Paperclip className="size-3.5 shrink-0 text-muted-foreground" />
                           <span className="max-w-[80px] truncate text-xs text-muted-foreground">
                             {att.asset.filename}
@@ -377,9 +377,9 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
           </div>
 
           {/* Toolbar */}
-          <div className="flex items-center justify-between border-t border-paper-border/24 bg-paper-muted/28 px-3 pb-3 pt-2.5">
+          <div className="flex items-center justify-between border-t border-white/8 bg-background/24 px-3 pb-3 pt-2.5 backdrop-blur-sm">
             {/* Left: Attach + Sticker */}
-            <div className="flex items-center gap-1.5 rounded-full bg-[color:var(--ink-blue)]/6 p-1">
+            <div className="flex items-center gap-1.5 rounded-full border border-white/8 bg-background/34 p-1 backdrop-blur-sm">
               {/* Attach menu */}
               <DropdownMenu open={showAttachMenu} onOpenChange={setShowAttachMenu}>
                 <DropdownMenuTrigger asChild>
@@ -387,7 +387,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                     type="button"
                     disabled={disabled || isUploadingFiles}
                     aria-label={t("uploadFile")}
-                    className="flex size-9 items-center justify-center rounded-full bg-paper/80 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-[color:var(--ink-blue)]/10 hover:text-foreground active:scale-95 disabled:opacity-50"
+                    className="flex size-9 items-center justify-center rounded-full bg-background/58 text-muted-foreground transition-[background-color,color,transform,opacity] duration-200 hover:bg-background/78 hover:text-foreground active:scale-95 disabled:opacity-50"
                   >
                     {isUploadingFiles ? (
                       <Loader2 className="size-4 animate-spin" />
@@ -444,7 +444,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
               {/* Sticker picker */}
               <StickerPicker
                 onSelect={handleStickerSelect}
-                className="size-9 rounded-full text-muted-foreground hover:bg-[color:var(--ink-blue)]/10 hover:text-foreground"
+                className="size-9 rounded-full text-muted-foreground hover:bg-background/64 hover:text-foreground"
               />
 
               {/* Memory drawer trigger */}
@@ -453,7 +453,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                   type="button"
                   onClick={() => onMemoryOpen?.()}
                   aria-label={t("promptInspector.memory")}
-                  className="flex size-9 items-center justify-center rounded-full bg-paper/80 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-[color:var(--ink-blue)]/10 hover:text-foreground active:scale-95"
+                  className="flex size-9 items-center justify-center rounded-full bg-background/58 text-muted-foreground transition-[background-color,color,transform] duration-200 hover:bg-background/78 hover:text-foreground active:scale-95"
                 >
                   <Brain className="size-4" />
                 </button>
@@ -486,7 +486,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                     : undefined
               }
               transition={{ duration: 0.34, ease: MOTION_EASE }}
-              className="flex min-w-[3rem] items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-sm transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/85 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+              className="flex min-w-[3rem] items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-[0_16px_30px_-24px_rgba(15,23,42,0.35)] transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/88 hover:shadow-[0_18px_34px_-24px_rgba(15,23,42,0.4)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
             >
               <motion.span
                 animate={

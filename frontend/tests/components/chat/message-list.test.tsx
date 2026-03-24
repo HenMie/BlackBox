@@ -34,6 +34,7 @@ vi.mock("@/components/chat/message-item", () => ({
     selectMode,
     isSelected,
     onToggleSelect,
+    continuesFromPrevious,
   }: {
     message: Message;
     showRecall?: boolean;
@@ -48,6 +49,7 @@ vi.mock("@/components/chat/message-item", () => ({
     selectMode?: boolean;
     isSelected?: boolean;
     onToggleSelect?: (messageId: string) => void;
+    continuesFromPrevious?: boolean;
   }) => (
     <div
       data-testid={`message-item-${message.id}`}
@@ -58,6 +60,7 @@ vi.mock("@/components/chat/message-item", () => ({
       data-user-avatar-url={userAvatarUrl ?? ""}
       data-user-display-name={userDisplayName ?? ""}
       data-selected={isSelected ? "true" : "false"}
+      data-continues-from-previous={continuesFromPrevious ? "true" : "false"}
     >
       <span>{message.content}</span>
       <button type="button" title="delete" onClick={() => onDelete?.(message.id)}>
@@ -174,14 +177,14 @@ describe("MessageList", () => {
     mockOpenMemoryRebuild.mockReset();
   });
 
-  it("shows empty state when no messages", () => {
+  it("shows a softened modern accent shell when no messages", () => {
     const { container } = render(<MessageList conversationId="conv-1" />);
 
     expect(screen.getByText("startNewChat")).toBeInTheDocument();
     expect(screen.getByText("selectOrStart")).toBeInTheDocument();
-    const iconShell = container.querySelector(".rounded-xl");
-    expect(iconShell?.className).toContain("bg-[color:var(--ink-blue)]/8");
-    expect(iconShell?.className).toContain("text-[color:var(--ink-blue)]");
+    const iconShell = container.querySelector("svg[aria-hidden='true']")?.parentElement;
+    expect(iconShell?.className).toContain("bg-[color:var(--theme-shell-accent-soft)]");
+    expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
   });
 
   it("renders messages from chat store", () => {
@@ -194,6 +197,18 @@ describe("MessageList", () => {
 
     expect(screen.getByText("Hello")).toBeInTheDocument();
     expect(screen.getByText("Hi there")).toBeInTheDocument();
+  });
+
+  it("marks consecutive messages so the UI can render a tighter chat rhythm", () => {
+    mockMessages = [
+      makeMessage("msg-1", "assistant", "Hi there"),
+      makeMessage("msg-2", "assistant", "Another reply"),
+    ];
+
+    render(<MessageList conversationId="conv-1" />);
+
+    expect(screen.getByTestId("message-item-msg-1")).toHaveAttribute("data-continues-from-previous", "false");
+    expect(screen.getByTestId("message-item-msg-2")).toHaveAttribute("data-continues-from-previous", "true");
   });
 
   it("keeps the scroll surface hook for message rhythm polish", () => {

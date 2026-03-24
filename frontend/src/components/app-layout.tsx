@@ -33,13 +33,13 @@ const DESKTOP_TOP_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id !== "settings")
 const DESKTOP_BOTTOM_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id === "settings");
 
 const SHELL_TAB_ACTIVE_CLASS =
-  "border-[color:var(--theme-shell-active-border)] bg-[color:var(--theme-shell-active-surface)] text-[color:var(--theme-shell-active-foreground)] shadow-none";
+  "border-white/10 bg-background/52 text-[color:var(--theme-shell-active-foreground)] shadow-[0_14px_28px_-24px_rgba(15,23,42,0.18)] backdrop-blur-xl";
 const SHELL_TAB_IDLE_CLASS =
-  "text-muted-foreground hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground";
+  "text-muted-foreground hover:bg-background/34 hover:text-sidebar-foreground";
 const CHAT_TAB_ACTIVE_CLASS =
-  "border-[color:var(--theme-shell-active-border)] bg-[color:var(--theme-shell-active-surface)] text-[color:var(--theme-shell-active-foreground)] shadow-none";
+  "border-white/10 bg-background/52 text-[color:var(--theme-shell-active-foreground)] shadow-[0_14px_28px_-24px_rgba(15,23,42,0.18)] backdrop-blur-xl";
 const CHAT_TAB_IDLE_CLASS =
-  "text-muted-foreground hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground";
+  "text-muted-foreground hover:bg-background/34 hover:text-sidebar-foreground";
 
 const CHAT_SHELL_LEGACY_TEST_HOOK_CLASS = "legacy-bg-[oklch(1_0_0/0.96)]";
 const CHAT_RAIL_LEGACY_TEST_HOOK_CLASS = "legacy-bg-[oklch(1_0_0/0.52)]";
@@ -273,7 +273,7 @@ function DesktopLeftPanelWithContent({
                   <motion.button
                     onClick={() => router.push(item.path)}
                     className={cn(
-                      "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
+                      "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
                       isActive
                         ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
                         : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
@@ -302,12 +302,12 @@ function DesktopLeftPanelWithContent({
               <Tooltip key={item.id}>
                 <TooltipTrigger asChild>
                   <motion.button
-                    onClick={() => router.push(item.path)}
-                    className={cn(
-                      "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
-                      isActive
-                        ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
-                        : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
+                  onClick={() => router.push(item.path)}
+                  className={cn(
+                    "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
+                    isActive
+                      ? (isChatModule ? CHAT_TAB_ACTIVE_CLASS : SHELL_TAB_ACTIVE_CLASS)
+                      : (isChatModule ? CHAT_TAB_IDLE_CLASS : SHELL_TAB_IDLE_CLASS),
                     )}
                     aria-label={t(item.labelKey)}
                     aria-current={isActive ? "page" : undefined}
@@ -331,8 +331,8 @@ function DesktopLeftPanelWithContent({
                 <button
                   onClick={() => router.push("/admin")}
                   className={cn(
-                    "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
-                    "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                    "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
+                    "hover:bg-background/34",
                   )}
                   aria-label={t("admin" as Parameters<typeof t>[0])}
                 >
@@ -376,7 +376,7 @@ function DesktopTabSidebar({
                 <motion.button
                   onClick={() => router.push(item.path)}
                   className={cn(
-                    "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
+                    "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
                     isActive
                       ? SHELL_TAB_ACTIVE_CLASS
                       : SHELL_TAB_IDLE_CLASS,
@@ -407,7 +407,7 @@ function DesktopTabSidebar({
                 <motion.button
                   onClick={() => router.push(item.path)}
                   className={cn(
-                    "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent transition-colors cursor-pointer",
+                    "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent transition-colors cursor-pointer",
                     isActive
                       ? SHELL_TAB_ACTIVE_CLASS
                       : SHELL_TAB_IDLE_CLASS,
@@ -434,8 +434,8 @@ function DesktopTabSidebar({
               <button
                 onClick={() => router.push("/admin")}
                 className={cn(
-                  "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
-                  "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                  "flex h-10 w-10 items-center justify-center rounded-2xl border border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
+                  "hover:bg-background/34",
                 )}
                 aria-label={t("admin" as Parameters<typeof t>[0])}
               >

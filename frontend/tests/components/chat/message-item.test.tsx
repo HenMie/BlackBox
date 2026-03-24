@@ -292,7 +292,7 @@ describe("MessageItem", () => {
     const userBubble = screen.getByTestId("message-bubble-msg-1");
     expect(userBubble.className).toContain("bubble-user");
     expect(userBubble.className).toContain("text-slate-900");
-    expect(userBubble.className).toContain("border-paper-border/30");
+    expect(userBubble.className).not.toContain("border-paper-border/30");
     expect(userBubble.className).not.toContain("text-white");
 
     rerender(
@@ -304,7 +304,7 @@ describe("MessageItem", () => {
 
     const assistantBubble = screen.getByTestId("message-bubble-msg-1");
     expect(assistantBubble.className).toContain("bubble-ai");
-    expect(assistantBubble.className).toContain("border-paper-border/24");
+    expect(assistantBubble.className).not.toContain("border-paper-border/24");
   });
 
   it("exposes semantic article and time elements for accessibility", () => {

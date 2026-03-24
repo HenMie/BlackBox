@@ -50,6 +50,7 @@ interface MessageItemProps {
   userDisplayName?: string;
   assistantAvatarUrl?: string;
   assistantDisplayName?: string;
+  continuesFromPrevious?: boolean;
 }
 
 function ConditionalSlideIn({
@@ -105,6 +106,7 @@ export const MessageItem = memo(function MessageItem({
   userDisplayName,
   assistantAvatarUrl,
   assistantDisplayName,
+  continuesFromPrevious,
 }: MessageItemProps) {
   const [editing, setEditing] = useState(false);
   const [editContent, setEditContent] = useState(message.content || "");
@@ -183,30 +185,38 @@ export const MessageItem = memo(function MessageItem({
       aria-label={messageRoleLabel}
       data-testid={`message-row-${message.id}`}
       className={cn(
-        "group flex gap-2.5 px-4 py-2.5",
+        "group mx-auto flex w-full max-w-5xl gap-3 px-4 py-3 md:px-6",
+        continuesFromPrevious ? "pt-1.5" : "pt-4",
         isUser ? "flex-row-reverse" : "flex-row",
         selectMode && isSelected && "bg-destructive/10",
       )}
     >
       {/* Avatar */}
-      <Avatar className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 transition-all duration-200">
-        {avatarSrc ? <AvatarImage src={avatarSrc} alt={avatarAlt} /> : null}
-        <AvatarFallback
-          className={cn(
-            "[font-size:var(--font-size-caption)] font-semibold",
-            isUser
-              ? "bg-primary text-primary-foreground"
-              : "bg-muted text-muted-foreground",
-          )}
-        >
-          {avatarFallback}
-        </AvatarFallback>
-      </Avatar>
+      {continuesFromPrevious ? (
+        <div
+          aria-hidden="true"
+          className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 opacity-0"
+        />
+      ) : (
+        <Avatar className="h-[var(--chat-avatar-size)] w-[var(--chat-avatar-size)] shrink-0 transition-all duration-200">
+          {avatarSrc ? <AvatarImage src={avatarSrc} alt={avatarAlt} /> : null}
+          <AvatarFallback
+            className={cn(
+              "[font-size:var(--font-size-caption)] font-semibold",
+              isUser
+                ? "bg-primary text-primary-foreground"
+                : "bg-background/48 text-muted-foreground",
+            )}
+          >
+            {avatarFallback}
+          </AvatarFallback>
+        </Avatar>
+      )}
 
       {/* Message body */}
       <div
         className={cn(
-          "flex max-w-[82%] flex-col gap-1.5 sm:max-w-[72%]",
+          "flex max-w-[84%] flex-col gap-1.5 sm:max-w-[74%]",
           isUser ? "items-end" : "items-start",
         )}
       >
@@ -240,20 +250,19 @@ export const MessageItem = memo(function MessageItem({
           style={
             isUser
               ? {
-                  borderColor: "var(--theme-shell-accent-border)",
                   color: "var(--primary-foreground)",
                 }
               : undefined
           }
           className={cn(
-            "[font-size:var(--font-size-body)] leading-relaxed transition-all duration-200",
+            "[font-size:var(--font-size-body)] leading-[1.72] tracking-[0.005em] transition-all duration-200",
             isSticker
               ? "bg-transparent p-0"
               : cn(
-                "rounded-[1.5rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
+                "rounded-[1.45rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
                   isUser
-                    ? "rounded-tr-md bubble-user border border-paper-border/30 text-slate-900 shadow-[0_12px_24px_-20px_rgba(15,23,42,0.12)]"
-                    : "rounded-tl-md bubble-ai border border-paper-border/24 hover-lift",
+                    ? "rounded-[1.45rem] rounded-tr-lg bubble-user text-slate-900 shadow-[0_16px_30px_-24px_rgba(15,23,42,0.12)]"
+                    : "rounded-[1.45rem] rounded-tl-lg bubble-ai bg-background/72 shadow-[0_14px_28px_-24px_rgba(15,23,42,0.08)]",
                 ),
           )}
         >
@@ -301,7 +310,7 @@ export const MessageItem = memo(function MessageItem({
             role="group"
             aria-label="Message actions"
             data-testid={`message-actions-${message.id}`}
-            className="flex gap-0.5 rounded-full bg-paper/72 px-1 py-0.5 opacity-80 shadow-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+            className="flex gap-0.5 rounded-full bg-background/58 px-1 py-0.5 opacity-80 shadow-[0_10px_24px_-22px_rgba(15,23,42,0.18)] backdrop-blur-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
           >
             <Button
               size="icon-xs"

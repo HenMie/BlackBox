@@ -23,12 +23,12 @@ export function TokenDisplay({ provider, model, tokens, className }: TokenDispla
         variant="ghost"
         size="icon-xs"
         onClick={() => setExpanded(!expanded)}
-        className="h-6 w-6 rounded-full border border-transparent bg-transparent text-muted-foreground/70 shadow-none hover:bg-paper-muted/10 hover:text-foreground"
+        className="h-6 w-6 rounded-full border border-white/6 bg-background/38 text-muted-foreground/70 shadow-none backdrop-blur-sm hover:bg-background/54 hover:text-foreground"
       >
         <Coins className="h-3 w-3" />
       </Button>
       {expanded && (
-        <span className="annotation-chip-ink animate-in fade-in slide-in-from-left-2 rounded-full px-2.5 py-1 text-[11px] duration-200">
+        <span className="animate-in slide-in-from-left-2 rounded-full border border-white/8 bg-background/60 px-2.5 py-1 text-[11px] text-foreground/78 backdrop-blur-sm duration-200">
           {provider}/{model}
           {tokens != null && tokens > 0 && <span className="ml-1 font-mono">{tokens.toLocaleString()} tokens</span>}
         </span>

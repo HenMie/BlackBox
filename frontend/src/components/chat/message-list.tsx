@@ -345,8 +345,8 @@ export function MessageList({
         aria-labelledby="chat-empty-state-title"
         aria-describedby="chat-empty-state-description"
       >
-        <div className="paper-note flex max-w-xl flex-col items-center gap-4 rounded-[1.5rem] border-transparent bg-paper/70 px-6 py-10 shadow-none md:px-8">
-          <div className="flex h-16 w-16 items-center justify-center rounded-xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)]">
+        <div className="flex max-w-xl flex-col items-center gap-4 rounded-[1.75rem] border border-white/8 bg-background/50 px-6 py-10 shadow-[0_24px_60px_-44px_rgba(15,23,42,0.22)] backdrop-blur-2xl md:px-8">
+          <div className="flex h-16 w-16 items-center justify-center rounded-[1.4rem] border border-white/8 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]">
             <MessageSquareDashed className="size-8" aria-hidden="true" />
           </div>
           <div className="space-y-2">
@@ -367,7 +367,7 @@ export function MessageList({
       <div
         ref={parentRef}
         data-testid="message-list-scroll"
-        className="flex-1 overflow-y-auto bg-paper/72"
+        className="flex-1 overflow-y-auto bg-transparent"
         role="log"
         aria-live="polite"
         aria-relevant="additions text"
@@ -383,7 +383,7 @@ export function MessageList({
           <div className="flex items-center justify-center py-2">
             <button
               onClick={loadOlderMessages}
-              className="rounded-full bg-[color:var(--ink-blue)]/6 px-3 py-1 text-xs text-[color:var(--ink-blue)] transition-colors hover:bg-[color:var(--ink-blue)]/10 hover:text-[color:var(--ink-blue)]"
+              className="rounded-full bg-background/52 px-3 py-1 text-xs text-[color:var(--theme-shell-accent)] transition-colors hover:bg-background/70 hover:text-[color:var(--theme-shell-accent)]"
             >
               {t("scrollUpForMore")}
             </button>
@@ -399,6 +399,13 @@ export function MessageList({
           {virtualizer.getVirtualItems().map((virtualItem) => {
             const msg = displayMessages[virtualItem.index];
             const isStreaming = msg.id === streamingMessageId;
+            const previousMessage = virtualItem.index > 0 ? displayMessages[virtualItem.index - 1] : undefined;
+            const continuesFromPrevious = Boolean(
+              previousMessage &&
+              previousMessage.role === msg.role &&
+              previousMessage.is_active &&
+              !previousMessage.is_deleted,
+            );
             const recallSteps =
               recallVisible && memoryStatus?.recall?.message_id === msg.id
                 ? (memoryStatus.recall.steps ?? [])
@@ -455,6 +462,7 @@ export function MessageList({
                   assistantDisplayName={assistantDisplayName}
                   userAvatarUrl={resolvedUserAvatarUrl}
                   userDisplayName={resolvedUserDisplayName}
+                  continuesFromPrevious={continuesFromPrevious}
                 />
               </div>
             );
@@ -466,7 +474,7 @@ export function MessageList({
       </div>
       {/* 勾选删除底部操作栏 */}
       {selectMode && (
-        <div className="flex items-center justify-between border-t border-paper-border/24 bg-paper/88 px-4 py-3">
+        <div className="flex items-center justify-between border-t border-white/8 bg-background/64 px-4 py-3 backdrop-blur-xl">
           <span className="text-sm text-muted-foreground">
             {t("deleteSelectedCount", { count: selectedIds.size })}
           </span>

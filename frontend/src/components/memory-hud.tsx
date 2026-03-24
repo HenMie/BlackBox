@@ -128,21 +128,21 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
             variant="ghost"
             size="icon"
             className={cn(
-              "shrink-0 border border-transparent bg-transparent p-0 text-muted-foreground shadow-none hover:bg-paper-muted/18",
+              "shrink-0 border border-white/8 bg-background/36 p-0 text-muted-foreground shadow-none backdrop-blur-sm hover:bg-background/52",
               compact ? "size-5 rounded-full" : "size-6 rounded-md",
             )}
           >
             <Settings2 className="size-3" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-paper-border/28 p-2 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]" align="end">
+        <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-white/10 bg-background/88 p-2 shadow-[0_20px_40px_-32px_rgba(15,23,42,0.3)] backdrop-blur-2xl" align="end">
           <p className="paper-eyebrow mb-1.5 px-1 text-[10px] font-medium">
             {t("hudPinnedTables")}
           </p>
           {allTables.map((table) => (
             <label
               key={table.key}
-              className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-xs cursor-pointer hover:bg-paper-muted/45"
+              className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-xs cursor-pointer hover:bg-background/42"
             >
               <Switch
                 checked={pinned.includes(table.key)}
@@ -212,10 +212,10 @@ function HUDItem({
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <Badge
-          variant="outline"
-          className={cn(
-            "gap-1 shrink-0 border-paper-border/16 bg-transparent cursor-pointer transition-colors shadow-none hover:bg-paper-muted/18",
+      <Badge
+        variant="outline"
+        className={cn(
+            "gap-1 shrink-0 border-white/8 bg-background/38 cursor-pointer transition-colors shadow-none backdrop-blur-sm hover:bg-background/52",
             compact ? "rounded-full px-2 py-0.5 text-[10px]" : "rounded-md px-2 py-1 text-[11px]",
             hasData && "annotation-chip-ink",
           )}
