@@ -364,7 +364,7 @@ function DesktopTabSidebar({
   const t = useTranslations("nav");
 
   return (
-    <div className="flex h-full flex-col items-center gap-1.5 px-2 py-4">
+    <div className="flex h-full w-14 shrink-0 flex-col items-center gap-1.5 px-2 py-4">
       <TooltipProvider>
         {DESKTOP_TOP_TAB_ITEMS.map((item) => {
           const isActive = item.id === activeTab;
