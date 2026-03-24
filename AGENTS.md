@@ -43,13 +43,13 @@ the current frontend truth sources in `frontend/src/app/globals.css`,
 
 Current design direction:
 
-- product framing: **relationship archive / 长期关系档案** before generic AI dashboard
+- product framing: **relationship-first chat / social product** before generic AI dashboard
 - brand tone: **淡雅、温暖、可信**
-- visual direction: **纸质感、淡雅、温暖、中国风**
-- avoid loud, ornamental, costume-like “Chinese style”; prefer subtle material,
-  rhythm, spacing, and color relationships
-- prefer paper / ink / seal / folio / reading-room cues over flashy
-  glassmorphism or neon futurism
+- visual direction: **优雅、轻盈、精致的聊天 / 社媒 app 风格**
+- prefer polished consumer chat patterns, refined hierarchy, soft warmth,
+  restrained motion, and clear interaction rhythm over archive / paper metaphors
+- avoid generic AI dashboard chrome, flashy glassmorphism, neon futurism, and
+  decorative theme styling that overwhelms the communication experience
 - keep chat, social, and settings in one shared shell but with distinct moods
 - trust must stay visible: status, memory state, profile context, recovery
   paths, and errors should be explicit

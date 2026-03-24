@@ -89,6 +89,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
     () => [
       {
         label: t("groupIdentity"),
+        description: t("groupIdentityDesc"),
         items: [
           {
             label: t("userProfiles"),
@@ -96,6 +97,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
             panel: "profile",
             icon: UserRound,
             featured: true,
+            featuredLabel: t("overviewFeaturedIdentity"),
           },
           {
             label: t("preferencesPanel"),
@@ -108,11 +110,14 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
             description: t("appearancePanelNavDesc"),
             panel: "appearance",
             icon: Palette,
+            featured: true,
+            featuredLabel: t("overviewFeaturedAppearance"),
           },
         ],
       },
       {
         label: t("groupAIWork"),
+        description: t("groupAIWorkDesc"),
         items: [
           {
             label: t("modelAssignment"),
@@ -120,6 +125,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
             panel: "models",
             icon: Bot,
             featured: true,
+            featuredLabel: t("overviewFeaturedAI"),
           },
           {
             label: t("tokenUsage"),
@@ -131,6 +137,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
       },
       {
         label: t("groupTrust"),
+        description: t("groupTrustDesc"),
         items: [
           {
             label: t("dataBackups"),
@@ -191,16 +198,20 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
   return (
     <AppLayout hideBottomNav={showPanelSwitcher}>
       <div className="flex h-full min-h-0 flex-col" data-module="settings">
-        <header className="bg-background/95 px-4 py-4 backdrop-blur shrink-0">
-          <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-4">
-            <div className="space-y-1">
-              <p className="text-xs font-medium uppercase tracking-[0.24em] text-muted-foreground">
+        <header className="shrink-0 border-b border-[color:var(--theme-app-shell-mobile-header-border)] bg-[color:var(--theme-app-shell-mobile-header-surface)] px-4 py-4 backdrop-blur-xl">
+          <div className="mx-auto flex w-full max-w-[1600px] items-start justify-between gap-4">
+            <div className="max-w-2xl space-y-2">
+              <p className="text-xs font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)]">
                 {t("eyebrow")}
               </p>
-              <h1 className="text-lg font-semibold tracking-tight">{t("title")}</h1>
-              <p className="hidden text-sm text-muted-foreground md:block">
-                {t("subtitle")}
-              </p>
+              <div className="space-y-1">
+                <h1 className="text-xl font-semibold tracking-tight text-foreground md:text-[1.7rem]">
+                  {t("title")}
+                </h1>
+                <p className="text-sm leading-6 text-muted-foreground md:text-[15px]">
+                  {t("subtitle")}
+                </p>
+              </div>
             </div>
             <div className="hidden items-center gap-2 md:flex">
               <Button variant="outline" asChild>
@@ -215,22 +226,22 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
         </header>
 
         <div className="flex-1 overflow-hidden">
-          <div className="mx-auto grid h-full max-w-[1600px] min-h-0 lg:grid-cols-[300px_minmax(0,1fr)]">
+          <div className="mx-auto grid h-full max-w-[1600px] min-h-0 lg:grid-cols-[320px_minmax(0,1fr)]">
             <aside className="hidden bg-background lg:flex lg:min-h-0 lg:flex-col">
               <ScrollArea className="min-h-0 flex-1">
-                <div className="space-y-8 p-5">
+                <div className="space-y-6 p-5">
                   <button
                     type="button"
                     onClick={() => handleSelectPanel("overview")}
                     className={cn(
-                      "w-full rounded-xl border px-4 py-4 text-left transition",
+                      "w-full rounded-[26px] border px-4 py-4 text-left transition",
                       activePanel === "overview"
-                        ? "border-primary/35 bg-primary/10"
-                        : "border-border/60 bg-background hover:border-primary/20 hover:bg-accent/40",
+                        ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]"
+                        : "border-border/60 bg-background/92 hover:border-[color:var(--theme-shell-accent-border)] hover:bg-[color:var(--theme-shell-hover-surface)]",
                     )}
                   >
                     <div className="flex items-start gap-3">
-                      <span className="mt-0.5 flex size-10 items-center justify-center rounded-lg bg-primary/12 text-primary">
+                      <span className="mt-0.5 flex size-10 items-center justify-center rounded-2xl border border-[color:var(--theme-shell-accent-border)] bg-background/85 text-[color:var(--theme-shell-accent)]">
                         <Sparkles className="size-4" />
                       </span>
                       <div className="space-y-1.5">
@@ -246,9 +257,16 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
                   {navGroups.map((group) => (
                     <section key={group.label} className="space-y-3">
-                      <p className="px-2 text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-                        {group.label}
-                      </p>
+                      <div className="space-y-1 px-2">
+                        <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                          {group.label}
+                        </p>
+                        {group.description ? (
+                          <p className="text-xs leading-5 text-muted-foreground">
+                            {group.description}
+                          </p>
+                        ) : null}
+                      </div>
                       <div className="space-y-2">
                         {group.items.map((item) => (
                           <SettingsSidebarNavButton
@@ -266,14 +284,19 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
                   {role === "admin" ? (
                     <section className="space-y-3">
-                      <p className="px-2 text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-                        {t("groupTrust")}
-                      </p>
+                      <div className="space-y-1 px-2">
+                        <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                          {t("groupTrust")}
+                        </p>
+                        <p className="text-xs leading-5 text-muted-foreground">
+                          {t("overviewAdminDesc")}
+                        </p>
+                      </div>
                       <Link
                         href="/admin"
-                        className="flex items-center gap-3 rounded-2xl border border-border/60 bg-background/80 px-3 py-3 text-sm font-medium text-foreground transition hover:bg-accent"
+                        className="flex items-center gap-3 rounded-[24px] border border-border/60 bg-background/90 px-3 py-3 text-sm font-medium text-foreground transition hover:border-[color:var(--theme-shell-accent-border)] hover:bg-[color:var(--theme-shell-hover-surface)]"
                       >
-                        <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                        <span className="flex size-9 items-center justify-center rounded-2xl border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
                           <Shield className="size-4" />
                         </span>
                         <span className="flex-1">{ta("title")}</span>
@@ -284,7 +307,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                 </div>
               </ScrollArea>
 
-              <div className="space-y-3 border-t p-5">
+              <div className="space-y-3 border-t border-border/50 p-5">
                 <Button
                   variant="outline"
                   className="w-full justify-start text-destructive hover:bg-destructive/10 hover:text-destructive"
@@ -300,7 +323,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
             </aside>
 
             <section className="flex min-h-0 flex-col bg-background">
-              <div className="lg:hidden flex min-h-0 flex-1 flex-col">
+              <div className="flex min-h-0 flex-1 flex-col lg:hidden">
                 <div className="bg-background px-4 py-3 backdrop-blur">
                   {showPanelSwitcher ? (
                     <>
@@ -342,7 +365,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                     </>
                   ) : (
                     <div className="space-y-2">
-                      <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
+                      <p className="text-xs font-medium uppercase tracking-[0.22em] text-[color:var(--theme-shell-accent)]">
                         {t("eyebrow")}
                       </p>
                       <h2 className="text-base font-semibold text-foreground">
@@ -362,6 +385,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                     ) : (
                       <SettingsOverview
                         navGroups={navGroups}
+                        featuredItems={featuredItems}
                         onSelectPanel={handleSelectPanel}
                         appVersion={appVersion}
                         onLogout={handleLogout}
@@ -378,6 +402,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                   {activePanel === "overview" ? (
                     <SettingsOverview
                       navGroups={navGroups}
+                      featuredItems={featuredItems}
                       onSelectPanel={handleSelectPanel}
                       appVersion={appVersion}
                       onLogout={handleLogout}
@@ -399,6 +424,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
 function SettingsOverview({
   navGroups,
+  featuredItems,
   onSelectPanel,
   appVersion,
   onLogout,
@@ -406,6 +432,7 @@ function SettingsOverview({
   adminLabel,
 }: {
   navGroups: SettingsWorkspaceNavGroup[];
+  featuredItems: SettingsWorkspaceNavGroup["items"];
   onSelectPanel: (panel: SettingsPanelKey) => void;
   appVersion: string;
   onLogout: () => void;
@@ -413,49 +440,68 @@ function SettingsOverview({
   adminLabel: string;
 }) {
   const t = useTranslations("settings");
+  const guideSteps = [
+    {
+      title: t("overviewGuideStepIdentityTitle"),
+      body: t("overviewGuideStepIdentityBody"),
+    },
+    {
+      title: t("overviewGuideStepAppearanceTitle"),
+      body: t("overviewGuideStepAppearanceBody"),
+    },
+    {
+      title: t("overviewGuideStepAIAndSafetyTitle"),
+      body: t("overviewGuideStepAIAndSafetyBody"),
+    },
+  ];
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] bg-background/96 p-5 md:p-6">
-        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div className="max-w-2xl space-y-3">
-            <p className="text-xs font-medium uppercase tracking-[0.26em] text-muted-foreground">
-              {t("eyebrow")}
-            </p>
-            <div className="space-y-2">
-              <h2 className="text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
+      <section className="rounded-[32px] border border-border/60 bg-background/96 p-5 md:p-6 lg:p-7">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.95fr)] xl:items-start">
+          <div className="space-y-4">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)]">
+              <Sparkles className="size-3.5" />
+              <span>{t("overviewTitle")}</span>
+            </div>
+            <div className="space-y-3">
+              <h2 className="max-w-3xl text-2xl font-semibold tracking-tight text-foreground md:text-3xl">
                 {t("overviewHeroTitle")}
               </h2>
-              <p className="text-sm leading-7 text-muted-foreground md:text-base">
+              <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">
                 {t("overviewHeroDesc")}
               </p>
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {navGroups
-              .flatMap((group) => group.items.filter((item) => item.featured))
-              .map((item) => (
-                <SettingsOverviewActionCard
-                  key={item.panel}
-                  item={item}
-                  onSelectPanel={onSelectPanel}
-                />
-              ))}
+
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+            {featuredItems.map((item) => (
+              <SettingsOverviewActionCard
+                key={item.panel}
+                item={item}
+                onSelectPanel={onSelectPanel}
+              />
+            ))}
           </div>
         </div>
       </section>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(300px,0.9fr)]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1.55fr)_minmax(320px,0.92fr)]">
         <div className="space-y-4">
           {navGroups.map((group) => (
             <section
               key={group.label}
-              className="rounded-[28px] bg-background/90 p-4 md:p-5"
+              className="rounded-[28px] border border-border/55 bg-background/92 p-4 md:p-5"
             >
               <div className="mb-4 space-y-1">
                 <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
                   {group.label}
                 </p>
+                {group.description ? (
+                  <p className="max-w-2xl text-sm leading-6 text-muted-foreground">
+                    {group.description}
+                  </p>
+                ) : null}
               </div>
               <div className="grid gap-3 md:grid-cols-2">
                 {group.items.map((item) => (
@@ -471,22 +517,35 @@ function SettingsOverview({
         </div>
 
         <aside className="space-y-4">
-          <section className="rounded-[28px] bg-background/90 p-5">
+          <section className="rounded-[28px] border border-border/55 bg-background/92 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
-              {t("overviewRhythmTitle")}
+              {t("overviewGuideTitle")}
             </p>
-            <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
-              <p>{t("overviewRhythmBody")}</p>
-              <p>{t("overviewRhythmFootnote")}</p>
-            </div>
+            <ol className="mt-4 space-y-4">
+              {guideSteps.map((step, index) => (
+                <li key={step.title} className="flex items-start gap-3">
+                  <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-xs font-semibold text-[color:var(--theme-shell-accent)]">
+                    {index + 1}
+                  </span>
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium text-foreground">{step.title}</p>
+                    <p className="text-sm leading-6 text-muted-foreground">{step.body}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
           </section>
-          <section className="rounded-[28px] bg-background/90 p-5">
+
+          <section className="rounded-[28px] border border-border/55 bg-background/92 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
               {t("overviewSafetyTitle")}
             </p>
             <div className="mt-3 space-y-3 text-sm leading-6 text-muted-foreground">
               <p>{t("overviewSafetyBody")}</p>
-              <p>{t("version")} v{appVersion}</p>
+              {showAdminLink ? <p>{t("overviewAdminDesc")}</p> : null}
+              <p>
+                {t("version")} v{appVersion}
+              </p>
             </div>
             <div className="mt-4 flex flex-col gap-2">
               {showAdminLink ? (
@@ -525,8 +584,7 @@ function PanelRenderer({ activePanel }: { activePanel: SettingsPanelKey }) {
     case "backup":
       return <BackupManagementPanel />;
     case "overview":
-      return null;
     default:
-      return <UserProfilesPanel />;
+      return null;
   }
 }

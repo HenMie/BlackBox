@@ -3,7 +3,7 @@ import { test, expect } from "../fixtures/auth.fixture";
 test.describe("Backup & Restore", () => {
   test("should keep backup entry reachable from settings overview or deep link", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
-    await expect(authenticatedPage.getByText(/Safety net|恢复安全网/i).first()).toBeVisible();
+    await expect(authenticatedPage.getByText(/Safety & recovery|安心与恢复/i).first()).toBeVisible();
 
     await authenticatedPage.goto("/settings?panel=backup");
     await expect(
