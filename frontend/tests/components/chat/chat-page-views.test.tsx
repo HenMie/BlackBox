@@ -12,9 +12,13 @@ import type { Character } from "@/hooks/use-characters";
 import type { Conversation, SendMessagePayload } from "@/stores/chat-store";
 
 const mockMessageList = vi.fn();
+const mockConversationProfileSelector = vi.fn();
 
 vi.mock("@/components/chat/conversation-profile-selector", () => ({
-  ConversationProfileSelector: () => <div data-testid="conversation-profile-selector" />,
+  ConversationProfileSelector: (props: unknown) => {
+    mockConversationProfileSelector(props);
+    return <div data-testid="conversation-profile-selector" />;
+  },
 }));
 
 vi.mock("@/components/memory-hud", () => ({
@@ -248,6 +252,14 @@ describe("Chat page views", () => {
     render(<DesktopChatView {...buildDesktopProps()} />);
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
+    expect(screen.getByTestId("conversation-profile-selector")).toBeInTheDocument();
+    expect(mockConversationProfileSelector).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        conversationId: "conv-1",
+        currentProfileId: "profile-1",
+        currentProfileName: "Work Mode",
+      }),
+    );
     expect(screen.queryByText("Work Mode")).not.toBeInTheDocument();
     expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
     expect(screen.getByTestId("desktop-chat-header-shell").className).toContain("bg-transparent");
@@ -259,6 +271,28 @@ describe("Chat page views", () => {
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();
     expect(within(statusRow).getByTestId("memory-status-strip")).toBeInTheDocument();
     expect(screen.queryByText("online")).not.toBeInTheDocument();
+  });
+
+  it("prefers refreshed currentProfileName for selector and message list", () => {
+    render(
+      <DesktopChatView
+        {...buildDesktopProps({
+          currentProfileName: "Refreshed Profile",
+          conv: { ...mockConversation, user_profile_name: "Stale Profile" },
+        })}
+      />,
+    );
+
+    expect(mockConversationProfileSelector).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        currentProfileName: "Refreshed Profile",
+      }),
+    );
+    expect(mockMessageList).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        userProfileName: "Refreshed Profile",
+      }),
+    );
   });
 
   it("hides subtitle when profile name is missing", () => {

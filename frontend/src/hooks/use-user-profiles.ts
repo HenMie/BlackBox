@@ -18,7 +18,12 @@ export interface UserProfile {
 let _cache: UserProfile[] | null = null;
 let _cacheTime = 0;
 let _inFlight: Promise<UserProfile[]> | null = null;
+const _listeners = new Set<(profiles: UserProfile[]) => void>();
 const STALE_MS = process.env.NODE_ENV === "development" ? 5_000 : 30_000;
+
+function notifyListeners(profiles: UserProfile[]) {
+  _listeners.forEach((listener) => listener(profiles));
+}
 
 function hasFreshCache() {
   return _cache !== null && Date.now() - _cacheTime < STALE_MS;
@@ -65,6 +70,7 @@ export function useUserProfiles() {
       setLoading(true);
       const data = await fetchUserProfiles(force);
       setProfiles(data);
+      notifyListeners(data);
       setError(null);
     } catch {
       setProfiles([]);
@@ -75,13 +81,27 @@ export function useUserProfiles() {
   }, []);
 
   useEffect(() => {
+    const syncProfiles = (nextProfiles: UserProfile[]) => {
+      setProfiles(nextProfiles);
+      setLoading(false);
+      setError(null);
+    };
+
+    _listeners.add(syncProfiles);
+
     if (hasFreshCache()) {
       setProfiles(_cache ?? []);
       setLoading(false);
-      return;
+      return () => {
+        _listeners.delete(syncProfiles);
+      };
     }
 
     void refresh({ force: false });
+
+    return () => {
+      _listeners.delete(syncProfiles);
+    };
   }, [refresh]);
 
   const create = useCallback(

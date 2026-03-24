@@ -4,7 +4,14 @@ import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { useTranslations } from "next-intl";
 import { AvatarUploader } from "@/components/avatar-uploader";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -31,6 +38,10 @@ interface UserProfileEditorDialogProps {
   editing: boolean;
   form: UserProfileFormState;
   saving: boolean;
+  statusMessage?: {
+    type: "success" | "error";
+    text: string;
+  } | null;
   onOpenChange: (open: boolean) => void;
   onSave: () => void;
   setForm: Dispatch<SetStateAction<UserProfileFormState>>;
@@ -41,6 +52,7 @@ export function UserProfileEditorDialog({
   editing,
   form,
   saving,
+  statusMessage,
   onOpenChange,
   onSave,
   setForm,
@@ -53,6 +65,9 @@ export function UserProfileEditorDialog({
       <DialogContent className="!flex max-h-[90vh] overflow-hidden sm:max-w-lg !flex-col">
         <DialogHeader>
           <DialogTitle>{editing ? t("editProfile") : t("addProfile")}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {editing ? t("editProfile") : t("addProfile")}
+          </DialogDescription>
         </DialogHeader>
         <div className="flex-1 space-y-4 overflow-y-auto pr-1">
           <div className="flex justify-center">
@@ -100,6 +115,19 @@ export function UserProfileEditorDialog({
           </FormField>
         </div>
         <Separator />
+        {statusMessage ? (
+          <p
+            role="alert"
+            aria-live="polite"
+            className={
+              statusMessage.type === "success"
+                ? "px-1 text-sm text-green-600"
+                : "px-1 text-sm text-destructive"
+            }
+          >
+            {statusMessage.text}
+          </p>
+        ) : null}
         <DialogFooter className="shrink-0">
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {tc("cancel")}

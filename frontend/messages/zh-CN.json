@@ -916,6 +916,7 @@
       "switchAction": "切换",
       "currentProfile": "当前人设",
       "changeProfile": "切换人设",
+      "editCurrentProfile": "编辑当前人设",
       "noProfileBound": "未绑定人设",
       "profileChanged": "人设已切换"
     }
