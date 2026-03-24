@@ -233,7 +233,7 @@ export function ContactList({
             backgroundColor: "var(--theme-shell-accent-soft)",
             color: "var(--theme-shell-accent)",
           }}
-          className="h-9 w-9 rounded-full border border-white/10 bg-background/52 text-primary shadow-[0_12px_24px_-20px_rgba(15,23,42,0.18)] backdrop-blur-sm transition-colors hover:bg-background/68"
+          className="h-9 w-9 rounded-full border border-white/10 bg-background/52 text-primary backdrop-blur-sm transition-colors hover:bg-background/68"
         >
           <Plus className="size-5" />
         </Button>
@@ -250,7 +250,7 @@ export function ContactList({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t("searchPlaceholder")}
-            className="h-10 rounded-2xl border border-white/12 bg-background/52 pl-9 text-sm shadow-[0_10px_24px_-24px_rgba(15,23,42,0.3)] backdrop-blur-sm transition-colors focus-visible:border-primary/24 focus-visible:ring-1 focus-visible:ring-primary/12"
+            className="h-10 rounded-2xl border border-white/12 bg-background/52 pl-9 text-sm backdrop-blur-sm transition-colors focus-visible:border-primary/24 focus-visible:ring-1 focus-visible:ring-primary/12"
           />
         </div>
       </div>
@@ -303,7 +303,7 @@ export function ContactList({
                     className={cn(
                       "group/contact relative flex min-w-0 items-center gap-1 overflow-hidden rounded-[1.18rem] px-2 py-1.5 transition-[background-color,box-shadow]",
                       isExpanded
-                        ? "bg-background/34 shadow-[0_14px_32px_-30px_rgba(15,23,42,0.18)] backdrop-blur-sm"
+                        ? "bg-background/34 backdrop-blur-sm"
                         : "bg-transparent hover:bg-background/18",
                     )}
                   >
@@ -514,14 +514,14 @@ function ConversationSubItem({
         isActive
           ? {
               backgroundColor: "color-mix(in oklab, var(--theme-shell-accent-soft) 78%, white 22%)",
-              boxShadow: "inset 0 0 0 1px color-mix(in oklab, var(--theme-shell-accent-border) 38%, transparent), 0 14px 28px -28px rgba(15,23,42,0.14)",
+              boxShadow: "inset 0 0 0 1px color-mix(in oklab, var(--theme-shell-accent-border) 38%, transparent)",
             }
           : undefined
       }
       className={cn(
         "flex min-h-10 w-full items-start gap-2.5 rounded-[0.95rem] px-3 py-2.5 text-left transition-[background-color,box-shadow] cursor-pointer",
         "hover:bg-background/26 active:bg-background/36",
-        isActive && "bg-background/60 shadow-[0_12px_24px_-26px_rgba(15,23,42,0.14)] backdrop-blur-sm",
+        isActive && "bg-background/60 backdrop-blur-sm",
       )}
     >
       {/* Profile avatar */}

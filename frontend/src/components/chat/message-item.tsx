@@ -259,10 +259,10 @@ export const MessageItem = memo(function MessageItem({
             isSticker
               ? "bg-transparent p-0"
               : cn(
-                "rounded-[1.45rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)] shadow-sm",
+                "rounded-[1.45rem] px-[var(--chat-bubble-px)] py-[var(--chat-bubble-py)]",
                   isUser
-                    ? "rounded-[1.45rem] rounded-tr-lg bubble-user text-slate-900 shadow-[0_16px_30px_-24px_rgba(15,23,42,0.12)]"
-                    : "rounded-[1.45rem] rounded-tl-lg bubble-ai bg-background/72 shadow-[0_14px_28px_-24px_rgba(15,23,42,0.08)]",
+                    ? "rounded-[1.45rem] rounded-tr-lg bubble-user text-slate-900"
+                    : "rounded-[1.45rem] rounded-tl-lg bubble-ai bg-background/72",
                 ),
           )}
         >
@@ -310,7 +310,7 @@ export const MessageItem = memo(function MessageItem({
             role="group"
             aria-label="Message actions"
             data-testid={`message-actions-${message.id}`}
-            className="flex gap-0.5 rounded-full bg-background/58 px-1 py-0.5 opacity-80 shadow-[0_10px_24px_-22px_rgba(15,23,42,0.18)] backdrop-blur-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
+            className="flex gap-0.5 rounded-full bg-background/58 px-1 py-0.5 opacity-80 backdrop-blur-sm transition-opacity md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100"
           >
             <Button
               size="icon-xs"

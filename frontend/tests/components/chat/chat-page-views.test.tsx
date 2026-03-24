@@ -244,18 +244,16 @@ describe("Chat page views", () => {
     expect(iconShell?.className).toContain("text-[color:var(--theme-shell-accent)]");
   });
 
-  it("shows user profile name in desktop header when available", () => {
+  it("keeps trust surfaces in the desktop header without repeating the user profile name", () => {
     render(<DesktopChatView {...buildDesktopProps()} />);
 
     expect(screen.getByText("Alice")).toBeInTheDocument();
-    expect(screen.getByText("Work Mode")).toBeInTheDocument();
+    expect(screen.queryByText("Work Mode")).not.toBeInTheDocument();
     expect(screen.getByTestId("desktop-chat-header")).toHaveClass("theme-chat-header-surface");
     expect(screen.getByTestId("desktop-chat-header-shell").className).toContain("bg-transparent");
     const statusRow = screen.getByTestId("desktop-archive-status");
     expect(statusRow).toHaveClass("theme-archive-status-surface");
     expect(statusRow.className).toContain("px-1");
-    expect(within(statusRow).getByText("Work Mode")).toBeInTheDocument();
-    expect(within(statusRow).getByText("Work Mode").parentElement?.className).toContain("text-[color:var(--theme-shell-accent)]");
     const tokenDisplay = within(statusRow).getByTestId("token-display");
     expect(tokenDisplay).toHaveClass("theme-archive-accent-surface");
     expect(within(statusRow).getByTestId("memory-hud")).toBeInTheDocument();

@@ -135,7 +135,7 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
             <Settings2 className="size-3" />
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-white/10 bg-background/88 p-2 shadow-[0_20px_40px_-32px_rgba(15,23,42,0.3)] backdrop-blur-2xl" align="end">
+        <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-white/10 bg-background/88 p-2 backdrop-blur-2xl" align="end">
           <p className="paper-eyebrow mb-1.5 px-1 text-[10px] font-medium">
             {t("hudPinnedTables")}
           </p>

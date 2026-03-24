@@ -55,7 +55,7 @@ export function ConversationProfileSelector({
         <button
           type="button"
           disabled={saving}
-          className="group inline-flex h-9 max-w-[7.75rem] items-center gap-1.5 rounded-full border border-white/10 bg-background/46 pl-1.5 pr-2 text-left text-foreground shadow-[0_12px_28px_-24px_rgba(15,23,42,0.18)] backdrop-blur-xl transition-[border-color,background-color,box-shadow,color] duration-200 hover:border-white/16 hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[9.5rem] md:max-w-[11rem]"
+          className="group inline-flex h-9 max-w-[7.75rem] items-center gap-1.5 rounded-full border border-white/10 bg-background/46 pl-1.5 pr-2 text-left text-foreground backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/16 hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[9.5rem] md:max-w-[11rem]"
           title={t("changeProfile")}
         >
           <Avatar className="h-7 w-7 shrink-0 border border-white/10 bg-background/42">
@@ -73,7 +73,7 @@ export function ConversationProfileSelector({
         </button>
       </PopoverTrigger>
       <PopoverContent
-        className="ui-paper-dialog w-[min(17rem,calc(100vw-1rem))] overflow-hidden rounded-[1.1rem] border-white/10 bg-background/88 p-1.5 shadow-[0_20px_40px_-32px_rgba(15,23,42,0.3)] backdrop-blur-2xl"
+        className="ui-paper-dialog w-[min(17rem,calc(100vw-1rem))] overflow-hidden rounded-[1.1rem] border-white/10 bg-background/88 p-1.5 backdrop-blur-2xl"
         align="end"
         sideOffset={8}
       >

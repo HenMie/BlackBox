@@ -33,11 +33,11 @@ const DESKTOP_TOP_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id !== "settings")
 const DESKTOP_BOTTOM_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id === "settings");
 
 const SHELL_TAB_ACTIVE_CLASS =
-  "border-white/10 bg-background/52 text-[color:var(--theme-shell-active-foreground)] shadow-[0_14px_28px_-24px_rgba(15,23,42,0.18)] backdrop-blur-xl";
+  "border-white/10 bg-background/52 text-[color:var(--theme-shell-active-foreground)] backdrop-blur-xl";
 const SHELL_TAB_IDLE_CLASS =
   "text-muted-foreground hover:bg-background/34 hover:text-sidebar-foreground";
 const CHAT_TAB_ACTIVE_CLASS =
-  "border-white/10 bg-background/52 text-[color:var(--theme-shell-active-foreground)] shadow-[0_14px_28px_-24px_rgba(15,23,42,0.18)] backdrop-blur-xl";
+  "border-white/10 bg-background/52 text-[color:var(--theme-shell-active-foreground)] backdrop-blur-xl";
 const CHAT_TAB_IDLE_CLASS =
   "text-muted-foreground hover:bg-background/34 hover:text-sidebar-foreground";
 

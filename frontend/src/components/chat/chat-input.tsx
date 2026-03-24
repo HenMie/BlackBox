@@ -301,7 +301,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
           animate={composerMotionState.motionProps?.animate}
           transition={composerMotionState.motionProps?.transition}
           className={cn(
-            "relative overflow-hidden rounded-[30px] border border-white/10 ring-0 shadow-[0_18px_40px_-32px_rgba(15,23,42,0.14)] backdrop-blur-xl",
+            "relative overflow-hidden rounded-[30px] border border-white/10 ring-0 backdrop-blur-xl",
             composerMotionState.className,
           )}
         >
@@ -486,7 +486,7 @@ export function ChatInput({ onSend, disabled, className, characterId, onMemoryOp
                     : undefined
               }
               transition={{ duration: 0.34, ease: MOTION_EASE }}
-              className="flex min-w-[3rem] items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-[0_16px_30px_-24px_rgba(15,23,42,0.35)] transition-[background-color,box-shadow,transform,opacity] duration-200 hover:bg-primary/88 hover:shadow-[0_18px_34px_-24px_rgba(15,23,42,0.4)] active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+              className="flex min-w-[3rem] items-center justify-center gap-2 rounded-full bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-[background-color,transform,opacity] duration-200 hover:bg-primary/88 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <motion.span
                 animate={

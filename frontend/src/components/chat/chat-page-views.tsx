@@ -21,18 +21,6 @@ import type { Character } from "@/hooks/use-characters";
 
 const SHARED_EASE = [0.22, 1, 0.36, 1] as const;
 
-function ConversationContextChip({
-  label,
-}: {
-  label: string;
-}) {
-  return (
-    <span className="inline-flex max-w-full items-center rounded-full border border-transparent bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[11px] font-medium text-[color:var(--theme-shell-accent)] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)]">
-      <span className="truncate">{label}</span>
-    </span>
-  );
-}
-
 export interface ChatViewProps {
   conversationId: string;
   conv: ReturnType<typeof useChatStore.getState>["conversations"][0] | undefined;
@@ -85,7 +73,6 @@ export function DesktopChatView({
 }: ChatViewProps) {
   const systemReduceMotion = useReducedMotion();
   const useReducedMotionFlag = reduceMotionOverride ?? systemReduceMotion;
-  const conversationContext = conv?.user_profile_name || conv?.title || null;
 
   return (
     <>
@@ -177,18 +164,6 @@ export function DesktopChatView({
             data-testid="desktop-archive-status"
             className="theme-archive-status-surface flex flex-wrap items-center gap-2 px-1 pb-0.5 pt-1"
           >
-            {conversationContext ? (
-              conv?.id ? (
-                <motion.div
-                  layoutId={useReducedMotionFlag ? undefined : `chat-conversation-context-${conv.id}`}
-                  transition={useReducedMotionFlag ? undefined : { duration: 0.28, ease: SHARED_EASE }}
-                >
-                  <ConversationContextChip label={conversationContext} />
-                </motion.div>
-              ) : (
-                <ConversationContextChip label={conversationContext} />
-              )
-            ) : null}
             <TokenDisplay
               provider={lastTokenUsage?.provider}
               model={lastTokenUsage?.model}
