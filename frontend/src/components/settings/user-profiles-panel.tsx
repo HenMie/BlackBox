@@ -155,7 +155,7 @@ export function UserProfilesPanel() {
       {loading ? (
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
       ) : profiles.length === 0 ? (
-        <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-gradient-to-br from-background via-background to-muted/30 shadow-sm">
+        <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-background/96 shadow-sm">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
             <div className="flex size-14 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary shadow-sm">
               <UserRound className="size-6" />
@@ -264,8 +264,8 @@ function ProfileCard({
   return (
     <Card
       className={cn(
-        "overflow-hidden rounded-xl border-border/60 bg-gradient-to-br from-background via-background to-muted/25 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md",
-        isSelected && "border-paper-border bg-[linear-gradient(135deg,oklch(1_0_0/0.48),transparent_28%),linear-gradient(to_bottom_right,var(--paper),var(--paper-muted))] shadow-[0_14px_28px_oklch(0.27_0.018_50/0.1)]",
+        "overflow-hidden rounded-xl border-border/60 bg-background shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md",
+        isSelected && "border-border/70 bg-background shadow-[0_14px_28px_oklch(0.27_0.01_240/0.06)]",
       )}
     >
       <CardContent
@@ -281,7 +281,7 @@ function ProfileCard({
           }
         }}
       >
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(99,102,241,0.16),transparent_58%)]" />
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-[radial-gradient(circle_at_top_right,rgba(148,163,184,0.08),transparent_58%)]" />
         <div className="relative space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-1 items-start gap-4">
@@ -298,7 +298,7 @@ function ProfileCard({
                     {profile.username}
                   </span>
                   {profile.is_default ? (
-                    <Badge variant="secondary" className="rounded-full border border-amber-200/70 bg-amber-100/80 px-2.5 text-[11px] text-amber-900">
+                    <Badge variant="secondary" className="rounded-full border border-border/60 bg-background px-2.5 text-[11px] text-foreground">
                       {t("default")}
                     </Badge>
                   ) : null}
@@ -389,11 +389,11 @@ function SelectedProfileWorkbench({
   const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
 
   return (
-    <Card className="overflow-hidden rounded-xl border-paper-border/70 bg-[linear-gradient(180deg,oklch(1_0_0/0.5),transparent_24%),var(--paper)] shadow-[0_18px_36px_oklch(0.27_0.018_50/0.1)]">
+        <Card className="overflow-hidden rounded-xl border-border/60 bg-background shadow-[0_18px_36px_oklch(0.27_0.01_240/0.06)]">
       <CardContent className="space-y-6 p-6">
         <div className="space-y-4">
           <div className="flex items-start gap-4">
-            <Avatar className="size-16 rounded-xl border border-paper-border/70 shadow-sm">
+            <Avatar className="size-16 rounded-xl border border-border/60 shadow-sm">
               <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
               <AvatarFallback className="rounded-xl bg-primary/10 text-base font-semibold text-primary">
                 {profile.username.trim().charAt(0).toUpperCase() || "?"}
@@ -403,14 +403,14 @@ function SelectedProfileWorkbench({
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-lg font-semibold tracking-tight text-foreground">{profile.username}</h3>
                 {profile.is_default ? (
-                  <Badge variant="secondary" className="rounded-full border border-amber-200/70 bg-amber-100/80 px-2.5 text-[11px] text-amber-900">
+                  <Badge variant="secondary" className="rounded-full border border-border/60 bg-background px-2.5 text-[11px] text-foreground">
                     {t("default")}
                   </Badge>
                 ) : null}
               </div>
             </div>
           </div>
-          <div className="paper-note rounded-lg px-4 py-4 text-sm leading-6 text-muted-foreground">
+          <div className="rounded-lg border border-border/60 bg-background/92 px-4 py-4 text-sm leading-6 text-muted-foreground">
             {profile.signature?.trim() ? profile.signature : <span className="italic">{t("notProvided")}</span>}
           </div>
         </div>

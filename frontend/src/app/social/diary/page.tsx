@@ -103,7 +103,7 @@ export default function DiaryPage() {
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_88%,white),var(--paper)_72%)]">
+        <div className="flex-1 overflow-y-auto bg-background">
           <div className="mx-auto flex max-w-5xl flex-col gap-5 px-4 py-5 md:px-6 md:py-6 lg:flex-row lg:items-start">
             <div className="w-full shrink-0 lg:w-[19rem]">
               <DiaryCalendar

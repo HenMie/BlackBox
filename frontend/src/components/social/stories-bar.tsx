@@ -50,7 +50,7 @@ export function StoriesBar({
           />
         ))}
       </div>
-      <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-card/95 via-card/70 to-transparent" />
+      <div className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-background via-background/76 to-transparent" />
     </div>
   );
 }
@@ -81,7 +81,7 @@ function StoriesItem({
       className={cn(
         "group flex shrink-0 flex-col items-center gap-2 rounded-[22px] border px-3 py-2.5 text-center transition-colors duration-200",
         isSelected
-          ? "border-primary/30 bg-primary/10 shadow-[0_14px_32px_-24px_rgba(201,162,39,0.8)]"
+          ? "border-primary/24 bg-primary/8 shadow-[0_14px_32px_-24px_rgba(15,23,42,0.14)]"
           : "border-transparent bg-transparent hover:border-border/60 hover:bg-background/70",
       )}
       whileTap={{ scale: 0.96 }}

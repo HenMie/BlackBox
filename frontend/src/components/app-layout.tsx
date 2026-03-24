@@ -102,18 +102,6 @@ export function AppLayout({
             )}
             style={isChatModule ? undefined : { background: "var(--theme-app-shell-frame-surface)" }}
           />
-          {!isChatModule && (
-            <>
-              <div
-                className="absolute inset-x-8 top-6 h-20 rounded-full opacity-10 blur-3xl"
-                style={{ background: "radial-gradient(circle, var(--theme-shell-accent-glow), transparent 68%)" }}
-              />
-              <div
-                className="absolute right-16 top-20 h-16 w-28 rounded-full opacity-10 blur-2xl"
-                style={{ background: "radial-gradient(circle, var(--theme-shell-secondary-glow), transparent 72%)" }}
-              />
-            </>
-          )}
         </div>
 
         <aside
@@ -218,7 +206,7 @@ export function AppLayout({
                     "paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none",
                     isChatModule
                       ? "border-0 bg-[oklch(1_0_0/0.96)] md:rounded-none md:border-0"
-                      : "theme-app-shell-chat-surface paper-panel border-x-0 border-b-0 border-t-0 md:rounded-xl md:border",
+                      : "theme-app-shell-chat-surface paper-panel border-x-0 border-b-0 border-t-0 bg-background/96 md:rounded-xl md:border",
                   )}
                 >
                   {children}
@@ -229,7 +217,7 @@ export function AppLayout({
         </main>
 
         {canInstall && !hideBottomNav && (
-          <div className="fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex items-center gap-2 bg-paper/92 px-3 py-2 shadow-[0_-8px_20px_oklch(0.31_0.03_55/0.08)] backdrop-blur-xl md:hidden safe-area-pb">
+          <div className="fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex items-center gap-2 bg-background/94 px-3 py-2 shadow-[0_-8px_20px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb">
             <Download className="size-4 shrink-0 text-primary" />
             <span className="flex-1 truncate text-sm text-foreground">{t("installApp")}</span>
             <button
@@ -476,7 +464,7 @@ function MobileBottomNav({
   return (
     <nav
       aria-label="Main navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around bg-paper/94 shadow-[0_-10px_24px_oklch(0.31_0.03_55/0.08)] backdrop-blur-xl md:hidden safe-area-pb"
+      className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around bg-background/95 shadow-[0_-10px_24px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb"
     >
       {TAB_ITEMS.map((item) => {
         const isActive = item.id === activeTab;

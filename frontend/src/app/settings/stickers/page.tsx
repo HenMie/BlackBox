@@ -18,7 +18,7 @@ export default function StickerSettingsPage() {
   return (
     <AppLayout>
       <div className="mx-auto flex h-full w-full max-w-6xl flex-col gap-5 px-4 py-5 md:px-6 md:py-6">
-        <section className="paper-panel paper-shell rounded-[1.75rem] border-transparent bg-paper/80 px-5 py-6 shadow-none">
+        <section className="paper-panel paper-shell rounded-[1.75rem] border border-border/60 bg-background/96 px-5 py-6 shadow-none">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
@@ -37,8 +37,8 @@ export default function StickerSettingsPage() {
                 在这里整理贴纸包、补充新素材，并保持聊天里使用的贴纸库井然有序。
               </p>
             </div>
-            <div className="paper-note flex max-w-md items-start gap-3 rounded-[1.35rem] border-transparent px-4 py-3">
-              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[1rem] bg-gold-soft/80 text-primary">
+            <div className="paper-note flex max-w-md items-start gap-3 rounded-[1.35rem] border border-border/40 bg-background/90 px-4 py-3">
+              <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-[1rem] bg-background text-primary">
                 <Sparkles className="size-4" />
               </div>
               <div className="space-y-1">
@@ -51,7 +51,7 @@ export default function StickerSettingsPage() {
           </div>
         </section>
 
-        <section className="paper-note min-h-0 flex-1 overflow-hidden rounded-[1.75rem] border-transparent px-4 py-4 md:px-5 md:py-5">
+        <section className="paper-note min-h-0 flex-1 overflow-hidden rounded-[1.75rem] border border-border/40 bg-background/96 px-4 py-4 md:px-5 md:py-5">
           <StickerGrid />
         </section>
       </div>

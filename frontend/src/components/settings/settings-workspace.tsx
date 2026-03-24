@@ -216,7 +216,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
         <div className="flex-1 overflow-hidden">
           <div className="mx-auto grid h-full max-w-[1600px] min-h-0 lg:grid-cols-[300px_minmax(0,1fr)]">
-            <aside className="hidden border-r bg-gradient-to-b from-background via-background to-muted/20 lg:flex lg:min-h-0 lg:flex-col">
+            <aside className="hidden border-r bg-background lg:flex lg:min-h-0 lg:flex-col">
               <ScrollArea className="min-h-0 flex-1">
                 <div className="space-y-8 p-5">
                   <button
@@ -299,9 +299,9 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
               </div>
             </aside>
 
-            <section className="flex min-h-0 flex-col bg-background/70">
+            <section className="flex min-h-0 flex-col bg-background">
               <div className="lg:hidden flex min-h-0 flex-1 flex-col">
-                <div className="border-b bg-background/95 px-4 py-3 backdrop-blur">
+                <div className="border-b bg-background px-4 py-3 backdrop-blur">
                   {showPanelSwitcher ? (
                     <>
                       <button
@@ -416,7 +416,7 @@ function SettingsOverview({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-border/60 bg-gradient-to-br from-background via-background to-muted/30 p-5 shadow-sm md:p-6">
+      <section className="rounded-[32px] border border-border/60 bg-background/96 p-5 shadow-sm md:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl space-y-3">
             <p className="text-xs font-medium uppercase tracking-[0.26em] text-muted-foreground">

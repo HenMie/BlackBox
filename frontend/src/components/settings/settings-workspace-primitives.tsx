@@ -85,7 +85,7 @@ export function SettingsOverviewActionCard({
     <button
       type="button"
       onClick={() => onSelectPanel(item.panel)}
-      className="paper-note rounded-xl p-4 text-left transition hover:bg-accent/30"
+      className="rounded-xl border border-border/60 bg-background/96 p-4 text-left shadow-sm transition hover:bg-accent/20"
     >
       <span className="mb-3 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
         <Icon className="size-4" />
@@ -106,7 +106,7 @@ export function SettingsOverviewPanelCard({
     <button
       type="button"
       onClick={() => onSelectPanel(item.panel)}
-      className="group paper-note rounded-xl p-4 text-left transition hover:bg-accent/30"
+      className="group rounded-xl border border-border/60 bg-background/96 p-4 text-left shadow-sm transition hover:bg-accent/20"
     >
       <div className="flex items-start gap-3">
         <span className="flex size-10 items-center justify-center rounded-lg bg-background text-primary shadow-sm">

@@ -140,8 +140,8 @@ export function AppearancePanel() {
                     className={cn(
                       "theme-appearance-preset-preview-surface flex items-start gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
                       selected
-                        ? "border-primary/40 bg-primary/10 shadow-sm"
-                        : "border-border/60 bg-background hover:bg-accent/70",
+                        ? "border-primary/30 bg-primary/8 shadow-sm"
+                        : "border-border/60 bg-background hover:bg-accent/30",
                     )}
                   >
                     <span
@@ -207,7 +207,7 @@ export function AppearancePanel() {
                     className={cn(
                       "rounded-2xl border px-3 py-2.5 transition-all active:scale-[0.98]",
                       displaySettings.font_scale === scale
-                        ? "border-primary/50 bg-primary/10 text-foreground shadow-sm"
+                        ? "border-primary/40 bg-primary/8 text-foreground shadow-sm"
                         : "border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
                     )}
                   >
@@ -247,8 +247,8 @@ export function AppearancePanel() {
                     className={cn(
                       "flex items-center gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
                       selected
-                        ? "border-primary/40 bg-primary/10 shadow-sm"
-                        : "border-border/60 bg-background hover:bg-accent/70",
+                        ? "border-primary/30 bg-primary/8 shadow-sm"
+                        : "border-border/60 bg-background hover:bg-accent/30",
                     )}
                   >
                     <span
@@ -289,7 +289,7 @@ export function AppearancePanel() {
               description={t("appearanceSaveErrorDesc")}
             >
               <div className="flex flex-wrap items-center gap-3 text-sm">
-                <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-amber-600 dark:text-amber-400">
+                <div className="inline-flex items-center gap-2 rounded-full border border-border/60 bg-background px-3 py-1.5 text-foreground">
                   <AlertTriangle className="size-4" />
                   <span>{t(lastError)}</span>
                 </div>
@@ -316,7 +316,7 @@ export function AppearancePanel() {
         >
           <div
             className={cn(
-              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-border/60 bg-gradient-to-br from-card via-card to-muted/30 shadow-inner",
+              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-border/60 bg-background shadow-inner",
               PREVIEW_SCALE_CLASS[displaySettings.font_scale],
             )}
           >

@@ -25,7 +25,7 @@ export function SettingsPanelIntro({
   action,
 }: SettingsPanelIntroProps) {
   return (
-    <section className="paper-note rounded-xl p-5">
+    <section className="rounded-xl border border-border/60 bg-background/96 p-5 shadow-sm">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1.5">
           <h2 className="text-2xl font-semibold tracking-tight">{title}</h2>
@@ -48,7 +48,7 @@ export function SettingsPanelCard({
   children,
 }: SettingsPanelCardProps) {
   return (
-    <Card className={cn("rounded-xl border-transparent shadow-none", className)}>
+    <Card className={cn("rounded-xl border-border/60 bg-background/96 shadow-sm", className)}>
       {title || description || action ? (
         <CardHeader className="gap-2 px-5 pt-5 pb-0 sm:flex-row sm:items-start sm:justify-between">
           <div className="space-y-1">

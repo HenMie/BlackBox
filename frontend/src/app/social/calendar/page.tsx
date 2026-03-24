@@ -91,7 +91,7 @@ export default function CalendarPage() {
           </div>
         </header>
 
-        <div className="flex-1 overflow-y-auto bg-[linear-gradient(180deg,color-mix(in_oklab,var(--paper-strong)_88%,white),var(--paper)_72%)]">
+        <div className="flex-1 overflow-y-auto bg-background">
           <div className="mx-auto max-w-5xl px-4 py-5 md:px-6 md:py-6">
             {saveError ? (
               <div className="paper-note mb-4 rounded-[1.5rem] px-4 py-3 text-sm leading-6 text-destructive" role="alert">

@@ -213,8 +213,9 @@ describe("ContactList", () => {
     const newConversationRow = screen.getByTestId("new-conversation-row-char-1");
 
     expect(newConversationRow).toBeInTheDocument();
-    expect(newConversationRow.className).toContain("pl-[4.25rem]");
-    expect(newConversationRow.className).toContain("hover:bg-paper-muted/34");
+    expect(newConversationRow.className).toContain("h-8");
+    expect(newConversationRow.className).toContain("bg-paper/62");
+    expect(newConversationRow.className).toContain("hover:bg-paper-muted/38");
   });
 
   it("shows the active conversation as a child row within its character group", async () => {
@@ -223,7 +224,7 @@ describe("ContactList", () => {
     await renderContactList();
 
     const conversationRow = screen.getByTestId("conversation-item-conv-1");
-    expect(conversationRow).toHaveClass("bg-paper/88");
+    expect(conversationRow).toHaveClass("bg-paper/84");
     expect(screen.getByTestId("character-row-char-1")).toHaveAttribute("aria-expanded", "true");
   });
 
@@ -293,12 +294,14 @@ describe("ContactList", () => {
     await renderContactList();
 
     const search = screen.getByRole("textbox", { name: "searchPlaceholder" });
+    const characterSection = screen.getByTestId("character-row-char-1").closest("section");
     const characterRow = screen.getByTestId("character-row-char-1").closest(".group\\/contact");
     const conversationRow = screen.getByTestId("conversation-item-conv-1");
 
     expect(search.className).toContain("bg-paper/88");
-    expect(characterRow?.className).toContain("bg-paper/84");
-    expect(conversationRow.className).toContain("hover:bg-paper-muted/34");
+    expect(characterSection?.className).toContain("bg-paper/26");
+    expect(characterRow?.className).toContain("bg-paper/86");
+    expect(conversationRow.className).toContain("hover:bg-paper-muted/28");
   });
 
   it("keeps conversation timestamp rendering resilient when date input is invalid", async () => {
