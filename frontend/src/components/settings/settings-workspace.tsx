@@ -225,7 +225,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
                     className={cn(
                       "w-full rounded-xl border px-4 py-4 text-left transition",
                       activePanel === "overview"
-                        ? "border-primary/35 bg-primary/10 shadow-sm"
+                        ? "border-primary/35 bg-primary/10"
                         : "border-border/60 bg-background hover:border-primary/20 hover:bg-accent/40",
                     )}
                   >
@@ -416,7 +416,7 @@ function SettingsOverview({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-border/60 bg-background/96 p-5 shadow-sm md:p-6">
+      <section className="rounded-[32px] border border-border/60 bg-background/96 p-5 md:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl space-y-3">
             <p className="text-xs font-medium uppercase tracking-[0.26em] text-muted-foreground">
@@ -450,7 +450,7 @@ function SettingsOverview({
           {navGroups.map((group) => (
             <section
               key={group.label}
-              className="rounded-[28px] border border-border/60 bg-background/90 p-4 shadow-sm md:p-5"
+              className="rounded-[28px] border border-border/60 bg-background/90 p-4 md:p-5"
             >
               <div className="mb-4 space-y-1">
                 <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
@@ -471,7 +471,7 @@ function SettingsOverview({
         </div>
 
         <aside className="space-y-4">
-          <section className="rounded-[28px] border border-border/60 bg-background/90 p-5 shadow-sm">
+          <section className="rounded-[28px] border border-border/60 bg-background/90 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
               {t("overviewRhythmTitle")}
             </p>
@@ -480,7 +480,7 @@ function SettingsOverview({
               <p>{t("overviewRhythmFootnote")}</p>
             </div>
           </section>
-          <section className="rounded-[28px] border border-border/60 bg-background/90 p-5 shadow-sm">
+          <section className="rounded-[28px] border border-border/60 bg-background/90 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
               {t("overviewSafetyTitle")}
             </p>

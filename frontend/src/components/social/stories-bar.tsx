@@ -81,7 +81,7 @@ function StoriesItem({
       className={cn(
         "group flex shrink-0 flex-col items-center gap-2 rounded-[22px] border px-3 py-2.5 text-center transition-colors duration-200",
         isSelected
-          ? "border-primary/24 bg-primary/8 shadow-[0_14px_32px_-24px_rgba(15,23,42,0.14)]"
+          ? "border-primary/28 bg-primary/8"
           : "border-transparent bg-transparent hover:border-border/60 hover:bg-background/70",
       )}
       whileTap={{ scale: 0.96 }}

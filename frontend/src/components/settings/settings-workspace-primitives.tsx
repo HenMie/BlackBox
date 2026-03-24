@@ -55,7 +55,7 @@ export function SettingsSidebarNavButton({
       className={cn(
         "flex w-full items-start gap-3 rounded-xl border px-3 py-3 text-left transition",
         active
-          ? "border-primary/40 bg-primary/10 text-foreground shadow-sm"
+          ? "border-primary/40 bg-primary/10 text-foreground"
           : "border-transparent text-muted-foreground hover:bg-accent/55 hover:text-foreground",
       )}
     >
@@ -85,7 +85,7 @@ export function SettingsOverviewActionCard({
     <button
       type="button"
       onClick={() => onSelectPanel(item.panel)}
-      className="rounded-xl border border-border/60 bg-background/96 p-4 text-left shadow-sm transition hover:bg-accent/20"
+      className="rounded-xl border border-border/60 bg-background/96 p-4 text-left transition hover:border-primary/20 hover:bg-accent/20"
     >
       <span className="mb-3 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
         <Icon className="size-4" />
@@ -106,10 +106,10 @@ export function SettingsOverviewPanelCard({
     <button
       type="button"
       onClick={() => onSelectPanel(item.panel)}
-      className="group rounded-xl border border-border/60 bg-background/96 p-4 text-left shadow-sm transition hover:bg-accent/20"
+      className="group rounded-xl border border-border/60 bg-background/96 p-4 text-left transition hover:border-primary/20 hover:bg-accent/20"
     >
       <div className="flex items-start gap-3">
-        <span className="flex size-10 items-center justify-center rounded-lg bg-background text-primary shadow-sm">
+        <span className="flex size-10 items-center justify-center rounded-lg border border-border/50 bg-background/90 text-primary">
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1 space-y-1">

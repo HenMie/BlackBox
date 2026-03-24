@@ -139,7 +139,7 @@ export function UserProfilesPanel() {
         title={ts("userProfiles")}
         description={ts("userProfilesDesc")}
         action={
-          <Button onClick={openCreate} className="rounded-lg px-4 shadow-sm">
+          <Button onClick={openCreate} className="rounded-lg px-4">
             <Plus className="mr-1 size-4" />
             {t("addProfile")}
           </Button>
@@ -155,9 +155,9 @@ export function UserProfilesPanel() {
       {loading ? (
         <p className="text-sm text-muted-foreground">{tc("loading")}</p>
       ) : profiles.length === 0 ? (
-        <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-background/96 shadow-sm">
+        <Card className="overflow-hidden rounded-xl border border-dashed border-border/70 bg-background/96 shadow-none">
           <CardContent className="flex flex-col items-center gap-4 px-6 py-10 text-center">
-            <div className="flex size-14 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary shadow-sm">
+            <div className="flex size-14 items-center justify-center rounded-xl border border-border/70 bg-background/90 text-primary">
               <UserRound className="size-6" />
             </div>
             <div className="space-y-1">
@@ -264,8 +264,8 @@ function ProfileCard({
   return (
     <Card
       className={cn(
-        "overflow-hidden rounded-xl border-border/60 bg-background shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md",
-        isSelected && "border-border/70 bg-background shadow-[0_14px_28px_oklch(0.27_0.01_240/0.06)]",
+        "overflow-hidden rounded-xl border-border/60 bg-background shadow-none transition-colors hover:border-primary/20 hover:bg-background/96",
+        isSelected && "border-border/70 bg-background/96",
       )}
     >
       <CardContent
@@ -285,7 +285,7 @@ function ProfileCard({
         <div className="relative space-y-5">
           <div className="flex items-start justify-between gap-4">
             <div className="flex min-w-0 flex-1 items-start gap-4">
-              <Avatar className="size-14 rounded-xl border border-border/70 shadow-sm">
+              <Avatar className="size-14 rounded-xl border border-border/70">
                 <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
                 <AvatarFallback className="rounded-xl bg-primary/10 text-sm font-semibold text-primary">
                   {avatarFallback}
@@ -389,11 +389,11 @@ function SelectedProfileWorkbench({
   const canDelete = !profile.is_default && profilesCount > 1 && bindCount === 0;
 
   return (
-        <Card className="overflow-hidden rounded-xl border-border/60 bg-background shadow-[0_18px_36px_oklch(0.27_0.01_240/0.06)]">
+        <Card className="overflow-hidden rounded-xl border-border/60 bg-background/96 shadow-none">
       <CardContent className="space-y-6 p-6">
         <div className="space-y-4">
           <div className="flex items-start gap-4">
-            <Avatar className="size-16 rounded-xl border border-border/60 shadow-sm">
+            <Avatar className="size-16 rounded-xl border border-border/60">
               <AvatarImage src={profile.avatar_url ?? undefined} alt={profile.username} />
               <AvatarFallback className="rounded-xl bg-primary/10 text-base font-semibold text-primary">
                 {profile.username.trim().charAt(0).toUpperCase() || "?"}
@@ -439,7 +439,7 @@ function SelectedProfileWorkbench({
         />
 
         <div className="flex flex-wrap gap-2">
-          <Button onClick={onEdit} className="rounded-lg px-4 shadow-sm">
+          <Button onClick={onEdit} className="rounded-lg px-4">
             <Pencil className="size-4" />
             {t("editProfile")}
           </Button>

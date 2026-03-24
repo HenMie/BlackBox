@@ -106,13 +106,13 @@ export function MomentCard({
     <CardReveal>
       <article
         className={cn(
-          "overflow-hidden rounded-[1.6rem] bg-paper/82 text-foreground",
+          "overflow-hidden rounded-[1.6rem] border border-border/55 bg-background/92 text-foreground backdrop-blur-sm",
           className,
         )}
       >
-        <div className="paper-divider px-4 pb-3 pt-3.5 sm:px-5">
+        <div className="border-b border-border/50 px-4 pb-3 pt-3.5 sm:px-5">
           <div className="flex items-center gap-3">
-            <Avatar className="avatar-glow h-9 w-9 ring-1 ring-paper-border/60 ring-offset-2 ring-offset-paper">
+            <Avatar className="h-9 w-9 border border-border/55 bg-background/90 ring-1 ring-border/40 ring-offset-2 ring-offset-background">
               <AvatarImage src={moment.character_avatar_url ?? undefined} />
               <AvatarFallback className="border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] text-xs font-semibold">
                 {displayName[0]?.toUpperCase()}
@@ -139,7 +139,7 @@ export function MomentCard({
               onDoubleClick={handleDoubleTap}
               onTouchEnd={handleTouchEnd}
               className={cn(
-                "relative w-full cursor-pointer select-none overflow-hidden rounded-[1.4rem] bg-paper-muted/55",
+                "relative w-full cursor-pointer select-none overflow-hidden rounded-[1.4rem] bg-muted/36",
                 images.length === 1
                   ? ""
                   : images.length <= 4
@@ -152,7 +152,7 @@ export function MomentCard({
                   key={img.id}
                   type="button"
                   onClick={() => setLightboxImg(getMediaUrl(img.media_asset_id))}
-                  className="block overflow-hidden bg-paper-muted/25"
+                  className="block overflow-hidden bg-muted/20"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -179,7 +179,7 @@ export function MomentCard({
         )}
 
         <div className="px-4 pb-4 pt-3 sm:px-5">
-          <div className="ml-1 border-l border-paper-border/55 pl-4">
+          <div className="ml-1 border-l border-border/45 pl-4">
             <p className="text-[15px] leading-7 text-foreground/92">{moment.content}</p>
           </div>
 
@@ -192,8 +192,8 @@ export function MomentCard({
               className={cn(
                 "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors cursor-pointer",
                 liked
-                  ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[0_12px_30px_-24px_var(--theme-shell-accent-glow)]"
-                  : "border-paper-border/60 bg-paper/82 text-muted-foreground hover:bg-paper-muted/90 hover:text-foreground",
+                  ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]"
+                  : "border-border/55 bg-background/84 text-muted-foreground hover:bg-muted/55 hover:text-foreground",
               )}
             >
               <LikeBounce active={liked}>
@@ -211,7 +211,7 @@ export function MomentCard({
               onClick={() => setShowComments(!showComments)}
               aria-label={t("viewAllComments", { count: comments.length })}
               aria-expanded={showComments}
-              className="paper-chip inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] text-muted-foreground transition-colors cursor-pointer hover:bg-paper-muted/90 hover:text-foreground"
+              className="inline-flex h-9 items-center gap-2 rounded-full border border-border/55 bg-background/84 px-3.5 text-[13px] text-muted-foreground transition-colors cursor-pointer hover:bg-muted/55 hover:text-foreground"
             >
               <MessageCircle className="size-[16px]" />
               <span className="font-medium">{commentSummary}</span>
@@ -227,7 +227,7 @@ export function MomentCard({
                 transition={{ duration: 0.25, ease: [0.4, 0, 0.2, 1] }}
                 className="overflow-hidden"
               >
-                <div className="mt-3 ml-1 space-y-3 rounded-[1.15rem] bg-black/[0.018] px-4 py-3 dark:bg-white/[0.045]">
+                <div className="mt-3 ml-1 space-y-3 rounded-[1.15rem] border border-border/45 bg-muted/24 px-4 py-3">
                   {comments.map((c) => (
                     <div key={c.id} className="text-[13px] leading-6 text-foreground/88">
                       <span className="mr-1.5 text-[11px] text-muted-foreground">
@@ -243,7 +243,7 @@ export function MomentCard({
                       onChange={(e) => setCommentText(e.target.value)}
                       placeholder={t("addComment")}
                       maxLength={2000}
-                      className="ui-paper-input h-9 rounded-full border-transparent bg-paper/70 px-3 text-sm shadow-none focus-visible:border-paper-border/50 focus-visible:ring-0"
+                      className="ui-paper-input h-9 rounded-full border border-transparent bg-background/82 px-3 text-sm shadow-none focus-visible:border-border/55 focus-visible:ring-0"
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
@@ -255,7 +255,7 @@ export function MomentCard({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-8 shrink-0 rounded-full px-3 text-[13px] font-medium text-primary hover:bg-paper-muted/60"
+                        className="h-8 shrink-0 rounded-full px-3 text-[13px] font-medium text-primary hover:bg-muted/55"
                         onClick={handleComment}
                         disabled={submitting}
                       >

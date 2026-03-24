@@ -93,7 +93,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
 
   const renderContextHeader = () => (
     <section className="social-feed-context mx-auto w-full max-w-2xl px-4 pt-4 md:px-6 md:pt-5">
-      <div className="social-feed-context-card overflow-hidden rounded-[28px] border border-[color:var(--theme-shell-accent-border)] bg-card/95 p-5 shadow-[0_18px_50px_-32px_var(--theme-shell-accent-glow)] backdrop-blur-sm md:p-6">
+      <div className="social-feed-context-card overflow-hidden rounded-[28px] border border-[color:var(--theme-shell-accent-border)] bg-card/95 p-5 backdrop-blur-sm md:p-6">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-2">
             <span className="social-feed-context-kicker inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)]">
@@ -121,7 +121,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
       <div className="flex flex-1 flex-col overflow-y-auto">
         {renderContextHeader()}
         <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
-          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] border border-destructive/20 bg-card/95 p-8 text-center shadow-[0_20px_55px_-35px_rgba(239,68,68,0.35)] backdrop-blur-sm">
+          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] border border-destructive/20 bg-card/95 p-8 text-center backdrop-blur-sm">
             <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               <Sparkles className="size-8" />
             </div>
@@ -146,7 +146,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
       <div className="flex flex-1 flex-col overflow-y-auto">
         {renderContextHeader()}
         <div className="flex flex-1 items-center justify-center px-4 py-8 md:px-6">
-          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] border border-border/60 bg-card/95 p-8 text-center shadow-[0_18px_50px_-32px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+          <div className="social-feed-state-card w-full max-w-lg rounded-[28px] border border-border/60 bg-card/95 p-8 text-center backdrop-blur-sm">
             <div className="mx-auto mb-4 inline-flex size-16 items-center justify-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               <Sparkles className="size-8" />
             </div>
@@ -174,7 +174,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
               {[1, 2, 3].map((i) => (
                 <div
                   key={i}
-                  className="rounded-[28px] border border-border/60 bg-card/95 p-4 shadow-[0_18px_50px_-32px_rgba(15,23,42,0.35)] backdrop-blur-sm"
+                  className="rounded-[28px] border border-border/60 bg-card/95 p-4 backdrop-blur-sm"
                 >
                   <div className="mb-4 flex items-center gap-3">
                     <Skeleton className="h-10 w-10 rounded-full" />
@@ -208,7 +208,7 @@ export function MomentsFeed({ characterId, characterMap }: MomentsFeedProps) {
 
           {loading && moments.length > 0 ? (
             <div className="py-4 text-center text-sm text-muted-foreground">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-card/95 px-4 py-2 shadow-[0_12px_30px_-24px_var(--theme-shell-accent-glow)]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-card/95 px-4 py-2">
                 <Loader2 className="size-4 animate-spin text-[color:var(--theme-shell-accent)]" />
                 <span>{ts("generating")}</span>
               </div>

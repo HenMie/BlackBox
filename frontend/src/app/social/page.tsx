@@ -58,7 +58,7 @@ export default function SocialPage() {
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-3 pt-4 md:px-6 md:pb-4 md:pt-5">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)] shadow-[0_12px_32px_-26px_var(--theme-shell-accent-glow)]">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)] backdrop-blur-sm">
                   <Sparkles className="size-3.5" />
                   <span>{selectedCharacter ? t("characterTimeline") : t("moments")}</span>
                 </div>
@@ -74,7 +74,7 @@ export default function SocialPage() {
                 </div>
               </div>
               <TooltipProvider>
-                <div className="flex items-center gap-1.5 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]/80 p-1 shadow-[0_16px_40px_-28px_var(--theme-shell-accent-glow)] backdrop-blur-sm">
+                <div className="flex items-center gap-1.5 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]/82 p-1 backdrop-blur-sm">
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -107,7 +107,7 @@ export default function SocialPage() {
               </TooltipProvider>
             </div>
 
-            <div className="theme-social-stories-surface social-stories-surface rounded-[28px] border border-border/60 px-1 py-2 shadow-[0_18px_48px_-34px_rgba(15,23,42,0.32)] backdrop-blur-sm">
+            <div className="theme-social-stories-surface social-stories-surface rounded-[28px] border border-border/60 px-1 py-2 backdrop-blur-sm">
               <StoriesBar
                 characters={characters}
                 selectedCharacterId={selectedCharacterId}

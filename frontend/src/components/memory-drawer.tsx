@@ -335,7 +335,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                   className={cn(
                     "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                     isActive
-                      ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                      ? "bg-gold-soft/70 text-foreground font-medium"
                       : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                   )}
                 >
@@ -350,7 +350,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "vectors"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -366,7 +366,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "ai_fill"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -379,7 +379,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "schemes"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -392,7 +392,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "table_schemes"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -405,7 +405,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "visibility"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -418,7 +418,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "rebuild"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >
@@ -431,7 +431,7 @@ export function MemoryDrawer({ characterId, open, initialView, onOpenChange }: M
                 className={cn(
                   "flex w-full items-center gap-2.5 rounded-[1rem] px-3 py-2.5 text-left text-sm transition-colors cursor-pointer",
                   resolvedActiveView === "recall_config"
-                    ? "bg-gold-soft/70 text-foreground font-medium shadow-sm"
+                    ? "bg-gold-soft/70 text-foreground font-medium"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
                 )}
               >

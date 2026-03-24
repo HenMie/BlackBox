@@ -140,7 +140,7 @@ export function AppearancePanel() {
                     className={cn(
                       "theme-appearance-preset-preview-surface flex items-start gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
                       selected
-                        ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] shadow-[0_16px_36px_-28px_var(--theme-shell-accent-glow)]"
+                        ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]"
                         : "border-border/60 bg-background hover:border-[color:var(--theme-shell-accent-border)] hover:bg-[color:var(--theme-shell-accent-soft)]/45",
                     )}
                   >
@@ -207,7 +207,7 @@ export function AppearancePanel() {
                     className={cn(
                       "rounded-2xl border px-3 py-2.5 transition-all active:scale-[0.98]",
                       displaySettings.font_scale === scale
-                        ? "border-primary/40 bg-primary/8 text-foreground shadow-sm"
+                        ? "border-primary/40 bg-primary/8 text-foreground"
                         : "border-border/60 bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
                     )}
                   >
@@ -247,7 +247,7 @@ export function AppearancePanel() {
                     className={cn(
                       "flex items-center gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
                       selected
-                        ? "border-primary/30 bg-primary/8 shadow-sm"
+                        ? "border-primary/30 bg-primary/8"
                         : "border-border/60 bg-background hover:bg-accent/30",
                     )}
                   >
@@ -316,7 +316,7 @@ export function AppearancePanel() {
         >
           <div
             className={cn(
-              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-[color:var(--theme-shell-accent-border)] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_18px_44px_-36px_var(--theme-shell-accent-glow)]",
+              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-[color:var(--theme-shell-accent-border)] bg-background",
               PREVIEW_SCALE_CLASS[displaySettings.font_scale],
             )}
           >
@@ -345,7 +345,7 @@ export function AppearancePanel() {
               </div>
               <div className="flex justify-end gap-[var(--preview-gap)]">
                 <div className="flex max-w-[80%] flex-col items-end space-y-1.5">
-                  <div className="rounded-2xl rounded-tr-md bg-primary px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] text-primary-foreground shadow-[0_14px_32px_-24px_var(--theme-shell-accent-glow)] transition-all">
+                  <div className="rounded-2xl rounded-tr-md bg-primary px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] text-primary-foreground transition-all">
                     <p className="[font-size:var(--preview-body)] leading-relaxed">
                       {t("appearancePreviewUserMessage")}
                     </p>
@@ -364,7 +364,7 @@ export function AppearancePanel() {
                   AI
                 </div>
                 <div className="flex max-w-[80%] flex-col space-y-1.5">
-                  <div className="rounded-2xl rounded-tl-md border border-border/50 bg-background/90 px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] shadow-sm transition-all">
+                  <div className="rounded-2xl rounded-tl-md border border-border/50 bg-background/90 px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] transition-all">
                     <p className="[font-size:var(--preview-body)] leading-relaxed text-foreground">
                       {t("appearancePreviewAssistantMessage")}
                     </p>
