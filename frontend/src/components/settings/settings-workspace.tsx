@@ -191,7 +191,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
   return (
     <AppLayout hideBottomNav={showPanelSwitcher}>
       <div className="flex h-full min-h-0 flex-col" data-module="settings">
-        <header className="border-b bg-background/95 px-4 py-4 backdrop-blur shrink-0">
+        <header className="bg-background/95 px-4 py-4 backdrop-blur shrink-0">
           <div className="mx-auto flex w-full max-w-[1600px] items-center justify-between gap-4">
             <div className="space-y-1">
               <p className="text-xs font-medium uppercase tracking-[0.24em] text-muted-foreground">
@@ -216,7 +216,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
         <div className="flex-1 overflow-hidden">
           <div className="mx-auto grid h-full max-w-[1600px] min-h-0 lg:grid-cols-[300px_minmax(0,1fr)]">
-            <aside className="hidden border-r bg-background lg:flex lg:min-h-0 lg:flex-col">
+            <aside className="hidden bg-background lg:flex lg:min-h-0 lg:flex-col">
               <ScrollArea className="min-h-0 flex-1">
                 <div className="space-y-8 p-5">
                   <button
@@ -301,7 +301,7 @@ export function SettingsWorkspace({ appVersion }: SettingsWorkspaceProps) {
 
             <section className="flex min-h-0 flex-col bg-background">
               <div className="lg:hidden flex min-h-0 flex-1 flex-col">
-                <div className="border-b bg-background px-4 py-3 backdrop-blur">
+                <div className="bg-background px-4 py-3 backdrop-blur">
                   {showPanelSwitcher ? (
                     <>
                       <button
@@ -416,7 +416,7 @@ function SettingsOverview({
 
   return (
     <div className="space-y-6">
-      <section className="rounded-[32px] border border-border/60 bg-background/96 p-5 md:p-6">
+      <section className="rounded-[32px] bg-background/96 p-5 md:p-6">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="max-w-2xl space-y-3">
             <p className="text-xs font-medium uppercase tracking-[0.26em] text-muted-foreground">
@@ -450,7 +450,7 @@ function SettingsOverview({
           {navGroups.map((group) => (
             <section
               key={group.label}
-              className="rounded-[28px] border border-border/60 bg-background/90 p-4 md:p-5"
+              className="rounded-[28px] bg-background/90 p-4 md:p-5"
             >
               <div className="mb-4 space-y-1">
                 <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
@@ -471,7 +471,7 @@ function SettingsOverview({
         </div>
 
         <aside className="space-y-4">
-          <section className="rounded-[28px] border border-border/60 bg-background/90 p-5">
+          <section className="rounded-[28px] bg-background/90 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
               {t("overviewRhythmTitle")}
             </p>
@@ -480,7 +480,7 @@ function SettingsOverview({
               <p>{t("overviewRhythmFootnote")}</p>
             </div>
           </section>
-          <section className="rounded-[28px] border border-border/60 bg-background/90 p-5">
+          <section className="rounded-[28px] bg-background/90 p-5">
             <p className="text-xs font-medium uppercase tracking-[0.22em] text-muted-foreground">
               {t("overviewSafetyTitle")}
             </p>

@@ -97,14 +97,11 @@ export function AppLayout({
           {t("skipToContent")}
         </a>
 
-        <div className="pointer-events-none absolute inset-0 z-0">
-          <div
-            className={cn(
-              "theme-app-shell-frame-surface absolute shadow-none",
-              isChatModule ? "inset-0 rounded-none" : "inset-[20px] rounded-[1rem] md:inset-[18px]",
-            )}
-          />
-        </div>
+        {isChatModule ? (
+          <div className="pointer-events-none absolute inset-0 z-0">
+            <div className="theme-app-shell-frame-surface absolute inset-0 rounded-none shadow-none" />
+          </div>
+        ) : null}
 
         <aside
           className={cn(
@@ -201,14 +198,15 @@ export function AppLayout({
                 leftPanel && !mobileShowChat && "hidden md:flex",
               )}
             >
-              <div className={cn("flex min-h-0 flex-1 flex-col", isChatModule ? "md:p-0" : "md:p-4")}>
+              <div className="flex min-h-0 flex-1 flex-col md:p-0">
                 <div
                   className={cn(
                     "paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none",
                     isChatModule
                       ? cn("theme-app-shell-chat-surface border-0 md:rounded-none md:border-0", CHAT_SHELL_LEGACY_TEST_HOOK_CLASS)
-                      : "theme-app-shell-chat-surface paper-panel border-x-0 border-b-0 border-t-0 bg-background/96 md:rounded-xl md:border",
+                      : "theme-app-shell-chat-surface paper-panel border-0 bg-background/96 md:rounded-none md:border-0",
                   )}
+                  style={isChatModule ? undefined : { boxShadow: "none" }}
                 >
                   {children}
                 </div>

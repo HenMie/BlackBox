@@ -106,7 +106,7 @@ export function MomentCard({
     <CardReveal>
       <article
         className={cn(
-          "overflow-hidden rounded-[1.6rem] border border-border/55 bg-background/92 text-foreground backdrop-blur-sm",
+          "overflow-hidden rounded-[1.6rem] bg-background/92 text-foreground backdrop-blur-sm",
           className,
         )}
       >
