@@ -7,15 +7,15 @@ test.describe("Settings Overview", () => {
     await expect(authenticatedPage.getByRole("heading", { level: 1 })).toBeVisible();
   });
 
-  test("should frame settings as archive controls instead of legacy heading inventory", async ({ authenticatedPage }) => {
+  test("should frame settings as polished chat and social settings instead of legacy heading inventory", async ({ authenticatedPage }) => {
     await authenticatedPage.goto("/settings");
 
-    await expect(authenticatedPage.getByText(/Archive overview|档案总览/i).first()).toBeVisible();
+    await expect(authenticatedPage.getByText(/Settings overview|设置总览/i).first()).toBeVisible();
     await expect(
       authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("button", { name: /Data safety & backups|数据安全与备份/i }).first(),
+      authenticatedPage.getByRole("button", { name: /Data safety & backups|数据安全与备份|Backup, recovery & peace of mind|备份、恢复与安心感/i }).first(),
     ).toBeVisible();
 
     await expect(
@@ -33,7 +33,7 @@ test.describe("Settings Overview", () => {
       authenticatedPage.getByRole("button", { name: /Identity profiles|身份人设/i }).first(),
     ).toBeVisible();
     await expect(
-      authenticatedPage.getByRole("button", { name: /AI behavior & model routing|AI 行为与模型分工/i }).first(),
+      authenticatedPage.getByRole("button", { name: /AI coordination & model roles|AI 协作与模型分工/i }).first(),
     ).toBeVisible();
   });
 });
