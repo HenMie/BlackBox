@@ -61,7 +61,7 @@ class _AsyncStream:
             yield chunk
 
 
-class TestStreamWithThinking:
+class TestStreamWithThinkingEnabled:
     @pytest.mark.asyncio
     @patch("app.services.llm.gemini_adapter.genai.Client")
     async def test_thought_parts_yield_thinking(self, MockClient, adapter):
@@ -73,7 +73,7 @@ class TestStreamWithThinking:
         ]))
 
         chunks = []
-        async for event in adapter.stream_with_thinking([LLMMessage(role="user", content="Analyze this")], thinking=True):
+        async for event in adapter.stream([LLMMessage(role="user", content="Analyze this")], thinking=True):
             chunks.append((event.type, event.text))
 
         assert chunks == [("thinking", "Analyzing..."), ("content", "The result is:")]
@@ -89,7 +89,7 @@ class TestStreamWithThinking:
         ]))
 
         chunks = []
-        async for event in adapter.stream_with_thinking([LLMMessage(role="user", content="Hi")]):
+        async for event in adapter.stream([LLMMessage(role="user", content="Hi")]):
             chunks.append((event.type, event.text))
 
         assert chunks == [("content", "Hello")]
@@ -134,7 +134,7 @@ class TestGenerateAndConfig:
         client.aio.aclose = AsyncMock()
         client.aio.models.generate_content_stream = MagicMock(return_value=_AsyncStream([]))
 
-        async for _ in adapter.stream_with_thinking([LLMMessage(role="user", content="Think")], thinking=True, max_tokens=2048):
+        async for _ in adapter.stream([LLMMessage(role="user", content="Think")], thinking=True, max_tokens=2048):
             pass
 
         config = client.aio.models.generate_content_stream.call_args.kwargs["config"].model_dump(exclude_none=True)
@@ -147,7 +147,7 @@ class TestGenerateAndConfig:
         client.aio.aclose = AsyncMock()
         client.aio.models.generate_content_stream = MagicMock(return_value=_AsyncStream([]))
 
-        async for _ in adapter_gemini3.stream_with_thinking(
+        async for _ in adapter_gemini3.stream(
             [LLMMessage(role="user", content="Think harder")],
             thinking=True,
             reasoning_effort="high",
@@ -169,7 +169,7 @@ class TestGenerateAndConfig:
         client.aio.aclose = AsyncMock()
         client.aio.models.generate_content_stream = MagicMock(return_value=_AsyncStream([]))
 
-        async for _ in adapter_gemini3.stream_with_thinking(
+        async for _ in adapter_gemini3.stream(
             [LLMMessage(role="user", content="Think medium")],
             thinking=True,
             reasoning_effort="medium",
@@ -186,7 +186,7 @@ class TestGenerateAndConfig:
         client.aio.aclose = AsyncMock()
         client.aio.models.generate_content_stream = MagicMock(return_value=_AsyncStream([]))
 
-        async for _ in adapter_gemini3_flash.stream_with_thinking(
+        async for _ in adapter_gemini3_flash.stream(
             [LLMMessage(role="user", content="Think medium")],
             thinking=True,
             reasoning_effort="medium",
@@ -203,7 +203,7 @@ class TestGenerateAndConfig:
         client.aio.aclose = AsyncMock()
         client.aio.models.generate_content_stream = MagicMock(return_value=_AsyncStream([]))
 
-        async for _ in adapter_gemini31_pro.stream_with_thinking(
+        async for _ in adapter_gemini31_pro.stream(
             [LLMMessage(role="user", content="Think medium")],
             thinking=True,
             reasoning_effort="medium",

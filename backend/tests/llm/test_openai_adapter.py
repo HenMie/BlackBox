@@ -230,10 +230,10 @@ class TestStream:
         assert events[1].usage.cache_write_prompt_tokens == 0
 
 
-# ── stream_with_thinking ─────────────────────────────────────────────
+# ── stream with thinking=true ───────────────────────────────────────
 
 
-class TestStreamWithThinking:
+class TestStreamWithThinkingEnabled:
     @pytest.mark.asyncio
     @patch("app.services.llm.openai_adapter.httpx.AsyncClient")
     async def test_reasoning_content_yields_thinking(self, MockAsyncClient):
@@ -263,7 +263,7 @@ class TestStreamWithThinking:
 
         messages = [LLMMessage(role="user", content="Think hard")]
         chunks = []
-        async for event in adapter.stream_with_thinking(messages, thinking=True):
+        async for event in adapter.stream(messages, thinking=True):
             chunks.append((event.type, event.text))
 
         assert chunks == [

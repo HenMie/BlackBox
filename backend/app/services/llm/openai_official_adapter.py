@@ -123,30 +123,7 @@ class OfficialOpenAIAdapter(OpenAIAdapter):
     ) -> AsyncIterator[LLMStreamEvent]:
         async for event in self._stream_events(
             messages,
-            include_thinking=False,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            top_p=top_p,
-            reasoning_effort=reasoning_effort,
-            thinking=thinking,
-            **kwargs,
-        ):
-            yield event
-
-    async def stream_with_thinking(
-        self,
-        messages: list[LLMMessage],
-        *,
-        temperature: float = 0.7,
-        max_tokens: int = 4096,
-        top_p: float = 1.0,
-        reasoning_effort: str | None = None,
-        thinking: bool = False,
-        **kwargs,
-    ) -> AsyncIterator[LLMStreamEvent]:
-        async for event in self._stream_events(
-            messages,
-            include_thinking=True,
+            include_thinking=thinking,
             temperature=temperature,
             max_tokens=max_tokens,
             top_p=top_p,

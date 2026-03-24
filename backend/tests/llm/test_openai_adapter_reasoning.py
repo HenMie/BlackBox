@@ -107,7 +107,7 @@ class TestStreamReasoningCompat:
 
         messages = [LLMMessage(role="user", content="Think")]
         chunks = []
-        async for event in adapter.stream_with_thinking(messages, thinking=True):
+        async for event in adapter.stream(messages, thinking=True):
             chunks.append((event.type, event.text))
 
         assert chunks == [
@@ -140,7 +140,7 @@ class TestStreamReasoningCompat:
         MockAsyncClient.return_value = mock_client
 
         messages = [LLMMessage(role="user", content="Think")]
-        async for _ in adapter.stream_with_thinking(messages, thinking=True):
+        async for _ in adapter.stream(messages, thinking=True):
             pass
 
         call_args = mock_client.stream.call_args
@@ -170,7 +170,7 @@ class TestStreamReasoningCompat:
         MockAsyncClient.return_value = mock_client
 
         messages = [LLMMessage(role="user", content="Think")]
-        async for _ in adapter.stream_with_thinking(messages, thinking=True):
+        async for _ in adapter.stream(messages, thinking=True):
             pass
 
         call_args = mock_client.stream.call_args
@@ -200,7 +200,7 @@ class TestStreamReasoningCompat:
         MockAsyncClient.return_value = mock_client
 
         messages = [LLMMessage(role="user", content="Think")]
-        async for _ in adapter.stream_with_thinking(messages, thinking=True):
+        async for _ in adapter.stream(messages, thinking=True):
             pass
 
         call_args = mock_client.stream.call_args

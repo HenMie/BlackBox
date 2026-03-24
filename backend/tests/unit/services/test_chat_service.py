@@ -748,7 +748,7 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
         adapter.provider = "fake"
         adapter.model = "fake-model"
 
-        async def _stream_with_thinking(*args, **kwargs):
+        async def _stream(*args, **kwargs):
             yield LLMStreamEvent(type="thinking", text="step 1")
             yield LLMStreamEvent(type="content", text="final")
             yield LLMStreamEvent(
@@ -763,10 +763,6 @@ async def test_stream_chat_response_emits_thinking_chunk_and_persists_thinking(m
                 ),
             )
 
-        async def _stream(*args, **kwargs):
-            raise AssertionError("stream() should not be used when thinking is enabled")
-
-        adapter.stream_with_thinking = _stream_with_thinking
         adapter.stream = _stream
         return adapter
 

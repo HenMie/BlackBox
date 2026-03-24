@@ -839,7 +839,6 @@ async def stream_chat_response(
             **prompt_inspect_data,
         }, ensure_ascii=False), "id": str(event_seq)}
 
-        # Thinking-aware streaming: use stream_with_thinking() when thinking is enabled
         collected_thinking: list[str] = []
         stream_usage: UsageInfo | None = None
         enable_thinking = tmpl_config.get("enable_thinking", False)
@@ -851,38 +850,26 @@ async def stream_chat_response(
             thinking=enable_thinking,
         )
 
-        if enable_thinking:
-            async for event in adapter.stream_with_thinking(llm_messages, **stream_kwargs):
-                if event.type == "usage":
-                    stream_usage = event.usage
-                    continue
-                if event.type == "thinking":
-                    collected_thinking.append(event.text)
-                    event_seq += 1
-                    yield {"event": "thinking_chunk", "data": json.dumps({
-                        "message_id": str(assistant_msg.id),
-                        "content": event.text,
-                    }, ensure_ascii=False), "id": str(event_seq)}
-                elif event.type == "content":
-                    collected_content.append(event.text)
-                    event_seq += 1
-                    yield {"event": "content_chunk", "data": json.dumps({
-                        "message_id": str(assistant_msg.id),
-                        "content": event.text,
-                    }, ensure_ascii=False), "id": str(event_seq)}
-        else:
-            async for event in adapter.stream(llm_messages, **stream_kwargs):
-                if event.type == "usage":
-                    stream_usage = event.usage
-                    continue
-                if event.type != "content":
-                    continue
-                collected_content.append(event.text)
+        async for event in adapter.stream(llm_messages, **stream_kwargs):
+            if event.type == "usage":
+                stream_usage = event.usage
+                continue
+            if event.type == "thinking":
+                collected_thinking.append(event.text)
                 event_seq += 1
-                yield {"event": "content_chunk", "data": json.dumps({
+                yield {"event": "thinking_chunk", "data": json.dumps({
                     "message_id": str(assistant_msg.id),
                     "content": event.text,
                 }, ensure_ascii=False), "id": str(event_seq)}
+                continue
+            if event.type != "content":
+                continue
+            collected_content.append(event.text)
+            event_seq += 1
+            yield {"event": "content_chunk", "data": json.dumps({
+                "message_id": str(assistant_msg.id),
+                "content": event.text,
+            }, ensure_ascii=False), "id": str(event_seq)}
 
         assistant_msg.content = "".join(collected_content)
         if collected_thinking:

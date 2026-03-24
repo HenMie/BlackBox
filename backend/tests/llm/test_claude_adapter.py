@@ -57,7 +57,7 @@ class _StreamContext:
             yield event
 
 
-class TestStreamWithThinking:
+class TestStreamWithThinkingEnabled:
     @pytest.mark.asyncio
     @patch("app.services.llm.claude_adapter.AsyncAnthropic")
     async def test_thinking_and_content_chunks(self, MockClient, adapter):
@@ -71,7 +71,7 @@ class TestStreamWithThinking:
         ]))
 
         chunks = []
-        async for event in adapter.stream_with_thinking([LLMMessage(role="user", content="What is the answer?")], thinking=True):
+        async for event in adapter.stream([LLMMessage(role="user", content="What is the answer?")], thinking=True):
             chunks.append((event.type, event.text))
 
         assert chunks == [
@@ -92,7 +92,7 @@ class TestStreamWithThinking:
         ]))
 
         chunks = []
-        async for event in adapter.stream_with_thinking([LLMMessage(role="user", content="Hi")], thinking=False):
+        async for event in adapter.stream([LLMMessage(role="user", content="Hi")], thinking=False):
             chunks.append((event.type, event.text))
 
         assert chunks == [("content", "Hello")]
@@ -104,7 +104,7 @@ class TestStreamWithThinking:
         client.close = AsyncMock()
         client.messages.stream = MagicMock(return_value=_StreamContext([]))
 
-        async for _ in adapter.stream_with_thinking([LLMMessage(role="user", content="Think")], thinking=True, max_tokens=1024):
+        async for _ in adapter.stream([LLMMessage(role="user", content="Think")], thinking=True, max_tokens=1024):
             pass
 
         kwargs = client.messages.stream.call_args.kwargs
@@ -118,7 +118,7 @@ class TestStreamWithThinking:
         client.close = AsyncMock()
         client.messages.stream = MagicMock(return_value=_StreamContext([]))
 
-        async for _ in adapter.stream_with_thinking(
+        async for _ in adapter.stream(
             [LLMMessage(role="user", content="Think")],
             thinking=True,
             reasoning_effort="medium",
@@ -136,7 +136,7 @@ class TestStreamWithThinking:
         client.close = AsyncMock()
         client.messages.stream = MagicMock(return_value=_StreamContext([]))
 
-        async for _ in adapter.stream_with_thinking([LLMMessage(role="user", content="Think")], thinking=True):
+        async for _ in adapter.stream([LLMMessage(role="user", content="Think")], thinking=True):
             pass
 
         kwargs = client.messages.stream.call_args.kwargs
@@ -155,7 +155,7 @@ class TestStreamWithThinking:
         ]))
 
         chunks = []
-        async for event in adapter.stream_with_thinking([LLMMessage(role="user", content="Go")], thinking=True):
+        async for event in adapter.stream([LLMMessage(role="user", content="Go")], thinking=True):
             chunks.append((event.type, event.text))
 
         assert chunks == [
@@ -225,7 +225,7 @@ class TestGenerateAndNormalizeUsage:
         client.close = AsyncMock()
         client.messages.stream = MagicMock(return_value=_StreamContext([]))
 
-        async for _ in adapter_claude_opus_46.stream_with_thinking([LLMMessage(role="user", content="Think")], thinking=True):
+        async for _ in adapter_claude_opus_46.stream([LLMMessage(role="user", content="Think")], thinking=True):
             pass
 
         kwargs = client.messages.stream.call_args.kwargs
@@ -238,7 +238,7 @@ class TestGenerateAndNormalizeUsage:
         client.close = AsyncMock()
         client.messages.stream = MagicMock(return_value=_StreamContext([]))
 
-        async for _ in adapter_claude_sonnet_46.stream_with_thinking([LLMMessage(role="user", content="Think")], thinking=True):
+        async for _ in adapter_claude_sonnet_46.stream([LLMMessage(role="user", content="Think")], thinking=True):
             pass
 
         kwargs = client.messages.stream.call_args.kwargs
