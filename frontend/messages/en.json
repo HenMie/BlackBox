@@ -916,6 +916,7 @@
       "switchAction": "Switch",
       "currentProfile": "Current profile",
       "changeProfile": "Change profile",
+      "editCurrentProfile": "Edit current profile",
       "noProfileBound": "No profile bound",
       "profileChanged": "Profile changed"
     }

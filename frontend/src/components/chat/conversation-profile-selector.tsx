@@ -12,18 +12,20 @@ import {
 } from "@/components/ui/popover";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { cn } from "@/lib/utils";
-import { User, Check, Plus, ChevronDown } from "lucide-react";
+import { User, Check, Plus, ChevronDown, Pencil } from "lucide-react";
 
 interface ConversationProfileSelectorProps {
   conversationId: string;
   currentProfileId: string | null;
   currentProfileName: string | null;
+  onEditProfile?: (profileId: string) => void;
 }
 
 export function ConversationProfileSelector({
   conversationId,
   currentProfileId,
   currentProfileName,
+  onEditProfile,
 }: ConversationProfileSelectorProps) {
   const t = useTranslations("conversations.switcher");
   const { profiles } = useUserProfiles();
@@ -47,6 +49,12 @@ export function ConversationProfileSelector({
       setSaving(false);
       setOpen(false);
     }
+  };
+
+  const handleEditProfile = () => {
+    if (!currentProfileId) return;
+    setOpen(false);
+    onEditProfile?.(currentProfileId);
   };
 
   return (
@@ -111,6 +119,16 @@ export function ConversationProfileSelector({
         </div>
 
         <div className="mt-1 border-t border-white/8 pt-1">
+          {currentProfileId ? (
+            <button
+              type="button"
+              onClick={handleEditProfile}
+              className="flex w-full items-center gap-2 rounded-[0.95rem] px-2.5 py-2 text-sm font-medium text-foreground/86 transition-colors hover:bg-background/42"
+            >
+              <Pencil className="size-3.5" />
+              {t("editCurrentProfile")}
+            </button>
+          ) : null}
           <Link
             href="/settings?panel=profile"
             onClick={() => setOpen(false)}

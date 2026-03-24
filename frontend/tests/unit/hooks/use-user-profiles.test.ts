@@ -101,4 +101,40 @@ describe("useUserProfiles", () => {
     );
     expect(profileCalls).toHaveLength(1);
   });
+
+  it("syncs refreshed profiles across multiple hook instances", async () => {
+    const first = renderHook(() => useUserProfiles());
+    const second = renderHook(() => useUserProfiles());
+
+    await waitFor(() => expect(first.result.current.loading).toBe(false));
+    await waitFor(() => expect(second.result.current.loading).toBe(false));
+
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            id: "00000000-0000-0000-0000-000000000020",
+            created_at: "2026-01-01T00:00:00Z",
+            updated_at: "2026-03-24T16:00:00Z",
+            username: "UpdatedUser",
+            avatar_url: null,
+            persona: null,
+            signature: null,
+            birthday: null,
+            is_default: true,
+          },
+        ]),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    );
+
+    await act(async () => {
+      await first.result.current.refresh({ force: true });
+    });
+
+    await waitFor(() => {
+      expect(second.result.current.profiles[0]?.username).toBe("UpdatedUser");
+    });
+  });
 });

@@ -5,10 +5,12 @@ import { useTranslations } from "next-intl";
 import dynamic from "next/dynamic";
 import { useAuthGuard } from "@/hooks/use-auth-guard";
 import { AppLayout } from "@/components/app-layout";
+import { ConversationProfileEditor } from "@/components/chat/conversation-profile-editor";
 import { ContactList } from "@/components/contact-list";
 import { ConversationProfileSelector } from "@/components/chat/conversation-profile-selector";
 import { useChatStore } from "@/stores/chat-store";
 import { useCharacters } from "@/hooks/use-characters";
+import { useUserProfiles } from "@/hooks/use-user-profiles";
 import { useAutoTableFill } from "@/hooks/use-auto-table-fill";
 import { useMemoryHealth } from "@/hooks/use-memory-health";
 import { CharacterSettingsPanel } from "@/components/character-settings-panel";
@@ -52,6 +54,7 @@ export default function Home() {
   const conversations = useChatStore((s) => s.conversations);
   const setMemoryVisibility = useChatStore((s) => s.setMemoryVisibility);
   const { characters, refresh: refreshCharacters } = useCharacters();
+  const { profiles: userProfiles } = useUserProfiles();
 
   const _currentConv = conversations.find((c) => c.id === currentConversationId);
   useAutoTableFill(_currentConv?.character_id ?? null);
@@ -62,6 +65,7 @@ export default function Home() {
   const [createCharacterOpen, setCreateCharacterOpen] = useState(false);
   const [showRightPanel, setShowRightPanel] = useState(false);
   const [editingCharacterId, setEditingCharacterId] = useState<string | null>(null);
+  const [editingProfileId, setEditingProfileId] = useState<string | null>(null);
   const [leftCollapsed, setLeftCollapsed] = useState(() => {
     if (typeof window === "undefined") return false;
     return localStorage.getItem("bb-left-collapsed") === "true";
@@ -86,6 +90,14 @@ export default function Home() {
 
   const currentConv = conversations.find((c) => c.id === currentConversationId);
   const currentChar = characters.find((c) => c.id === currentConv?.character_id);
+  const currentUserProfile = useMemo(() => {
+    if (!currentConv?.user_profile_id) {
+      return null;
+    }
+
+    return userProfiles.find((profile) => profile.id === currentConv.user_profile_id) ?? null;
+  }, [currentConv?.user_profile_id, userProfiles]);
+  const resolvedCurrentProfileName = currentUserProfile?.username ?? currentConv?.user_profile_name ?? null;
   const { health: memoryHealth, loading: memoryHealthLoading, error: memoryHealthError, fetchHealth } = useMemoryHealth(currentConv?.character_id ?? null);
   const hasCharacters = characters.length > 0;
   const hasConversations = conversations.length > 0;
@@ -146,6 +158,14 @@ export default function Home() {
   const closeCharacterSettings = useCallback(() => {
     setShowRightPanel(false);
     setEditingCharacterId(null);
+  }, []);
+
+  const closeProfileEditor = useCallback(() => {
+    setEditingProfileId(null);
+  }, []);
+
+  const openProfileEditor = useCallback((profileId: string) => {
+    setEditingProfileId(profileId);
   }, []);
 
   const openCharacterSettings = useCallback((characterId?: string) => {
@@ -248,7 +268,8 @@ export default function Home() {
               <ConversationProfileSelector
                 conversationId={currentConv.id}
                 currentProfileId={currentConv.user_profile_id}
-                currentProfileName={currentConv.user_profile_name}
+                currentProfileName={resolvedCurrentProfileName}
+                onEditProfile={openProfileEditor}
               />
             </div>
           ) : undefined
@@ -260,6 +281,7 @@ export default function Home() {
               conversationId={currentConversationId}
               conv={currentConv}
               character={currentChar}
+              currentProfileName={resolvedCurrentProfileName}
               ChatInputComponent={ChatInput}
               sendMessage={sendMessage}
               sending={sending}
@@ -272,6 +294,7 @@ export default function Home() {
               memoryHealthError={memoryHealthError}
               onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
               onMemoryHealthRefresh={fetchHealth}
+              onEditProfile={openProfileEditor}
             />
           )}
         </MobileSwipeContainer>
@@ -283,6 +306,7 @@ export default function Home() {
                 conversationId={currentConversationId}
                 conv={currentConv}
                 character={currentChar}
+                currentProfileName={resolvedCurrentProfileName}
                 ChatInputComponent={ChatInput}
                 sendMessage={sendMessage}
                 sending={sending}
@@ -296,6 +320,7 @@ export default function Home() {
                 memoryHealthError={memoryHealthError}
                 onOpenMemoryRebuild={() => handleOpenMemoryDrawer("rebuild")}
                 onMemoryHealthRefresh={fetchHealth}
+                onEditProfile={openProfileEditor}
                 onToggleLeftPanel={toggleLeftPanel}
                 leftPanelCollapsed={effectiveLeftCollapsed}
                 canToggleLeftPanel={canToggleLeftPanel}
@@ -373,6 +398,15 @@ export default function Home() {
         character={null}
         onSaved={refreshCharacters}
         onOpenCharacterSettings={openCharacterSettings}
+      />
+      <ConversationProfileEditor
+        profileId={editingProfileId}
+        open={editingProfileId !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            closeProfileEditor();
+          }
+        }}
       />
     </>
   );

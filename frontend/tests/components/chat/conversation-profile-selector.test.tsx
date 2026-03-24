@@ -36,7 +36,7 @@ describe("ConversationProfileSelector", () => {
 
     const trigger = screen.getByRole("button", { name: /工作模式/i });
     expect(trigger).toBeInTheDocument();
-    expect(trigger.className).toContain("max-w-[9.5rem]");
+    expect(trigger.className).toContain("max-w-[7.5rem]");
     expect(trigger.className).toContain("rounded-full");
   });
 
@@ -72,6 +72,60 @@ describe("ConversationProfileSelector", () => {
     });
   });
 
+  it("shows edit action only when a current profile is bound", async () => {
+    const user = userEvent.setup();
+
+    const { rerender } = render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "editCurrentProfile" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("link", { name: "createProfile" })).toHaveAttribute(
+      "href",
+      "/settings?panel=profile",
+    );
+
+    await user.click(document.body);
+
+    rerender(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId={null}
+        currentProfileName={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "noProfileBound" }));
+    const noProfileDialog = await screen.findByRole("dialog");
+    expect(within(noProfileDialog).queryByRole("button", { name: "editCurrentProfile" })).not.toBeInTheDocument();
+  });
+
+  it("calls onEditProfile with current profile id after closing the popover", async () => {
+    const user = userEvent.setup();
+    const onEditProfile = vi.fn();
+
+    render(
+      <ConversationProfileSelector
+        conversationId="conv-1"
+        currentProfileId="profile-1"
+        currentProfileName="工作模式"
+        onEditProfile={onEditProfile}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /工作模式/i }));
+    await user.click(await screen.findByRole("button", { name: "editCurrentProfile" }));
+
+    expect(onEditProfile).toHaveBeenCalledWith("profile-1");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("marks the current profile inside the popover", async () => {
     const user = userEvent.setup();
 
@@ -89,9 +143,5 @@ describe("ConversationProfileSelector", () => {
     const currentOption = within(dialog).getByRole("button", { name: /工作模式/i });
     expect(currentOption).toHaveAttribute("aria-pressed", "true");
     expect(currentOption.className).toContain("box-border");
-    expect(within(dialog).getByRole("link", { name: "createProfile" })).toHaveAttribute(
-      "href",
-      "/settings?panel=profile",
-    );
   });
 });

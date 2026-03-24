@@ -49,6 +49,25 @@ vi.mock("@/hooks/use-auth-guard", () => ({
   useAuthGuard: () => true,
 }));
 
+vi.mock("@/hooks/use-user-profiles", () => ({
+  useUserProfiles: () => ({
+    profiles: [
+      {
+        id: "profile-1",
+        username: "Archive profile",
+        avatar_url: null,
+        persona: "Initial persona",
+        signature: null,
+        birthday: null,
+        is_default: true,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      },
+    ],
+    refresh: vi.fn(),
+  }),
+}));
+
 vi.mock("@/hooks/use-characters", () => ({
   useCharacters: () => ({
     characters: [

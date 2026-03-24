@@ -25,6 +25,7 @@ export interface ChatViewProps {
   conversationId: string;
   conv: ReturnType<typeof useChatStore.getState>["conversations"][0] | undefined;
   character: ReturnType<typeof useCharacters>["characters"][0] | undefined;
+  currentProfileName?: string | null;
   ChatInputComponent: ComponentType<{
     onSend: (payload: SendMessagePayload) => void;
     disabled?: boolean;
@@ -42,6 +43,7 @@ export interface ChatViewProps {
   onOpenMemoryRebuild?: () => void;
   onMemoryHealthRefresh?: () => Promise<unknown>;
   onOpenSettings?: (characterId?: string) => void;
+  onEditProfile?: (profileId: string) => void;
   showRightPanel?: boolean;
   onToggleLeftPanel?: () => void;
   leftPanelCollapsed?: boolean;
@@ -53,6 +55,7 @@ export function DesktopChatView({
   conversationId,
   conv,
   character,
+  currentProfileName,
   ChatInputComponent,
   sendMessage,
   sending,
@@ -65,6 +68,7 @@ export function DesktopChatView({
   onOpenMemoryRebuild,
   onMemoryHealthRefresh,
   onOpenSettings,
+  onEditProfile,
   onToggleLeftPanel,
   leftPanelCollapsed,
   canToggleLeftPanel,
@@ -148,7 +152,8 @@ export function DesktopChatView({
                 <ConversationProfileSelector
                   conversationId={conv.id}
                   currentProfileId={conv.user_profile_id}
-                  currentProfileName={conv.user_profile_name}
+                  currentProfileName={currentProfileName ?? conv.user_profile_name}
+                  onEditProfile={onEditProfile}
                 />
               )}
             </div>
@@ -187,7 +192,7 @@ export function DesktopChatView({
         assistantAvatarUrl={character?.avatar_url ?? undefined}
         assistantDisplayName={character?.name}
         userProfileId={conv?.user_profile_id ?? null}
-        userProfileName={conv?.user_profile_name ?? null}
+        userProfileName={currentProfileName ?? conv?.user_profile_name ?? null}
         onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
@@ -204,6 +209,7 @@ export function MobileChatView({
   conversationId,
   conv,
   character,
+  currentProfileName,
   ChatInputComponent,
   sendMessage,
   sending,
@@ -250,7 +256,7 @@ export function MobileChatView({
         assistantAvatarUrl={character?.avatar_url ?? undefined}
         assistantDisplayName={character?.name}
         userProfileId={conv?.user_profile_id ?? null}
-        userProfileName={conv?.user_profile_name ?? null}
+        userProfileName={currentProfileName ?? conv?.user_profile_name ?? null}
         onMemoryHealthRefresh={onMemoryHealthRefresh}
       />
       <ChatInputComponent
