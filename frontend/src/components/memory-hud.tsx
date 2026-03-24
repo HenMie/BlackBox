@@ -122,38 +122,40 @@ function MemoryHUDContent({ characterId, compact }: { characterId: string; compa
           compact={compact}
         />
       ))}
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            className={cn(
-              "shrink-0 border border-white/8 bg-background/36 p-0 text-muted-foreground shadow-none backdrop-blur-sm hover:bg-background/52",
-              compact ? "size-5 rounded-full" : "size-6 rounded-md",
-            )}
-          >
-            <Settings2 className="size-3" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-white/10 bg-background/88 p-2 backdrop-blur-2xl" align="end">
-          <p className="paper-eyebrow mb-1.5 px-1 text-[10px] font-medium">
-            {t("hudPinnedTables")}
-          </p>
-          {allTables.map((table) => (
-            <label
-              key={table.key}
-              className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-xs cursor-pointer hover:bg-background/42"
+      {!compact ? (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className={cn(
+                "shrink-0 border border-white/8 bg-background/28 p-0 text-muted-foreground/70 shadow-none backdrop-blur-sm hover:bg-background/44 hover:text-foreground/78",
+                compact ? "size-5 rounded-full" : "size-6 rounded-md",
+              )}
             >
-              <Switch
-                checked={pinned.includes(table.key)}
-                onCheckedChange={() => toggleTable(table.key)}
-                className="scale-75 origin-left"
-              />
-              <span className="truncate">{table.displayName}</span>
-            </label>
-          ))}
-        </PopoverContent>
-      </Popover>
+              <Settings2 className="size-3" />
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="ui-paper-dialog w-52 rounded-[1rem] border-white/10 bg-background/88 p-2 backdrop-blur-2xl" align="end">
+            <p className="paper-eyebrow mb-1.5 px-1 text-[10px] font-medium">
+              {t("hudPinnedTables")}
+            </p>
+            {allTables.map((table) => (
+              <label
+                key={table.key}
+                className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-xs cursor-pointer hover:bg-background/42"
+              >
+                <Switch
+                  checked={pinned.includes(table.key)}
+                  onCheckedChange={() => toggleTable(table.key)}
+                  className="scale-75 origin-left"
+                />
+                <span className="truncate">{table.displayName}</span>
+              </label>
+            ))}
+          </PopoverContent>
+        </Popover>
+      ) : null}
     </div>
   );
 }
@@ -198,10 +200,14 @@ function HUDItem({
   }, [records, columns]);
 
   const hasData = pairs.length > 0;
+  const summary = pairs
+    .slice(0, compact ? 1 : 2)
+    .map((pair) => pair.value)
+    .join(" · ");
 
   if (loading) {
     return (
-      <Badge variant="outline" className="text-[11px] gap-1 shrink-0 border-paper-border/16 bg-transparent py-0.5 px-1.5 shadow-none">
+      <Badge variant="outline" className="gap-1 shrink-0 border-white/8 bg-background/24 py-0.5 pl-1.5 pr-2 text-[10px] font-medium text-muted-foreground/72 shadow-none backdrop-blur-sm">
         <Skeleton className="size-2 rounded-full" />
         {displayName}
       </Badge>
@@ -215,17 +221,22 @@ function HUDItem({
       <Badge
         variant="outline"
         className={cn(
-            "gap-1 shrink-0 border-white/8 bg-background/38 cursor-pointer transition-colors shadow-none backdrop-blur-sm hover:bg-background/52",
-            compact ? "rounded-full px-2 py-0.5 text-[10px]" : "rounded-md px-2 py-1 text-[11px]",
-            hasData && "annotation-chip-ink",
+            "gap-1 shrink-0 border-white/8 bg-background/24 text-muted-foreground/76 cursor-pointer transition-colors shadow-none backdrop-blur-sm hover:bg-background/40 hover:text-foreground/84",
+            compact ? "rounded-full pl-1.5 pr-2 py-0.5 text-[10px] font-medium" : "rounded-md px-2 py-1 text-[11px]",
+            hasData && "text-foreground/82",
           )}
         >
           {hasData ? (
-            <CircleDot className="size-2.5 text-emerald-500" />
+            <CircleDot className="size-2.5 text-[color:var(--theme-shell-accent)]" />
           ) : (
             <Circle className="size-2.5 text-muted-foreground/50" />
           )}
-          {displayName}
+          <span>{displayName}</span>
+          {compact && hasData ? (
+            <span className="max-w-[8.5rem] truncate text-muted-foreground/62">
+              · {summary}
+            </span>
+          ) : null}
         </Badge>
       </PopoverTrigger>
       <PopoverContent className="ui-paper-dialog w-64 rounded-[1rem] border-paper-border/28 p-0 shadow-[0_2px_10px_-3px_rgba(0,0,0,0.05)]" align="start">

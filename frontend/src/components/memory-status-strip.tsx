@@ -29,10 +29,10 @@ export function MemoryStatusStrip({
   return (
     <div className={cn(compact ? "" : "mx-3 mt-2 flex justify-end")}>
       <div className={cn(
-        "inline-flex flex-wrap items-center gap-2 border border-white/8 bg-background/44 text-muted-foreground backdrop-blur-sm",
-        compact ? "rounded-full px-2 py-0.5 text-[10px]" : "rounded-md px-2.5 py-1 text-[11px]",
+        "inline-flex flex-wrap items-center gap-1.5 border border-white/8 bg-background/24 text-muted-foreground backdrop-blur-sm",
+        compact ? "rounded-full pl-1.5 pr-2 py-0.5 text-[10px]" : "rounded-md px-2.5 py-1 text-[11px]",
       )}>
-      <span className={cn("paper-eyebrow font-medium text-muted-foreground", compact ? "text-[8px]" : "text-[9px]")}>{t("memoryWriteStatus")}</span>
+      <span className={cn("paper-eyebrow font-medium text-muted-foreground/72", compact ? "text-[8px]" : "text-[9px]")}>{t("memoryWriteStatus")}</span>
       <MemoryWriteProgress messageId={writeMessageId} enabled={writeEnabled} />
       </div>
     </div>

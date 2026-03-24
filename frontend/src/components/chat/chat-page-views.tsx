@@ -65,7 +65,6 @@ export function DesktopChatView({
   onOpenMemoryRebuild,
   onMemoryHealthRefresh,
   onOpenSettings,
-  showRightPanel,
   onToggleLeftPanel,
   leftPanelCollapsed,
   canToggleLeftPanel,
@@ -73,19 +72,25 @@ export function DesktopChatView({
 }: ChatViewProps) {
   const systemReduceMotion = useReducedMotion();
   const useReducedMotionFlag = reduceMotionOverride ?? systemReduceMotion;
+  const hasHeaderMeta = Boolean(
+    lastTokenUsage?.provider
+      || lastTokenUsage?.model
+      || conv
+      || character,
+  );
 
   return (
     <>
       <div
         data-testid="desktop-chat-header-shell"
-        className="sticky top-0 z-10 shrink-0 bg-transparent px-4 pb-3 pt-4"
+        className="sticky top-0 z-10 shrink-0 bg-transparent px-4 pb-2 pt-3"
       >
         <div
           data-testid="desktop-chat-header"
-          className="theme-chat-header-surface flex flex-col gap-1 rounded-[1.55rem] px-3 py-2.5 backdrop-blur-xl"
+          className="theme-chat-header-surface flex flex-col gap-2 rounded-[1.35rem] px-3 py-2 backdrop-blur-xl"
         >
           <div className="flex min-w-0 items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
               <Button
                 variant="ghost"
                 size="icon"
@@ -99,7 +104,7 @@ export function DesktopChatView({
               <button
                 type="button"
                 onClick={() => onOpenSettings?.(character?.id)}
-                className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.2rem] bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_72%,white_28%)] px-3 py-2.5 text-[color:var(--theme-shell-accent)] transition-colors hover:bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_60%,white_40%)]"
+                className="group flex h-10 min-w-0 cursor-pointer items-center gap-2.5 rounded-full border border-white/10 bg-background/46 px-2.5 pr-3 text-left text-foreground backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/16 hover:bg-background/60 hover:text-foreground"
               >
                 {character && (
                   <motion.div
@@ -134,10 +139,8 @@ export function DesktopChatView({
                   ) : (
                     <h2 className="text-sm font-semibold">{t("newChat")}</h2>
                   )}
-                  <p className="text-[11px] leading-tight text-muted-foreground/78">
-                    {t("characterSettings")}
-                  </p>
                 </div>
+                <Settings className="size-3.5 shrink-0 text-muted-foreground/68 transition-colors group-hover:text-foreground/78" />
               </button>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -148,31 +151,25 @@ export function DesktopChatView({
                   currentProfileName={conv.user_profile_name}
                 />
               )}
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={() => onOpenSettings?.(character?.id)}
-                aria-label={t("openSettings")}
-                aria-expanded={showRightPanel}
-                className="h-9 w-9 rounded-full bg-background/42 text-muted-foreground hover:bg-background/58 hover:text-foreground"
-              >
-                <Settings className="size-4" />
-              </Button>
             </div>
           </div>
-          <div
-            data-testid="desktop-archive-status"
-            className="theme-archive-status-surface flex flex-wrap items-center gap-2 px-1 pb-0.5 pt-1"
-          >
-            <TokenDisplay
-              provider={lastTokenUsage?.provider}
-              model={lastTokenUsage?.model}
-              tokens={lastTokenUsage?.completion_tokens}
-              className="theme-archive-accent-surface rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
-            />
-            {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
-            {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
-          </div>
+          {hasHeaderMeta ? (
+            <div
+              data-testid="desktop-archive-status"
+              className="theme-archive-status-surface flex items-start justify-between gap-3 px-1 pb-0.5 pt-0.5"
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {conv ? <MemoryHUD characterId={conv.character_id} compact /> : null}
+                {character ? <MemoryStatusStrip writeVisible={character.memory_write_visible_in_chat} compact /> : null}
+              </div>
+              <TokenDisplay
+                provider={lastTokenUsage?.provider}
+                model={lastTokenUsage?.model}
+                tokens={lastTokenUsage?.completion_tokens}
+                className="theme-archive-accent-surface shrink-0 rounded-full border border-transparent bg-transparent px-0.5 py-0.5"
+              />
+            </div>
+          ) : null}
         </div>
       </div>
       {character ? <SchemeModelWarning character={character} onOpenSettings={onOpenSettings} /> : null}

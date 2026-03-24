@@ -55,10 +55,10 @@ export function ConversationProfileSelector({
         <button
           type="button"
           disabled={saving}
-          className="group inline-flex h-9 max-w-[7.75rem] items-center gap-1.5 rounded-full border border-white/10 bg-background/46 pl-1.5 pr-2 text-left text-foreground backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/16 hover:bg-background/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[9.5rem] md:max-w-[11rem]"
+          className="group inline-flex h-8 max-w-[7.5rem] items-center gap-1.5 rounded-full border border-transparent bg-background/28 pl-1 pr-1.5 text-left text-foreground/82 backdrop-blur-xl transition-[border-color,background-color,color] duration-200 hover:border-white/8 hover:bg-background/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/25 disabled:cursor-wait disabled:opacity-80 sm:max-w-[8.5rem] md:max-w-[10rem]"
           title={t("changeProfile")}
         >
-          <Avatar className="h-7 w-7 shrink-0 border border-white/10 bg-background/42">
+          <Avatar className="h-6 w-6 shrink-0 border border-white/8 bg-background/32">
             <AvatarImage src={currentProfile?.avatar_url ?? undefined} />
             <AvatarFallback className="bg-background/58 text-[11px] font-semibold text-primary">
               {hasProfile
@@ -66,10 +66,10 @@ export function ConversationProfileSelector({
                 : <User className="size-3.5 text-muted-foreground/78" />}
             </AvatarFallback>
           </Avatar>
-          <span className="min-w-0 flex-1 truncate text-sm font-medium tracking-[0.01em] text-foreground/88">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-[0.01em] text-foreground/84">
             {profileLabel}
           </span>
-          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-200 group-data-[state=open]:rotate-180 group-hover:text-foreground/80" />
+          <ChevronDown className="size-3.5 shrink-0 text-muted-foreground/56 transition-transform duration-200 group-data-[state=open]:rotate-180 group-hover:text-foreground/74" />
         </button>
       </PopoverTrigger>
       <PopoverContent
