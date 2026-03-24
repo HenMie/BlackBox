@@ -114,7 +114,7 @@ export function MomentCard({
           <div className="flex items-center gap-3">
             <Avatar className="avatar-glow h-9 w-9 ring-1 ring-paper-border/60 ring-offset-2 ring-offset-paper">
               <AvatarImage src={moment.character_avatar_url ?? undefined} />
-              <AvatarFallback className="bg-primary/10 text-primary text-xs font-semibold">
+              <AvatarFallback className="border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] text-xs font-semibold">
                 {displayName[0]?.toUpperCase()}
               </AvatarFallback>
             </Avatar>
@@ -190,10 +190,10 @@ export function MomentCard({
               aria-label={liked ? t("likes", { count: likeCount }) : t("likes", { count: 0 })}
               aria-pressed={liked}
               className={cn(
-                "inline-flex h-9 items-center gap-2 rounded-full px-3.5 text-[13px] transition-colors cursor-pointer",
+                "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-[13px] transition-colors cursor-pointer",
                 liked
-                  ? "annotation-chip-seal"
-                  : "paper-chip hover:bg-paper-muted/90",
+                  ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-[0_12px_30px_-24px_var(--theme-shell-accent-glow)]"
+                  : "border-paper-border/60 bg-paper/82 text-muted-foreground hover:bg-paper-muted/90 hover:text-foreground",
               )}
             >
               <LikeBounce active={liked}>

@@ -237,6 +237,14 @@ export const MessageItem = memo(function MessageItem({
         {/* Content bubble — Apple-style with micro-interactions */}
         <div
           data-testid={`message-bubble-${message.id}`}
+          style={
+            isUser
+              ? {
+                  borderColor: "var(--theme-shell-accent-border)",
+                  color: "var(--primary-foreground)",
+                }
+              : undefined
+          }
           className={cn(
             "[font-size:var(--font-size-body)] leading-relaxed transition-all duration-200",
             isSticker

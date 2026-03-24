@@ -228,6 +228,11 @@ export function ContactList({
           onClick={handleNewChat}
           aria-label={t("newChat")}
           title={t("newChat")}
+          style={{
+            borderColor: "var(--theme-shell-accent-border)",
+            backgroundColor: "var(--theme-shell-accent-soft)",
+            color: "var(--theme-shell-accent)",
+          }}
           className="h-9 w-9 rounded-full border border-paper-border/30 bg-paper/90 text-primary shadow-sm transition-colors hover:bg-paper-muted/70"
         >
           <Plus className="size-5" />
@@ -346,6 +351,10 @@ export function ContactList({
                         data-testid={`new-conversation-row-${item.character.id}`}
                         aria-label={t("newConversation")}
                         title={t("newConversation")}
+                        style={{
+                          backgroundColor: "var(--theme-shell-accent-soft)",
+                          color: "var(--theme-shell-accent)",
+                        }}
                         className="h-8 w-8 rounded-full bg-paper/62 text-muted-foreground transition-[background-color,color,opacity,transform] hover:bg-paper-muted/38 hover:text-foreground"
                       >
                         <Plus className="size-3.5" />
@@ -501,6 +510,14 @@ function ConversationSubItem({
       type="button"
       onClick={() => onSelect(conv.id)}
       data-testid={`conversation-item-${conv.id}`}
+      style={
+        isActive
+          ? {
+              backgroundColor: "var(--theme-shell-accent-soft)",
+              boxShadow: "0 0 0 1px var(--theme-shell-accent-border), 0 12px 24px -26px rgba(15,23,42,0.16)",
+            }
+          : undefined
+      }
       className={cn(
         "flex min-h-10 w-full items-start gap-2.5 rounded-[0.95rem] px-3 py-2.5 text-left transition-[background-color,box-shadow] cursor-pointer",
         "hover:bg-paper-muted/28 active:bg-paper-muted/38",
@@ -510,7 +527,13 @@ function ConversationSubItem({
       {/* Profile avatar */}
       <Avatar className="h-8 w-8 shrink-0">
         <AvatarImage src={profile?.avatar_url ?? undefined} />
-        <AvatarFallback className="bg-paper-muted/72 text-muted-foreground text-xs">
+        <AvatarFallback
+          style={{
+            backgroundColor: "var(--theme-shell-accent-soft)",
+            color: "var(--theme-shell-accent)",
+          }}
+          className="bg-paper-muted/72 text-muted-foreground text-xs"
+        >
           {profile ? profile.username[0]?.toUpperCase() : <User className="size-3.5" />}
         </AvatarFallback>
       </Avatar>

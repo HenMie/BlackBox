@@ -2,11 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { AppLayout } from "@/components/app-layout";
 
-const mockPathname = "/";
+const mocks = vi.hoisted(() => ({
+  pathname: "/",
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
-  usePathname: () => mockPathname,
+  usePathname: () => mocks.pathname,
 }));
 
 vi.mock("next-intl", () => ({
@@ -70,6 +72,7 @@ vi.mock("@/lib/auth", () => ({
 
 describe("AppLayout mobile header", () => {
   it("does not render duplicate title bars when mobile back header is active", () => {
+    mocks.pathname = "/";
     render(
       <AppLayout
         mobileShowBack
@@ -87,6 +90,7 @@ describe("AppLayout mobile header", () => {
   });
 
   it("renders the generic mobile title bar when back header is inactive", () => {
+    mocks.pathname = "/";
     render(
       <AppLayout hideBottomNav>
         <div>content</div>
@@ -98,6 +102,7 @@ describe("AppLayout mobile header", () => {
   });
 
   it("uses a white chat shell on the messages route", () => {
+    mocks.pathname = "/";
     const { container } = render(
       <AppLayout hideBottomNav>
         <div>content</div>
@@ -112,5 +117,26 @@ describe("AppLayout mobile header", () => {
     expect(shell?.className).toContain("border-0");
     expect(shell?.className).toContain("bg-[oklch(1_0_0/0.96)]");
     expect(sidebar?.className).toContain("bg-[oklch(1_0_0/0.52)]");
+  });
+
+  it("uses theme-aware shell chrome on the settings route without recoloring the main reading shell", () => {
+    mocks.pathname = "/settings?panel=appearance";
+    const { container } = render(
+      <AppLayout hideBottomNav>
+        <div>content</div>
+      </AppLayout>,
+    );
+
+    const shell = container.querySelector(".paper-shell");
+    const sidebar = container.querySelector("aside");
+    const main = container.querySelector("main");
+    const root = container.firstElementChild as HTMLElement | null;
+
+    expect(root?.dataset.module).toBe("settings");
+    expect(main?.dataset.module).toBe("settings");
+    expect(shell?.className).toContain("theme-app-shell-chat-surface");
+    expect(shell?.className).toContain("bg-background/96");
+    expect(sidebar?.className).toContain("theme-app-shell-rail-surface");
+    expect(sidebar?.className).not.toContain("bg-[oklch(1_0_0/0.52)]");
   });
 });

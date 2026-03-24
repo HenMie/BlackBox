@@ -58,7 +58,7 @@ export default function SocialPage() {
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 pb-3 pt-4 md:px-6 md:pb-4 md:pt-5">
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-2">
-                <div className="inline-flex items-center gap-2 rounded-full border border-primary/15 bg-primary/8 px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-primary/80">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-3 py-1 text-[11px] font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)] shadow-[0_12px_32px_-26px_var(--theme-shell-accent-glow)]">
                   <Sparkles className="size-3.5" />
                   <span>{selectedCharacter ? t("characterTimeline") : t("moments")}</span>
                 </div>
@@ -74,13 +74,13 @@ export default function SocialPage() {
                 </div>
               </div>
               <TooltipProvider>
-                <div className="flex items-center gap-1.5 rounded-full border border-border/60 bg-background/80 p-1 shadow-[0_16px_40px_-28px_rgba(15,23,42,0.35)] backdrop-blur-sm">
+                <div className="flex items-center gap-1.5 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]/80 p-1 shadow-[0_16px_40px_-28px_var(--theme-shell-accent-glow)] backdrop-blur-sm">
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-10 w-10 rounded-full"
+                        className="h-10 w-10 rounded-full text-[color:var(--theme-shell-accent)] hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-[color:var(--theme-shell-accent)]"
                         onClick={() => router.push("/social/diary")}
                         aria-label={t("diaryEntry")}
                       >
@@ -94,7 +94,7 @@ export default function SocialPage() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        className="h-10 w-10 rounded-full"
+                        className="h-10 w-10 rounded-full text-[color:var(--theme-shell-accent)] hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-[color:var(--theme-shell-accent)]"
                         onClick={() => router.push("/social/calendar")}
                         aria-label={t("calendarEntry")}
                       >

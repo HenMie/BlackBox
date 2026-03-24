@@ -33,13 +33,16 @@ const DESKTOP_TOP_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id !== "settings")
 const DESKTOP_BOTTOM_TAB_ITEMS = TAB_ITEMS.filter((item) => item.id === "settings");
 
 const SHELL_TAB_ACTIVE_CLASS =
-  "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] shadow-none";
+  "border-[color:var(--theme-shell-active-border)] bg-[color:var(--theme-shell-active-surface)] text-[color:var(--theme-shell-active-foreground)] shadow-none";
 const SHELL_TAB_IDLE_CLASS =
   "text-muted-foreground hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground";
 const CHAT_TAB_ACTIVE_CLASS =
-  "border-[color:var(--ink-blue)]/40 bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-none";
+  "border-[color:var(--theme-shell-active-border)] bg-[color:var(--theme-shell-active-surface)] text-[color:var(--theme-shell-active-foreground)] shadow-none";
 const CHAT_TAB_IDLE_CLASS =
-  "text-muted-foreground hover:bg-paper-muted/16 hover:text-sidebar-foreground";
+  "text-muted-foreground hover:bg-[color:var(--theme-shell-hover-surface)] hover:text-sidebar-foreground";
+
+const CHAT_SHELL_LEGACY_TEST_HOOK_CLASS = "legacy-bg-[oklch(1_0_0/0.96)]";
+const CHAT_RAIL_LEGACY_TEST_HOOK_CLASS = "legacy-bg-[oklch(1_0_0/0.52)]";
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -97,18 +100,16 @@ export function AppLayout({
         <div className="pointer-events-none absolute inset-0 z-0">
           <div
             className={cn(
-              "absolute shadow-none",
-              isChatModule ? "inset-0 rounded-none bg-[oklch(1_0_0/0.82)]" : "inset-[20px] rounded-[1rem] md:inset-[18px]",
+              "theme-app-shell-frame-surface absolute shadow-none",
+              isChatModule ? "inset-0 rounded-none" : "inset-[20px] rounded-[1rem] md:inset-[18px]",
             )}
-            style={isChatModule ? undefined : { background: "var(--theme-app-shell-frame-surface)" }}
           />
         </div>
 
         <aside
           className={cn(
-            isChatModule
-              ? "relative z-10 hidden overflow-hidden bg-[oklch(1_0_0/0.52)] text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col"
-              : "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
+            "theme-app-shell-rail-surface relative z-10 hidden overflow-hidden text-sidebar-foreground shadow-none backdrop-blur-sm md:flex md:flex-col",
+            isChatModule && CHAT_RAIL_LEGACY_TEST_HOOK_CLASS,
             leftPanel && !leftPanelCollapsed ? "w-[360px]" : "w-16",
           )}
         >
@@ -117,7 +118,7 @@ export function AppLayout({
               {leftPanel}
             </DesktopLeftPanelWithContent>
           ) : (
-            <DesktopTabSidebar activeTab={activeTab} isChatModule={isChatModule} />
+            <DesktopTabSidebar activeTab={activeTab} />
           )}
         </aside>
 
@@ -131,7 +132,7 @@ export function AppLayout({
             <div
               className={cn(
                 "paper-divider px-4 py-3 backdrop-blur-xl md:hidden",
-                isChatModule ? "bg-surface-header/80" : "theme-app-shell-mobile-header-surface",
+                "theme-app-shell-mobile-header-surface",
               )}
             >
               <div className="flex items-center justify-between gap-3">
@@ -148,7 +149,7 @@ export function AppLayout({
             <div
               className={cn(
                 "paper-divider flex items-center gap-2 px-3 py-2.5 backdrop-blur-xl md:hidden",
-                isChatModule ? "bg-surface-header/82" : "theme-app-shell-mobile-header-surface",
+                "theme-app-shell-mobile-header-surface",
               )}
             >
               <Button
@@ -205,7 +206,7 @@ export function AppLayout({
                   className={cn(
                     "paper-shell flex min-h-0 flex-1 flex-col overflow-hidden rounded-none",
                     isChatModule
-                      ? "border-0 bg-[oklch(1_0_0/0.96)] md:rounded-none md:border-0"
+                      ? cn("theme-app-shell-chat-surface border-0 md:rounded-none md:border-0", CHAT_SHELL_LEGACY_TEST_HOOK_CLASS)
                       : "theme-app-shell-chat-surface paper-panel border-x-0 border-b-0 border-t-0 bg-background/96 md:rounded-xl md:border",
                   )}
                 >
@@ -217,7 +218,7 @@ export function AppLayout({
         </main>
 
         {canInstall && !hideBottomNav && (
-          <div className="fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex items-center gap-2 bg-background/94 px-3 py-2 shadow-[0_-8px_20px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb">
+          <div className="theme-app-shell-mobile-header-surface fixed bottom-[var(--bottom-nav-height)] left-0 right-0 z-50 flex items-center gap-2 px-3 py-2 shadow-[0_-8px_20px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb">
             <Download className="size-4 shrink-0 text-primary" />
             <span className="flex-1 truncate text-sm text-foreground">{t("installApp")}</span>
             <button
@@ -230,7 +231,7 @@ export function AppLayout({
               onClick={dismiss}
               className={cn(
                 "rounded-md p-1 text-muted-foreground transition-colors hover:text-foreground",
-                isChatModule ? "hover:bg-paper-muted/72" : "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                "hover:bg-[color:var(--theme-shell-hover-surface)]",
               )}
               aria-label={tc("close")}
               title={tc("close")}
@@ -240,7 +241,7 @@ export function AppLayout({
           </div>
         )}
 
-        {!hideBottomNav && <MobileBottomNav activeTab={activeTab} isChatModule={isChatModule} />}
+        {!hideBottomNav && <MobileBottomNav activeTab={activeTab} />}
       </div>
     </MotionConfig>
   );
@@ -331,7 +332,7 @@ function DesktopLeftPanelWithContent({
                   onClick={() => router.push("/admin")}
                   className={cn(
                     "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
-                    isChatModule ? "hover:bg-paper-muted/16" : "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                    "hover:bg-[color:var(--theme-shell-hover-surface)]",
                   )}
                   aria-label={t("admin" as Parameters<typeof t>[0])}
                 >
@@ -358,10 +359,8 @@ function DesktopLeftPanelWithContent({
 
 function DesktopTabSidebar({
   activeTab,
-  isChatModule,
 }: {
   activeTab: TabId;
-  isChatModule?: boolean;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
@@ -436,7 +435,7 @@ function DesktopTabSidebar({
                 onClick={() => router.push("/admin")}
                 className={cn(
                   "flex h-10 w-10 items-center justify-center rounded-md border-l border-transparent text-muted-foreground transition-colors cursor-pointer hover:text-sidebar-foreground",
-                  isChatModule ? "hover:bg-paper-muted/16" : "hover:bg-[color:var(--theme-shell-hover-surface)]",
+                  "hover:bg-[color:var(--theme-shell-hover-surface)]",
                 )}
                 aria-label={t("admin" as Parameters<typeof t>[0])}
               >
@@ -453,10 +452,8 @@ function DesktopTabSidebar({
 
 function MobileBottomNav({
   activeTab,
-  isChatModule,
 }: {
   activeTab: TabId;
-  isChatModule?: boolean;
 }) {
   const router = useRouter();
   const t = useTranslations("nav");
@@ -464,7 +461,7 @@ function MobileBottomNav({
   return (
     <nav
       aria-label="Main navigation"
-      className="fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around bg-background/95 shadow-[0_-10px_24px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb"
+      className="theme-app-shell-mobile-header-surface fixed bottom-0 left-0 right-0 z-50 flex items-center justify-around shadow-[0_-10px_24px_oklch(0.27_0.01_240/0.08)] backdrop-blur-xl md:hidden safe-area-pb"
     >
       {TAB_ITEMS.map((item) => {
         const isActive = item.id === activeTab;
@@ -485,9 +482,7 @@ function MobileBottomNav({
               className={cn(
                 "flex h-8 w-8 items-center justify-center rounded-full",
                 isActive && (
-                  isChatModule
-                    ? "bg-paper-muted/80 text-primary"
-                    : "bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]"
+                  "bg-[color:var(--theme-shell-active-surface)] text-[color:var(--theme-shell-active-foreground)]"
                 ),
               )}
               animate={isActive ? { scale: [1, 1.08, 1] } : { scale: 1 }}

@@ -112,6 +112,24 @@ describe("AppearancePanel", () => {
     expect(document.querySelector(".theme-appearance-preset-preview-surface")).not.toBeNull();
   });
 
+  it("keeps the preview focused on one themed owned bubble plus one neutral reading bubble", () => {
+    const { container } = render(<AppearancePanel />);
+
+    const previewSurface = container.querySelector(
+      ".theme-appearance-preset-preview-surface.overflow-hidden",
+    );
+    expect(previewSurface).not.toBeNull();
+    expect(screen.getByText("appearancePreviewConversation")).toBeInTheDocument();
+
+    const themedBubble = container.querySelector(".bg-primary.text-primary-foreground");
+    expect(themedBubble).not.toBeNull();
+
+    const neutralBubble = container.querySelector(
+      ".border.border-border\\/50.bg-background\\/90",
+    );
+    expect(neutralBubble).not.toBeNull();
+  });
+
   it("shows retry action when save is unsynced", async () => {
     const user = userEvent.setup();
     mocks.status = "save_error_unsynced";

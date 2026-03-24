@@ -140,15 +140,15 @@ export function AppearancePanel() {
                     className={cn(
                       "theme-appearance-preset-preview-surface flex items-start gap-3 rounded-[24px] border px-4 py-3 text-left transition-all active:scale-[0.99]",
                       selected
-                        ? "border-primary/30 bg-primary/8 shadow-sm"
-                        : "border-border/60 bg-background hover:bg-accent/30",
+                        ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] shadow-[0_16px_36px_-28px_var(--theme-shell-accent-glow)]"
+                        : "border-border/60 bg-background hover:border-[color:var(--theme-shell-accent-border)] hover:bg-[color:var(--theme-shell-accent-soft)]/45",
                     )}
                   >
                     <span
                       className={cn(
                         "mt-1 flex size-5 shrink-0 items-center justify-center rounded-full border",
                         selected
-                          ? "border-primary bg-primary text-primary-foreground"
+                          ? "border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent)] text-primary-foreground"
                           : "border-border/80",
                       )}
                     >
@@ -316,22 +316,36 @@ export function AppearancePanel() {
         >
           <div
             className={cn(
-              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-border/60 bg-background shadow-inner",
+              "theme-appearance-preset-preview-surface overflow-hidden rounded-[28px] border border-[color:var(--theme-shell-accent-border)] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.6),0_18px_44px_-36px_var(--theme-shell-accent-glow)]",
               PREVIEW_SCALE_CLASS[displaySettings.font_scale],
             )}
           >
-            <div className="border-b border-border/50 px-4 py-3">
-              <p className="text-xs font-medium uppercase tracking-[0.24em] text-muted-foreground">
-                {t("appearancePreviewConversation")}
-              </p>
-              <p className="mt-1 [font-size:var(--preview-caption)] text-muted-foreground">
-                {t("appearancePreviewMeta")}
-              </p>
+            <div className="flex items-center justify-between gap-3 border-b border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]/55 px-4 py-3">
+              <div>
+                <p className="text-xs font-medium uppercase tracking-[0.24em] text-[color:var(--theme-shell-accent)]">
+                  {t("appearancePreviewConversation")}
+                </p>
+                <p className="mt-1 [font-size:var(--preview-caption)] text-muted-foreground">
+                  {t("appearancePreviewMeta")}
+                </p>
+              </div>
+              <span className="inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-background/80 px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.2em] text-[color:var(--theme-shell-accent)]">
+                {t(`themePreset_${displaySettings.theme_preset}`)}
+              </span>
             </div>
-            <div className="space-y-[var(--preview-gap)] px-4 py-4">
+            <div className="space-y-[var(--preview-gap)] bg-[linear-gradient(180deg,color-mix(in_oklab,var(--theme-shell-accent-soft)_36%,transparent),transparent_34%)] px-4 py-4">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-[color:var(--theme-shell-accent-border)] bg-background/82 px-3 py-2">
+                <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[color:var(--theme-shell-accent)]">
+                  <span className="size-1.5 rounded-full bg-[color:var(--theme-shell-accent)]" />
+                  {t("appearanceCurrentThemePreset")}
+                </div>
+                <span className="text-[10px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                  {t("appearancePreviewMeta")}
+                </span>
+              </div>
               <div className="flex justify-end gap-[var(--preview-gap)]">
                 <div className="flex max-w-[80%] flex-col items-end space-y-1.5">
-                  <div className="rounded-2xl rounded-tr-md bg-primary px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] text-primary-foreground shadow-sm transition-all">
+                  <div className="rounded-2xl rounded-tr-md bg-primary px-[var(--preview-bubble-px)] py-[var(--preview-bubble-py)] text-primary-foreground shadow-[0_14px_32px_-24px_var(--theme-shell-accent-glow)] transition-all">
                     <p className="[font-size:var(--preview-body)] leading-relaxed">
                       {t("appearancePreviewUserMessage")}
                     </p>
@@ -358,6 +372,20 @@ export function AppearancePanel() {
                   <p className="mt-1 px-1 [font-size:var(--preview-timestamp)] font-normal tracking-[0.01em] tabular-nums text-muted-foreground/60">
                     {previewTimestamp}
                   </p>
+                </div>
+              </div>
+
+              <div className="grid gap-2 rounded-[20px] border border-border/60 bg-background/78 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
+                    {t("appearanceCurrentThemePreset")}
+                  </span>
+                  <span className="inline-flex items-center rounded-full border border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.18em] text-[color:var(--theme-shell-accent)]">
+                    {t(`themePreset_${displaySettings.theme_preset}`)}
+                  </span>
+                </div>
+                <div className="h-2 rounded-full bg-muted/70">
+                  <div className="h-2 w-[58%] rounded-full bg-primary" />
                 </div>
               </div>
             </div>

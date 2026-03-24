@@ -134,6 +134,20 @@
   --theme-app-shell-rail-border: oklch(0.88 0.004 240 / 0.62);
   --theme-app-shell-mobile-header-surface: oklch(0.996 0.003 240 / 0.94);
   --theme-app-shell-mobile-header-border: oklch(0.88 0.004 240 / 0.62);
+  --theme-accent-strong: var(--primary);
+  --theme-accent-soft: var(--theme-shell-accent-soft);
+  --theme-accent-border: var(--theme-shell-accent-border);
+  --theme-owned-surface: linear-gradient(135deg, var(--bubble-user-from), var(--bubble-user-to));
+  --theme-owned-surface-strong: linear-gradient(135deg, var(--bubble-user-to), var(--bubble-user-from));
+  --theme-owned-foreground: var(--primary-foreground);
+  --theme-kicker-surface: var(--theme-shell-accent-soft);
+  --theme-kicker-border: var(--theme-shell-accent-border);
+  --theme-status-surface: var(--theme-shell-hover-surface);
+  --theme-status-border: var(--theme-shell-accent-border);
+  --theme-neutral-reading-surface: linear-gradient(180deg, oklch(1 0 0 / 0.94), oklch(0.994 0.003 240 / 0.9));
+  --theme-shell-active-surface: var(--theme-accent-soft);
+  --theme-shell-active-border: var(--theme-accent-border);
+  --theme-shell-active-foreground: var(--theme-shell-accent);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 5%);
   --shadow-md: 0 4px 6px oklch(0 0 0 / 7%), 0 2px 4px oklch(0 0 0 / 6%);
   --shadow-lg: 0 10px 15px oklch(0 0 0 / 10%), 0 4px 6px oklch(0 0 0 / 5%);
@@ -214,6 +228,20 @@
   --theme-app-shell-rail-border: oklch(0.82 0.018 72 / 0.12);
   --theme-app-shell-mobile-header-surface: oklch(0.16 0.012 58 / 0.88);
   --theme-app-shell-mobile-header-border: oklch(0.82 0.02 72 / 0.14);
+  --theme-accent-strong: var(--primary);
+  --theme-accent-soft: var(--theme-shell-accent-soft);
+  --theme-accent-border: var(--theme-shell-accent-border);
+  --theme-owned-surface: linear-gradient(135deg, var(--bubble-user-from), var(--bubble-user-to));
+  --theme-owned-surface-strong: linear-gradient(135deg, var(--bubble-user-to), var(--bubble-user-from));
+  --theme-owned-foreground: var(--primary-foreground);
+  --theme-kicker-surface: var(--theme-shell-accent-soft);
+  --theme-kicker-border: var(--theme-shell-accent-border);
+  --theme-status-surface: var(--theme-shell-hover-surface);
+  --theme-status-border: var(--theme-shell-accent-border);
+  --theme-neutral-reading-surface: linear-gradient(180deg, oklch(0.19 0.012 58 / 0.92), oklch(0.14 0.011 54 / 0.96));
+  --theme-shell-active-surface: var(--theme-accent-soft);
+  --theme-shell-active-border: var(--theme-accent-border);
+  --theme-shell-active-foreground: var(--theme-shell-accent);
   --shadow-sm: 0 1px 2px oklch(0 0 0 / 20%);
   --shadow-md: 0 4px 6px oklch(0 0 0 / 30%), 0 2px 4px oklch(0 0 0 / 25%);
   --shadow-lg: 0 10px 15px oklch(0 0 0 / 40%), 0 4px 6px oklch(0 0 0 / 30%);
@@ -272,9 +300,11 @@ html[data-theme-preset="ink_amber"] {
   --theme-root-ambient-surface: radial-gradient(circle at top left, oklch(1 0 0 / 0.74), transparent 28%), radial-gradient(circle at 80% 8%, oklch(0.74 0.07 48 / 0.18), transparent 24%), radial-gradient(circle at 20% 100%, oklch(0.44 0.03 255 / 0.1), transparent 36%);
   --theme-toast-surface: linear-gradient(180deg, oklch(1 0 0 / 0.95), oklch(0.982 0.01 52 / 0.93));
   --theme-toast-border: oklch(0.80 0.024 48 / 0.72);
+  --theme-toast-shadow: 0 16px 30px oklch(0.31 0.03 55 / 0.12);
   --theme-app-shell-frame-surface: oklch(0.992 0.005 56 / 0.62);
   --theme-app-shell-chat-surface: linear-gradient(180deg, oklch(1 0 0 / 0.84), oklch(0.992 0.006 56 / 0.74));
   --theme-app-shell-chat-border: oklch(0.86 0.014 48 / 0.72);
+  --theme-app-shell-chat-shadow: 0 18px 48px oklch(0.36 0.028 44 / 0.1);
   --theme-app-shell-rail-surface: linear-gradient(180deg, oklch(0.992 0.005 56 / 0.64), oklch(0.974 0.01 42 / 0.8));
   --theme-app-shell-rail-border: oklch(0.84 0.014 48 / 0.7);
   --theme-app-shell-mobile-header-surface: oklch(0.988 0.006 52 / 0.9);
@@ -330,9 +360,11 @@ html[data-theme-preset="moss_jade"] {
   --theme-root-ambient-surface: radial-gradient(circle at top left, oklch(1 0 0 / 0.72), transparent 30%), radial-gradient(circle at 80% 6%, oklch(0.74 0.08 158 / 0.16), transparent 24%), radial-gradient(circle at 22% 100%, oklch(0.80 0.04 128 / 0.16), transparent 36%);
   --theme-toast-surface: linear-gradient(180deg, oklch(1 0 0 / 0.94), oklch(0.98 0.01 160 / 0.9));
   --theme-toast-border: oklch(0.78 0.022 158 / 0.72);
+  --theme-toast-shadow: 0 16px 30px oklch(0.2 0.024 158 / 0.12);
   --theme-app-shell-frame-surface: oklch(0.992 0.005 164 / 0.6);
   --theme-app-shell-chat-surface: linear-gradient(180deg, oklch(1 0 0 / 0.84), oklch(0.99 0.008 164 / 0.74));
   --theme-app-shell-chat-border: oklch(0.84 0.014 160 / 0.72);
+  --theme-app-shell-chat-shadow: 0 18px 48px oklch(0.24 0.03 156 / 0.1);
   --theme-app-shell-rail-surface: linear-gradient(180deg, oklch(0.992 0.005 164 / 0.62), oklch(0.972 0.012 154 / 0.78));
   --theme-app-shell-rail-border: oklch(0.82 0.014 158 / 0.68);
   --theme-app-shell-mobile-header-surface: oklch(0.988 0.008 160 / 0.88);
@@ -370,13 +402,8 @@ html.dark[data-theme-preset="moss_jade"] {
 }
 
 [data-module="chat"] {
-  --primary: oklch(0.56 0.03 246);
-  --primary-foreground: oklch(0.99 0.002 240);
-  --accent: oklch(0.978 0.006 244);
-  --accent-foreground: oklch(0.34 0.018 245);
-  --ring: oklch(0.76 0.018 246);
-  --gold-soft: oklch(0.93 0.01 244 / 24%);
-  --ink-blue: oklch(0.5 0.032 244 / 78%);
+  --gold-soft: var(--theme-accent-soft);
+  --ink-blue: var(--theme-accent-strong);
   --paper: oklch(0.998 0 0 / 94%);
   --paper-strong: oklch(1 0 0 / 98%);
   --paper-muted: oklch(0.986 0.001 240 / 92%);
@@ -385,8 +412,6 @@ html.dark[data-theme-preset="moss_jade"] {
   --surface-panel: oklch(1 0 0 / 80%);
   --surface-header: oklch(1 0 0 / 88%);
   --surface-popover: oklch(1 0 0 / 96%);
-  --bubble-user-from: oklch(0.948 0.004 240);
-  --bubble-user-to: oklch(0.918 0.010 240);
   --bubble-ai-from: oklch(0.998 0 0);
   --bubble-ai-to: oklch(0.982 0.002 240);
   --ambient-warm-1: oklch(0.97 0.002 240 / 0%);
@@ -486,6 +511,10 @@ html.dark[data-theme-preset="moss_jade"] {
     background: var(--theme-root-ambient-surface);
   }
 
+  .theme-app-shell-frame-surface {
+    background: var(--theme-app-shell-frame-surface);
+  }
+
   .theme-toast-surface {
     border-color: var(--theme-toast-border);
     background: var(--theme-toast-surface);
@@ -506,6 +535,78 @@ html.dark[data-theme-preset="moss_jade"] {
   .theme-app-shell-mobile-header-surface {
     border-color: var(--theme-app-shell-mobile-header-border);
     background: var(--theme-app-shell-mobile-header-surface);
+  }
+
+  .theme-owned-surface {
+    background: var(--theme-owned-surface);
+    color: var(--theme-owned-foreground);
+  }
+
+  .theme-owned-surface-strong {
+    background: var(--theme-owned-surface-strong);
+    color: var(--theme-owned-foreground);
+  }
+
+  .theme-kicker-surface {
+    border-color: var(--theme-kicker-border);
+    background: var(--theme-kicker-surface);
+    color: var(--theme-shell-active-foreground);
+  }
+
+  .theme-status-surface {
+    border-color: var(--theme-status-border);
+    background: var(--theme-status-surface);
+  }
+
+  .theme-neutral-reading-surface {
+    background: var(--theme-neutral-reading-surface);
+  }
+
+  .theme-chat-header-surface {
+    border: 1px solid var(--theme-kicker-border);
+    background:
+      linear-gradient(135deg, var(--theme-kicker-surface), transparent 72%),
+      var(--theme-neutral-reading-surface);
+    box-shadow: 0 18px 42px -34px var(--theme-shell-accent-glow);
+  }
+
+  .theme-archive-status-surface {
+    border-color: var(--theme-status-border) !important;
+    background:
+      linear-gradient(135deg, var(--theme-status-surface), transparent 78%),
+      var(--theme-neutral-reading-surface) !important;
+  }
+
+  .theme-archive-accent-surface {
+    border-color: var(--theme-kicker-border) !important;
+    background: var(--theme-owned-surface) !important;
+    color: var(--theme-owned-foreground);
+    box-shadow: 0 12px 28px -22px var(--theme-shell-accent-glow);
+  }
+
+  .theme-social-header-surface {
+    border-color: var(--theme-kicker-border) !important;
+    background:
+      linear-gradient(135deg, var(--theme-kicker-surface), transparent 58%),
+      var(--theme-neutral-reading-surface);
+    box-shadow: 0 18px 48px -38px var(--theme-shell-accent-glow);
+  }
+
+  .theme-social-stories-surface {
+    border-color: var(--theme-status-border) !important;
+    background:
+      linear-gradient(135deg, var(--theme-status-surface), transparent 70%),
+      var(--theme-neutral-reading-surface);
+  }
+
+  .theme-appearance-preset-preview-surface {
+    border-color: var(--theme-kicker-border) !important;
+    background-image:
+      linear-gradient(135deg, var(--theme-kicker-surface), transparent 62%),
+      linear-gradient(180deg, transparent, var(--theme-neutral-reading-surface));
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.26),
+      0 20px 42px -36px var(--theme-shell-accent-glow);
   }
 
 

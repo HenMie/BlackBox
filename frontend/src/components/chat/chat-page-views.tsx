@@ -27,7 +27,7 @@ function ConversationContextChip({
   label: string;
 }) {
   return (
-    <span className="inline-flex max-w-full items-center rounded-full border border-[color:var(--ink-blue)]/12 bg-[color:var(--ink-blue)]/7 px-2.5 py-1 text-[11px] font-medium text-[color:var(--ink-blue)] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)]">
+    <span className="inline-flex max-w-full items-center rounded-full border border-[color:var(--ink-blue)]/12 bg-[color:var(--ink-blue)]/7 px-2.5 py-1 text-[11px] font-medium text-[color:var(--ink-blue)] shadow-[inset_0_1px_0_rgba(255,255,255,0.42)] border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
       <span className="truncate">{label}</span>
     </span>
   );
@@ -111,13 +111,13 @@ export function DesktopChatView({
             <button
               type="button"
               onClick={() => onOpenSettings?.(character?.id)}
-              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.15rem] bg-[color:var(--ink-blue)]/5 px-3 py-2 transition-colors hover:bg-[color:var(--ink-blue)]/9"
+              className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-[1.15rem] bg-[color:var(--ink-blue)]/5 px-3 py-2 transition-colors hover:bg-[color:var(--ink-blue)]/9 bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)] hover:bg-[color:color-mix(in_oklab,var(--theme-shell-accent-soft)_72%,white_28%)]"
             >
               {character && (
                 <motion.div
                   layoutId={useReducedMotionFlag ? undefined : `chat-character-avatar-${character.id}`}
                   transition={useReducedMotionFlag ? undefined : { duration: 0.34, ease: SHARED_EASE }}
-                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[color:var(--ink-blue)]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)]"
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[color:var(--ink-blue)]/8 shadow-[inset_0_1px_0_rgba(255,255,255,0.24)] bg-[color:var(--theme-shell-accent-soft)]"
                 >
                   {character.avatar_url ? (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -175,7 +175,7 @@ export function DesktopChatView({
       </div>
       <div
         data-testid="desktop-archive-status"
-        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 bg-[color:var(--ink-blue)]/3 px-4 py-2"
+        className="theme-archive-status-surface flex flex-wrap items-center gap-2 border-b border-paper-border/10 bg-[color:var(--ink-blue)]/3 px-4 py-2 border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]"
       >
         {conversationContext ? (
           conv?.id ? (
@@ -348,7 +348,7 @@ export function ChatOnboardingState({
         <div className="w-full max-w-2xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
           <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
             <div className="space-y-4 text-left">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)]">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)] border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
                 <MessageSquare className="size-3.5" />
                 {title}
               </div>
@@ -381,7 +381,7 @@ export function ChatOnboardingState({
       <div className="flex flex-1 items-center justify-center px-6 py-10">
         <div className="w-full max-w-xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
           <div className="flex flex-col items-start gap-6 text-left sm:flex-row sm:items-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-inner">
+            <div className="flex h-16 w-16 items-center justify-center rounded-3xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] shadow-inner bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               <Sparkles className="size-7" />
             </div>
             <div className="space-y-2">
@@ -422,7 +422,7 @@ export function ChatOnboardingState({
       <div className="w-full max-w-2xl rounded-[2rem] border border-paper-border/45 bg-paper/94 p-8 shadow-[0_24px_80px_-48px_rgba(15,23,42,0.45)]">
         <div className="flex flex-col gap-8 lg:flex-row lg:items-end lg:justify-between">
           <div className="space-y-4 text-left">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)]">
+            <div className="inline-flex items-center gap-2 rounded-full border border-[color:var(--ink-blue)]/14 bg-[color:var(--ink-blue)]/7 px-3 py-1 text-xs font-medium text-[color:var(--ink-blue)] border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               <Clock3 className="size-3.5" />
               {tc("recentConversationBadge")}
             </div>
@@ -442,9 +442,9 @@ export function ChatOnboardingState({
           </Button>
         </div>
 
-        <div className="mt-8 rounded-[1.5rem] border border-paper-border/40 bg-[color:var(--ink-blue)]/4 p-5">
+        <div className="mt-8 rounded-[1.5rem] border border-paper-border/40 bg-[color:var(--ink-blue)]/4 p-5 border-[color:var(--theme-shell-accent-border)] bg-[color:var(--theme-shell-accent-soft)]">
           <div className="flex items-start gap-4">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)]">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[color:var(--ink-blue)]/8 text-[color:var(--ink-blue)] bg-[color:var(--theme-shell-accent-soft)] text-[color:var(--theme-shell-accent)]">
               {latestConversationCharacter?.avatar_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
