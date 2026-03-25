@@ -93,7 +93,7 @@ pub fn ensure_task_capability(provider: &str, task_type: &str) -> Result<(), Mod
 
 #[cfg(test)]
 mod tests {
-    use super::{ensure_task_capability, normalize_base_url, resolve_adapter_kind, AdapterKind};
+    use super::{AdapterKind, ensure_task_capability, normalize_base_url, resolve_adapter_kind};
 
     #[test]
     fn normalize_openai_and_gemini_base_urls() {

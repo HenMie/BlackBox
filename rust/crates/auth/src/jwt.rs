@@ -1,5 +1,8 @@
 use chrono::{Duration, TimeZone, Utc};
-use jsonwebtoken::{decode, encode, errors::Error as JwtError, Algorithm, DecodingKey, EncodingKey, Header, Validation};
+use jsonwebtoken::{
+    Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode,
+    errors::Error as JwtError,
+};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -39,7 +42,11 @@ pub struct AuthTokenSettings {
 }
 
 impl AuthTokenSettings {
-    pub fn hs256(secret_key: impl Into<String>, access_ttl_minutes: i64, refresh_ttl_days: i64) -> Self {
+    pub fn hs256(
+        secret_key: impl Into<String>,
+        access_ttl_minutes: i64,
+        refresh_ttl_days: i64,
+    ) -> Self {
         Self {
             secret_key: secret_key.into(),
             algorithm: Algorithm::HS256,
@@ -126,7 +133,9 @@ pub fn exp_to_utc(exp: i64) -> chrono::DateTime<Utc> {
 
 #[cfg(test)]
 mod tests {
-    use super::{create_access_token, create_refresh_token, decode_token, exp_to_utc, AuthTokenSettings};
+    use super::{
+        AuthTokenSettings, create_access_token, create_refresh_token, decode_token, exp_to_utc,
+    };
     use chrono::Utc;
 
     fn settings() -> AuthTokenSettings {
@@ -135,7 +144,8 @@ mod tests {
 
     #[test]
     fn access_token_decodes_with_expected_claims() {
-        let token = create_access_token("user-1", "user", &settings()).expect("token should encode");
+        let token =
+            create_access_token("user-1", "user", &settings()).expect("token should encode");
         let claims = decode_token(&token, &settings()).expect("token should decode");
         assert_eq!(claims.sub, "user-1");
         assert_eq!(claims.token_type, "access");
@@ -146,7 +156,8 @@ mod tests {
 
     #[test]
     fn refresh_token_uses_longer_ttl() {
-        let token = create_refresh_token("user-1", "admin", &settings()).expect("token should encode");
+        let token =
+            create_refresh_token("user-1", "admin", &settings()).expect("token should encode");
         let claims = decode_token(&token, &settings()).expect("token should decode");
         assert_eq!(claims.token_type, "refresh");
         assert_eq!(claims.role, "admin");

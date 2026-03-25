@@ -38,8 +38,9 @@ mod tests {
         let err = gate
             .forbid_production_write("chat message write")
             .expect_err("shadow mode must reject write ownership");
-        assert!(err
-            .to_string()
-            .contains("chat message write is not allowed"));
+        assert!(
+            err.to_string()
+                .contains("chat message write is not allowed")
+        );
     }
 }

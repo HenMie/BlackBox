@@ -1,5 +1,8 @@
-use aes_gcm::{aead::{Aead, KeyInit}, Aes256Gcm, Nonce};
-use base64::{engine::general_purpose::STANDARD, Engine};
+use aes_gcm::{
+    Aes256Gcm, Nonce,
+    aead::{Aead, KeyInit},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use rand::Rng;
 use thiserror::Error;
 
@@ -19,10 +22,14 @@ pub enum AuthCryptoError {
 
 fn decode_key(encryption_key_b64: &str) -> Result<[u8; 32], AuthCryptoError> {
     let raw = STANDARD.decode(encryption_key_b64)?;
-    raw.try_into().map_err(|_| AuthCryptoError::InvalidKeyLength)
+    raw.try_into()
+        .map_err(|_| AuthCryptoError::InvalidKeyLength)
 }
 
-pub fn encrypt_api_key(plaintext: &str, encryption_key_b64: &str) -> Result<String, AuthCryptoError> {
+pub fn encrypt_api_key(
+    plaintext: &str,
+    encryption_key_b64: &str,
+) -> Result<String, AuthCryptoError> {
     let key = decode_key(encryption_key_b64)?;
     let cipher = Aes256Gcm::new((&key).into());
     let nonce_bytes: [u8; NONCE_SIZE] = rand::rng().random();
@@ -35,7 +42,10 @@ pub fn encrypt_api_key(plaintext: &str, encryption_key_b64: &str) -> Result<Stri
     Ok(STANDARD.encode(combined))
 }
 
-pub fn decrypt_api_key(encrypted: &str, encryption_key_b64: &str) -> Result<String, AuthCryptoError> {
+pub fn decrypt_api_key(
+    encrypted: &str,
+    encryption_key_b64: &str,
+) -> Result<String, AuthCryptoError> {
     let key = decode_key(encryption_key_b64)?;
     let raw = STANDARD.decode(encrypted)?;
     if raw.len() <= NONCE_SIZE {
