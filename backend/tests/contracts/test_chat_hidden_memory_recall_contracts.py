@@ -59,8 +59,9 @@ def _event_payloads(events: list[tuple[str, dict]], event_name: str) -> list[dic
     return [data for name, data in events if name == event_name]
 
 
-@pytest.mark.asyncio
-async def test_chat_hidden_memory_recall_contract(monkeypatch, mock_db):
+async def collect_hidden_memory_recall_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
     conversation = Conversation()
     conversation.id = CONV_ID
     conversation.user_id = USER_ID
@@ -197,19 +198,13 @@ async def test_chat_hidden_memory_recall_contract(monkeypatch, mock_db):
     ):
         events.append((payload["event"], json.loads(payload["data"])))
 
+    return events
+
+
+@pytest.mark.asyncio
+async def test_chat_hidden_memory_recall_contract(monkeypatch, mock_db):
+    events = await collect_hidden_memory_recall_events(monkeypatch, mock_db)
+
     assert [name for name, _ in events] == HIDDEN_RECALL_FIXTURE["hidden_memory_recall_reply"]
-    prompt_inspect = _event_payloads(events, "prompt_inspect")[0]
-    contract = HIDDEN_RECALL_FIXTURE["prompt_inspect_memory_sections"]
-    section_keys = [section["key"] for section in prompt_inspect["sections"]]
-    assert set(contract["section_keys_all_of"]).issubset(set(section_keys))
-
-    sections_by_key = {section["key"]: section for section in prompt_inspect["sections"]}
-    for item in contract["section_expectations"]:
-        _assert_subset(
-            sections_by_key[item["key"]],
-            item["subset"],
-            path=f"prompt_inspect.sections[{item['key']}]",
-        )
-
     for event_name in HIDDEN_RECALL_FIXTURE["forbidden_events"]:
         assert _event_payloads(events, event_name) == []

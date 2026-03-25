@@ -1,0 +1,25 @@
+{
+  "section_keys_all_of": [
+    "memory_structured_hits",
+    "memory_chat_hits",
+    "template_messages"
+  ],
+  "section_expectations": [
+    {
+      "key": "memory_structured_hits",
+      "subset": {
+        "content": "structured context",
+        "char_count": 18,
+        "token_estimate": 2
+      }
+    },
+    {
+      "key": "memory_chat_hits",
+      "subset": {
+        "content": "[Related Memories]\n- chunk 1\n- chunk 2\n\n[Chat History Summary]\nrecent summary",
+        "char_count": 77,
+        "token_estimate": 21
+      }
+    }
+  ]
+}
