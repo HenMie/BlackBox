@@ -1,0 +1,14 @@
+{
+  "basic_text_reply": [
+    "message_start",
+    "prompt_inspect",
+    "content_chunk",
+    "token_usage",
+    "done"
+  ],
+  "message_start": {
+    "subset": {
+      "role": "assistant"
+    }
+  }
+}
