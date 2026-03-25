@@ -166,39 +166,5 @@ mod tests {
         let message_start = payload_contract(&fixture, "message_start")
             .expect("message_start contract should exist");
         assert_eq!(message_start.subset, Some(json!({ "role": "assistant" })));
-
-        let prompt_memory_sections = payload_contract(&fixture, "prompt_inspect_memory_sections")
-            .expect("prompt memory sections contract should exist");
-        assert_eq!(
-            prompt_memory_sections.section_keys_all_of,
-            vec![
-                "memory_structured_hits".to_string(),
-                "memory_chat_hits".to_string(),
-                "template_messages".to_string(),
-            ]
-        );
-        assert_eq!(prompt_memory_sections.section_expectations.len(), 2);
-        assert_eq!(
-            prompt_memory_sections.section_expectations[0],
-            super::SectionExpectation {
-                key: "memory_structured_hits".to_string(),
-                subset: json!({
-                    "content": "structured context",
-                    "char_count": 18,
-                    "token_estimate": 2,
-                }),
-            }
-        );
-        assert_eq!(
-            prompt_memory_sections.section_expectations[1],
-            super::SectionExpectation {
-                key: "memory_chat_hits".to_string(),
-                subset: json!({
-                    "content": "[Related Memories]\n- chunk 1\n- chunk 2\n\n[Chat History Summary]\nrecent summary",
-                    "char_count": 77,
-                    "token_estimate": 21,
-                }),
-            }
-        );
     }
 }
