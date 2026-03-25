@@ -165,24 +165,6 @@ mod tests {
             .collect();
         assert_eq!(error, vec!["message_start", "error", "done"]);
 
-        let image_job: Vec<&str> = transcript(&fixture, "image_job_reply")
-            .expect("image job transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            image_job,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "content_chunk",
-                "image_job",
-                "image_job",
-                "token_usage",
-                "done",
-            ]
-        );
-
         let memory_update: Vec<&str> = transcript(&fixture, "memory_update_reply")
             .expect("memory update transcript")
             .iter()
@@ -213,24 +195,6 @@ mod tests {
                 "content_chunk",
                 "token_usage",
                 "table_edit_suggestion",
-                "done",
-            ]
-        );
-
-        let image_job_failed: Vec<&str> = transcript(&fixture, "image_job_failed_reply")
-            .expect("image job failed transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            image_job_failed,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "content_chunk",
-                "image_job",
-                "image_job",
-                "token_usage",
                 "done",
             ]
         );
@@ -272,10 +236,6 @@ mod tests {
             Some("at least one non-empty user message")
         );
 
-        let image_job =
-            payload_contract(&fixture, "image_job").expect("image job contract should exist");
-        assert_eq!(image_job.statuses, vec!["running", "completed"]);
-
         let memory_update = payload_contract(&fixture, "memory_update")
             .expect("memory update contract should exist");
         assert_eq!(memory_update.subset, Some(json!({ "status": "enqueued" })));
@@ -294,14 +254,6 @@ mod tests {
                 ]
             }))
         );
-
-        let image_job_failed = payload_contract(&fixture, "image_job_failed")
-            .expect("image job failed contract should exist");
-        assert_eq!(
-            image_job_failed.subset,
-            Some(json!({ "error": "Image generation failed" }))
-        );
-        assert_eq!(image_job_failed.statuses, vec!["running", "failed"]);
 
         let prompt_template_section =
             payload_contract(&fixture, "prompt_inspect_openai_template_section")
@@ -403,16 +355,6 @@ mod tests {
                     "token_estimate": 21,
                 }),
             }
-        );
-
-        let image_job_success = payload_contract(&fixture, "image_job_success")
-            .expect("image job success contract should exist");
-        assert_eq!(
-            image_job_success.subset,
-            Some(json!({
-                "asset_id": "asset-1",
-                "image_url": "/storage/asset-1.png",
-            }))
         );
     }
 }

@@ -117,15 +117,6 @@
       "error",
       "done"
     ],
-    "image_job_reply": [
-      "message_start",
-      "prompt_inspect",
-      "content_chunk",
-      "image_job",
-      "image_job",
-      "token_usage",
-      "done"
-    ],
     "memory_update_reply": [
       "message_start",
       "prompt_inspect",
@@ -151,15 +142,6 @@
       "content_chunk",
       "token_usage",
       "table_edit_suggestion",
-      "done"
-    ],
-    "image_job_failed_reply": [
-      "message_start",
-      "prompt_inspect",
-      "content_chunk",
-      "image_job",
-      "image_job",
-      "token_usage",
       "done"
     ]
   },
@@ -187,12 +169,6 @@
     "error_payload": {
       "error_contains": "at least one non-empty user message"
     },
-    "image_job": {
-      "statuses": [
-        "running",
-        "completed"
-      ]
-    },
     "memory_update": {
       "subset": {
         "status": "enqueued"
@@ -210,15 +186,6 @@
           }
         ]
       }
-    },
-    "image_job_failed": {
-      "subset": {
-        "error": "Image generation failed"
-      },
-      "statuses": [
-        "running",
-        "failed"
-      ]
     },
     "prompt_inspect_openai_template_section": {
       "section_expectations": [
@@ -300,12 +267,6 @@
           }
         }
       ]
-    },
-    "image_job_success": {
-      "subset": {
-        "asset_id": "asset-1",
-        "image_url": "/storage/asset-1.png"
-      }
     }
   }
 }

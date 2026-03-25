@@ -820,6 +820,139 @@ async def collect_token_usage_estimated_fallback_events(
     return events
 
 
+async def _collect_image_job_events(
+    monkeypatch,
+    mock_db,
+    *,
+    image_prompt: str,
+    initial_result: dict | None,
+    execute_image_job_impl,
+) -> list[tuple[str, dict]]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="draw",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def stream(*args, **kwargs):
+            yield LLMStreamEvent(
+                type="content",
+                text=f"Look image###({image_prompt})###",
+            )
+
+        adapter.stream = stream
+        return adapter
+
+    async def fake_process_image_tags(db, user_id, message_id, conversation_id, content):
+        job = MagicMock()
+        job.id = uuid.uuid4()
+        job.status = "pending"
+        job.result = initial_result
+        return f"Look [generating_image:{job.id}]", [job]
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        fake_load_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+    monkeypatch.setattr(chat_module, "process_image_tags", fake_process_image_tags)
+    monkeypatch.setattr(chat_module, "execute_image_job", execute_image_job_impl)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events
+
+
+async def collect_image_job_success_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    success_result = {
+        "asset_id": "asset-1",
+        "image_url": "/storage/asset-1.png",
+    }
+
+    async def fake_execute_image_job(db, job):
+        completed = MagicMock()
+        completed.id = job.id
+        completed.status = "completed"
+        completed.result = success_result
+        return completed
+
+    return await _collect_image_job_events(
+        monkeypatch,
+        mock_db,
+        image_prompt="sunset",
+        initial_result=success_result,
+        execute_image_job_impl=fake_execute_image_job,
+    )
+
+
+async def collect_image_job_failed_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    async def fake_execute_image_job(db, job):
+        raise RuntimeError("provider down")
+
+    return await _collect_image_job_events(
+        monkeypatch,
+        mock_db,
+        image_prompt="storm",
+        initial_result=None,
+        execute_image_job_impl=fake_execute_image_job,
+    )
+
+
 async def collect_thinking_reply_events(monkeypatch, mock_db) -> list[tuple[str, dict]]:
     conversation = Conversation()
     conversation.id = CONV_ID
