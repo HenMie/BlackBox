@@ -138,24 +138,9 @@ mod tests {
     }
 
     #[test]
-    fn phase_2a_transcripts_exist_with_expected_shapes() {
+    fn phase_2a_host_fixture_excludes_deduped_basic_transcript() {
         let fixture = load_chat_sse_fixture().expect("fixture should load");
-
-        let basic: Vec<&str> = transcript(&fixture, "basic_text_reply")
-            .expect("basic transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            basic,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "content_chunk",
-                "token_usage",
-                "done"
-            ]
-        );
+        assert!(!fixture.golden_transcripts.contains_key("basic_text_reply"));
     }
 
     #[test]

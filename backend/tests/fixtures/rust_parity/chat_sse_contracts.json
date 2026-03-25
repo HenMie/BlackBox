@@ -105,13 +105,6 @@
     }
   ],
   "golden_transcripts": {
-    "basic_text_reply": [
-      "message_start",
-      "prompt_inspect",
-      "content_chunk",
-      "token_usage",
-      "done"
-    ],
     "memory_recall_steps": [
       "query_rewrite",
       "embedding",

@@ -80,6 +80,9 @@ VISIBLE_MEMORY_RECALL_PROGRESS_SUCCESS_FIXTURE = json.loads(
         FIXTURES_DIR / "chat_visible_memory_recall_progress_success_contracts.json"
     ).read_text()
 )
+BASIC_REPLY_FIXTURE = json.loads(
+    (FIXTURES_DIR / "chat_basic_text_reply_contracts.json").read_text()
+)
 
 
 def _catalog_by_event() -> dict[str, dict]:
@@ -154,7 +157,7 @@ async def test_chat_sse_basic_golden_transcript_matches_fixture(monkeypatch, moc
         assert required.issubset(_payload_keys(event_name, data))
 
     transcript = [name for name, _ in events]
-    assert transcript == CHAT_FIXTURE["golden_transcripts"]["basic_text_reply"]
+    assert transcript == BASIC_REPLY_FIXTURE["basic_text_reply"]
 @pytest.mark.asyncio
 async def test_chat_sse_message_start_regeneration_matches_fixture(monkeypatch, mock_db):
     regen_group_id = uuid.UUID(MESSAGE_START_REGEN_FIXTURE["subset"]["regen_group_id"])
