@@ -145,14 +145,6 @@
       "recent_summary",
       "done"
     ],
-    "multi_content_reply": [
-      "message_start",
-      "prompt_inspect",
-      "content_chunk",
-      "content_chunk",
-      "token_usage",
-      "done"
-    ],
     "table_edit_reply": [
       "message_start",
       "prompt_inspect",
@@ -267,12 +259,6 @@
       "subset": {
         "status": "enqueued"
       }
-    },
-    "multi_content_chunks": {
-      "content_sequence": [
-        "hello ",
-        "world"
-      ]
     },
     "table_edit_suggestion": {
       "subset": {

@@ -1,0 +1,16 @@
+{
+  "multi_content_reply": [
+    "message_start",
+    "prompt_inspect",
+    "content_chunk",
+    "content_chunk",
+    "token_usage",
+    "done"
+  ],
+  "multi_content_chunks": {
+    "content_sequence": [
+      "hello ",
+      "world"
+    ]
+  }
+}
