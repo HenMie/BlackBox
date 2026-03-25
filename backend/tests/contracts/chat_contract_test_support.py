@@ -62,6 +62,88 @@ def event_payloads(events: list[tuple[str, dict]], event_name: str) -> list[dict
     return [data for name, data in events if name == event_name]
 
 
+async def collect_error_payload_events(
+    monkeypatch, mock_db
+) -> tuple[list[tuple[str, dict]], bool]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="hello",
+    )
+
+    stream_called = False
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def stream(*args, **kwargs):
+            nonlocal stream_called
+            stream_called = True
+            yield LLMStreamEvent(type="content", text="should-not-run")
+
+        adapter.stream = stream
+        return adapter
+
+    async def error_only_bound_template_blocks(*args, **kwargs):
+        block = MagicMock()
+        block.id = uuid.uuid4()
+        block.role = "system"
+        block.title = "System"
+        block.content = "only system"
+        block.enabled = True
+        block.order_no = 0
+        return [block]
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        error_only_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events, stream_called
+
+
 async def collect_message_start_regeneration_events(
     monkeypatch,
     mock_db,

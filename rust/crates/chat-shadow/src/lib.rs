@@ -158,13 +158,6 @@ mod tests {
             ]
         );
 
-        let error: Vec<&str> = transcript(&fixture, "error_reply")
-            .expect("error transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(error, vec!["message_start", "error", "done"]);
-
         let memory_update: Vec<&str> = transcript(&fixture, "memory_update_reply")
             .expect("memory update transcript")
             .iter()
@@ -220,13 +213,6 @@ mod tests {
                     "token_estimate_reason": "encoding:o200k_base_openai_compat",
                 }
             }))
-        );
-
-        let error_payload = payload_contract(&fixture, "error_payload")
-            .expect("error payload contract should exist");
-        assert_eq!(
-            error_payload.error_contains.as_deref(),
-            Some("at least one non-empty user message")
         );
 
         let memory_update = payload_contract(&fixture, "memory_update")

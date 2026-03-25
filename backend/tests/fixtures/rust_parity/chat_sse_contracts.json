@@ -112,11 +112,6 @@
       "token_usage",
       "done"
     ],
-    "error_reply": [
-      "message_start",
-      "error",
-      "done"
-    ],
     "memory_update_reply": [
       "message_start",
       "prompt_inspect",
@@ -160,9 +155,6 @@
           "token_estimate_reason": "encoding:o200k_base_openai_compat"
         }
       }
-    },
-    "error_payload": {
-      "error_contains": "at least one non-empty user message"
     },
     "memory_update": {
       "subset": {
