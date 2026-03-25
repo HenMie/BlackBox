@@ -306,6 +306,100 @@ async def collect_table_edit_suggestion_events(
     return events
 
 
+async def collect_memory_update_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="remember me",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def stream(*args, **kwargs):
+            yield LLMStreamEvent(type="content", text="hello")
+
+        adapter.stream = stream
+        return adapter
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = True
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = True
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    mock_formatter_result = MagicMock()
+    mock_formatter_result.labels = {}
+    mock_formatter_result.message = b"fake-task-message"
+
+    mock_broker = MagicMock()
+    mock_broker.queue_name = "taskiq"
+    mock_broker.formatter.dumps.return_value = mock_formatter_result
+    mock_broker.connection_pool = MagicMock()
+
+    mock_redis_conn = AsyncMock()
+    mock_redis_conn.lpush = AsyncMock(return_value=1)
+
+    mock_redis_cls = MagicMock()
+    mock_redis_cls.return_value.__aenter__ = AsyncMock(return_value=mock_redis_conn)
+    mock_redis_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        fake_load_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+    monkeypatch.setattr("app.taskiq_broker.broker", mock_broker)
+    monkeypatch.setattr("redis.asyncio.Redis", mock_redis_cls)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events
+
+
 async def collect_prompt_inspect_openai_events(
     monkeypatch, mock_db
 ) -> list[tuple[str, dict]]:

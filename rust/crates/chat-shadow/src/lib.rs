@@ -157,23 +157,6 @@ mod tests {
                 "done"
             ]
         );
-
-        let memory_update: Vec<&str> = transcript(&fixture, "memory_update_reply")
-            .expect("memory update transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            memory_update,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "content_chunk",
-                "memory_update",
-                "token_usage",
-                "done",
-            ]
-        );
     }
 
     #[test]
@@ -197,10 +180,6 @@ mod tests {
                 }
             }))
         );
-
-        let memory_update = payload_contract(&fixture, "memory_update")
-            .expect("memory update contract should exist");
-        assert_eq!(memory_update.subset, Some(json!({ "status": "enqueued" })));
 
         let prompt_template_section =
             payload_contract(&fixture, "prompt_inspect_openai_template_section")
