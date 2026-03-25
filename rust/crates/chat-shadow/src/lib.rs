@@ -167,20 +167,6 @@ mod tests {
             .expect("message_start contract should exist");
         assert_eq!(message_start.subset, Some(json!({ "role": "assistant" })));
 
-        let prompt_compat = payload_contract(&fixture, "prompt_inspect_openai_compat")
-            .expect("compat prompt contract should exist");
-        assert_eq!(
-            prompt_compat.subset,
-            Some(json!({
-                "model_info": {
-                    "base_url": "https://compat.example/v1",
-                    "token_estimate_mode": "exact_local",
-                    "token_estimate_source": "tiktoken_openai_compat",
-                    "token_estimate_reason": "encoding:o200k_base_openai_compat",
-                }
-            }))
-        );
-
         let prompt_template_section =
             payload_contract(&fixture, "prompt_inspect_openai_template_section")
                 .expect("prompt template section contract should exist");

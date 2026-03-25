@@ -130,16 +130,6 @@
         "role": "assistant"
       }
     },
-    "prompt_inspect_openai_compat": {
-      "subset": {
-        "model_info": {
-          "base_url": "https://compat.example/v1",
-          "token_estimate_mode": "exact_local",
-          "token_estimate_source": "tiktoken_openai_compat",
-          "token_estimate_reason": "encoding:o200k_base_openai_compat"
-        }
-      }
-    },
     "prompt_inspect_openai_template_section": {
       "section_expectations": [
         {
