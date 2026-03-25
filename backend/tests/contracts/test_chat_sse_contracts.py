@@ -16,6 +16,9 @@ from tests.contracts.chat_contract_test_support import (
     collect_multi_content_reply_events,
     collect_prompt_inspect_openai_events,
     collect_thinking_reply_events,
+    collect_visible_memory_recall_progress_error_events,
+    collect_visible_memory_recall_progress_success_events,
+    collect_visible_memory_trigger_events,
     event_payloads as _event_payloads,
     fake_load_bound_template_blocks as _fake_load_bound_template_blocks,
     fake_load_template_config as _fake_load_template_config,
@@ -37,6 +40,19 @@ MULTI_CONTENT_REPLY_FIXTURE = json.loads(
 )
 PROMPT_INSPECT_OPENAI_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_prompt_inspect_openai_contracts.json").read_text()
+)
+VISIBLE_MEMORY_TRIGGER_FIXTURE = json.loads(
+    (FIXTURES_DIR / "chat_visible_memory_trigger_contracts.json").read_text()
+)
+VISIBLE_MEMORY_RECALL_PROGRESS_ERROR_FIXTURE = json.loads(
+    (
+        FIXTURES_DIR / "chat_visible_memory_recall_progress_error_contracts.json"
+    ).read_text()
+)
+VISIBLE_MEMORY_RECALL_PROGRESS_SUCCESS_FIXTURE = json.loads(
+    (
+        FIXTURES_DIR / "chat_visible_memory_recall_progress_success_contracts.json"
+    ).read_text()
 )
 
 
@@ -273,112 +289,13 @@ async def test_chat_sse_memory_recall_step_sequence_matches_fixture(monkeypatch,
 
 @pytest.mark.asyncio
 async def test_chat_sse_memory_trigger_payload_matches_fixture_contract(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(type="content", text="ok")
-
-        adapter.stream = _stream
-        return adapter
-
-    class _MemCtx:
-        world_anchor = {"a": 1}
-        world_anchor_life_track = None
-        mental_state = {"mood": "ok"}
-        characters = [{"name": "Alice"}]
-        chat_summaries = [{"summary": "S"}]
-        events = [{"title": "E"}]
-        tasks = [{"title": "T", "status": "pending"}]
-
-        def to_prompt_text(self):
-            return "ctx"
-
-    async def _fake_load_memory_context(*args, **kwargs):
-        return _MemCtx()
-
-    async def _fake_embed_text(*args, **kwargs):
-        return [0.1]
-
-    class _Retrieved:
-        content = "x"
-
-    async def _fake_retrieve(*args, **kwargs):
-        return [_Retrieved(), _Retrieved(), _Retrieved()]
-
-    async def _fake_load_bound_template_blocks(*args, **kwargs):
-        block = MagicMock()
-        block.id = uuid.uuid4()
-        block.role = "user"
-        block.title = "User"
-        block.content = "{{chat.current_input}}"
-        block.enabled = True
-        block.order_no = 0
-        return [block]
-
-    from app.services.rag.query_rewriter import RewrittenQuery
-
-    async def _fake_rewrite_query(*args, **kwargs):
-        return RewrittenQuery(queries=["remember"], tables_hint=["characters", "events", "tasks"])
-
-    async def _fake_load_recent_summaries(*args, **kwargs):
-        return [{"summary": "S", "turn_start": 1, "turn_end": 5}]
-
-    import app.services.rag.embedding as embedding_module
-
-    async def _fake_embed_texts(*args, **kwargs):
-        return [[0.1]]
-
-    monkeypatch.setattr(embedding_module, "embed_texts", _fake_embed_texts)
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.memory_recall_enabled = True
-    character.memory_write_enabled = True
-    character.memory_recall_visible_in_chat = True
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_memory_context", _fake_load_memory_context)
-    monkeypatch.setattr(chat_module, "embed_text", _fake_embed_text)
-    monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
-    monkeypatch.setattr(chat_module, "rewrite_query", _fake_rewrite_query)
-    monkeypatch.setattr(chat_module, "load_recent_summaries", _fake_load_recent_summaries)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    memory_trigger_payload = None
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        if payload["event"] == "memory_trigger":
-            memory_trigger_payload = json.loads(payload["data"])
-            break
-
-    assert memory_trigger_payload is not None
-    contract = _payload_contract("memory_trigger")
-    _assert_subset(memory_trigger_payload, contract["subset"])
-    assert set(contract["loaded_tables_all_of"]).issubset(set(memory_trigger_payload["loaded_tables"]))
+    events = await collect_visible_memory_trigger_events(monkeypatch, mock_db)
+    memory_trigger = _event_payloads(events, "memory_trigger")[0]
+    contract = VISIBLE_MEMORY_TRIGGER_FIXTURE["memory_trigger"]
+    _assert_subset(memory_trigger, contract["subset"])
+    assert set(contract["loaded_tables_all_of"]).issubset(
+        set(memory_trigger["loaded_tables"])
+    )
 
 
 @pytest.mark.asyncio
@@ -940,211 +857,38 @@ async def test_chat_sse_image_job_failed_transcript_matches_fixture(monkeypatch,
 
 @pytest.mark.asyncio
 async def test_chat_sse_memory_recall_progress_error_details_match_fixture(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="recall")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(type="content", text="hello")
-
-        adapter.stream = _stream
-        return adapter
-
-    async def _fake_raise_rewrite(*args, **kwargs):
-        raise RuntimeError("rewrite failed")
-
-    async def _fake_raise_embed(*args, **kwargs):
-        raise RuntimeError("embed failed")
-
-    async def _fake_raise_memory_context(*args, **kwargs):
-        raise RuntimeError("memory context failed")
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.memory_recall_enabled = True
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = True
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-    monkeypatch.setattr(chat_module, "rewrite_query", _fake_raise_rewrite)
-    monkeypatch.setattr(chat_module, "load_memory_context", _fake_raise_memory_context)
-
-    import app.services.rag.embedding as embedding_module
-
-    monkeypatch.setattr(embedding_module, "embed_texts", _fake_raise_embed)
-
-    recall_events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        if payload["event"] == "memory_recall_progress":
-            recall_events.append(json.loads(payload["data"]))
-
+    recall_events = await collect_visible_memory_recall_progress_error_events(
+        monkeypatch, mock_db
+    )
     by_step = {event["step"]: event for event in recall_events}
-    for item in _payload_contract("memory_recall_progress_errors")["step_expectations"]:
+    for item in VISIBLE_MEMORY_RECALL_PROGRESS_ERROR_FIXTURE["step_expectations"]:
         actual = {"status": by_step[item["step"]]["status"], "detail": by_step[item["step"]]["detail"]}
         _assert_subset(actual, item["subset"], path=f"memory_recall_progress[{item['step']}]")
 
     done_event = by_step["done"]
-    _assert_subset(done_event, _payload_contract("memory_recall_progress_done_error")["subset"], path="memory_recall_progress[done]")
+    _assert_subset(
+        done_event,
+        VISIBLE_MEMORY_RECALL_PROGRESS_ERROR_FIXTURE["done_subset"],
+        path="memory_recall_progress[done]",
+    )
 
 
 @pytest.mark.asyncio
 async def test_chat_sse_memory_recall_progress_success_details_match_fixture(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="recall")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(type="content", text="hello")
-
-        adapter.stream = _stream
-        return adapter
-
-    class _MemCtx:
-        world_anchor = {"anchor": "yes"}
-        world_anchor_life_track = None
-        mental_state = {"mood": "ok"}
-        characters = [{"name": "Alice"}, {"name": "Bob"}]
-        events = [{"title": "Tea"}]
-        tasks = [{"title": "Task", "status": "pending"}]
-
-        def to_prompt_text(self):
-            return "structured context"
-
-    class _Retrieved:
-        def __init__(self, content):
-            self.content = content
-
-    async def _fake_load_memory_context(*args, **kwargs):
-        return _MemCtx()
-
-    async def _fake_retrieve(*args, **kwargs):
-        return [_Retrieved("chunk 1"), _Retrieved("chunk 2"), _Retrieved("chunk 3")]
-
-    async def _fake_load_summaries_for_vector_hits(*args, **kwargs):
-        return [
-            {"chunk_index": 0, "position": "before", "summary": "before context"},
-            {"chunk_index": 1, "position": "after", "summary": "after context"},
-        ]
-
-    async def _fake_load_recent_summaries(*args, **kwargs):
-        return [
-            {"summary": "recent one", "turn_start": 1, "turn_end": 2},
-            {"summary": "recent two", "turn_start": 3, "turn_end": 4},
-        ]
-
-    from app.services.rag.query_rewriter import RewrittenQuery
-
-    async def _fake_rewrite_query(*args, **kwargs):
-        return RewrittenQuery(
-            queries=["recall rewritten"],
-            tables_hint=["characters", "events", "tasks"],
-        )
-
-    import app.services.rag.embedding as embedding_module
-    import app.services.rag.reranker as reranker_module
-
-    async def _fake_embed_texts(*args, **kwargs):
-        return [[0.1, 0.2], [0.3, 0.4]]
-
-    async def _fake_rerank_structured_candidates(
-        db,
-        user_id,
-        character_id,
-        query,
-        candidates,
-        *,
-        keep_by_source,
-    ):
-        return candidates
-
-    async def _fake_rerank_chat_candidates(
-        db,
-        user_id,
-        character_id,
-        query,
-        candidates,
-        *,
-        keep_k,
-    ):
-        return candidates
-
-    monkeypatch.setattr(embedding_module, "embed_texts", _fake_embed_texts)
-    monkeypatch.setattr(reranker_module, "rerank_structured_candidates", _fake_rerank_structured_candidates)
-    monkeypatch.setattr(reranker_module, "rerank_chat_candidates", _fake_rerank_chat_candidates)
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.memory_recall_enabled = True
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = True
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_memory_context", _fake_load_memory_context)
-    monkeypatch.setattr(chat_module, "retrieve", _fake_retrieve)
-    monkeypatch.setattr(chat_module, "rewrite_query", _fake_rewrite_query)
-    monkeypatch.setattr(chat_module, "load_summaries_for_vector_hits", _fake_load_summaries_for_vector_hits)
-    monkeypatch.setattr(chat_module, "load_recent_summaries", _fake_load_recent_summaries)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    recall_events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        if payload["event"] == "memory_recall_progress":
-            recall_events.append(json.loads(payload["data"]))
-
+    recall_events = await collect_visible_memory_recall_progress_success_events(
+        monkeypatch, mock_db
+    )
     by_step = {event["step"]: event for event in recall_events}
-    for item in _payload_contract("memory_recall_progress_success_details")["step_expectations"]:
+    for item in VISIBLE_MEMORY_RECALL_PROGRESS_SUCCESS_FIXTURE["step_expectations"]:
         actual = {"status": by_step[item["step"]]["status"], "detail": by_step[item["step"]]["detail"]}
         _assert_subset(actual, item["subset"], path=f"memory_recall_progress[{item['step']}]")
 
     done_event = by_step["done"]
-    _assert_subset(done_event, _payload_contract("memory_recall_progress_done_success")["subset"], path="memory_recall_progress[done]")
+    _assert_subset(
+        done_event,
+        VISIBLE_MEMORY_RECALL_PROGRESS_SUCCESS_FIXTURE["done_subset"],
+        path="memory_recall_progress[done]",
+    )
 
 
 @pytest.mark.asyncio

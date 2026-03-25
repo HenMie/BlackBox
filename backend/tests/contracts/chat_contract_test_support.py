@@ -167,6 +167,485 @@ async def collect_prompt_inspect_openai_events(
     return events
 
 
+async def collect_visible_memory_trigger_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="remember",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "openai"
+        adapter.model = "gpt-4o"
+        adapter.base_url = "https://api.openai.com/v1"
+
+        async def stream(messages, **kwargs):
+            yield LLMStreamEvent(type="content", text="ok")
+
+        adapter.stream = stream
+        return adapter
+
+    async def visible_memory_bound_template_blocks(*args, **kwargs):
+        blocks = []
+        for role, content, order_no in [
+            ("system", "persona", 0),
+            ("user", "{{chat.current_input}}", 1),
+        ]:
+            block = MagicMock()
+            block.id = uuid.uuid4()
+            block.role = role
+            block.title = role.title()
+            block.content = content
+            block.enabled = True
+            block.order_no = order_no
+            blocks.append(block)
+        return blocks
+
+    class MemCtx:
+        world_anchor = {"anchor": "yes"}
+        world_anchor_life_track = None
+        mental_state = {"mood": "ok"}
+        characters = [{"name": "Alice"}, {"name": "Bob"}]
+        events = [{"title": "Tea"}]
+        tasks = [{"title": "Task", "status": "pending"}]
+
+        def to_prompt_text(self):
+            return "structured context"
+
+    class Retrieved:
+        def __init__(self, content):
+            self.content = content
+
+    async def fake_load_memory_context(*args, **kwargs):
+        return MemCtx()
+
+    async def fake_retrieve(*args, **kwargs):
+        return [Retrieved("chunk 1"), Retrieved("chunk 2"), Retrieved("chunk 3")]
+
+    async def fake_load_summaries_for_vector_hits(*args, **kwargs):
+        return [
+            {"chunk_index": 0, "position": "before", "summary": "before context"},
+            {"chunk_index": 1, "position": "after", "summary": "after context"},
+        ]
+
+    async def fake_load_recent_summaries(*args, **kwargs):
+        return [
+            {"summary": "recent one", "turn_start": 1, "turn_end": 2},
+            {"summary": "recent two", "turn_start": 3, "turn_end": 4},
+        ]
+
+    from app.services.rag.query_rewriter import RewrittenQuery
+    import app.services.rag.embedding as embedding_module
+    import app.services.rag.reranker as reranker_module
+
+    async def fake_rewrite_query(*args, **kwargs):
+        return RewrittenQuery(
+            queries=["remember"],
+            tables_hint=["characters", "events", "tasks"],
+        )
+
+    async def fake_embed_texts(*args, **kwargs):
+        return [[0.1, 0.2], [0.3, 0.4]]
+
+    async def fake_rerank_structured_candidates(
+        db,
+        user_id,
+        character_id,
+        query,
+        candidates,
+        *,
+        keep_by_source,
+    ):
+        return candidates
+
+    async def fake_rerank_chat_candidates(
+        db,
+        user_id,
+        character_id,
+        query,
+        candidates,
+        *,
+        keep_k,
+    ):
+        return candidates
+
+    monkeypatch.setattr(embedding_module, "embed_texts", fake_embed_texts)
+    monkeypatch.setattr(
+        reranker_module,
+        "rerank_structured_candidates",
+        fake_rerank_structured_candidates,
+    )
+    monkeypatch.setattr(
+        reranker_module,
+        "rerank_chat_candidates",
+        fake_rerank_chat_candidates,
+    )
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = True
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_memory_context", fake_load_memory_context)
+    monkeypatch.setattr(chat_module, "retrieve", fake_retrieve)
+    monkeypatch.setattr(
+        chat_module,
+        "load_summaries_for_vector_hits",
+        fake_load_summaries_for_vector_hits,
+    )
+    monkeypatch.setattr(chat_module, "load_recent_summaries", fake_load_recent_summaries)
+    monkeypatch.setattr(chat_module, "rewrite_query", fake_rewrite_query)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        visible_memory_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events
+
+
+async def collect_visible_memory_recall_progress_error_events(
+    monkeypatch, mock_db
+) -> list[dict]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="recall",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "openai"
+        adapter.model = "gpt-4o"
+        adapter.base_url = "https://api.openai.com/v1"
+
+        async def stream(messages, **kwargs):
+            yield LLMStreamEvent(type="content", text="hello")
+
+        adapter.stream = stream
+        return adapter
+
+    async def visible_memory_bound_template_blocks(*args, **kwargs):
+        blocks = []
+        for role, content, order_no in [
+            ("system", "persona", 0),
+            ("user", "{{chat.current_input}}", 1),
+        ]:
+            block = MagicMock()
+            block.id = uuid.uuid4()
+            block.role = role
+            block.title = role.title()
+            block.content = content
+            block.enabled = True
+            block.order_no = order_no
+            blocks.append(block)
+        return blocks
+
+    async def fake_raise_rewrite(*args, **kwargs):
+        raise RuntimeError("rewrite exploded")
+
+    async def fake_raise_memory_context(*args, **kwargs):
+        raise RuntimeError("memory context exploded")
+
+    import app.services.rag.embedding as embedding_module
+
+    async def fake_raise_embed(*args, **kwargs):
+        raise RuntimeError("embedding exploded")
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = True
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        visible_memory_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+    monkeypatch.setattr(chat_module, "rewrite_query", fake_raise_rewrite)
+    monkeypatch.setattr(chat_module, "load_memory_context", fake_raise_memory_context)
+    monkeypatch.setattr(embedding_module, "embed_texts", fake_raise_embed)
+
+    recall_events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        if payload["event"] == "memory_recall_progress":
+            recall_events.append(json.loads(payload["data"]))
+
+    return recall_events
+
+
+async def collect_visible_memory_recall_progress_success_events(
+    monkeypatch, mock_db
+) -> list[dict]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="recall",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "openai"
+        adapter.model = "gpt-4o"
+        adapter.base_url = "https://api.openai.com/v1"
+
+        async def stream(messages, **kwargs):
+            yield LLMStreamEvent(type="content", text="hello")
+
+        adapter.stream = stream
+        return adapter
+
+    async def visible_memory_bound_template_blocks(*args, **kwargs):
+        blocks = []
+        for role, content, order_no in [
+            ("system", "persona", 0),
+            ("user", "{{chat.current_input}}", 1),
+        ]:
+            block = MagicMock()
+            block.id = uuid.uuid4()
+            block.role = role
+            block.title = role.title()
+            block.content = content
+            block.enabled = True
+            block.order_no = order_no
+            blocks.append(block)
+        return blocks
+
+    class MemCtx:
+        world_anchor = {"anchor": "yes"}
+        world_anchor_life_track = None
+        mental_state = {"mood": "ok"}
+        characters = [{"name": "Alice"}, {"name": "Bob"}]
+        events = [{"title": "Tea"}]
+        tasks = [{"title": "Task", "status": "pending"}]
+
+        def to_prompt_text(self):
+            return "structured context"
+
+    class Retrieved:
+        def __init__(self, content):
+            self.content = content
+
+    async def fake_load_memory_context(*args, **kwargs):
+        return MemCtx()
+
+    async def fake_retrieve(*args, **kwargs):
+        return [Retrieved("chunk 1"), Retrieved("chunk 2"), Retrieved("chunk 3")]
+
+    async def fake_load_summaries_for_vector_hits(*args, **kwargs):
+        return [
+            {"chunk_index": 0, "position": "before", "summary": "before context"},
+            {"chunk_index": 1, "position": "after", "summary": "after context"},
+        ]
+
+    async def fake_load_recent_summaries(*args, **kwargs):
+        return [
+            {"summary": "recent one", "turn_start": 1, "turn_end": 2},
+            {"summary": "recent two", "turn_start": 3, "turn_end": 4},
+        ]
+
+    from app.services.rag.query_rewriter import RewrittenQuery
+    import app.services.rag.embedding as embedding_module
+    import app.services.rag.reranker as reranker_module
+
+    async def fake_rewrite_query(*args, **kwargs):
+        return RewrittenQuery(
+            queries=["recall rewritten"],
+            tables_hint=["characters", "events", "tasks"],
+        )
+
+    async def fake_embed_texts(*args, **kwargs):
+        return [[0.1, 0.2], [0.3, 0.4]]
+
+    async def fake_rerank_structured_candidates(
+        db,
+        user_id,
+        character_id,
+        query,
+        candidates,
+        *,
+        keep_by_source,
+    ):
+        return candidates
+
+    async def fake_rerank_chat_candidates(
+        db,
+        user_id,
+        character_id,
+        query,
+        candidates,
+        *,
+        keep_k,
+    ):
+        return candidates
+
+    monkeypatch.setattr(embedding_module, "embed_texts", fake_embed_texts)
+    monkeypatch.setattr(
+        reranker_module,
+        "rerank_structured_candidates",
+        fake_rerank_structured_candidates,
+    )
+    monkeypatch.setattr(
+        reranker_module,
+        "rerank_chat_candidates",
+        fake_rerank_chat_candidates,
+    )
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = True
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_memory_context", fake_load_memory_context)
+    monkeypatch.setattr(chat_module, "retrieve", fake_retrieve)
+    monkeypatch.setattr(
+        chat_module,
+        "load_summaries_for_vector_hits",
+        fake_load_summaries_for_vector_hits,
+    )
+    monkeypatch.setattr(chat_module, "load_recent_summaries", fake_load_recent_summaries)
+    monkeypatch.setattr(chat_module, "rewrite_query", fake_rewrite_query)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        visible_memory_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+
+    recall_events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        if payload["event"] == "memory_recall_progress":
+            recall_events.append(json.loads(payload["data"]))
+
+    return recall_events
+
+
 async def collect_thinking_reply_events(monkeypatch, mock_db) -> list[tuple[str, dict]]:
     conversation = Conversation()
     conversation.id = CONV_ID

@@ -174,22 +174,6 @@
         "role": "assistant"
       }
     },
-    "memory_trigger": {
-      "subset": {
-        "tables_loaded": true,
-        "vector_hit_count": 3,
-        "vector_status": "ready",
-        "query_rewritten": true
-      },
-      "loaded_tables_all_of": [
-        "world_anchor",
-        "mental_state",
-        "characters",
-        "chat_summaries",
-        "events",
-        "tasks"
-      ]
-    },
     "prompt_inspect_openai_compat": {
       "subset": {
         "model_info": {
@@ -259,113 +243,6 @@
         "running",
         "failed"
       ]
-    },
-    "memory_recall_progress_errors": {
-      "step_expectations": [
-        {
-          "step": "query_rewrite",
-          "subset": {
-            "status": "error",
-            "detail": {
-              "error": "RuntimeError"
-            }
-          }
-        },
-        {
-          "step": "embedding",
-          "subset": {
-            "status": "error",
-            "detail": {
-              "vector_status": "error",
-              "error": "RuntimeError"
-            }
-          }
-        },
-        {
-          "step": "structured_retrieval",
-          "subset": {
-            "status": "error",
-            "detail": {
-              "loaded_tables": [],
-              "candidate_counts": {},
-              "error": "RuntimeError"
-            }
-          }
-        }
-      ]
-    },
-    "memory_recall_progress_done_error": {
-      "subset": {
-        "step": "done",
-        "status": "completed",
-        "detail": {
-          "total_tables": 0,
-          "total_vectors": 0,
-          "chat_kept_count": 0
-        }
-      }
-    },
-    "memory_recall_progress_success_details": {
-      "step_expectations": [
-        {
-          "step": "structured_rerank",
-          "subset": {
-            "status": "completed",
-            "detail": {
-              "candidate_counts": {
-                "characters": 2,
-                "events": 1,
-                "tasks": 1
-              },
-              "kept_counts": {
-                "characters": 2,
-                "events": 1,
-                "tasks": 1
-              },
-              "total_kept": 4
-            }
-          }
-        },
-        {
-          "step": "chat_rerank",
-          "subset": {
-            "status": "completed",
-            "detail": {
-              "candidate_count": 3,
-              "kept_count": 3
-            }
-          }
-        },
-        {
-          "step": "chunk_context",
-          "subset": {
-            "status": "completed",
-            "detail": {
-              "summary_count": 2
-            }
-          }
-        },
-        {
-          "step": "recent_summary",
-          "subset": {
-            "status": "completed",
-            "detail": {
-              "summary_count": 2
-            }
-          }
-        }
-      ]
-    },
-    "memory_recall_progress_done_success": {
-      "subset": {
-        "step": "done",
-        "status": "completed",
-        "detail": {
-          "total_tables": 6,
-          "total_vectors": 3,
-          "chat_kept_count": 3
-        }
-      }
     },
     "prompt_inspect_openai_template_section": {
       "section_expectations": [
