@@ -40,7 +40,13 @@ pub fn build_retrieve_query_spec<'a>(
 pub fn format_retrieved_context<T: AsRef<str>>(chunks: &[T]) -> String {
     chunks
         .iter()
-        .map(|chunk| format!("{}{}", MEMORY_RETRIEVE_CONTRACT.format_prefix, chunk.as_ref()))
+        .map(|chunk| {
+            format!(
+                "{}{}",
+                MEMORY_RETRIEVE_CONTRACT.format_prefix,
+                chunk.as_ref()
+            )
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -110,6 +116,10 @@ mod tests {
             has_user_profile_filter: false,
         };
         let error = build_retrieve_query_spec(&request).expect_err("top_k=0 should fail");
-        assert!(error.to_string().contains("top_k must be greater than zero"));
+        assert!(
+            error
+                .to_string()
+                .contains("top_k must be greater than zero")
+        );
     }
 }

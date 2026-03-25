@@ -146,6 +146,8 @@ name = "blackbox-api-shell"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "blackbox-auth",
+ "blackbox-provider-gateway",
  "blackbox-runtime-kernel",
  "serde",
  "serde_json",

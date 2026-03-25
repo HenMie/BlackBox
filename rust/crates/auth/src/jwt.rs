@@ -15,6 +15,8 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
+    pub const ALL: [Self; 2] = [Self::Access, Self::Refresh];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Access => "access",
@@ -200,13 +202,21 @@ mod tests {
             let key = claim.as_str().expect("claim name should be string");
             let access_value = serde_json::to_value(&access_claims).expect("serialize access");
             let refresh_value = serde_json::to_value(&refresh_claims).expect("serialize refresh");
-            assert!(access_value.get(key).is_some(), "missing access claim {key}");
-            assert!(refresh_value.get(key).is_some(), "missing refresh claim {key}");
+            assert!(
+                access_value.get(key).is_some(),
+                "missing access claim {key}"
+            );
+            assert!(
+                refresh_value.get(key).is_some(),
+                "missing refresh claim {key}"
+            );
         }
 
         assert_eq!(
             access_claims.token_type,
-            json["access_type"].as_str().expect("access_type should be string")
+            json["access_type"]
+                .as_str()
+                .expect("access_type should be string")
         );
         assert_eq!(
             refresh_claims.token_type,
