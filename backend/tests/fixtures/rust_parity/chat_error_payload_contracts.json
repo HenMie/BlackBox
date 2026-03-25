@@ -1,0 +1,10 @@
+{
+  "error_reply": [
+    "message_start",
+    "error",
+    "done"
+  ],
+  "error_payload": {
+    "error_contains": "at least one non-empty user message"
+  }
+}

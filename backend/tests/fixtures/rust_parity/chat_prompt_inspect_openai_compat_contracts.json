@@ -1,0 +1,46 @@
+{
+  "subset": {
+    "model_info": {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "base_url": "https://compat.example/v1",
+      "token_estimate_mode": "exact_local",
+      "token_estimate_source": "tiktoken_openai_compat",
+      "token_estimate_reason": "encoding:o200k_base_openai_compat"
+    },
+    "total_token_estimate": 19
+  },
+  "section_expectations": [
+    {
+      "key": "system_prompt",
+      "subset": {
+        "char_count": 7,
+        "token_estimate": 1
+      }
+    },
+    {
+      "key": "template_messages",
+      "subset": {
+        "char_count": 53,
+        "token_estimate": 26,
+        "message_count": 2
+      }
+    }
+  ],
+  "message_index_expectations": [
+    {
+      "index": 0,
+      "subset": {
+        "role": "system",
+        "token_estimate": 1
+      }
+    },
+    {
+      "index": 1,
+      "subset": {
+        "role": "user",
+        "token_estimate": 18
+      }
+    }
+  ]
+}
