@@ -145,14 +145,6 @@
       "recent_summary",
       "done"
     ],
-    "thinking_reply": [
-      "message_start",
-      "prompt_inspect",
-      "thinking_chunk",
-      "content_chunk",
-      "token_usage",
-      "done"
-    ],
     "multi_content_reply": [
       "message_start",
       "prompt_inspect",
@@ -274,11 +266,6 @@
     "memory_update": {
       "subset": {
         "status": "enqueued"
-      }
-    },
-    "thinking_chunk": {
-      "subset": {
-        "content": "step 1"
       }
     },
     "multi_content_chunks": {

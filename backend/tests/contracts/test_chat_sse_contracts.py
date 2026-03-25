@@ -11,10 +11,25 @@ from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation
 from app.services import chat as chat_module
 from app.services.llm.base import LLMRuntimePricing, LLMStreamEvent, UsageInfo
+from tests.contracts.chat_contract_test_support import (
+    assert_subset as _assert_subset,
+    collect_thinking_reply_events,
+    event_payloads as _event_payloads,
+    fake_load_bound_template_blocks as _fake_load_bound_template_blocks,
+    fake_load_template_config as _fake_load_template_config,
+    fake_load_user_profile_context as _fake_load_user_profile_context,
+    fake_record_usage as _fake_record_usage,
+    fake_resolve_sticker_markers as _fake_resolve_sticker_markers,
+    make_scalar_result as _make_scalar_result,
+    make_scalars_result as _make_scalars_result,
+)
 from tests.conftest import CONV_ID, USER_ID, make_message
 
 FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
 CHAT_FIXTURE = json.loads((FIXTURES_DIR / "chat_sse_contracts.json").read_text())
+THINKING_REPLY_FIXTURE = json.loads(
+    (FIXTURES_DIR / "chat_thinking_reply_contracts.json").read_text()
+)
 
 
 def _catalog_by_event() -> dict[str, dict]:
@@ -25,61 +40,8 @@ def _payload_contract(name: str) -> dict:
     return CHAT_FIXTURE["payload_contracts"][name]
 
 
-def _make_scalar_result(value):
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=value)
-    return result
-
-
-def _make_scalars_result(values):
-    result = MagicMock()
-    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=values)))
-    return result
-
-
-async def _fake_load_user_profile_context(*args, **kwargs):
-    return {"username": "Tester", "persona": "", "signature": "", "birthday": ""}
-
-
-async def _fake_load_template_config(*args, **kwargs):
-    return {}
-
-
-async def _fake_load_bound_template_blocks(*args, **kwargs):
-    block = MagicMock()
-    block.id = uuid.uuid4()
-    block.role = "user"
-    block.title = "User"
-    block.content = "{{chat.current_input}}"
-    block.enabled = True
-    block.order_no = 0
-    return [block]
-
-
-async def _fake_resolve_sticker_markers(db, user_id, content):
-    return content, []
-
-
-async def _fake_record_usage(*args, **kwargs):
-    return None
-
-
 def _payload_keys(event_name: str, payload: dict) -> set[str]:
     return set(payload.keys())
-
-
-def _assert_subset(actual, expected, *, path: str = "payload"):
-    if isinstance(expected, dict):
-        assert isinstance(actual, dict), f"{path} should be dict"
-        for key, value in expected.items():
-            assert key in actual, f"{path}.{key} should exist"
-            _assert_subset(actual[key], value, path=f"{path}.{key}")
-        return
-    assert actual == expected, f"{path} expected {expected!r}, got {actual!r}"
-
-
-def _event_payloads(events: list[tuple[str, dict]], event_name: str) -> list[dict]:
-    return [data for name, data in events if name == event_name]
 
 
 @pytest.mark.asyncio
@@ -901,71 +863,10 @@ async def test_chat_sse_memory_update_golden_transcript_matches_fixture(monkeypa
 
 @pytest.mark.asyncio
 async def test_chat_sse_thinking_golden_transcript_matches_fixture(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="think")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(type="thinking", text="step 1")
-            yield LLMStreamEvent(type="content", text="final")
-            yield LLMStreamEvent(
-                type="usage",
-                usage=UsageInfo(
-                    provider="fake",
-                    model="fake-model",
-                    task_type=None,
-                    prompt_tokens=12,
-                    completion_tokens=6,
-                    total_tokens=18,
-                ),
-            )
-
-        adapter.stream = _stream
-        return adapter
-
-    async def _fake_load_template_config(*args, **kwargs):
-        return {"enable_thinking": True}
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.name = "Test Character"
-    character.memory_recall_enabled = False
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = False
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        events.append((payload["event"], json.loads(payload["data"])))
-
-    assert [name for name, _ in events] == CHAT_FIXTURE["golden_transcripts"]["thinking_reply"]
+    events = await collect_thinking_reply_events(monkeypatch, mock_db)
+    assert [name for name, _ in events] == THINKING_REPLY_FIXTURE["thinking_reply"]
     thinking_payload = _event_payloads(events, "thinking_chunk")[0]
-    _assert_subset(thinking_payload, _payload_contract("thinking_chunk")["subset"])
+    _assert_subset(thinking_payload, THINKING_REPLY_FIXTURE["thinking_chunk"]["subset"])
 
 
 @pytest.mark.asyncio

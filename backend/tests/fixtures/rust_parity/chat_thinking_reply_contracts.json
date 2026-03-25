@@ -1,0 +1,15 @@
+{
+  "thinking_reply": [
+    "message_start",
+    "prompt_inspect",
+    "thinking_chunk",
+    "content_chunk",
+    "token_usage",
+    "done"
+  ],
+  "thinking_chunk": {
+    "subset": {
+      "content": "step 1"
+    }
+  }
+}
