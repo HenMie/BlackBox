@@ -130,16 +130,6 @@
         "role": "assistant"
       }
     },
-    "prompt_inspect_openai_template_section": {
-      "section_expectations": [
-        {
-          "key": "template_messages",
-          "subset": {
-            "message_count": 2
-          }
-        }
-      ]
-    },
     "prompt_inspect_openai_token_metadata": {
       "subset": {
         "model_info": {

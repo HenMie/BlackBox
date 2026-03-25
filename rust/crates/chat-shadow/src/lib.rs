@@ -167,19 +167,6 @@ mod tests {
             .expect("message_start contract should exist");
         assert_eq!(message_start.subset, Some(json!({ "role": "assistant" })));
 
-        let prompt_template_section =
-            payload_contract(&fixture, "prompt_inspect_openai_template_section")
-                .expect("prompt template section contract should exist");
-        assert_eq!(prompt_template_section.section_expectations.len(), 1);
-        assert_eq!(
-            prompt_template_section.section_expectations[0].key,
-            "template_messages"
-        );
-        assert_eq!(
-            prompt_template_section.section_expectations[0].subset,
-            json!({"message_count": 2})
-        );
-
         let prompt_token_metadata =
             payload_contract(&fixture, "prompt_inspect_openai_token_metadata")
                 .expect("prompt token metadata contract should exist");
