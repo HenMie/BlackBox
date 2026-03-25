@@ -1,0 +1,133 @@
+use blackbox_runtime_kernel::DomainError;
+use thiserror::Error;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AdapterKind {
+    OfficialOpenAi,
+    OpenAiCompat,
+    OpenAiCompatLiteLlm,
+    Gemini,
+    Claude,
+    NovelAi,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProviderCapability {
+    Text,
+    Embedding,
+    ImageGeneration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pricing {
+    pub input_price_per_million: f64,
+    pub cache_write_input_price_per_million: f64,
+    pub cache_read_input_price_per_million: f64,
+    pub output_price_per_million: f64,
+}
+
+#[derive(Debug, Error)]
+pub enum ModelPolicyError {
+    #[error(transparent)]
+    Domain(#[from] DomainError),
+}
+
+const IMAGE_ONLY_PROVIDERS: &[&str] = &["novelai"];
+const NO_EMBED_PROVIDERS: &[&str] = &["claude", "novelai"];
+
+pub fn normalize_base_url(provider: &str, raw_url: Option<&str>) -> Option<String> {
+    let raw = raw_url?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let mut url = raw.trim_end_matches('/').to_string();
+    let suffix = match provider {
+        "openai" => Some("/v1"),
+        "gemini" => Some("/v1beta/models"),
+        _ => None,
+    };
+    if let Some(suffix) = suffix {
+        if !url.ends_with(suffix) {
+            url.push_str(suffix);
+        }
+    }
+    Some(url)
+}
+
+pub fn resolve_adapter_kind(
+    provider: &str,
+    base_url: Option<&str>,
+    openai_compat_litellm_enabled: bool,
+) -> Result<AdapterKind, ModelPolicyError> {
+    let normalized = base_url.map(|s| s.to_ascii_lowercase());
+    let adapter = match provider {
+        "openai" => match normalized.as_deref() {
+            None => AdapterKind::OfficialOpenAi,
+            Some(url) if url.contains("api.openai.com") => AdapterKind::OfficialOpenAi,
+            Some(_) if openai_compat_litellm_enabled => AdapterKind::OpenAiCompatLiteLlm,
+            Some(_) => AdapterKind::OpenAiCompat,
+        },
+        "gemini" => AdapterKind::Gemini,
+        "claude" => AdapterKind::Claude,
+        "novelai" => AdapterKind::NovelAi,
+        other => return Err(DomainError::UnsupportedProvider(other.to_string()).into()),
+    };
+    Ok(adapter)
+}
+
+pub fn ensure_task_capability(provider: &str, task_type: &str) -> Result<(), ModelPolicyError> {
+    if IMAGE_ONLY_PROVIDERS.contains(&provider) && task_type != "image_generation" {
+        return Err(DomainError::InvalidInput(format!(
+            "Provider '{provider}' only supports image_generation, not {task_type}"
+        ))
+        .into());
+    }
+    if NO_EMBED_PROVIDERS.contains(&provider) && task_type == "embedding" {
+        return Err(DomainError::InvalidInput(format!(
+            "Provider '{provider}' does not support embedding"
+        ))
+        .into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AdapterKind, ensure_task_capability, normalize_base_url, resolve_adapter_kind};
+
+    #[test]
+    fn normalize_openai_and_gemini_base_urls() {
+        assert_eq!(
+            normalize_base_url("openai", Some("https://api.deepseek.com")),
+            Some("https://api.deepseek.com/v1".to_string())
+        );
+        assert_eq!(
+            normalize_base_url("gemini", Some("https://generativelanguage.googleapis.com")),
+            Some("https://generativelanguage.googleapis.com/v1beta/models".to_string())
+        );
+    }
+
+    #[test]
+    fn resolve_openai_official_and_compat_variants() {
+        assert_eq!(
+            resolve_adapter_kind("openai", None, false).expect("resolve should succeed"),
+            AdapterKind::OfficialOpenAi
+        );
+        assert_eq!(
+            resolve_adapter_kind("openai", Some("https://api.deepseek.com/v1"), false)
+                .expect("resolve should succeed"),
+            AdapterKind::OpenAiCompat
+        );
+        assert_eq!(
+            resolve_adapter_kind("openai", Some("https://api.deepseek.com/v1"), true)
+                .expect("resolve should succeed"),
+            AdapterKind::OpenAiCompatLiteLlm
+        );
+    }
+
+    #[test]
+    fn reject_embedding_for_claude_and_novelai() {
+        assert!(ensure_task_capability("claude", "embedding").is_err());
+        assert!(ensure_task_capability("novelai", "main_chat").is_err());
+    }
+}
