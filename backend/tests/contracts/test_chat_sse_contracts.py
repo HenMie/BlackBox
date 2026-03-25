@@ -14,6 +14,7 @@ from app.services.llm.base import LLMRuntimePricing, LLMStreamEvent, UsageInfo
 from tests.contracts.chat_contract_test_support import (
     assert_subset as _assert_subset,
     collect_multi_content_reply_events,
+    collect_prompt_inspect_openai_events,
     collect_thinking_reply_events,
     event_payloads as _event_payloads,
     fake_load_bound_template_blocks as _fake_load_bound_template_blocks,
@@ -33,6 +34,9 @@ THINKING_REPLY_FIXTURE = json.loads(
 )
 MULTI_CONTENT_REPLY_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_multi_content_reply_contracts.json").read_text()
+)
+PROMPT_INSPECT_OPENAI_FIXTURE = json.loads(
+    (FIXTURES_DIR / "chat_prompt_inspect_openai_contracts.json").read_text()
 )
 
 
@@ -379,79 +383,9 @@ async def test_chat_sse_memory_trigger_payload_matches_fixture_contract(monkeypa
 
 @pytest.mark.asyncio
 async def test_chat_sse_prompt_inspect_openai_matches_fixture_contract(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    older_user = make_message(id=uuid.uuid4(), role="user", content="old user message")
-    older_assistant = make_message(id=uuid.uuid4(), role="assistant", content="old assistant reply")
-    parent_message = make_message(
-        id=uuid.uuid4(),
-        conversation_id=CONV_ID,
-        role="user",
-        content="current question",
-    )
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "openai"
-        adapter.model = "gpt-4o"
-        adapter.base_url = "https://api.openai.com/v1"
-
-        async def _stream(messages, **kwargs):
-            yield LLMStreamEvent(type="content", text="ok")
-
-        adapter.stream = _stream
-        return adapter
-
-    async def _fake_load_bound_template_blocks(*args, **kwargs):
-        blocks = []
-        for role, content, order_no in [
-            ("system", "persona", 0),
-            ("user", "{{chat.current_input}}", 1),
-        ]:
-            block = MagicMock()
-            block.id = uuid.uuid4()
-            block.role = role
-            block.title = role.title()
-            block.content = content
-            block.enabled = True
-            block.order_no = order_no
-            blocks.append(block)
-        return blocks
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.name = "Test Character"
-    character.memory_recall_enabled = False
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = False
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([older_user, older_assistant, parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        events.append((payload["event"], json.loads(payload["data"])))
-
+    events = await collect_prompt_inspect_openai_events(monkeypatch, mock_db)
     prompt_inspect = _event_payloads(events, "prompt_inspect")[0]
-    contract = _payload_contract("prompt_inspect_openai")
+    contract = PROMPT_INSPECT_OPENAI_FIXTURE
     _assert_subset(prompt_inspect, contract["subset"])
     section_keys = [section["key"] for section in prompt_inspect["sections"]]
     assert set(contract["section_keys_all_of"]).issubset(set(section_keys))

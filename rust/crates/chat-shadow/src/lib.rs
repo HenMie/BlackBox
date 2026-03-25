@@ -200,40 +200,6 @@ mod tests {
             ]
         );
 
-        let thinking: Vec<&str> = transcript(&fixture, "thinking_reply")
-            .expect("thinking transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            thinking,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "thinking_chunk",
-                "content_chunk",
-                "token_usage",
-                "done",
-            ]
-        );
-
-        let multi_content: Vec<&str> = transcript(&fixture, "multi_content_reply")
-            .expect("multi content transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            multi_content,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "content_chunk",
-                "content_chunk",
-                "token_usage",
-                "done",
-            ]
-        );
-
         let table_edit: Vec<&str> = transcript(&fixture, "table_edit_reply")
             .expect("table edit transcript")
             .iter()
@@ -308,25 +274,6 @@ mod tests {
             ]
         );
 
-        let prompt_openai = payload_contract(&fixture, "prompt_inspect_openai")
-            .expect("openai prompt contract should exist");
-        assert_eq!(
-            prompt_openai.subset,
-            Some(json!({
-                "model_info": {
-                    "base_url": "https://api.openai.com/v1",
-                    "token_estimate_mode": "exact_local",
-                }
-            }))
-        );
-        assert_eq!(prompt_openai.section_keys_all_of, vec!["template_messages"]);
-        assert_eq!(prompt_openai.section_keys_none_of, vec!["chat_history"]);
-        assert_eq!(prompt_openai.message_index_expectations.len(), 1);
-        assert_eq!(
-            prompt_openai.message_index_expectations[0].subset,
-            json!({ "content": "current question" })
-        );
-
         let prompt_compat = payload_contract(&fixture, "prompt_inspect_openai_compat")
             .expect("compat prompt contract should exist");
         assert_eq!(
@@ -387,26 +334,6 @@ mod tests {
         let memory_update = payload_contract(&fixture, "memory_update")
             .expect("memory update contract should exist");
         assert_eq!(memory_update.subset, Some(json!({ "status": "enqueued" })));
-
-        let thinking_chunk = payload_contract(&fixture, "thinking_chunk")
-            .expect("thinking chunk contract should exist");
-        assert_eq!(thinking_chunk.subset, Some(json!({ "content": "step 1" })));
-
-        let multi_content_chunks = payload_contract(&fixture, "multi_content_chunks")
-            .expect("multi content contract should exist");
-        assert_eq!(
-            multi_content_chunks.subset, None,
-            "multi content contract should encode sequence separately"
-        );
-        assert_eq!(
-            multi_content_chunks.content_sequence,
-            vec!["hello ".to_string(), "world".to_string()]
-        );
-        assert_eq!(
-            multi_content_chunks.section_keys_all_of,
-            Vec::<String>::new(),
-            "multi content contract should stay payload-only"
-        );
 
         let table_edit = payload_contract(&fixture, "table_edit_suggestion")
             .expect("table edit contract should exist");

@@ -62,6 +62,111 @@ def event_payloads(events: list[tuple[str, dict]], event_name: str) -> list[dict
     return [data for name, data in events if name == event_name]
 
 
+async def collect_prompt_inspect_openai_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    older_user = make_message(
+        id=uuid.uuid4(),
+        role="user",
+        content="old user message",
+    )
+    older_assistant = make_message(
+        id=uuid.uuid4(),
+        role="assistant",
+        content="old assistant reply",
+    )
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        role="user",
+        content="current question",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "openai"
+        adapter.model = "gpt-4o"
+        adapter.base_url = "https://api.openai.com/v1"
+
+        async def stream(messages, **kwargs):
+            yield LLMStreamEvent(type="content", text="ok")
+
+        adapter.stream = stream
+        return adapter
+
+    async def prompt_inspect_bound_template_blocks(*args, **kwargs):
+        blocks = []
+        for role, content, order_no in [
+            ("system", "persona", 0),
+            ("user", "{{chat.current_input}}", 1),
+        ]:
+            block = MagicMock()
+            block.id = uuid.uuid4()
+            block.role = role
+            block.title = role.title()
+            block.content = content
+            block.enabled = True
+            block.order_no = order_no
+            blocks.append(block)
+        return blocks
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([older_user, older_assistant, parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        prompt_inspect_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events
+
+
 async def collect_thinking_reply_events(monkeypatch, mock_db) -> list[tuple[str, dict]]:
     conversation = Conversation()
     conversation.id = CONV_ID

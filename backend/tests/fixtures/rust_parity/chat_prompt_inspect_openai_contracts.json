@@ -1,0 +1,22 @@
+{
+  "subset": {
+    "model_info": {
+      "base_url": "https://api.openai.com/v1",
+      "token_estimate_mode": "exact_local"
+    }
+  },
+  "section_keys_all_of": [
+    "template_messages"
+  ],
+  "section_keys_none_of": [
+    "chat_history"
+  ],
+  "message_index_expectations": [
+    {
+      "index": 1,
+      "subset": {
+        "content": "current question"
+      }
+    }
+  ]
+}
