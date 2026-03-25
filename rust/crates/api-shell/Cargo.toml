@@ -10,6 +10,8 @@ axum.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+blackbox-auth = { path = "../auth" }
+blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }
 tower = { version = "0.5", features = ["util"] }
 

@@ -34,7 +34,10 @@ pub fn validation_result_from_status(status: u16) -> (bool, String) {
 }
 
 pub fn unsupported_provider_validation_result() -> (bool, String) {
-    (true, "Validation not supported for this provider".to_string())
+    (
+        true,
+        "Validation not supported for this provider".to_string(),
+    )
 }
 
 fn is_forbidden_ipv4(ip: Ipv4Addr) -> bool {
@@ -225,7 +228,8 @@ mod tests {
             };
 
             assert_eq!(
-                actual_ok, expected_ok,
+                actual_ok,
+                expected_ok,
                 "provider fixture status mismatch for {}",
                 case["name"].as_str().unwrap_or("unknown")
             );

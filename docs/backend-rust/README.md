@@ -20,6 +20,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   - `runtime-kernel`
   - `auth`
   - `provider-gateway`
+  - `api-shell` internal parity contract inventory for read-only verification
 - Shared Python-side truth-source assets now exist under:
   - `backend/tests/contracts/**`
   - `backend/tests/fixtures/rust_parity/**`

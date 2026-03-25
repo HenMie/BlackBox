@@ -68,8 +68,8 @@ mod tests {
 
     #[test]
     fn accepts_read_only_parity_mode() {
-        let config = ApiShellConfig::from_parts(None, Some("read_only_parity"))
-            .expect("config should load");
+        let config =
+            ApiShellConfig::from_parts(None, Some("read_only_parity")).expect("config should load");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::ReadOnlyParity);
     }
 }

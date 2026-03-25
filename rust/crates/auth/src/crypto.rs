@@ -110,7 +110,9 @@ mod tests {
         let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
             .expect("fixture should exist");
         let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
-        let cases = json["key_hints"].as_array().expect("key_hints should be an array");
+        let cases = json["key_hints"]
+            .as_array()
+            .expect("key_hints should be an array");
         for case in cases {
             let input = case["api_key"].as_str().expect("api_key should be string");
             let expected = case["expected_hint"]

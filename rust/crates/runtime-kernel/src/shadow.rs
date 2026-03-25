@@ -6,6 +6,17 @@ pub enum RuntimeMode {
     ReadOnlyParity,
 }
 
+impl RuntimeMode {
+    pub const ALL: [Self; 2] = [Self::Shadow, Self::ReadOnlyParity];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Shadow => "shadow",
+            Self::ReadOnlyParity => "read_only_parity",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OwnershipGate {
     mode: RuntimeMode,

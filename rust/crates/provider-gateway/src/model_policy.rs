@@ -12,6 +12,15 @@ pub enum AdapterKind {
 }
 
 impl AdapterKind {
+    pub const ALL: [Self; 6] = [
+        Self::OfficialOpenAi,
+        Self::OpenAiCompat,
+        Self::OpenAiCompatLiteLlm,
+        Self::Gemini,
+        Self::Claude,
+        Self::NovelAi,
+    ];
+
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OfficialOpenAi => "official_openai",
@@ -59,10 +68,10 @@ pub fn normalize_base_url(provider: &str, raw_url: Option<&str>) -> Option<Strin
         "gemini" => Some("/v1beta/models"),
         _ => None,
     };
-    if let Some(suffix) = suffix {
-        if !url.ends_with(suffix) {
-            url.push_str(suffix);
-        }
+    if let Some(suffix) = suffix
+        && !url.ends_with(suffix)
+    {
+        url.push_str(suffix);
     }
     Some(url)
 }
