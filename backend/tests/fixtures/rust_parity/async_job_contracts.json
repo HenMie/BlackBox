@@ -1,0 +1,11 @@
+{
+  "job_statuses": ["pending", "running", "completed", "failed", "cancelled"],
+  "required_model_fields": ["job_type", "status", "payload", "result", "attempts", "max_attempts", "error_message"],
+  "memory_rebuild_status_shapes": [
+    {"status": "running", "progress_expected": true, "result_expected": false},
+    {"status": "completed", "progress_expected": false, "result_expected": true},
+    {"status": "failed", "progress_expected": false, "result_expected": true},
+    {"status": "cancelled", "progress_expected": false, "result_expected": true}
+  ],
+  "backup_job_public_fields": ["id", "job_type", "status", "result", "error_message", "created_at", "updated_at"]
+}
