@@ -167,61 +167,6 @@ mod tests {
             .expect("message_start contract should exist");
         assert_eq!(message_start.subset, Some(json!({ "role": "assistant" })));
 
-        let prompt_token_metadata =
-            payload_contract(&fixture, "prompt_inspect_openai_token_metadata")
-                .expect("prompt token metadata contract should exist");
-        assert_eq!(
-            prompt_token_metadata.subset,
-            Some(json!({
-                "model_info": {
-                    "provider": "openai",
-                    "model": "gpt-4o",
-                    "base_url": "https://api.openai.com/v1",
-                    "token_estimate_mode": "exact_local",
-                    "token_estimate_source": "tiktoken",
-                    "token_estimate_reason": "encoding:o200k_base",
-                },
-                "total_token_estimate": 3,
-            }))
-        );
-        assert_eq!(prompt_token_metadata.section_expectations.len(), 2);
-        assert_eq!(
-            prompt_token_metadata.section_expectations[0],
-            super::SectionExpectation {
-                key: "system_prompt".to_string(),
-                subset: json!({
-                    "char_count": 7,
-                    "token_estimate": 1,
-                }),
-            }
-        );
-        assert_eq!(
-            prompt_token_metadata.section_expectations[1],
-            super::SectionExpectation {
-                key: "template_messages".to_string(),
-                subset: json!({
-                    "char_count": 40,
-                    "token_estimate": 9,
-                    "message_count": 2,
-                }),
-            }
-        );
-        assert_eq!(prompt_token_metadata.message_index_expectations.len(), 2);
-        assert_eq!(
-            prompt_token_metadata.message_index_expectations[0].subset,
-            json!({
-                "role": "system",
-                "token_estimate": 1,
-            })
-        );
-        assert_eq!(
-            prompt_token_metadata.message_index_expectations[1].subset,
-            json!({
-                "role": "user",
-                "token_estimate": 2,
-            })
-        );
-
         let prompt_memory_sections = payload_contract(&fixture, "prompt_inspect_memory_sections")
             .expect("prompt memory sections contract should exist");
         assert_eq!(

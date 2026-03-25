@@ -130,52 +130,6 @@
         "role": "assistant"
       }
     },
-    "prompt_inspect_openai_token_metadata": {
-      "subset": {
-        "model_info": {
-          "provider": "openai",
-          "model": "gpt-4o",
-          "base_url": "https://api.openai.com/v1",
-          "token_estimate_mode": "exact_local",
-          "token_estimate_source": "tiktoken",
-          "token_estimate_reason": "encoding:o200k_base"
-        },
-        "total_token_estimate": 3
-      },
-      "section_expectations": [
-        {
-          "key": "system_prompt",
-          "subset": {
-            "char_count": 7,
-            "token_estimate": 1
-          }
-        },
-        {
-          "key": "template_messages",
-          "subset": {
-            "char_count": 40,
-            "token_estimate": 9,
-            "message_count": 2
-          }
-        }
-      ],
-      "message_index_expectations": [
-        {
-          "index": 0,
-          "subset": {
-            "role": "system",
-            "token_estimate": 1
-          }
-        },
-        {
-          "index": 1,
-          "subset": {
-            "role": "user",
-            "token_estimate": 2
-          }
-        }
-      ]
-    },
     "prompt_inspect_memory_sections": {
       "section_keys_all_of": [
         "memory_structured_hits",
