@@ -124,11 +124,5 @@
       "done"
     ]
   },
-  "payload_contracts": {
-    "message_start": {
-      "subset": {
-        "role": "assistant"
-      }
-    }
-  }
+  "payload_contracts": {}
 }

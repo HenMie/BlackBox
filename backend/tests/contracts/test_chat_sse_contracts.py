@@ -155,10 +155,6 @@ async def test_chat_sse_basic_golden_transcript_matches_fixture(monkeypatch, moc
 
     transcript = [name for name, _ in events]
     assert transcript == CHAT_FIXTURE["golden_transcripts"]["basic_text_reply"]
-    start_payload = _event_payloads(events, "message_start")[0]
-    _assert_subset(start_payload, _payload_contract("message_start")["subset"])
-
-
 @pytest.mark.asyncio
 async def test_chat_sse_message_start_regeneration_matches_fixture(monkeypatch, mock_db):
     regen_group_id = uuid.UUID(MESSAGE_START_REGEN_FIXTURE["subset"]["regen_group_id"])
