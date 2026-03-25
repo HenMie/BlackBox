@@ -39,7 +39,7 @@ async def test_retrieve_query_contract(case, mock_db):
     assert case["top_k"] in params.values()
 
     if case["max_distance"] < 1.0:
-        assert "cosine_distance" in stmt_sql
+        assert "<=>" in stmt_sql
         assert case["max_distance"] in params.values()
     if case["source_type"] is not None:
         assert "chat_memory_vectors.source_type" in stmt_sql

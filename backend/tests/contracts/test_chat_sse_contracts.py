@@ -67,7 +67,7 @@ def _payload_keys(event_name: str, payload: dict) -> set[str]:
 @pytest.mark.asyncio
 async def test_chat_sse_catalog_matches_source_literals():
     source = inspect.getsource(chat_module.stream_chat_response)
-    source_events = re.findall(r'yield \{"event": "([a-z_]+)"', source)
+    source_events = re.findall(r'"event"\s*:\s*"([a-z_]+)"', source)
     assert set(source_events) == set(_catalog_by_event())
 
 
