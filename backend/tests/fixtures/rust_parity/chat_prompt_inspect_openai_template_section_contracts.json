@@ -1,0 +1,10 @@
+{
+  "section_expectations": [
+    {
+      "key": "template_messages",
+      "subset": {
+        "message_count": 2
+      }
+    }
+  ]
+}
