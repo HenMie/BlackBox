@@ -1,20 +1,507 @@
 {
   "catalog": [
-    {"event": "message_start", "required_keys": ["message_id", "conversation_id", "role"]},
-    {"event": "memory_recall_progress", "required_keys": ["message_id", "step", "status", "detail"]},
-    {"event": "memory_trigger", "required_keys": ["message_id", "tables_loaded", "loaded_tables", "vector_hit_count", "chat_kept_count", "chunk_context_count", "recent_summary_count", "vector_status", "query_rewritten"]},
-    {"event": "prompt_inspect", "required_keys": ["message_id", "model_info", "sections", "messages", "total_token_estimate"]},
-    {"event": "thinking_chunk", "required_keys": ["message_id", "content"]},
-    {"event": "content_chunk", "required_keys": ["message_id", "content"]},
-    {"event": "image_job", "required_keys": ["job_id", "message_id", "status"]},
-    {"event": "memory_update", "required_keys": ["message_id", "status"]},
-    {"event": "token_usage", "required_keys": ["provider", "model", "prompt_tokens", "cache_write_prompt_tokens", "cache_read_prompt_tokens", "completion_tokens", "total_tokens", "estimated_cost"]},
-    {"event": "table_edit_suggestion", "required_keys": ["message_id", "instructions"]},
-    {"event": "error", "required_keys": ["message_id", "error"]},
-    {"event": "done", "required_keys": ["message_id"]}
+    {
+      "event": "message_start",
+      "required_keys": [
+        "message_id",
+        "conversation_id",
+        "role"
+      ]
+    },
+    {
+      "event": "memory_recall_progress",
+      "required_keys": [
+        "message_id",
+        "step",
+        "status",
+        "detail"
+      ]
+    },
+    {
+      "event": "memory_trigger",
+      "required_keys": [
+        "message_id",
+        "tables_loaded",
+        "loaded_tables",
+        "vector_hit_count",
+        "chat_kept_count",
+        "chunk_context_count",
+        "recent_summary_count",
+        "vector_status",
+        "query_rewritten"
+      ]
+    },
+    {
+      "event": "prompt_inspect",
+      "required_keys": [
+        "message_id",
+        "model_info",
+        "sections",
+        "messages",
+        "total_token_estimate"
+      ]
+    },
+    {
+      "event": "thinking_chunk",
+      "required_keys": [
+        "message_id",
+        "content"
+      ]
+    },
+    {
+      "event": "content_chunk",
+      "required_keys": [
+        "message_id",
+        "content"
+      ]
+    },
+    {
+      "event": "image_job",
+      "required_keys": [
+        "job_id",
+        "message_id",
+        "status"
+      ]
+    },
+    {
+      "event": "memory_update",
+      "required_keys": [
+        "message_id",
+        "status"
+      ]
+    },
+    {
+      "event": "token_usage",
+      "required_keys": [
+        "provider",
+        "model",
+        "prompt_tokens",
+        "cache_write_prompt_tokens",
+        "cache_read_prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "estimated_cost"
+      ]
+    },
+    {
+      "event": "table_edit_suggestion",
+      "required_keys": [
+        "message_id",
+        "instructions"
+      ]
+    },
+    {
+      "event": "error",
+      "required_keys": [
+        "message_id",
+        "error"
+      ]
+    },
+    {
+      "event": "done",
+      "required_keys": [
+        "message_id"
+      ]
+    }
   ],
   "golden_transcripts": {
-    "basic_text_reply": ["message_start", "prompt_inspect", "content_chunk", "token_usage", "done"],
-    "memory_recall_steps": ["query_rewrite", "embedding", "structured_retrieval", "vector_retrieval", "structured_rerank", "chat_rerank", "chunk_context", "recent_summary", "done"]
+    "basic_text_reply": [
+      "message_start",
+      "prompt_inspect",
+      "content_chunk",
+      "token_usage",
+      "done"
+    ],
+    "error_reply": [
+      "message_start",
+      "error",
+      "done"
+    ],
+    "image_job_reply": [
+      "message_start",
+      "prompt_inspect",
+      "content_chunk",
+      "image_job",
+      "image_job",
+      "token_usage",
+      "done"
+    ],
+    "memory_update_reply": [
+      "message_start",
+      "prompt_inspect",
+      "content_chunk",
+      "memory_update",
+      "token_usage",
+      "done"
+    ],
+    "memory_recall_steps": [
+      "query_rewrite",
+      "embedding",
+      "structured_retrieval",
+      "vector_retrieval",
+      "structured_rerank",
+      "chat_rerank",
+      "chunk_context",
+      "recent_summary",
+      "done"
+    ],
+    "thinking_reply": [
+      "message_start",
+      "prompt_inspect",
+      "thinking_chunk",
+      "content_chunk",
+      "token_usage",
+      "done"
+    ],
+    "multi_content_reply": [
+      "message_start",
+      "prompt_inspect",
+      "content_chunk",
+      "content_chunk",
+      "token_usage",
+      "done"
+    ],
+    "table_edit_reply": [
+      "message_start",
+      "prompt_inspect",
+      "content_chunk",
+      "token_usage",
+      "table_edit_suggestion",
+      "done"
+    ],
+    "image_job_failed_reply": [
+      "message_start",
+      "prompt_inspect",
+      "content_chunk",
+      "image_job",
+      "image_job",
+      "token_usage",
+      "done"
+    ]
+  },
+  "payload_contracts": {
+    "message_start": {
+      "subset": {
+        "role": "assistant"
+      }
+    },
+    "message_start_regeneration": {
+      "subset": {
+        "role": "assistant"
+      }
+    },
+    "memory_trigger": {
+      "subset": {
+        "tables_loaded": true,
+        "vector_hit_count": 3,
+        "vector_status": "ready",
+        "query_rewritten": true
+      },
+      "loaded_tables_all_of": [
+        "world_anchor",
+        "mental_state",
+        "characters",
+        "chat_summaries",
+        "events",
+        "tasks"
+      ]
+    },
+    "prompt_inspect_openai": {
+      "subset": {
+        "model_info": {
+          "base_url": "https://api.openai.com/v1",
+          "token_estimate_mode": "exact_local"
+        }
+      },
+      "section_keys_all_of": [
+        "template_messages"
+      ],
+      "section_keys_none_of": [
+        "chat_history"
+      ],
+      "message_index_expectations": [
+        {
+          "index": 1,
+          "subset": {
+            "content": "current question"
+          }
+        }
+      ]
+    },
+    "prompt_inspect_openai_compat": {
+      "subset": {
+        "model_info": {
+          "base_url": "https://compat.example/v1",
+          "token_estimate_mode": "exact_local",
+          "token_estimate_source": "tiktoken_openai_compat",
+          "token_estimate_reason": "encoding:o200k_base_openai_compat"
+        }
+      }
+    },
+    "token_usage_exact_provider": {
+      "subset": {
+        "provider": "fake",
+        "model": "fake-model",
+        "prompt_tokens": 12,
+        "cache_write_prompt_tokens": 0,
+        "cache_read_prompt_tokens": 0,
+        "completion_tokens": 6,
+        "total_tokens": 18,
+        "estimated_cost": 0.0
+      }
+    },
+    "token_usage_estimated_fallback": {
+      "subset": {
+        "provider": "fake",
+        "model": "fake-model",
+        "prompt_tokens": 0,
+        "cache_write_prompt_tokens": 0,
+        "cache_read_prompt_tokens": 0,
+        "completion_tokens": 3,
+        "total_tokens": 3,
+        "estimated_cost": 0.0
+      }
+    },
+    "error_payload": {
+      "error_contains": "at least one non-empty user message"
+    },
+    "image_job": {
+      "statuses": [
+        "running",
+        "completed"
+      ]
+    },
+    "memory_update": {
+      "subset": {
+        "status": "enqueued"
+      }
+    },
+    "thinking_chunk": {
+      "subset": {
+        "content": "step 1"
+      }
+    },
+    "multi_content_chunks": {
+      "content_sequence": [
+        "hello ",
+        "world"
+      ]
+    },
+    "table_edit_suggestion": {
+      "subset": {
+        "instructions": [
+          {
+            "op": "insert_row",
+            "table": "events",
+            "values": {
+              "title": "Tea"
+            }
+          }
+        ]
+      }
+    },
+    "image_job_failed": {
+      "subset": {
+        "error": "Image generation failed"
+      },
+      "statuses": [
+        "running",
+        "failed"
+      ]
+    },
+    "memory_recall_progress_errors": {
+      "step_expectations": [
+        {
+          "step": "query_rewrite",
+          "subset": {
+            "status": "error",
+            "detail": {
+              "error": "RuntimeError"
+            }
+          }
+        },
+        {
+          "step": "embedding",
+          "subset": {
+            "status": "error",
+            "detail": {
+              "vector_status": "error",
+              "error": "RuntimeError"
+            }
+          }
+        },
+        {
+          "step": "structured_retrieval",
+          "subset": {
+            "status": "error",
+            "detail": {
+              "loaded_tables": [],
+              "candidate_counts": {},
+              "error": "RuntimeError"
+            }
+          }
+        }
+      ]
+    },
+    "memory_recall_progress_done_error": {
+      "subset": {
+        "step": "done",
+        "status": "completed",
+        "detail": {
+          "total_tables": 0,
+          "total_vectors": 0,
+          "chat_kept_count": 0
+        }
+      }
+    },
+    "memory_recall_progress_success_details": {
+      "step_expectations": [
+        {
+          "step": "structured_rerank",
+          "subset": {
+            "status": "completed",
+            "detail": {
+              "candidate_counts": {
+                "characters": 2,
+                "events": 1,
+                "tasks": 1
+              },
+              "kept_counts": {
+                "characters": 2,
+                "events": 1,
+                "tasks": 1
+              },
+              "total_kept": 4
+            }
+          }
+        },
+        {
+          "step": "chat_rerank",
+          "subset": {
+            "status": "completed",
+            "detail": {
+              "candidate_count": 3,
+              "kept_count": 3
+            }
+          }
+        },
+        {
+          "step": "chunk_context",
+          "subset": {
+            "status": "completed",
+            "detail": {
+              "summary_count": 2
+            }
+          }
+        },
+        {
+          "step": "recent_summary",
+          "subset": {
+            "status": "completed",
+            "detail": {
+              "summary_count": 2
+            }
+          }
+        }
+      ]
+    },
+    "memory_recall_progress_done_success": {
+      "subset": {
+        "step": "done",
+        "status": "completed",
+        "detail": {
+          "total_tables": 6,
+          "total_vectors": 3,
+          "chat_kept_count": 3
+        }
+      }
+    },
+    "prompt_inspect_openai_template_section": {
+      "section_expectations": [
+        {
+          "key": "template_messages",
+          "subset": {
+            "message_count": 2
+          }
+        }
+      ]
+    },
+    "prompt_inspect_openai_token_metadata": {
+      "subset": {
+        "model_info": {
+          "provider": "openai",
+          "model": "gpt-4o",
+          "base_url": "https://api.openai.com/v1",
+          "token_estimate_mode": "exact_local",
+          "token_estimate_source": "tiktoken",
+          "token_estimate_reason": "encoding:o200k_base"
+        },
+        "total_token_estimate": 3
+      },
+      "section_expectations": [
+        {
+          "key": "system_prompt",
+          "subset": {
+            "char_count": 7,
+            "token_estimate": 1
+          }
+        },
+        {
+          "key": "template_messages",
+          "subset": {
+            "char_count": 40,
+            "token_estimate": 9,
+            "message_count": 2
+          }
+        }
+      ],
+      "message_index_expectations": [
+        {
+          "index": 0,
+          "subset": {
+            "role": "system",
+            "token_estimate": 1
+          }
+        },
+        {
+          "index": 1,
+          "subset": {
+            "role": "user",
+            "token_estimate": 2
+          }
+        }
+      ]
+    },
+    "prompt_inspect_memory_sections": {
+      "section_keys_all_of": [
+        "memory_structured_hits",
+        "memory_chat_hits",
+        "template_messages"
+      ],
+      "section_expectations": [
+        {
+          "key": "memory_structured_hits",
+          "subset": {
+            "content": "structured context",
+            "char_count": 18,
+            "token_estimate": 2
+          }
+        },
+        {
+          "key": "memory_chat_hits",
+          "subset": {
+            "content": "[Related Memories]\n- chunk 1\n- chunk 2\n\n[Chat History Summary]\nrecent summary",
+            "char_count": 77,
+            "token_estimate": 21
+          }
+        }
+      ]
+    },
+    "image_job_success": {
+      "subset": {
+        "asset_id": "asset-1",
+        "image_url": "/storage/asset-1.png"
+      }
+    }
   }
 }

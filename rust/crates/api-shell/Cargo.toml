@@ -8,12 +8,12 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 blackbox-auth = { path = "../auth" }
+blackbox-memory-rag = { path = "../memory-rag" }
 blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }
 tower = { version = "0.5", features = ["util"] }
 
-[dev-dependencies]
-serde_json.workspace = true

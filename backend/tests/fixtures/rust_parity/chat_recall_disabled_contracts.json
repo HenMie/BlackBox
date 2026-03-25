@@ -1,0 +1,22 @@
+{
+  "recall_disabled_reply": [
+    "message_start",
+    "prompt_inspect",
+    "content_chunk",
+    "token_usage",
+    "done"
+  ],
+  "forbidden_events": [
+    "memory_recall_progress",
+    "memory_trigger"
+  ],
+  "prompt_inspect": {
+    "section_keys_all_of": [
+      "template_messages"
+    ],
+    "section_keys_none_of": [
+      "memory_structured_hits",
+      "memory_chat_hits"
+    ]
+  }
+}

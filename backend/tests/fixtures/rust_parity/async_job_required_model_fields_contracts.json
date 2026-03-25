@@ -1,0 +1,11 @@
+{
+  "required_model_fields": [
+    "job_type",
+    "status",
+    "payload",
+    "result",
+    "attempts",
+    "max_attempts",
+    "error_message"
+  ]
+}

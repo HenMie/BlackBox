@@ -1,0 +1,101 @@
+{
+  "default_state": {
+    "memory_recall_enabled": true,
+    "memory_write_enabled": true,
+    "memory_recall_visible_in_chat": true,
+    "memory_write_visible_in_chat": true
+  },
+  "cases": [
+    {
+      "name": "omitted_fields_leave_current_state_unchanged",
+      "request": {},
+      "current_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": true
+      },
+      "expected_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": true
+      }
+    },
+    {
+      "name": "null_fields_are_treated_as_omitted",
+      "request": {
+        "memory_recall_enabled": null,
+        "memory_write_visible_in_chat": null
+      },
+      "current_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": true
+      },
+      "expected_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": true
+      }
+    },
+    {
+      "name": "explicit_false_updates_recall_toggle",
+      "request": {
+        "memory_recall_enabled": false
+      },
+      "current_state": {
+        "memory_recall_enabled": true,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": true,
+        "memory_write_visible_in_chat": true
+      },
+      "expected_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": true,
+        "memory_write_visible_in_chat": true
+      }
+    },
+    {
+      "name": "chat_visibility_fields_update_together",
+      "request": {
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": false
+      },
+      "current_state": {
+        "memory_recall_enabled": true,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": true,
+        "memory_write_visible_in_chat": true
+      },
+      "expected_state": {
+        "memory_recall_enabled": true,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": false
+      }
+    },
+    {
+      "name": "mixed_true_false_updates_only_supplied_fields",
+      "request": {
+        "memory_write_enabled": false,
+        "memory_recall_visible_in_chat": true
+      },
+      "current_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": true,
+        "memory_recall_visible_in_chat": false,
+        "memory_write_visible_in_chat": true
+      },
+      "expected_state": {
+        "memory_recall_enabled": false,
+        "memory_write_enabled": false,
+        "memory_recall_visible_in_chat": true,
+        "memory_write_visible_in_chat": true
+      }
+    }
+  ]
+}

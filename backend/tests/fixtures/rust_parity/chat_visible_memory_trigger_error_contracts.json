@@ -1,0 +1,14 @@
+{
+  "memory_trigger": {
+    "subset": {
+      "tables_loaded": false,
+      "vector_hit_count": 0,
+      "chat_kept_count": 0,
+      "chunk_context_count": 0,
+      "recent_summary_count": 0,
+      "vector_status": "error",
+      "query_rewritten": true
+    },
+    "loaded_tables": []
+  }
+}

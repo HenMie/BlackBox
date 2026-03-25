@@ -1,0 +1,79 @@
+{
+  "completed_result_keys": [
+    "media_asset_id",
+    "url",
+    "width",
+    "height"
+  ],
+  "cases": [
+    {
+      "name": "pending_success_first_attempt",
+      "initial_status": "pending",
+      "initial_attempts": 0,
+      "max_attempts": 3,
+      "scripted_outcomes": [
+        "success"
+      ],
+      "expected_final_status": "completed",
+      "expected_attempts": 1,
+      "expected_result": {
+        "media_asset_id": "00000000-0000-0000-0000-000000000123",
+        "url": "/v1/media/00000000-0000-0000-0000-000000000123",
+        "width": 832,
+        "height": 1216
+      },
+      "expected_error_message": null
+    },
+    {
+      "name": "pending_retry_then_success",
+      "initial_status": "pending",
+      "initial_attempts": 0,
+      "max_attempts": 3,
+      "scripted_outcomes": [
+        "error",
+        "success"
+      ],
+      "expected_final_status": "completed",
+      "expected_attempts": 2,
+      "expected_result": {
+        "media_asset_id": "00000000-0000-0000-0000-000000000123",
+        "url": "/v1/media/00000000-0000-0000-0000-000000000123",
+        "width": 832,
+        "height": 1216
+      },
+      "expected_error_message": null
+    },
+    {
+      "name": "failed_retry_then_success",
+      "initial_status": "failed",
+      "initial_attempts": 1,
+      "max_attempts": 3,
+      "scripted_outcomes": [
+        "success"
+      ],
+      "expected_final_status": "completed",
+      "expected_attempts": 2,
+      "expected_result": {
+        "media_asset_id": "00000000-0000-0000-0000-000000000123",
+        "url": "/v1/media/00000000-0000-0000-0000-000000000123",
+        "width": 832,
+        "height": 1216
+      },
+      "expected_error_message": null
+    },
+    {
+      "name": "pending_exhausts_retry_budget",
+      "initial_status": "pending",
+      "initial_attempts": 0,
+      "max_attempts": 2,
+      "scripted_outcomes": [
+        "error",
+        "error"
+      ],
+      "expected_final_status": "failed",
+      "expected_attempts": 2,
+      "expected_result": null,
+      "expected_error_message": "scripted-failure-2"
+    }
+  ]
+}

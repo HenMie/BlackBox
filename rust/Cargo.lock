@@ -147,6 +147,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "blackbox-auth",
+ "blackbox-memory-rag",
  "blackbox-provider-gateway",
  "blackbox-runtime-kernel",
  "serde",
@@ -171,6 +172,16 @@ dependencies = [
  "serde_json",
  "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "blackbox-chat-shadow"
+version = "0.1.0"
+dependencies = [
+ "blackbox-runtime-kernel",
+ "serde",
+ "serde_json",
+ "thiserror",
 ]
 
 [[package]]

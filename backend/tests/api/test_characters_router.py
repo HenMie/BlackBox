@@ -6,6 +6,62 @@ import pytest
 from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
 from tests.conftest import USER_ID, CHAR_ID, make_character
 
+LEGACY_MEMORY_RECALL_CONFIG = {
+    "vector_top_k": 6,
+    "structured_top_k": 11,
+    "summary_skip_turns": 8,
+    "summary_load_turns": 14,
+}
+
+SPARSE_MEMORY_RECALL_CONFIG = {
+    "chat_recall_k": 7,
+    "recent_summary_load_turns": 14,
+}
+
+NORMALIZED_LEGACY_MEMORY_RECALL_CONFIG = {
+    **MEMORY_RECALL_CONFIG_DEFAULTS,
+    "characters_recall_k": 11,
+    "events_recall_k": 11,
+    "tasks_recall_k": 11,
+    "chat_recall_k": 6,
+    "recent_summary_skip_turns": 8,
+    "recent_summary_load_turns": 14,
+}
+
+NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG = {
+    **MEMORY_RECALL_CONFIG_DEFAULTS,
+    "chat_recall_k": 7,
+    "recent_summary_load_turns": 14,
+}
+
+DEFAULT_MEMORY_TOGGLE_STATE = {
+    "memory_recall_enabled": True,
+    "memory_write_enabled": True,
+    "memory_recall_visible_in_chat": True,
+    "memory_write_visible_in_chat": True,
+}
+
+MIXED_MEMORY_TOGGLE_STATE = {
+    "memory_recall_enabled": False,
+    "memory_write_enabled": True,
+    "memory_recall_visible_in_chat": False,
+    "memory_write_visible_in_chat": True,
+}
+
+
+def _toggle_subset(character) -> dict:
+    return {
+        key: getattr(character, key)
+        for key in DEFAULT_MEMORY_TOGGLE_STATE
+    }
+
+
+def _toggle_subset_from_response(payload: dict) -> dict:
+    return {
+        key: payload[key]
+        for key in DEFAULT_MEMORY_TOGGLE_STATE
+    }
+
 
 @pytest.mark.asyncio
 async def test_create_character(client, mock_db):
@@ -117,6 +173,58 @@ async def test_get_character(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_character_with_legacy_memory_recall_config_returns_normalized_response(client, mock_db):
+    """GET /api/v1/characters/{id} expands legacy memory_recall_config shapes in the response."""
+    char = make_character(memory_recall_config=LEGACY_MEMORY_RECALL_CONFIG)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get(f"/api/v1/characters/{CHAR_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json()["memory_recall_config"] == NORMALIZED_LEGACY_MEMORY_RECALL_CONFIG
+
+
+@pytest.mark.asyncio
+async def test_update_character_with_null_memory_recall_config_resets_defaults(client, mock_db):
+    """PATCH /api/v1/characters/{id} resets memory_recall_config defaults on null."""
+    char = make_character(memory_recall_config=SPARSE_MEMORY_RECALL_CONFIG)
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=char_result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}",
+        json={"memory_recall_config": None},
+    )
+
+    assert resp.status_code == 200
+    assert char.memory_recall_config == MEMORY_RECALL_CONFIG_DEFAULTS
+    assert resp.json()["memory_recall_config"] == MEMORY_RECALL_CONFIG_DEFAULTS
+
+
+@pytest.mark.asyncio
+async def test_update_character_with_partial_memory_recall_config_returns_expanded_response(client, mock_db):
+    """PATCH /api/v1/characters/{id} stores sparse updates but returns expanded defaults."""
+    char = make_character(memory_recall_config=LEGACY_MEMORY_RECALL_CONFIG)
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=char_result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}",
+        json={
+            "memory_recall_config": SPARSE_MEMORY_RECALL_CONFIG
+        },
+    )
+
+    assert resp.status_code == 200
+    assert char.memory_recall_config == SPARSE_MEMORY_RECALL_CONFIG
+    assert resp.json()["memory_recall_config"] == NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG
+
+
+@pytest.mark.asyncio
 async def test_get_character_not_found(client, mock_db):
     """GET /api/v1/characters/{id} returns 404 when not found."""
     result = MagicMock()
@@ -158,6 +266,14 @@ async def test_update_memory_toggles(client, mock_db):
 
     assert resp.status_code == 200
     assert char.memory_recall_enabled is False
+    assert _toggle_subset(char) == {
+        **DEFAULT_MEMORY_TOGGLE_STATE,
+        "memory_recall_enabled": False,
+    }
+    assert _toggle_subset_from_response(resp.json()) == {
+        **DEFAULT_MEMORY_TOGGLE_STATE,
+        "memory_recall_enabled": False,
+    }
 
 
 @pytest.mark.asyncio
@@ -182,6 +298,55 @@ async def test_update_memory_toggles_with_chat_visibility(client, mock_db):
     assert resp.status_code == 200
     assert char.memory_recall_visible_in_chat is False
     assert char.memory_write_visible_in_chat is False
+    assert _toggle_subset(char) == {
+        **DEFAULT_MEMORY_TOGGLE_STATE,
+        "memory_recall_visible_in_chat": False,
+        "memory_write_visible_in_chat": False,
+    }
+    assert _toggle_subset_from_response(resp.json()) == {
+        **DEFAULT_MEMORY_TOGGLE_STATE,
+        "memory_recall_visible_in_chat": False,
+        "memory_write_visible_in_chat": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_update_memory_toggles_with_empty_body_keeps_existing_state(client, mock_db):
+    """PATCH /api/v1/characters/{id}/memory-toggles treats omitted fields as no-op."""
+    char = make_character(**MIXED_MEMORY_TOGGLE_STATE)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}/memory-toggles",
+        json={},
+    )
+
+    assert resp.status_code == 200
+    assert _toggle_subset(char) == MIXED_MEMORY_TOGGLE_STATE
+    assert _toggle_subset_from_response(resp.json()) == MIXED_MEMORY_TOGGLE_STATE
+
+
+@pytest.mark.asyncio
+async def test_update_memory_toggles_with_null_fields_keeps_existing_state(client, mock_db):
+    """PATCH /api/v1/characters/{id}/memory-toggles treats null fields as no-op."""
+    char = make_character(**MIXED_MEMORY_TOGGLE_STATE)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.patch(
+        f"/api/v1/characters/{CHAR_ID}/memory-toggles",
+        json={
+            "memory_recall_enabled": None,
+            "memory_write_visible_in_chat": None,
+        },
+    )
+
+    assert resp.status_code == 200
+    assert _toggle_subset(char) == MIXED_MEMORY_TOGGLE_STATE
+    assert _toggle_subset_from_response(resp.json()) == MIXED_MEMORY_TOGGLE_STATE
 
 
 @pytest.mark.asyncio

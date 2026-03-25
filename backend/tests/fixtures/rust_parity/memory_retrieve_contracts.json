@@ -1,19 +1,69 @@
 {
   "required_filters": ["user_id", "character_id"],
+  "distance_operator": "<=>",
+  "orders_by_distance_ascending": true,
+  "chat_recall_mapping": {
+    "chat_retrieve_source_type": "chat",
+    "structured_limit_keys": ["characters", "events", "tasks"],
+    "case": {
+      "conversation_has_user_profile_id": true,
+      "recall_config": {
+        "chat_recall_k": 7,
+        "vector_max_distance": 0.123,
+        "characters_recall_k": 4,
+        "events_recall_k": 7,
+        "tasks_recall_k": 4
+      },
+      "expected_structured_limits": {
+        "characters": 4,
+        "events": 7,
+        "tasks": 4
+      },
+      "expected_structured_max_distance": 0.123,
+      "expected_retrieve": {
+        "top_k": 7,
+        "max_distance": 0.123,
+        "source_type": "chat",
+        "passes_conversation_user_profile_id": true
+      }
+    }
+  },
   "cases": [
     {
       "name": "profile_isolated_chat_query",
       "top_k": 7,
       "max_distance": 0.123,
       "source_type": "chat",
-      "requires_user_profile_filter": true
+      "requires_user_profile_filter": true,
+      "expects_distance_filter": true,
+      "expects_source_type_filter": true,
+      "expects_user_profile_filter": true,
+      "expects_order_by_distance": true,
+      "expects_limit": 7
     },
     {
       "name": "unbounded_non_profile_query",
       "top_k": 3,
       "max_distance": 1.0,
       "source_type": null,
-      "requires_user_profile_filter": false
+      "requires_user_profile_filter": false,
+      "expects_distance_filter": false,
+      "expects_source_type_filter": false,
+      "expects_user_profile_filter": false,
+      "expects_order_by_distance": true,
+      "expects_limit": 3
+    },
+    {
+      "name": "empty_source_skips_source_type_filter",
+      "top_k": 5,
+      "max_distance": 0.42,
+      "source_type": "",
+      "requires_user_profile_filter": false,
+      "expects_distance_filter": true,
+      "expects_source_type_filter": false,
+      "expects_user_profile_filter": false,
+      "expects_order_by_distance": true,
+      "expects_limit": 5
     }
   ],
   "format_prefix": "- "

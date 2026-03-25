@@ -5,6 +5,7 @@ members = [
   "crates/provider-gateway",
   "crates/memory-rag",
   "crates/api-shell",
+  "crates/chat-shadow",
 ]
 resolver = "2"
 

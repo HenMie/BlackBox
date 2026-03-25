@@ -1,0 +1,15 @@
+{
+  "memory_update_reply": [
+    "message_start",
+    "prompt_inspect",
+    "content_chunk",
+    "memory_update",
+    "token_usage",
+    "done"
+  ],
+  "memory_update": {
+    "subset": {
+      "status": "enqueued"
+    }
+  }
+}
