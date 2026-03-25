@@ -1,0 +1,20 @@
+{
+  "catalog": [
+    {"event": "message_start", "required_keys": ["message_id", "conversation_id", "role"]},
+    {"event": "memory_recall_progress", "required_keys": ["message_id", "step", "status", "detail"]},
+    {"event": "memory_trigger", "required_keys": ["message_id", "tables_loaded", "loaded_tables", "vector_hit_count", "chat_kept_count", "chunk_context_count", "recent_summary_count", "vector_status", "query_rewritten"]},
+    {"event": "prompt_inspect", "required_keys": ["message_id", "model_info", "sections", "messages", "total_token_estimate"]},
+    {"event": "thinking_chunk", "required_keys": ["message_id", "content"]},
+    {"event": "content_chunk", "required_keys": ["message_id", "content"]},
+    {"event": "image_job", "required_keys": ["job_id", "message_id", "status"]},
+    {"event": "memory_update", "required_keys": ["message_id", "status"]},
+    {"event": "token_usage", "required_keys": ["provider", "model", "prompt_tokens", "cache_write_prompt_tokens", "cache_read_prompt_tokens", "completion_tokens", "total_tokens", "estimated_cost"]},
+    {"event": "table_edit_suggestion", "required_keys": ["message_id", "instructions"]},
+    {"event": "error", "required_keys": ["message_id", "error"]},
+    {"event": "done", "required_keys": ["message_id"]}
+  ],
+  "golden_transcripts": {
+    "basic_text_reply": ["message_start", "prompt_inspect", "content_chunk", "token_usage", "done"],
+    "memory_recall_steps": ["query_rewrite", "embedding", "structured_retrieval", "vector_retrieval", "structured_rerank", "chat_rerank", "chunk_context", "recent_summary", "done"]
+  }
+}

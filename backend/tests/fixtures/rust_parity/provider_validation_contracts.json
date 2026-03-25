@@ -1,0 +1,52 @@
+{
+  "cases": [
+    {
+      "name": "block_private_host",
+      "provider": "openai",
+      "api_key": "sk-test",
+      "base_url": "https://127.0.0.1:4000/v1",
+      "ok": false,
+      "message_contains": "private network"
+    },
+    {
+      "name": "block_non_https",
+      "provider": "openai",
+      "api_key": "sk-test",
+      "base_url": "http://public.example/v1",
+      "ok": false,
+      "message_contains": "HTTPS"
+    },
+    {
+      "name": "block_embedded_credentials",
+      "provider": "openai",
+      "api_key": "sk-test",
+      "base_url": "https://user:pass@public.example/v1",
+      "ok": false,
+      "message_contains": "embedded credentials"
+    },
+    {
+      "name": "unsupported_provider",
+      "provider": "custom",
+      "api_key": "sk-test",
+      "ok": true,
+      "message_equals": "Validation not supported for this provider"
+    },
+    {
+      "name": "official_openai_401",
+      "provider": "openai",
+      "api_key": "sk-test",
+      "mock_status": 401,
+      "ok": false,
+      "message_equals": "API key is invalid: HTTP 401"
+    },
+    {
+      "name": "custom_openai_success",
+      "provider": "openai",
+      "api_key": "sk-test",
+      "base_url": "https://public.example/v1",
+      "mock_status": 200,
+      "ok": true,
+      "message_equals": "API key is valid"
+    }
+  ]
+}
