@@ -19,6 +19,7 @@ from tests.contracts.chat_contract_test_support import (
     collect_message_start_regeneration_events,
     collect_multi_content_reply_events,
     collect_prompt_inspect_openai_events,
+    collect_table_edit_suggestion_events,
     collect_token_usage_estimated_fallback_events,
     collect_token_usage_exact_provider_events,
     collect_thinking_reply_events,
@@ -52,6 +53,9 @@ ERROR_PAYLOAD_FIXTURE = json.loads(
 )
 MESSAGE_START_REGEN_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_message_start_regeneration_contracts.json").read_text()
+)
+TABLE_EDIT_FIXTURE = json.loads(
+    (FIXTURES_DIR / "chat_table_edit_suggestion_contracts.json").read_text()
 )
 PROMPT_INSPECT_OPENAI_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_prompt_inspect_openai_contracts.json").read_text()
@@ -485,58 +489,10 @@ async def test_chat_sse_multi_content_transcript_matches_fixture(monkeypatch, mo
 
 @pytest.mark.asyncio
 async def test_chat_sse_table_edit_transcript_matches_fixture(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="edit")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(
-                type="content",
-                text='Done<tableEdit>{"instructions":[{"op":"insert_row","table":"events","values":{"title":"Tea"}}]}</tableEdit>',
-            )
-
-        adapter.stream = _stream
-        return adapter
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.memory_recall_enabled = False
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = False
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        events.append((payload["event"], json.loads(payload["data"])))
-
-    assert [name for name, _ in events] == CHAT_FIXTURE["golden_transcripts"]["table_edit_reply"]
+    events = await collect_table_edit_suggestion_events(monkeypatch, mock_db)
+    assert [name for name, _ in events] == TABLE_EDIT_FIXTURE["table_edit_reply"]
     suggestion = _event_payloads(events, "table_edit_suggestion")[0]
-    _assert_subset(suggestion, _payload_contract("table_edit_suggestion")["subset"])
+    _assert_subset(suggestion, TABLE_EDIT_FIXTURE["table_edit_suggestion"]["subset"])
 
 
 @pytest.mark.asyncio

@@ -130,14 +130,6 @@
       "chunk_context",
       "recent_summary",
       "done"
-    ],
-    "table_edit_reply": [
-      "message_start",
-      "prompt_inspect",
-      "content_chunk",
-      "token_usage",
-      "table_edit_suggestion",
-      "done"
     ]
   },
   "payload_contracts": {
@@ -159,19 +151,6 @@
     "memory_update": {
       "subset": {
         "status": "enqueued"
-      }
-    },
-    "table_edit_suggestion": {
-      "subset": {
-        "instructions": [
-          {
-            "op": "insert_row",
-            "table": "events",
-            "values": {
-              "title": "Tea"
-            }
-          }
-        ]
       }
     },
     "prompt_inspect_openai_template_section": {

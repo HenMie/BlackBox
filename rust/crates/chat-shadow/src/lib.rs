@@ -174,23 +174,6 @@ mod tests {
                 "done",
             ]
         );
-
-        let table_edit: Vec<&str> = transcript(&fixture, "table_edit_reply")
-            .expect("table edit transcript")
-            .iter()
-            .map(String::as_str)
-            .collect();
-        assert_eq!(
-            table_edit,
-            vec![
-                "message_start",
-                "prompt_inspect",
-                "content_chunk",
-                "token_usage",
-                "table_edit_suggestion",
-                "done",
-            ]
-        );
     }
 
     #[test]
@@ -218,21 +201,6 @@ mod tests {
         let memory_update = payload_contract(&fixture, "memory_update")
             .expect("memory update contract should exist");
         assert_eq!(memory_update.subset, Some(json!({ "status": "enqueued" })));
-
-        let table_edit = payload_contract(&fixture, "table_edit_suggestion")
-            .expect("table edit contract should exist");
-        assert_eq!(
-            table_edit.subset,
-            Some(json!({
-                "instructions": [
-                    {
-                        "op": "insert_row",
-                        "table": "events",
-                        "values": {"title": "Tea"},
-                    }
-                ]
-            }))
-        );
 
         let prompt_template_section =
             payload_contract(&fixture, "prompt_inspect_openai_template_section")
