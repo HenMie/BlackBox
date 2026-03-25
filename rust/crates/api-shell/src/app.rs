@@ -80,7 +80,7 @@ pub fn build_router(state: AppState) -> Router {
 #[cfg(test)]
 mod tests {
     use axum::body::{Body, to_bytes};
-    use axum::http::StatusCode;
+    use axum::http::{Method, StatusCode};
     use serde_json::Value;
     use tower::ServiceExt;
 
@@ -117,6 +117,11 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(json, serde_json::json!({ "status": "ok" }));
     }
 
     #[tokio::test]
@@ -134,6 +139,35 @@ mod tests {
             .await
             .expect("response");
         assert_eq!(response.status(), StatusCode::OK);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "runtime_mode": "read_only_parity",
+                "write_owner": "python"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn health_rejects_non_get_methods() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::Shadow,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/health")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
     }
 
     #[test]
