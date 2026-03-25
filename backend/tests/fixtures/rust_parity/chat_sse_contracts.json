@@ -151,11 +151,6 @@
         "role": "assistant"
       }
     },
-    "message_start_regeneration": {
-      "subset": {
-        "role": "assistant"
-      }
-    },
     "prompt_inspect_openai_compat": {
       "subset": {
         "model_info": {

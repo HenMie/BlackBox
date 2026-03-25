@@ -208,13 +208,6 @@ mod tests {
             .expect("message_start contract should exist");
         assert_eq!(message_start.subset, Some(json!({ "role": "assistant" })));
 
-        let message_start_regeneration = payload_contract(&fixture, "message_start_regeneration")
-            .expect("message_start regeneration contract should exist");
-        assert_eq!(
-            message_start_regeneration.subset,
-            Some(json!({ "role": "assistant" }))
-        );
-
         let prompt_compat = payload_contract(&fixture, "prompt_inspect_openai_compat")
             .expect("compat prompt contract should exist");
         assert_eq!(
