@@ -10,11 +10,13 @@ import pytest
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation
 from app.services import chat as chat_module
-from app.services.llm.base import LLMRuntimePricing, LLMStreamEvent, UsageInfo
+from app.services.llm.base import LLMStreamEvent
 from tests.contracts.chat_contract_test_support import (
     assert_subset as _assert_subset,
     collect_multi_content_reply_events,
     collect_prompt_inspect_openai_events,
+    collect_token_usage_estimated_fallback_events,
+    collect_token_usage_exact_provider_events,
     collect_thinking_reply_events,
     collect_visible_memory_recall_progress_error_events,
     collect_visible_memory_recall_progress_success_events,
@@ -40,6 +42,9 @@ MULTI_CONTENT_REPLY_FIXTURE = json.loads(
 )
 PROMPT_INSPECT_OPENAI_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_prompt_inspect_openai_contracts.json").read_text()
+)
+TOKEN_USAGE_FIXTURE = json.loads(
+    (FIXTURES_DIR / "chat_token_usage_contracts.json").read_text()
 )
 VISIBLE_MEMORY_TRIGGER_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_visible_memory_trigger_contracts.json").read_text()
@@ -388,124 +393,24 @@ async def test_chat_sse_prompt_inspect_openai_compat_matches_fixture_contract(mo
 
 @pytest.mark.asyncio
 async def test_chat_sse_exact_token_usage_matches_fixture_contract(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="think")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(type="thinking", text="step 1")
-            yield LLMStreamEvent(type="content", text="final")
-            yield LLMStreamEvent(
-                type="usage",
-                usage=UsageInfo(
-                    provider="fake",
-                    model="fake-model",
-                    task_type=None,
-                    prompt_tokens=12,
-                    completion_tokens=6,
-                    total_tokens=18,
-                ),
-            )
-
-        adapter.stream = _stream
-        return adapter
-
-    async def _fake_load_template_config(*args, **kwargs):
-        return {"enable_thinking": True}
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.name = "Test Character"
-    character.memory_recall_enabled = False
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = False
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        events.append((payload["event"], json.loads(payload["data"])))
-
+    events = await collect_token_usage_exact_provider_events(monkeypatch, mock_db)
     token_usage = _event_payloads(events, "token_usage")[0]
-    _assert_subset(token_usage, _payload_contract("token_usage_exact_provider")["subset"])
+    _assert_subset(
+        token_usage,
+        TOKEN_USAGE_FIXTURE["token_usage_exact_provider"]["subset"],
+    )
 
 
 @pytest.mark.asyncio
 async def test_chat_sse_estimated_token_usage_matches_fixture_contract(monkeypatch, mock_db):
-    conversation = Conversation()
-    conversation.id = CONV_ID
-    conversation.user_id = USER_ID
-    conversation.character_id = uuid.uuid4()
-    conversation.user_profile_id = uuid.uuid4()
-
-    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="estimate")
-
-    async def _fake_resolve(db, user_id, task_type):
-        adapter = MagicMock()
-        adapter.provider = "fake"
-        adapter.model = "fake-model"
-        adapter.pricing = LLMRuntimePricing()
-
-        async def _stream(*args, **kwargs):
-            yield LLMStreamEvent(type="content", text="123456789012")
-
-        adapter.stream = _stream
-        return adapter
-
-    character = AICharacter()
-    character.id = conversation.character_id
-    character.name = "Test Character"
-    character.memory_recall_enabled = False
-    character.memory_write_enabled = False
-    character.memory_recall_visible_in_chat = False
-    character.memory_write_visible_in_chat = False
-
-    mock_db.execute = AsyncMock(side_effect=[
-        _make_scalars_result([]),
-        _make_scalars_result([parent_message]),
-        _make_scalar_result(character),
-    ])
-    mock_db.refresh = AsyncMock()
-    mock_db.commit = AsyncMock()
-    mock_db.add = MagicMock()
-
-    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
-    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
-    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
-    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
-    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
-    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", _fake_record_usage)
-
-    events = []
-    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
-        events.append((payload["event"], json.loads(payload["data"])))
-
+    events = await collect_token_usage_estimated_fallback_events(
+        monkeypatch, mock_db
+    )
     token_usage = _event_payloads(events, "token_usage")[0]
-    _assert_subset(token_usage, _payload_contract("token_usage_estimated_fallback")["subset"])
+    _assert_subset(
+        token_usage,
+        TOKEN_USAGE_FIXTURE["token_usage_estimated_fallback"]["subset"],
+    )
 
 
 @pytest.mark.asyncio

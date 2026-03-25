@@ -184,30 +184,6 @@
         }
       }
     },
-    "token_usage_exact_provider": {
-      "subset": {
-        "provider": "fake",
-        "model": "fake-model",
-        "prompt_tokens": 12,
-        "cache_write_prompt_tokens": 0,
-        "cache_read_prompt_tokens": 0,
-        "completion_tokens": 6,
-        "total_tokens": 18,
-        "estimated_cost": 0.0
-      }
-    },
-    "token_usage_estimated_fallback": {
-      "subset": {
-        "provider": "fake",
-        "model": "fake-model",
-        "prompt_tokens": 0,
-        "cache_write_prompt_tokens": 0,
-        "cache_read_prompt_tokens": 0,
-        "completion_tokens": 3,
-        "total_tokens": 3,
-        "estimated_cost": 0.0
-      }
-    },
     "error_payload": {
       "error_contains": "at least one non-empty user message"
     },

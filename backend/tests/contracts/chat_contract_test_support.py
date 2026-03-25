@@ -646,6 +646,180 @@ async def collect_visible_memory_recall_progress_success_events(
     return recall_events
 
 
+async def collect_token_usage_exact_provider_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="think",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def stream(*args, **kwargs):
+            yield LLMStreamEvent(type="thinking", text="step 1")
+            yield LLMStreamEvent(type="content", text="final")
+            yield LLMStreamEvent(
+                type="usage",
+                usage=UsageInfo(
+                    provider="fake",
+                    model="fake-model",
+                    task_type=None,
+                    prompt_tokens=12,
+                    completion_tokens=6,
+                    total_tokens=18,
+                ),
+            )
+
+        adapter.stream = stream
+        return adapter
+
+    async def exact_provider_template_config(*args, **kwargs):
+        return {"enable_thinking": True}
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(
+        chat_module,
+        "load_template_config",
+        exact_provider_template_config,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        fake_load_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events
+
+
+async def collect_token_usage_estimated_fallback_events(
+    monkeypatch, mock_db
+) -> list[tuple[str, dict]]:
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        content="estimate",
+    )
+
+    async def fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+        adapter.pricing = MagicMock()
+
+        async def stream(*args, **kwargs):
+            yield LLMStreamEvent(type="content", text="123456789012")
+
+        adapter.stream = stream
+        return adapter
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.name = "Test Character"
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            make_scalars_result([]),
+            make_scalars_result([parent_message]),
+            make_scalar_result(character),
+        ]
+    )
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.add = MagicMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", fake_load_template_config)
+    monkeypatch.setattr(
+        chat_module,
+        "load_bound_template_blocks",
+        fake_load_bound_template_blocks,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "load_user_profile_context",
+        fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(
+        chat_module,
+        "resolve_sticker_markers",
+        fake_resolve_sticker_markers,
+    )
+    monkeypatch.setattr(
+        chat_module.RuntimeUsageService,
+        "safe_record_usage",
+        fake_record_usage,
+    )
+
+    events = []
+    async for payload in chat_module.stream_chat_response(
+        mock_db, USER_ID, conversation, parent_message
+    ):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    return events
+
+
 async def collect_thinking_reply_events(monkeypatch, mock_db) -> list[tuple[str, dict]]:
     conversation = Conversation()
     conversation.id = CONV_ID

@@ -265,38 +265,6 @@ mod tests {
             }))
         );
 
-        let exact_usage = payload_contract(&fixture, "token_usage_exact_provider")
-            .expect("exact token usage contract should exist");
-        assert_eq!(
-            exact_usage.subset,
-            Some(json!({
-                "provider": "fake",
-                "model": "fake-model",
-                "prompt_tokens": 12,
-                "cache_write_prompt_tokens": 0,
-                "cache_read_prompt_tokens": 0,
-                "completion_tokens": 6,
-                "total_tokens": 18,
-                "estimated_cost": 0.0,
-            }))
-        );
-
-        let estimated_usage = payload_contract(&fixture, "token_usage_estimated_fallback")
-            .expect("estimated token usage contract should exist");
-        assert_eq!(
-            estimated_usage.subset,
-            Some(json!({
-                "provider": "fake",
-                "model": "fake-model",
-                "prompt_tokens": 0,
-                "cache_write_prompt_tokens": 0,
-                "cache_read_prompt_tokens": 0,
-                "completion_tokens": 3,
-                "total_tokens": 3,
-                "estimated_cost": 0.0,
-            }))
-        );
-
         let error_payload = payload_contract(&fixture, "error_payload")
             .expect("error payload contract should exist");
         assert_eq!(
