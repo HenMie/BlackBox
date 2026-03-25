@@ -23,6 +23,20 @@ pub enum ValidationError {
     EmbeddedCredentials,
 }
 
+pub fn validation_result_from_status(status: u16) -> (bool, String) {
+    if status == 200 {
+        return (true, "API key is valid".to_string());
+    }
+    if matches!(status, 401 | 403) {
+        return (false, format!("API key is invalid: HTTP {status}"));
+    }
+    (false, format!("Validation failed: HTTP {status}"))
+}
+
+pub fn unsupported_provider_validation_result() -> (bool, String) {
+    (true, "Validation not supported for this provider".to_string())
+}
+
 fn is_forbidden_ipv4(ip: Ipv4Addr) -> bool {
     ip.is_private()
         || ip.is_loopback()
@@ -125,7 +139,20 @@ pub fn custom_validation_candidates(provider: &str, base_url: &str) -> Vec<Valid
 
 #[cfg(test)]
 mod tests {
-    use super::{ValidationError, custom_validation_candidates, validate_custom_base_url};
+    use std::{fs, path::PathBuf};
+
+    use serde_json::Value;
+
+    use super::{
+        ValidationError, custom_validation_candidates, unsupported_provider_validation_result,
+        validate_custom_base_url, validation_result_from_status,
+    };
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
 
     #[test]
     fn blocks_private_network_and_non_https_base_urls() {
@@ -160,5 +187,57 @@ mod tests {
             "https://generativelanguage.googleapis.com/v1beta",
         );
         assert!(gemini.iter().any(|item| item.url.contains("?key={key}")));
+    }
+
+    #[test]
+    fn provider_validation_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("provider_validation_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+        let cases = json["cases"].as_array().expect("cases should be an array");
+
+        for case in cases {
+            let provider = case["provider"]
+                .as_str()
+                .expect("provider should be a string");
+            let expected_ok = case["ok"].as_bool().expect("ok should be boolean");
+
+            let (actual_ok, actual_message) = if let Some(base_url) = case["base_url"].as_str() {
+                match validate_custom_base_url(base_url) {
+                    Ok(()) => {
+                        let status = case["mock_status"]
+                            .as_u64()
+                            .expect("successful custom cases should define mock_status")
+                            as u16;
+                        let candidates = custom_validation_candidates(provider, base_url);
+                        assert!(
+                            !candidates.is_empty(),
+                            "custom validation should build probes for {provider}"
+                        );
+                        validation_result_from_status(status)
+                    }
+                    Err(err) => (false, err.to_string()),
+                }
+            } else if let Some(status) = case["mock_status"].as_u64() {
+                validation_result_from_status(status as u16)
+            } else {
+                unsupported_provider_validation_result()
+            };
+
+            assert_eq!(
+                actual_ok, expected_ok,
+                "provider fixture status mismatch for {}",
+                case["name"].as_str().unwrap_or("unknown")
+            );
+            if let Some(expected) = case["message_equals"].as_str() {
+                assert_eq!(actual_message, expected);
+            }
+            if let Some(expected) = case["message_contains"].as_str() {
+                assert!(
+                    actual_message.contains(expected),
+                    "expected '{actual_message}' to contain '{expected}'"
+                );
+            }
+        }
     }
 }

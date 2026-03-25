@@ -3,6 +3,8 @@ members = [
   "crates/runtime-kernel",
   "crates/auth",
   "crates/provider-gateway",
+  "crates/memory-rag",
+  "crates/api-shell",
 ]
 resolver = "2"
 
@@ -12,6 +14,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+axum = "0.8"
 aes-gcm = "0.10"
 base64 = "0.22"
 bcrypt = "0.17"
@@ -22,5 +25,6 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }

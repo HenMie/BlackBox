@@ -77,20 +77,46 @@ pub fn key_hint(api_key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::PathBuf};
+
+    use serde_json::Value;
+
     use super::{decrypt_api_key, encrypt_api_key, key_hint};
 
-    const KEY: &str = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
-
-    #[test]
-    fn aes_gcm_roundtrip_matches_python_contract() {
-        let encrypted = encrypt_api_key("sk-secret", KEY).expect("encrypt should succeed");
-        let decrypted = decrypt_api_key(&encrypted, KEY).expect("decrypt should succeed");
-        assert_eq!(decrypted, "sk-secret");
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
     }
 
     #[test]
-    fn short_keys_show_masked_hint() {
-        assert_eq!(key_hint("short"), "****");
-        assert_eq!(key_hint("sk-test-1234"), "sk-t...1234");
+    fn aes_gcm_roundtrip_matches_python_contract() {
+        let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+        let key = json["encryption_key_b64"]
+            .as_str()
+            .expect("key should be string");
+        let plaintext = json["aes_roundtrip_plaintext"]
+            .as_str()
+            .expect("plaintext should be string");
+        let encrypted = encrypt_api_key(plaintext, key).expect("encrypt should succeed");
+        let decrypted = decrypt_api_key(&encrypted, key).expect("decrypt should succeed");
+        assert_eq!(decrypted, plaintext);
+    }
+
+    #[test]
+    fn key_hint_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+        let cases = json["key_hints"].as_array().expect("key_hints should be an array");
+        for case in cases {
+            let input = case["api_key"].as_str().expect("api_key should be string");
+            let expected = case["expected_hint"]
+                .as_str()
+                .expect("expected_hint should be string");
+            assert_eq!(key_hint(input), expected);
+        }
     }
 }

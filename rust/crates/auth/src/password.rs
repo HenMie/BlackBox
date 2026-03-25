@@ -20,7 +20,17 @@ pub fn verify_password(plain: &str, hashed: &str) -> Result<bool, PasswordError>
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::PathBuf};
+
+    use serde_json::Value;
+
     use super::{hash_password, verify_password};
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
 
     #[test]
     fn hashes_use_bcrypt_prefix() {
@@ -35,5 +45,20 @@ mod tests {
         assert_ne!(h1, h2);
         assert!(verify_password("same", &h1).expect("verify should succeed"));
         assert!(verify_password("same", &h2).expect("verify should succeed"));
+    }
+
+    #[test]
+    fn password_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+        let hashed = hash_password("secret123", 12).expect("hash should succeed");
+        let prefixes = json["bcrypt_prefixes"]
+            .as_array()
+            .expect("bcrypt_prefixes should be an array");
+        assert!(prefixes.iter().any(|prefix| {
+            hashed.starts_with(prefix.as_str().expect("prefix should be string"))
+        }));
+        assert!(verify_password("secret123", &hashed).expect("verify should succeed"));
     }
 }

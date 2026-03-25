@@ -12,3 +12,6 @@ thiserror.workspace = true
 url.workspace = true
 uuid.workspace = true
 blackbox-runtime-kernel = { path = "../runtime-kernel" }
+
+[dev-dependencies]
+serde_json.workspace = true

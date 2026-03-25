@@ -1,0 +1,79 @@
+{
+  "normalize_cases": [
+    {
+      "name": "empty_openai_url",
+      "provider": "openai",
+      "raw_url": null,
+      "expected": null
+    },
+    {
+      "name": "official_openai_suffix",
+      "provider": "openai",
+      "raw_url": "https://api.openai.com",
+      "expected": "https://api.openai.com/v1"
+    },
+    {
+      "name": "compat_openai_suffix",
+      "provider": "openai",
+      "raw_url": "https://api.deepseek.com",
+      "expected": "https://api.deepseek.com/v1"
+    },
+    {
+      "name": "gemini_suffix",
+      "provider": "gemini",
+      "raw_url": "https://generativelanguage.googleapis.com",
+      "expected": "https://generativelanguage.googleapis.com/v1beta/models"
+    }
+  ],
+  "adapter_cases": [
+    {
+      "name": "official_openai_without_base_url",
+      "provider": "openai",
+      "base_url": null,
+      "openai_compat_litellm_enabled": false,
+      "expected": "official_openai"
+    },
+    {
+      "name": "official_openai_public_base_url",
+      "provider": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "openai_compat_litellm_enabled": true,
+      "expected": "official_openai"
+    },
+    {
+      "name": "openai_compat_default",
+      "provider": "openai",
+      "base_url": "https://api.deepseek.com/v1",
+      "openai_compat_litellm_enabled": false,
+      "expected": "openai_compat"
+    },
+    {
+      "name": "openai_compat_litellm_enabled",
+      "provider": "openai",
+      "base_url": "https://api.deepseek.com/v1",
+      "openai_compat_litellm_enabled": true,
+      "expected": "openai_compat_litellm"
+    },
+    {
+      "name": "gemini_default",
+      "provider": "gemini",
+      "base_url": null,
+      "openai_compat_litellm_enabled": false,
+      "expected": "gemini"
+    },
+    {
+      "name": "claude_default",
+      "provider": "claude",
+      "base_url": null,
+      "openai_compat_litellm_enabled": false,
+      "expected": "claude"
+    },
+    {
+      "name": "novelai_default",
+      "provider": "novelai",
+      "base_url": null,
+      "openai_compat_litellm_enabled": false,
+      "expected": "novelai"
+    }
+  ]
+}

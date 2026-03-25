@@ -11,6 +11,19 @@ pub enum AdapterKind {
     NovelAi,
 }
 
+impl AdapterKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::OfficialOpenAi => "official_openai",
+            Self::OpenAiCompat => "openai_compat",
+            Self::OpenAiCompatLiteLlm => "openai_compat_litellm",
+            Self::Gemini => "gemini",
+            Self::Claude => "claude",
+            Self::NovelAi => "novelai",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderCapability {
     Text,
@@ -93,7 +106,17 @@ pub fn ensure_task_capability(provider: &str, task_type: &str) -> Result<(), Mod
 
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::PathBuf};
+
+    use serde_json::Value;
+
     use super::{AdapterKind, ensure_task_capability, normalize_base_url, resolve_adapter_kind};
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
 
     #[test]
     fn normalize_openai_and_gemini_base_urls() {
@@ -129,5 +152,54 @@ mod tests {
     fn reject_embedding_for_claude_and_novelai() {
         assert!(ensure_task_capability("claude", "embedding").is_err());
         assert!(ensure_task_capability("novelai", "main_chat").is_err());
+    }
+
+    #[test]
+    fn provider_model_policy_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("provider_model_policy_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+
+        for case in json["normalize_cases"]
+            .as_array()
+            .expect("normalize_cases should be an array")
+        {
+            let provider = case["provider"]
+                .as_str()
+                .expect("provider should be string");
+            let raw_url = case["raw_url"].as_str();
+            let expected = case["expected"].as_str().map(str::to_owned);
+            let actual = normalize_base_url(provider, raw_url);
+            assert_eq!(
+                actual,
+                expected,
+                "normalize mismatch for {}",
+                case["name"].as_str().unwrap_or("unknown")
+            );
+        }
+
+        for case in json["adapter_cases"]
+            .as_array()
+            .expect("adapter_cases should be an array")
+        {
+            let provider = case["provider"]
+                .as_str()
+                .expect("provider should be string");
+            let base_url = case["base_url"].as_str();
+            let litellm_enabled = case["openai_compat_litellm_enabled"]
+                .as_bool()
+                .expect("flag should be bool");
+            let expected = case["expected"]
+                .as_str()
+                .expect("expected should be string");
+            let actual = resolve_adapter_kind(provider, base_url, litellm_enabled)
+                .expect("adapter resolution should succeed");
+            assert_eq!(
+                actual.as_str(),
+                expected,
+                "adapter mismatch for {}",
+                case["name"].as_str().unwrap_or("unknown")
+            );
+        }
     }
 }

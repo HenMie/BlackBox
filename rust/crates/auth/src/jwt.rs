@@ -131,15 +131,30 @@ pub fn exp_to_utc(exp: i64) -> chrono::DateTime<Utc> {
     Utc.timestamp_opt(exp, 0).single().expect("valid unix ts")
 }
 
+pub fn refresh_replay_key(jti: &str) -> String {
+    format!("used_rt:{jti}")
+}
+
 #[cfg(test)]
 mod tests {
+    use std::{fs, path::PathBuf};
+
+    use serde_json::Value;
+
     use super::{
         AuthTokenSettings, create_access_token, create_refresh_token, decode_token, exp_to_utc,
+        refresh_replay_key,
     };
     use chrono::Utc;
 
     fn settings() -> AuthTokenSettings {
         AuthTokenSettings::hs256("test-secret", 15, 7)
+    }
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
     }
 
     #[test]
@@ -162,5 +177,59 @@ mod tests {
         assert_eq!(claims.token_type, "refresh");
         assert_eq!(claims.role, "admin");
         assert!(exp_to_utc(claims.exp) > Utc::now() + chrono::Duration::hours(1));
+    }
+
+    #[test]
+    fn auth_token_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+
+        let access =
+            create_access_token("user-1", "user", &settings()).expect("access token should work");
+        let refresh = create_refresh_token("user-1", "admin", &settings())
+            .expect("refresh token should work");
+        let access_claims = decode_token(&access, &settings()).expect("access decode should work");
+        let refresh_claims =
+            decode_token(&refresh, &settings()).expect("refresh decode should work");
+
+        for claim in json["jwt_required_claims"]
+            .as_array()
+            .expect("jwt_required_claims should be array")
+        {
+            let key = claim.as_str().expect("claim name should be string");
+            let access_value = serde_json::to_value(&access_claims).expect("serialize access");
+            let refresh_value = serde_json::to_value(&refresh_claims).expect("serialize refresh");
+            assert!(access_value.get(key).is_some(), "missing access claim {key}");
+            assert!(refresh_value.get(key).is_some(), "missing refresh claim {key}");
+        }
+
+        assert_eq!(
+            access_claims.token_type,
+            json["access_type"].as_str().expect("access_type should be string")
+        );
+        assert_eq!(
+            refresh_claims.token_type,
+            json["refresh_type"]
+                .as_str()
+                .expect("refresh_type should be string")
+        );
+        assert!(
+            refresh_claims.exp - access_claims.exp
+                > json["refresh_longer_than_access_by_seconds"]
+                    .as_i64()
+                    .expect("refresh threshold should be integer")
+        );
+    }
+
+    #[test]
+    fn refresh_replay_key_matches_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("auth_compat_contracts.json"))
+            .expect("fixture should exist");
+        let json: Value = serde_json::from_str(&raw).expect("fixture should be valid json");
+        let prefix = json["refresh_replay_key_prefix"]
+            .as_str()
+            .expect("prefix should be string");
+        assert_eq!(refresh_replay_key("abc"), format!("{prefix}abc"));
     }
 }
