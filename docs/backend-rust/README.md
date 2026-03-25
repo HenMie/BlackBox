@@ -7,11 +7,16 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 
 ## Documents
 
-- `deploy-split-review.md` — current topology evidence, gate checklist, and review verdict
-- `control-plane-rollback-runbook.md` — route-owner, rollback-owner, shadow/mirror, and emitter-shutdown runbook
-- `job-semantics-adr-template.md` — ADR template for queue/runtime semantics before any Rust job ownership
-- `storage-migration-adr-template.md` — ADR template for storage/artifact ownership handoff
-- `auth-compat-gate-notes.md` — auth compatibility gate notes and required parity evidence
+- `deploy-split-review.md` — current topology evidence,
+  gate checklist, and review verdict
+- `control-plane-rollback-runbook.md` — route-owner,
+  rollback-owner, shadow/mirror, and emitter-shutdown runbook
+- `job-semantics-adr-template.md` — ADR template for
+  queue/runtime semantics before any Rust job ownership
+- `storage-migration-adr-template.md` — ADR template for
+  storage/artifact ownership handoff
+- `auth-compat-gate-notes.md` — auth compatibility gate
+  notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
 
 ## Current execution status
@@ -20,31 +25,45 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   - `runtime-kernel`
   - `auth`
   - `provider-gateway`
-  - `api-shell` internal parity contract inventory for read-only verification
+  - `memory-rag`
+  - `api-shell`
 - Shared Python-side truth-source assets now exist under:
   - `backend/tests/contracts/**`
   - `backend/tests/fixtures/rust_parity/**`
-- The next highest-value safe increment is **not** a bigger HTTP shell. It is
-  binding Rust code directly to the same truth-source corpus that Python uses.
+- Rust now consumes that shared corpus directly in:
+  - `rust/crates/runtime-kernel/src/contracts.rs`
+  - `rust/crates/provider-gateway/src/model_policy.rs`
+  - `rust/crates/provider-gateway/src/validation.rs`
+  - `rust/crates/auth/src/{jwt,password,crypto}.rs`
+  - `rust/crates/memory-rag/src/lib.rs`
+  - `rust/crates/api-shell/src/app.rs`
+  - `rust/crates/runtime-kernel/tests/memory_retrieve_contracts.rs`
+- Fresh verification on this worktree confirms the truth-source binding is live:
+  - `cargo test --manifest-path rust/Cargo.toml` passes
+  - `cargo check --manifest-path rust/Cargo.toml --all-targets` passes
+  - `cargo clippy --manifest-path rust/Cargo.toml
+    --all-targets --all-features -- -D warnings` passes
+  - `uv run --python /opt/homebrew/opt/python@3.13/libexec/bin/python3
+  --with-requirements requirements-test.txt pytest
+  tests/contracts -q` passes
+  - `uvx ruff check tests/contracts` passes
+  - `cargo fmt --manifest-path rust/Cargo.toml --all --check` passes
+  - `markdownlint` passes for the backend-rust docs set
 
-## Optimized next iteration: Phase 1.1 truth-source binding
+## Phase 1.1 truth-source binding verdict
 
-### Goal
+### Result
 
-Make Rust consume and verify against the shared parity corpus before adding more
-runtime surface area.
+Phase 1.1 is no longer just the next iteration proposal. The fixture-backed
+truth-source binding has landed in this branch at `d918ec2` and is verified in
+both Rust and Python test harnesses.
 
-### Why this iteration is next
-
-- It respects the approved principle: **contracts before framework**.
-- It improves parity confidence without taking production write ownership.
-- It turns the newly added Python fixtures into cross-language truth sources
-  instead of Python-only scaffolding.
-
-### Deliverables
+### What is now covered
 
 1. Rust-side fixture-backed verification for provider validation semantics.
+
 2. Rust-side fixture-backed verification for AsyncJob status vocabulary.
+
 3. Rust-side fixture-backed verification for chat SSE event names and memory
    recall step names.
 4. Rust-side fixture-backed verification for auth compatibility semantics
@@ -53,15 +72,19 @@ runtime surface area.
    (required filters, distance operator contract, formatting prefix).
 6. Rust-side verification for provider model policy / adapter routing semantics
    (normalized base_url and adapter selection truth-source).
-7. A thin read-only `memory-rag` parity primitive crate can be introduced as long
-   as it remains DB-owner-neutral and contract-first.
+7. A read-only `memory-rag` parity primitive crate now exists and stays
+   DB-owner-neutral and contract-first.
 8. No new production traffic ownership, no deploy split bypass, no storage/job
-   ownership changes.
+   ownership changes were introduced in this increment.
 
-### Exit criteria
+## Next phase boundary
 
-- `cargo test` passes with Rust tests reading the shared
-  `backend/tests/fixtures/rust_parity/**` fixtures directly.
-- The shared fixture set remains the single truth source for the covered parity
-  contracts.
-- The resulting Rust increment is still gate-safe: shadow/read-only parity only.
+Phase 1 / 1.1 is now complete. The next planned increment is
+**Phase 2a — Chat SSE shadow**, but it must stay shadow-only /
+read-only. The production-write hard gates remain operational:
+
+1. keep the deploy split gate hard;
+2. convert route-owner / rollback-owner notes into executable control-plane
+   artifacts;
+3. approve job/storage ADRs before any Rust production-write handoff;
+4. record a rollback drill before any ownership transfer.
