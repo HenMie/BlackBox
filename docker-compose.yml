@@ -15,7 +15,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
-    logging:
+    logging: &default-logging
       driver: json-file
       options:
         max-size: "10m"
@@ -33,19 +33,21 @@ services:
       timeout: 5s
       retries: 5
       start_period: 5s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+    logging: *default-logging
 
-  blackbox:
+  blackbox-api:
+    build:
+      context: .
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
-    ports:
-      - "${FRONTEND_PORT:-3000}:3000"
     env_file:
       - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: api
+      RUN_DB_MIGRATIONS: ${RUN_DB_MIGRATIONS:-1}
+      PYTHON_API_HOST: 0.0.0.0
+      PYTHON_API_PORT: ${BACKEND_PORT:-8000}
+      STORAGE_PATH: /app/backend/storage
     volumes:
       - ./storage:/app/backend/storage
     depends_on:
@@ -53,12 +55,159 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    expose:
+      - "${BACKEND_PORT:-8000}"
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:3000/').then(r=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))\""]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${BACKEND_PORT:-8000}/health >/dev/null"]
       interval: 15s
       timeout: 5s
       retries: 3
       start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  blackbox-worker:
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: worker
+      STORAGE_PATH: /app/backend/storage
+    volumes:
+      - ./storage:/app/backend/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      blackbox-api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/cmdline').read_bytes(); sys.exit(0 if b'taskiq' in data and b'worker' in data else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  blackbox-scheduler:
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: scheduler
+      STORAGE_PATH: /app/backend/storage
+    volumes:
+      - ./storage:/app/backend/storage
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      blackbox-api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/cmdline').read_bytes(); sys.exit(0 if b'taskiq' in data and b'scheduler' in data else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  blackbox-frontend:
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: frontend
+      FRONTEND_HOST: 0.0.0.0
+      FRONTEND_INTERNAL_PORT: 3001
+    depends_on:
+      blackbox-api:
+        condition: service_started
+    expose:
+      - "3001"
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  blackbox-rust-api:
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-api
+      RUST_API_PORT: ${RUST_API_PORT:-8080}
+      RUST_API_BIND_ADDR: 0.0.0.0:${RUST_API_PORT:-8080}
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
+    depends_on:
+      redis:
+        condition: service_healthy
+    expose:
+      - "${RUST_API_PORT:-8080}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${RUST_API_PORT:-8080}/health >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
+  blackbox-gateway:
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    env_file:
+      - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: gateway
+      FRONTEND_UPSTREAM: blackbox-frontend:3001
+      DEFAULT_API_UPSTREAM: blackbox-api:${BACKEND_PORT:-8000}
+      CHAT_API_UPSTREAM: ${CHAT_API_UPSTREAM:-blackbox-api:${BACKEND_PORT:-8000}}
+      TOKEN_USAGE_API_UPSTREAM: ${TOKEN_USAGE_API_UPSTREAM:-blackbox-api:${BACKEND_PORT:-8000}}
+      MEMORY_WRITEBACK_API_UPSTREAM: ${MEMORY_WRITEBACK_API_UPSTREAM:-blackbox-api:${BACKEND_PORT:-8000}}
+      RUST_API_UPSTREAM: blackbox-rust-api:${RUST_API_PORT:-8080}
+    depends_on:
+      blackbox-api:
+        condition: service_healthy
+      blackbox-frontend:
+        condition: service_healthy
+      blackbox-rust-api:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/healthz >/dev/null"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     logging:
       driver: json-file
       options:

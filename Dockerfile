@@ -21,13 +21,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY backend/requirements.txt .
 RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 
-# ───── Stage 4: Runtime ─────
+# ───── Stage 4: Rust API build ─────
+FROM rust:1.90-slim AS rust-builder
+WORKDIR /app/rust
+COPY rust/Cargo.toml rust/Cargo.lock ./
+COPY rust/crates ./crates
+RUN cargo build --release -p blackbox-api-shell
+
+# ───── Stage 5: Runtime ─────
 FROM python:3.12-slim
 
 ARG NODE_MAJOR=20
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libpq5 libmagic1 ca-certificates curl gnupg nginx \
+    libpq5 libmagic1 ca-certificates curl gettext-base gnupg nginx \
     && mkdir -p /etc/apt/keyrings \
     && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
        | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg \
@@ -51,15 +58,17 @@ COPY --from=frontend-builder /app/public ./public
 COPY --from=frontend-builder /app/.next/standalone ./
 COPY --from=frontend-builder /app/.next/static ./.next/static
 
-# Nginx config
-COPY nginx.conf /etc/nginx/nginx.conf
+# Rust API binary
+COPY --from=rust-builder /app/rust/target/release/blackbox-api-shell /usr/local/bin/blackbox-rust-api
+
+# Nginx config template
+WORKDIR /app
+COPY nginx.conf /app/nginx.conf.template
 
 # Entrypoint
-WORKDIR /app
 COPY docker-entrypoint.sh .
 RUN chmod +x docker-entrypoint.sh
 
-# Only expose the frontend port; backend is internal
-EXPOSE 3000
+EXPOSE 3000 8000 8080
 
 CMD ["./docker-entrypoint.sh"]
