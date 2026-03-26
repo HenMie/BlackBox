@@ -17,10 +17,14 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   ownership map for Phase 3 candidate and non-candidate domains
 - `control-plane-rollback-runbook.md` — route-owner,
   rollback-owner, shadow/mirror, and emitter-shutdown runbook
-- `job-semantics-adr-template.md` — ADR template for
+- `job-semantics-adr-template.md` — approval-ready draft ADR for
   queue/runtime semantics before any Rust job ownership
-- `storage-migration-adr-template.md` — ADR template for
+- `storage-migration-adr-template.md` — approval-ready draft ADR for
   storage/artifact ownership handoff
+- `shadow-mirror-policy.md` — approval-ready shadow / mirror
+  policy, exclusions, redaction rules, and verdict storage
+- `rollback-drill-plan.md` — approval-ready dry-run rollback
+  drill, trigger conditions, switch steps, and evidence bundle
 - `auth-compat-gate-notes.md` — auth compatibility gate
   notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
@@ -104,3 +108,7 @@ work:
    before any Rust production-write ownership.
 2. `deploy-unit-inventory.md` is the first concrete artifact in that sequence
    and anchors deploy split work to current repo truth.
+3. job semantics + storage migration ADRs are now expanded from templates into
+   approval-ready drafts grounded in current Python runtime/storage evidence.
+4. `shadow-mirror-policy.md` and `rollback-drill-plan.md` now fill the remaining
+   Phase 3 control-plane artifact gaps called out by the execution addendum.

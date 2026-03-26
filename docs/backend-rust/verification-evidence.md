@@ -93,3 +93,66 @@ Worker: worker-3
   default and failed before test execution because
   `app/constants.py` imports `enum.StrEnum`; pinning the repo
   to Python 3.13 made the contract suite runnable
+
+## Worker-2 Phase 3 prerequisite docs evidence (2026-03-26)
+
+### Grounding job/runtime semantics for approval-grade ADR content
+
+- `rg -n "taskiq|ListQueueBroker|LabelScheduleSource|AsyncJob|JobStatus|`
+  `enqueue|kiq\(|scheduler|schedule" backend/app backend/tests |`
+  `head -n 300`
+- `nl -ba backend/app/taskiq_broker.py | sed -n '1,120p'`
+- `nl -ba backend/app/taskiq_scheduler.py | sed -n '1,80p'`
+- `nl -ba backend/app/constants.py | sed -n '70,125p'`
+- `nl -ba backend/app/models/token_usage.py | sed -n '54,130p'`
+- `nl -ba backend/app/services/chat.py | sed -n '940,1005p'`
+- `nl -ba backend/app/routers/memory.py | sed -n '628,690p;821,850p'`
+- `nl -ba backend/app/services/memory_rebuild.py | sed -n '148,170p;`
+  `630,705p'`
+- `nl -ba backend/app/services/moments.py | sed -n '490,560p'`
+- `nl -ba backend/app/services/diary.py | sed -n '382,470p'`
+- `nl -ba backend/app/routers/admin.py | sed -n '188,208p'`
+- `nl -ba backend/app/services/error_log.py | sed -n '1,120p'`
+
+### Grounding storage/artifact ownership for approval-grade ADR content
+
+- `rg -n "storage/|backup|export|restore|uploads|artifact|AsyncJob|`
+  `download|MessageMedia|upload" backend/app backend/tests`
+  `docker-compose.yml | head -n 300`
+- `nl -ba backend/app/services/backup.py | sed -n '56,185p'`
+- `nl -ba backend/app/services/backup_catalog.py | sed -n '144,348p'`
+- `nl -ba backend/app/services/backup_restore.py | sed -n '178,230p;`
+  `371,460p'`
+- `nl -ba backend/app/services/media.py | sed -n '90,170p'`
+- `nl -ba backend/app/routers/backup.py | sed -n '63,170p;242,290p'`
+- `nl -ba backend/app/deps.py | sed -n '45,70p'`
+
+### Docs verification
+
+- `git diff -- docs/backend-rust/job-semantics-adr-template.md`
+  `docs/backend-rust/storage-migration-adr-template.md`
+  `docs/backend-rust/shadow-mirror-policy.md`
+  `docs/backend-rust/rollback-drill-plan.md docs/backend-rust/README.md`
+- `npx -y markdownlint-cli@0.39 docs/backend-rust/README.md`
+  `docs/backend-rust/job-semantics-adr-template.md`
+  `docs/backend-rust/storage-migration-adr-template.md`
+  `docs/backend-rust/shadow-mirror-policy.md`
+  `docs/backend-rust/rollback-drill-plan.md`
+  `docs/backend-rust/verification-evidence.md`
+
+### Results summary (worker-2)
+
+- PASS: job semantics ADR now maps current Python queue/runtime behavior,
+  enqueue durability boundary, idempotency by domain, cron uniqueness
+  requirement, failure visibility, and rollback semantics.
+- PASS: storage migration ADR now maps
+  uploads/exports/backups/restore/cleanup ownership,
+  filesystem compatibility rules, rollback discoverability,
+  and cleanup-handoff gating.
+- PASS: `shadow-mirror-policy.md` now exists and explicitly scopes allowed
+  shadow-safe traffic, exclusions, redaction rules,
+  and verdict artifact locations.
+- PASS: `rollback-drill-plan.md` now exists and defines trigger conditions,
+  switch steps, post-rollback proof, and evidence bundle requirements
+  without deploy-split bypass.
+- PASS: modified backend-rust docs pass markdown lint.
