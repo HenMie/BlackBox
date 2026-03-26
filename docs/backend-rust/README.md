@@ -112,3 +112,45 @@ work:
    approval-ready drafts grounded in current Python runtime/storage evidence.
 4. `shadow-mirror-policy.md` and `rollback-drill-plan.md` now fill the remaining
    Phase 3 control-plane artifact gaps called out by the execution addendum.
+
+## Latest Phase 3 candidate-write status
+
+- Rust candidate-write now owns these memory writeback primitives:
+  - `prepare`
+  - `embed`
+  - `compress`
+  - `text-generate` primitive for writeback-adjacent paths
+  - vector `store`
+  - progress snapshot / pubsub writes
+- The obsolete transitional endpoint
+  `/_internal/candidate-write/memory-writeback-chunks`
+  has been removed. The candidate-write bridge now uses `prepare` as the only
+  chunk-planning entrypoint.
+- Current ownership is still hybrid:
+  - chat calls Rust for memory writeback enqueue
+  - Rust enqueue now writes to a dedicated memory-writeback queue instead of
+    the default Python TaskIQ queue
+  - Rust memory-writeback worker now owns dequeue + unified execute for the
+    writeback consumer core
+  - Python follow-up task now owns only `auto_filling` + final `done` shaping
+    after Rust execute completes
+  - Python writeback consumer now calls Rust for writeback embedding when
+    `RUST_RUNTIME_MODE=candidate_write`
+  - Python writeback consumer now calls Rust memory-writeback compression
+    primitive when `RUST_RUNTIME_MODE=candidate_write`
+  - Python compression helper now calls Rust text-generate when
+    `RUST_RUNTIME_MODE=candidate_write`
+  - Python table-fill / auto-fill generate path now calls Rust text-generate
+    when `RUST_RUNTIME_MODE=candidate_write`
+- Within the currently approved **Phase 3 allowed domains**, Rust now covers:
+  1. chat write-producing stream path
+  2. token usage ledger write path
+  3. memory writeback producer / narrow consumer primitives
+- What still remains explicitly Python-owned is now mostly **outside this
+  approved Phase 3 narrow scope**:
+  - table-fill application / auto-fill orchestration
+  - broader job runtime / scheduler ownership
+- Therefore the current state is:
+  - the approved narrow Phase 3 candidate-write slice is materially implemented
+  - but this is still **not** a full backend-Rust completion, nor a full job
+    runtime cutover

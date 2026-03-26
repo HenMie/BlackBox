@@ -82,6 +82,34 @@ class TestCompressWorldAnchor:
         assert record.version == 2
         db.commit.assert_awaited_once()
 
+    @pytest.mark.asyncio
+    async def test_candidate_write_uses_rust_text_generation(self, monkeypatch):
+        long_text = "A" * 600
+        record = MagicMock()
+        record.recent_life_track = long_text
+        record.version = 1
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none.return_value = record
+        db.execute = AsyncMock(return_value=result_mock)
+
+        rust_generate = AsyncMock(return_value={"content": "compressed-by-rust"})
+        resolve_model = AsyncMock(side_effect=AssertionError("ModelPolicy.resolve should not run"))
+
+        monkeypatch.setattr("app.services.rag.compressor.rust_candidate_write_enabled", lambda: True)
+        monkeypatch.setattr("app.services.rag.compressor.generate_candidate_text", rust_generate)
+        monkeypatch.setattr("app.services.rag.compressor.ModelPolicy.resolve", resolve_model)
+
+        compressed = await compress_world_anchor(db, USER_ID, CHAR_ID, max_life_track_chars=500)
+
+        assert compressed is True
+        rust_generate.assert_awaited_once()
+        resolve_model.assert_not_awaited()
+        assert record.recent_life_track == "compressed-by-rust"
+        assert record.version == 2
+        db.commit.assert_awaited_once()
+
 
 # ── compress_character_dynamics ──────────────────────────────────────────
 

@@ -156,3 +156,296 @@ Worker: worker-3
   switch steps, post-rollback proof, and evidence bundle requirements
   without deploy-split bypass.
 - PASS: modified backend-rust docs pass markdown lint.
+
+## Leader Phase 3 candidate-write evidence (2026-03-26)
+
+### Commands run (leader)
+
+- `rg -n "memory-writeback-chunks|plan_candidate_memory_writeback_chunks|`
+  `CandidateMemoryWritebackChunking|plan_memory_writeback_chunks" .`
+- `nl -ba backend/app/services/rag/writeback.py | sed -n '146,400p'`
+- `nl -ba backend/app/services/rag/embedding.py | sed -n '1,140p'`
+- `nl -ba backend/app/services/rag/compressor.py | sed -n '1,130p'`
+- `nl -ba backend/app/services/table_fill.py | sed -n '1793,1845p'`
+- `nl -ba backend/app/services/chat.py | sed -n '996,1008p'`
+- `nl -ba backend/app/taskiq_broker.py | sed -n '1,21p'`
+- `nl -ba rust/crates/api-shell/src/candidate_write.rs | sed -n '703,725p'`
+- `nl -ba rust/crates/provider-gateway/src/lib.rs | sed -n '1,10p'`
+- `nl -ba rust/crates/provider-gateway/src/model_policy.rs | sed -n '60,113p'`
+- `nl -ba rust/crates/provider-gateway/src/validation.rs | sed -n '26,141p'`
+- `rg -n "async fn (embed|generate)|\\.embed\\(|\\.generate\\(|struct .*Adapter|`
+  `trait .*Adapter" rust/crates -g '!target'`
+- `cargo fmt --manifest-path rust/Cargo.toml --all --check`
+- `cargo test --manifest-path rust/Cargo.toml -q`
+- `cd backend && .venv/bin/pytest tests/contracts/test_chat_sse_contracts.py`
+  `tests/unit/rag/test_chunker.py tests/unit/rag/test_writeback.py -q`
+- `git diff --check`
+
+### Results summary (leader)
+
+- PASS: the obsolete `memory-writeback-chunks` candidate-write route / client /
+  type surface is fully removed from the repo.
+- PASS: current candidate-write bridge uses `prepare`, vector `store`, and
+  progress writes as the active Rust memory writeback primitives.
+- PASS: chat now enqueues memory writeback through Rust when
+  `RUST_RUNTIME_MODE=candidate_write`, but the Rust queue payload still targets
+  Python TaskIQ task
+  `app.services.rag.writeback:memory_writeback_task`.
+- PASS: the actual memory writeback consumer owner therefore remains Python
+  TaskIQ, not Rust.
+- PASS: `writeback.py` still keeps the live `embed_texts`, `run_compression`,
+  and `auto_fill_if_due` stages on the Python side.
+- PASS: `rust/crates/provider-gateway` currently exposes policy / validation
+  only; workspace search found no Rust-side live `embed` / `generate` adapter
+  runtime.
+- PASS: focused regression remains green after dead-path cleanup:
+  `cargo fmt --check`, `cargo test -q`, focused backend pytest, and
+  `git diff --check`.
+
+## Leader Phase 3 writeback embedding-lane evidence (2026-03-26)
+
+### Commands run (leader)
+
+- `cargo fmt --manifest-path rust/Cargo.toml --all`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+- `cargo check --manifest-path rust/Cargo.toml --all-targets`
+- `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py -q`
+- `git diff --check`
+
+### Results summary (leader)
+
+- PASS: Rust `api-shell` now exposes
+  `/_internal/candidate-write/memory-writeback-embed`.
+- PASS: the new Rust memory writeback embedding lane resolves embedding runtime,
+  executes provider embedding calls, validates / locks `AICharacter`
+  `embedding_model` + `embedding_dim`, and writes token usage ledger rows.
+- PASS: in `candidate_write` mode, Python
+  `app.services.rag.writeback.memory_writeback_task` no longer calls Python
+  `embed_texts(...)`; it now calls Rust internal endpoint
+  `memory-writeback-embed`.
+- PASS: focused Rust regression is green:
+  `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+  with `34 passed`.
+- PASS: focused backend regression is green:
+  `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py -q`
+  with `6 passed`.
+- PASS: `cargo check --manifest-path rust/Cargo.toml --all-targets`
+  passes after the embedding-lane integration.
+- PASS: `git diff --check` remains clean after this slice.
+
+### Phase interpretation
+
+- This slice does **not** complete Phase 3.
+- It does prove that Rust now owns the writeback `embedding` execution lane.
+- The remaining main blockers are:
+  1. Python TaskIQ still owns dequeue / consumer ownership
+  2. compression and auto-fill still stay on Python generate-dependent paths
+
+## Leader Phase 3 compression text-lane evidence (2026-03-26)
+
+### Commands run (leader)
+
+- `cargo fmt --manifest-path rust/Cargo.toml --all`
+- `cargo check --manifest-path rust/Cargo.toml --all-targets`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-provider-gateway -q`
+- `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py`
+  `tests/unit/rag/test_compressor.py -q`
+- `git diff --check`
+
+### Results summary (leader)
+
+- PASS: Rust `provider-gateway` now includes `text_runtime.rs` and exports
+  a text-generation runtime scaffold for text-capable providers.
+- PASS: Rust `api-shell` candidate-write now includes a reusable
+  `text-generate` primitive wired to the Rust text runtime lane.
+- PASS: Python `app.services.rag.compressor._summarize(...)` now calls Rust
+  `text-generate` when `RUST_RUNTIME_MODE=candidate_write`.
+- PASS: focused Rust regression is green:
+  - `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+    with `34 passed`
+  - `cargo test --manifest-path rust/Cargo.toml -p blackbox-provider-gateway -q`
+    with `19 passed`
+- PASS: focused backend regression is green:
+  `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py`
+  `tests/unit/rag/test_compressor.py -q`
+  with `14 passed`
+- PASS: `cargo check --manifest-path rust/Cargo.toml --all-targets`
+  still passes after the text-generate integration.
+- PASS: `git diff --check` remains clean after this slice.
+
+### Phase interpretation
+
+- This slice still does **not** complete Phase 3.
+- It does prove that Rust now owns:
+  1. writeback `embedding` execution
+  2. compression-adjacent `text-generate` execution
+- The remaining main blockers are now narrower:
+  1. Python TaskIQ still owns dequeue / consumer ownership
+  2. auto-fill / table-fill generate path still remains on Python
+
+## Leader Phase 3 table-fill text-lane evidence (2026-03-26)
+
+### Commands run (leader)
+
+- `cd backend && .venv/bin/pytest tests/unit/services/test_table_fill_autofill.py`
+  `tests/unit/rag/test_writeback.py tests/unit/rag/test_compressor.py -q`
+- `git diff --check`
+
+### Results summary (leader)
+
+- PASS: Python `app.services.table_fill.generate_fill_instructions(...)`
+  now reuses Rust `text-generate` when
+  `RUST_RUNTIME_MODE=candidate_write`.
+- PASS: prompt assembly and response parsing stay on the existing Python truth
+  source; only the generate transport moved to Rust in this slice.
+- PASS: token usage still records through the shared Python runtime path by
+  converting Rust response metadata into `UsageInfo`.
+- PASS: focused backend regression is green:
+  `cd backend && .venv/bin/pytest tests/unit/services/test_table_fill_autofill.py`
+  `tests/unit/rag/test_writeback.py tests/unit/rag/test_compressor.py -q`
+  with `18 passed`
+- PASS: `git diff --check` remains clean after this slice.
+
+### Phase interpretation
+
+- This slice still does **not** complete Phase 3.
+- It does prove that Rust now owns three live candidate-write primitives that
+  the Python memory-writeback lane reuses:
+  1. writeback `embedding`
+  2. compression-adjacent `text-generate`
+  3. table-fill / auto-fill generate-adjacent `text-generate`
+- The remaining main blockers are now:
+  1. Python TaskIQ still owns dequeue / consumer ownership
+  2. table-fill application / auto-fill orchestration still remain Python-owned
+
+## Leader Phase 3 writeback compression-primitive evidence (2026-03-26)
+
+### Commands run (leader)
+
+- `cargo check --manifest-path rust/Cargo.toml --all-targets`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+- `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py`
+  `tests/unit/rag/test_compressor.py`
+  `tests/unit/services/test_table_fill_autofill.py -q`
+- `git diff --check`
+
+### Results summary (leader)
+
+- PASS: Rust `api-shell` now exposes a
+  `/_internal/candidate-write/memory-writeback-compress` primitive.
+- PASS: the new Rust compression primitive owns DB-side updates for:
+  - `memory_world_anchor.recent_life_track`
+  - `memory_characters.recent_dynamics`
+  - their associated `version = version + 1` write semantics
+- PASS: Python `app.services.rag.writeback.memory_writeback_task(...)` now calls
+  Rust compression in `candidate_write` mode instead of Python
+  `run_compression(...)`.
+- PASS: focused Rust regression is green:
+  `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+  with `34 passed`
+- PASS: focused backend regression is green:
+  `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py`
+  `tests/unit/rag/test_compressor.py`
+  `tests/unit/services/test_table_fill_autofill.py -q`
+  with `19 passed`
+- PASS: `cargo check --manifest-path rust/Cargo.toml --all-targets`
+  remains green after the compression primitive landed.
+- PASS: `git diff --check` remains clean after this slice.
+
+### Phase interpretation
+
+- This slice still does **not** complete Phase 3.
+- It does prove that Rust now owns these live writeback execution primitives:
+  1. `prepare`
+  2. `embed`
+  3. `compress`
+  4. vector `store`
+  5. progress snapshot / pubsub writes
+- The remaining main blockers are now even narrower:
+  1. Python TaskIQ still owns dequeue / consumer ownership
+  2. table-fill application / auto-fill orchestration still remain Python-owned
+
+## Leader Phase 3 writeback consumer-ownership slice evidence (2026-03-26)
+
+### Commands run (leader)
+
+- `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py -q`
+- `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py`
+  `tests/unit/rag/test_compressor.py`
+  `tests/unit/services/test_table_fill_autofill.py -q`
+- `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+- `cargo check --manifest-path rust/Cargo.toml --all-targets`
+- `bash -n docker-entrypoint.sh scripts/dev-start-mac.sh`
+  `scripts/dev-stop-mac.sh scripts/lib/dev-mac-common.sh`
+- `git diff --check`
+
+### Results summary (leader)
+
+- PASS: Rust candidate-write enqueue no longer targets the default Python
+  TaskIQ queue; it now uses a dedicated memory-writeback queue configured via
+  `RUST_MEMORY_WRITEBACK_QUEUE_NAME`.
+- PASS: Rust `blackbox-api-shell` now supports a narrow
+  `BLACKBOX_RUST_ROLE=memory-writeback-worker` mode that blocks on the
+  dedicated queue and runs unified
+  `execute_memory_writeback(...)` for this domain only.
+- PASS: Rust worker follow-up now explicitly re-enqueues a Python task
+  `app.services.rag.writeback:memory_writeback_finalize_task` into the default
+  TaskIQ queue so Python retains table-fill / auto-fill ownership without
+  silently shrinking semantics.
+- PASS: Python now exposes `memory_writeback_finalize_task(...)`, which owns:
+  - `auto_filling` progress
+  - final `done` progress shaping
+  - final `auto_fill` result payload
+- PASS: finalize task preserves explicit old semantics:
+  - skipped statuses go straight to `done/skipped`
+  - `embedding_error` / `error` do not enter auto-fill
+  - auto-fill failure surfaces as `partial_error`; no silent success
+- PASS: focused backend regression is green:
+  `cd backend && .venv/bin/pytest tests/unit/rag/test_writeback.py`
+  `tests/unit/rag/test_compressor.py`
+  `tests/unit/services/test_table_fill_autofill.py -q`
+  with `23 passed`
+- PASS: focused Rust regression is green:
+  `cargo test --manifest-path rust/Cargo.toml -p blackbox-api-shell -q`
+  with `34 passed`
+- PASS: `cargo check --manifest-path rust/Cargo.toml --all-targets`
+  remains green after the worker/queue slice landed.
+- PASS: control-plane shell syntax + diff hygiene remain green:
+  `bash -n ...` and `git diff --check`
+
+### Phase interpretation
+
+- This slice advances Phase 3 materially but still does **not** complete it.
+- It proves that Rust now owns the narrow memory-writeback consumer core:
+  1. dedicated enqueue queue
+  2. dequeue / worker execution
+  3. unified writeback execute core
+- Python still remains the owner for:
+  1. table-fill application
+  2. auto-fill orchestration
+  3. final follow-up status shaping after Rust execute
+- Interpretation update:
+  - these Python-owned follow-up responsibilities are real, but
+    `table-fill application / auto-fill orchestration` sits **outside** the
+    currently approved Phase 3 allowed-domain boundary
+  - the approved Phase 3 narrow slice is therefore materially implemented,
+    while broader ownership expansion remains later-phase work
+
+## Leader Phase 3 candidate-write contract confirmation (2026-03-26)
+
+### Commands run (leader)
+
+- `cd backend && .venv/bin/pytest tests/contracts/test_chat_sse_contracts.py -q`
+  `-k 'basic_transcript_matches_fixture_under_candidate_write`
+  `or memory_update_uses_candidate_write_lane'`
+
+### Results summary (leader)
+
+- PASS: candidate-write chat stream path still satisfies the basic SSE golden
+  transcript under Rust-owned write-producing internals.
+- PASS: candidate-write memory-update lane still emits the expected
+  `memory_update` contract while using Rust enqueue for writeback.
+- PASS: this provides fresh contract evidence that the currently approved
+  Phase 3 allowed chat/message/token/writeback write-producing slice remains
+  behaviorally aligned at the Python-visible SSE surface.

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str | None = None
     DEBUG: bool = False
     OPENAI_COMPAT_LITELLM_ENABLED: bool = False
+    RUST_RUNTIME_MODE: str = "shadow"
+    RUST_CANDIDATE_WRITE_BASE_URL: str | None = None
 
     @field_validator("ENCRYPTION_KEY")
     @classmethod

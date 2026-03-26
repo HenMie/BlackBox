@@ -122,3 +122,582 @@ async def test_memory_writeback_embedding_error_sets_done_error(monkeypatch):
     assert result_data["status"] == "embedding_error"
     assert (assistant_msg_id, "embedding", "error") in progress_calls
     assert (assistant_msg_id, "done", "error") in progress_calls
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    user_msg_id = str(uuid.uuid4())
+    assistant_msg_id = str(uuid.uuid4())
+    profile_id = uuid.uuid4()
+
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+    execute_writeback = AsyncMock(
+        return_value={
+            "progress_message_id": assistant_msg_id,
+            "user_profile_id": str(profile_id),
+            "status": "ok",
+            "chunks_stored": 1,
+            "compression": {
+                "world_anchor_compressed": False,
+                "character_dynamics_compressed": 0,
+            },
+            "error": None,
+        }
+    )
+    rust_prepare_call = AsyncMock(
+        side_effect=AssertionError("prepare_candidate_memory_writeback should not run")
+    )
+    rust_embed = AsyncMock(
+        side_effect=AssertionError("embed_candidate_memory_texts should not run")
+    )
+    rust_vector_store = AsyncMock(
+        side_effect=AssertionError("store_candidate_memory_vectors should not run")
+    )
+    embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
+    python_chunker = MagicMock(side_effect=AssertionError("Python chunker should not run"))
+    resolve_profile = AsyncMock(side_effect=AssertionError("_resolve_profile_id should not run"))
+    build_labels = AsyncMock(side_effect=AssertionError("_build_speaker_labels should not run"))
+    rebuild_check = AsyncMock(
+        side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
+    )
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
+    monkeypatch.setattr(writeback_module, "_set_progress", AsyncMock())
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "execute_candidate_memory_writeback",
+        execute_writeback,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "prepare_candidate_memory_writeback",
+        rust_prepare_call,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "embed_candidate_memory_texts",
+        rust_embed,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "store_candidate_memory_vectors",
+        rust_vector_store,
+    )
+    monkeypatch.setattr(writeback_module, "_resolve_profile_id", resolve_profile)
+    monkeypatch.setattr(writeback_module, "_build_speaker_labels", build_labels)
+    monkeypatch.setattr(writeback_module, "chunk_by_turns", python_chunker)
+    monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
+    rust_compress = AsyncMock(
+        side_effect=AssertionError("compress_candidate_memory_tables should not run")
+    )
+    python_compress = AsyncMock(
+        side_effect=AssertionError("run_compression should not run in candidate_write mode")
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "compress_candidate_memory_tables",
+        rust_compress,
+    )
+    monkeypatch.setattr(writeback_module, "run_compression", python_compress)
+
+    async def _auto_fill(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", _auto_fill)
+
+    result_data = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[user_msg_id, assistant_msg_id],
+    )
+
+    assert result_data["status"] == "ok"
+    assert result_data["chunks_stored"] == 1
+    assert result_data["compression"] == {
+        "world_anchor_compressed": False,
+        "character_dynamics_compressed": 0,
+    }
+    assert result_data["auto_fill"] is None
+
+    execute_writeback.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        message_ids=[uuid.UUID(user_msg_id), uuid.UUID(assistant_msg_id)],
+        user_profile_id=None,
+    )
+    rust_prepare_call.assert_not_awaited()
+    python_chunker.assert_not_called()
+    rebuild_check.assert_not_awaited()
+    resolve_profile.assert_not_awaited()
+    build_labels.assert_not_awaited()
+    rust_embed.assert_not_awaited()
+    embed_texts.assert_not_awaited()
+    rust_vector_store.assert_not_awaited()
+    rust_compress.assert_not_awaited()
+    python_compress.assert_not_awaited()
+    db.execute.assert_not_awaited()
+    assert db.add.call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_rebuild(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    execute_writeback = AsyncMock(
+        return_value={
+            "progress_message_id": assistant_msg_id,
+            "user_profile_id": None,
+            "status": "skipped_rebuild_in_progress",
+            "chunks_stored": 0,
+            "compression": None,
+            "error": None,
+        }
+    )
+    rust_prepare_call = AsyncMock(
+        side_effect=AssertionError("prepare_candidate_memory_writeback should not run")
+    )
+    embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
+    rust_vector_store = AsyncMock(side_effect=AssertionError("vector store should not run"))
+    rebuild_check = AsyncMock(
+        side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
+    )
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
+    monkeypatch.setattr(writeback_module, "_set_progress", AsyncMock())
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "execute_candidate_memory_writeback",
+        execute_writeback,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "prepare_candidate_memory_writeback",
+        rust_prepare_call,
+    )
+    monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
+    monkeypatch.setattr(writeback_module, "store_candidate_memory_vectors", rust_vector_store)
+
+    result_data = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+    )
+
+    assert result_data["status"] == "skipped_rebuild_in_progress"
+    execute_writeback.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        message_ids=[uuid.UUID(assistant_msg_id)],
+        user_profile_id=None,
+    )
+    rust_prepare_call.assert_not_awaited()
+    rebuild_check.assert_not_awaited()
+    embed_texts.assert_not_awaited()
+    rust_vector_store.assert_not_awaited()
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    user_msg_id = str(uuid.uuid4())
+    assistant_msg_id = str(uuid.uuid4())
+
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    execute_writeback = AsyncMock(
+        return_value={
+            "progress_message_id": assistant_msg_id,
+            "user_profile_id": None,
+            "status": "ok",
+            "chunks_stored": 1,
+            "compression": {
+                "world_anchor_compressed": True,
+                "character_dynamics_compressed": 1,
+            },
+            "error": None,
+        }
+    )
+    rust_prepare_call = AsyncMock(
+        side_effect=AssertionError("prepare_candidate_memory_writeback should not run")
+    )
+    rust_embed = AsyncMock(
+        side_effect=AssertionError("embed_candidate_memory_texts should not run")
+    )
+    rust_vector_store = AsyncMock(
+        side_effect=AssertionError("store_candidate_memory_vectors should not run")
+    )
+    rust_compress = AsyncMock(
+        side_effect=AssertionError("compress_candidate_memory_tables should not run")
+    )
+    python_compress = AsyncMock(
+        side_effect=AssertionError("run_compression should not run in candidate_write mode")
+    )
+    rebuild_check = AsyncMock(
+        side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
+    )
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
+    monkeypatch.setattr(writeback_module, "_set_progress", AsyncMock())
+    monkeypatch.setattr(
+        writeback_module,
+        "execute_candidate_memory_writeback",
+        execute_writeback,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "prepare_candidate_memory_writeback",
+        rust_prepare_call,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "embed_candidate_memory_texts",
+        rust_embed,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "store_candidate_memory_vectors",
+        rust_vector_store,
+    )
+    monkeypatch.setattr(
+        writeback_module,
+        "compress_candidate_memory_tables",
+        rust_compress,
+    )
+    monkeypatch.setattr(writeback_module, "run_compression", python_compress)
+
+    async def _auto_fill(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", _auto_fill)
+
+    result_data = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[user_msg_id, assistant_msg_id],
+    )
+
+    assert result_data["status"] == "ok"
+    execute_writeback.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        message_ids=[uuid.UUID(user_msg_id), uuid.UUID(assistant_msg_id)],
+        user_profile_id=None,
+    )
+    rust_prepare_call.assert_not_awaited()
+    rust_embed.assert_not_awaited()
+    rust_vector_store.assert_not_awaited()
+    rust_compress.assert_not_awaited()
+    rebuild_check.assert_not_awaited()
+    python_compress.assert_not_awaited()
+    db.execute.assert_not_awaited()
+    assert result_data["compression"] == {
+        "world_anchor_compressed": True,
+        "character_dynamics_compressed": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_set_progress_uses_rust_progress_writer_in_candidate_write_mode(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    rust_progress = AsyncMock(
+        return_value={
+            "message_id": str(uuid.uuid4()),
+            "step": "embedding",
+            "status": "running",
+        }
+    )
+
+    publish = AsyncMock(side_effect=AssertionError("redis publish should not run"))
+    setex = AsyncMock(side_effect=AssertionError("redis setex should not run"))
+
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "write_candidate_memory_writeback_progress",
+        rust_progress,
+    )
+    monkeypatch.setattr("app.redis.redis_client.publish", publish)
+    monkeypatch.setattr("app.redis.redis_client.setex", setex)
+
+    user_id = str(USER_ID)
+    message_id = str(uuid.uuid4())
+    detail = {"vector_count": 2}
+
+    await writeback_module._set_progress(
+        user_id,
+        message_id,
+        "embedding",
+        "running",
+        detail,
+    )
+
+    rust_progress.assert_awaited_once_with(
+        user_id=USER_ID,
+        message_id=uuid.UUID(message_id),
+        step="embedding",
+        status="running",
+        detail=detail,
+    )
+    publish.assert_not_awaited()
+    setex.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_set_progress_keeps_best_effort_semantics_when_rust_progress_writer_fails(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    rust_progress = AsyncMock(side_effect=RuntimeError("rust progress down"))
+    publish = AsyncMock(side_effect=AssertionError("redis publish should not run"))
+    setex = AsyncMock(side_effect=AssertionError("redis setex should not run"))
+    warning = MagicMock()
+
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "write_candidate_memory_writeback_progress",
+        rust_progress,
+    )
+    monkeypatch.setattr("app.redis.redis_client.publish", publish)
+    monkeypatch.setattr("app.redis.redis_client.setex", setex)
+    monkeypatch.setattr(writeback_module.logger, "warning", warning)
+
+    await writeback_module._set_progress(
+        str(USER_ID),
+        str(uuid.uuid4()),
+        "embedding",
+        "running",
+        {"vector_count": 2},
+    )
+
+    rust_progress.assert_awaited_once()
+    publish.assert_not_awaited()
+    setex.assert_not_awaited()
+    warning.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_execute(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    progress_calls: list[tuple[str, str, str, dict | None]] = []
+
+    async def _capture_progress(user_id: str, message_id: str, step: str, status: str, detail=None):
+        progress_calls.append((message_id, step, status, detail))
+
+    auto_fill = AsyncMock(return_value={"thought": "done", "applied": 2})
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_set_progress", _capture_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+        execute_result={
+            "progress_message_id": assistant_msg_id,
+            "status": "ok",
+            "chunks_stored": 3,
+            "compression": {
+                "world_anchor_compressed": True,
+                "character_dynamics_compressed": 1,
+            },
+            "error": None,
+        },
+    )
+
+    auto_fill.assert_awaited_once_with(
+        db,
+        USER_ID,
+        CHAR_ID,
+        CONV_ID,
+        source_message_ids=[assistant_msg_id],
+    )
+    assert result == {
+        "status": "ok",
+        "chunks_stored": 3,
+        "compression": {
+            "world_anchor_compressed": True,
+            "character_dynamics_compressed": 1,
+        },
+        "auto_fill": {"thought": "done", "applied": 2},
+    }
+    assert (assistant_msg_id, "auto_filling", "running", None) in progress_calls
+    assert (
+        assistant_msg_id,
+        "auto_filling",
+        "completed",
+        {"updated": True},
+    ) in progress_calls
+    assert (
+        assistant_msg_id,
+        "done",
+        "completed",
+        {"chunks_stored": 3},
+    ) in progress_calls
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_marks_done_error_when_auto_fill_fails(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    progress_calls: list[tuple[str, str, str, dict | None]] = []
+
+    async def _capture_progress(user_id: str, message_id: str, step: str, status: str, detail=None):
+        progress_calls.append((message_id, step, status, detail))
+
+    auto_fill = AsyncMock(side_effect=RuntimeError("autofill boom"))
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_set_progress", _capture_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+        execute_result={
+            "progress_message_id": assistant_msg_id,
+            "status": "ok",
+            "chunks_stored": 1,
+            "compression": None,
+            "error": None,
+        },
+    )
+
+    assert result["status"] == "partial_error"
+    assert result["auto_fill"] is None
+    assert (
+        assistant_msg_id,
+        "auto_filling",
+        "error",
+        {"updated": False, "error": "auto_fill_failed"},
+    ) in progress_calls
+    assert (
+        assistant_msg_id,
+        "done",
+        "error",
+        {"chunks_stored": 1},
+    ) in progress_calls
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+    finish_progress = AsyncMock()
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+        execute_result={
+            "progress_message_id": assistant_msg_id,
+            "status": "skipped_rebuild_in_progress",
+            "chunks_stored": 0,
+            "compression": None,
+            "error": None,
+        },
+    )
+
+    assert result == {"status": "skipped_rebuild_in_progress"}
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        assistant_msg_id,
+        "skipped",
+        {"reason": "skipped_rebuild_in_progress"},
+    )
+    set_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_embedding_error_skips_auto_fill(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+    finish_progress = AsyncMock()
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
+
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+        execute_result={
+            "progress_message_id": assistant_msg_id,
+            "status": "embedding_error",
+            "chunks_stored": 0,
+            "compression": None,
+            "error": "boom",
+        },
+    )
+
+    assert result == {
+        "status": "embedding_error",
+        "chunks_stored": 0,
+        "compression": None,
+        "auto_fill": None,
+        "error": "boom",
+    }
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        assistant_msg_id,
+        "error",
+        {"chunks_stored": 0, "error": "boom"},
+    )
+    set_progress.assert_not_awaited()

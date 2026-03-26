@@ -3,7 +3,7 @@ import json
 import re
 import uuid
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock, call
 
 import pytest
 
@@ -83,6 +83,17 @@ VISIBLE_MEMORY_RECALL_PROGRESS_SUCCESS_FIXTURE = json.loads(
 BASIC_REPLY_FIXTURE = json.loads(
     (FIXTURES_DIR / "chat_basic_text_reply_contracts.json").read_text()
 )
+
+
+def _candidate_loader(*messages):
+    queue = list(messages)
+
+    async def _load(*args, **kwargs):
+        if not queue:
+            raise AssertionError("candidate message loader exhausted")
+        return queue.pop(0)
+
+    return _load
 
 
 def _catalog_by_event() -> dict[str, dict]:
@@ -334,6 +345,258 @@ async def test_chat_sse_memory_update_golden_transcript_matches_fixture(monkeypa
     assert [name for name, _ in events] == MEMORY_UPDATE_FIXTURE["memory_update_reply"]
     memory_update = _event_payloads(events, "memory_update")[0]
     _assert_subset(memory_update, MEMORY_UPDATE_FIXTURE["memory_update"]["subset"])
+
+
+@pytest.mark.asyncio
+async def test_chat_sse_basic_transcript_matches_fixture_under_candidate_write(monkeypatch, mock_db):
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="hello")
+    assistant_initial = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    assistant_persisted = make_message(
+        id=assistant_initial.id,
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="world",
+    )
+    assistant_prompt_inspect = make_message(
+        id=assistant_initial.id,
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    assistant_prompt_inspect.metadata_ = {"prompt_inspect": {"total_token_estimate": 3}}
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield LLMStreamEvent(type="content", text="world")
+
+        adapter.stream = _stream
+        return adapter
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    mock_db.add = MagicMock()
+
+    create_start = AsyncMock(return_value={
+        "message_id": str(assistant_initial.id),
+        "conversation_id": str(conversation.id),
+        "role": "assistant",
+        "regen_group_id": None,
+    })
+    persist_content = AsyncMock(return_value={
+        "assistant_message_id": str(assistant_initial.id),
+    })
+    record_usage = AsyncMock(return_value={"status": "ok"})
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(chat_module, "create_candidate_message_start", create_start)
+    monkeypatch.setattr(chat_module, "persist_candidate_message_content", persist_content)
+    monkeypatch.setattr(chat_module, "record_candidate_token_usage", record_usage)
+    monkeypatch.setattr(
+        chat_module,
+        "load_message_by_id",
+        _candidate_loader(
+            assistant_initial,
+            assistant_prompt_inspect,
+            assistant_persisted,
+        ),
+    )
+    safe_record_usage = AsyncMock()
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", safe_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
+        event_name = payload["event"]
+        data = json.loads(payload["data"])
+        events.append((event_name, data))
+        required = set(_catalog_by_event()[event_name]["required_keys"])
+        assert required.issubset(_payload_keys(event_name, data))
+
+    assert [name for name, _ in events] == BASIC_REPLY_FIXTURE["basic_text_reply"]
+    create_start.assert_awaited_once()
+    persist_content.assert_has_awaits(
+        [
+            call(
+                assistant_message_id=assistant_initial.id,
+                final_content="",
+                thinking=None,
+                metadata=ANY,
+            ),
+            call(
+                assistant_message_id=assistant_initial.id,
+                final_content="world",
+                thinking=None,
+                metadata=ANY,
+            ),
+        ]
+    )
+    record_usage.assert_awaited_once()
+    safe_record_usage.assert_not_awaited()
+    assert mock_db.rollback.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_chat_sse_memory_update_uses_candidate_write_lane(monkeypatch, mock_db):
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="remember me")
+    assistant_initial = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    assistant_persisted = make_message(
+        id=assistant_initial.id,
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="hello",
+    )
+    assistant_prompt_inspect = make_message(
+        id=assistant_initial.id,
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    assistant_prompt_inspect.metadata_ = {"prompt_inspect": {"total_token_estimate": 3}}
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield LLMStreamEvent(type="content", text="hello")
+
+        adapter.stream = _stream
+        return adapter
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = True
+    character.memory_write_enabled = True
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = True
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    mock_db.add = MagicMock()
+
+    create_start = AsyncMock(return_value={
+        "message_id": str(assistant_initial.id),
+        "conversation_id": str(conversation.id),
+        "role": "assistant",
+        "regen_group_id": None,
+    })
+    persist_content = AsyncMock(return_value={
+        "assistant_message_id": str(assistant_initial.id),
+    })
+    record_usage = AsyncMock(return_value={"status": "ok"})
+    enqueue_writeback = AsyncMock(return_value={
+        "message_id": str(assistant_initial.id),
+        "status": "enqueued",
+    })
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(chat_module, "create_candidate_message_start", create_start)
+    monkeypatch.setattr(chat_module, "persist_candidate_message_content", persist_content)
+    monkeypatch.setattr(chat_module, "record_candidate_token_usage", record_usage)
+    monkeypatch.setattr(chat_module, "enqueue_candidate_memory_writeback", enqueue_writeback)
+    monkeypatch.setattr(
+        chat_module,
+        "load_message_by_id",
+        _candidate_loader(
+            assistant_initial,
+            assistant_prompt_inspect,
+            assistant_persisted,
+        ),
+    )
+    safe_record_usage = AsyncMock()
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", safe_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
+        events.append((payload["event"], json.loads(payload["data"])))
+
+    assert [name for name, _ in events] == MEMORY_UPDATE_FIXTURE["memory_update_reply"]
+    persist_content.assert_has_awaits(
+        [
+            call(
+                assistant_message_id=assistant_initial.id,
+                final_content="",
+                thinking=None,
+                metadata=ANY,
+            ),
+            call(
+                assistant_message_id=assistant_initial.id,
+                final_content="hello",
+                thinking=None,
+                metadata=ANY,
+            ),
+        ]
+    )
+    enqueue_writeback.assert_awaited_once_with(
+        message_id=assistant_initial.id,
+        user_id=USER_ID,
+        character_id=conversation.character_id,
+        conversation_id=conversation.id,
+        user_profile_id=conversation.user_profile_id,
+        message_ids=[parent_message.id, assistant_initial.id],
+    )
+    record_usage.assert_awaited_once()
+    safe_record_usage.assert_not_awaited()
+    assert mock_db.rollback.await_count == 2
 
 
 @pytest.mark.asyncio

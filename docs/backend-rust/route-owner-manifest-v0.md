@@ -59,6 +59,18 @@ production-write ownership after all hard gates pass.
 | token usage ledger write path | ledger writes tied to migrated chat flow | yes | read API may remain Python initially |
 | memory writeback producer / consumer primitives | post-chat writeback enqueue + execution primitives only | yes | rebuild and other memory admin flows stay Python |
 
+## Current implemented candidate-write owner snapshot
+
+This snapshot describes the **implemented narrow candidate-write slice** in the
+current branch. It is a code/evidence snapshot, not a statement that the full
+route has already been globally approved for production ownership transfer.
+
+| Candidate domain | Traffic owner | DB write owner | Job emitter owner | Scheduler owner | Rollback target | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| chat message stream write path | Python conversations SSE route | Rust in `candidate_write` mode for assistant message start/finalize/content internals | n/a | n/a | Python | user-facing `/api/v1/conversations` traffic still lands on Python; only the write-producing internals delegate to Rust |
+| token usage ledger write path | Python chat flow | Rust in `candidate_write` mode | n/a | n/a | Python | token ledger write is delegated through `/_internal/candidate-write/token-usage`; read API remains Python |
+| memory writeback producer / consumer primitives | Python chat-triggered flow and Python writeback-status SSE | Rust in `candidate_write` mode for enqueue + dedicated dequeue/execute core | Rust for dedicated writeback queue emission; Python only for out-of-scope finalize follow-up | n/a | Python | table-fill application / auto-fill orchestration remain Python-owned outside current approved Phase 3 scope |
+
 ## Explicitly excluded from Phase 3
 
 | Domain | Reason |
@@ -70,6 +82,7 @@ production-write ownership after all hard gates pass.
 | full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |
 | moments / diary cron domains | cron and auto-post semantics still Python-owned |
 | memory rebuild | job semantics + cancellation + artifact/AsyncJob semantics are wider than first cutover |
+| table-fill application / auto-fill orchestration | not part of post-chat memory-writeback producer / consumer primitives; remains Python-owned outside current Phase 3 allowed-domain scope |
 
 ## Owner chain rules for future edits
 

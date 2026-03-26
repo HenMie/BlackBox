@@ -23,6 +23,12 @@ def _make_scalar_result(value):
     return result
 
 
+def _make_scalar_one_or_none_result(value):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=value)
+    return result
+
+
 def test_normalize_chat_summaries_config_forces_enabled():
     config = {
         "chat_summaries": {"enabled": False, "context_depth": 5},
@@ -139,3 +145,98 @@ async def test_apply_fill_instructions_chat_summary_injects_metadata(monkeypatch
     assert captured_typed_fields["turn_start"] == 2
     assert captured_typed_fields["turn_end"] == 2
     assert captured_typed_fields["source_date"] == msg_end.created_at
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_candidate_write_uses_rust_text_generate(
+    monkeypatch, mock_db
+):
+    character = make_message()
+    character.name = "Ava"
+
+    scheme_record = MagicMock()
+    scheme_record.tables = {
+        "tasks": {
+            "columns": [
+                {"key": "title", "typed_field": "title"},
+                {"key": "status", "typed_field": "status"},
+            ]
+        }
+    }
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    async def _fake_load_user_profile_context(*args, **kwargs):
+        return None
+
+    resolve_model = AsyncMock(
+        side_effect=AssertionError("ModelPolicy.resolve should not run in candidate_write mode")
+    )
+    rust_generate = AsyncMock(
+        return_value={
+            "provider": "openai",
+            "model": "gpt-5-mini",
+            "content": '{"thought":"sync","instructions":[{"op":"insert","table":"tasks","data":{"title":"补记事项","status":"todo","content":{}}}]}',
+            "prompt_tokens": 10,
+            "cache_write_prompt_tokens": 0,
+            "cache_read_prompt_tokens": 0,
+            "completion_tokens": 12,
+            "total_tokens": 22,
+            "estimated_cost": 0.0,
+        }
+    )
+    safe_record_usage = AsyncMock()
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(character),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(
+        table_fill_module,
+        "load_user_profile_context",
+        _fake_load_user_profile_context,
+    )
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(table_fill_module, "generate_candidate_text", rust_generate)
+    monkeypatch.setattr(table_fill_module, "safe_record_usage", safe_record_usage)
+    monkeypatch.setattr(table_fill_module.ModelPolicy, "resolve", resolve_model)
+
+    result = await table_fill_module.generate_fill_instructions(
+        mock_db,
+        USER_ID,
+        CHAR_ID,
+        conversation_id=CONV_ID,
+        table_names=["tasks"],
+        messages_override=[{"role": "user", "content": "帮我把待办补齐"}],
+    )
+
+    resolve_model.assert_not_awaited()
+    rust_generate.assert_awaited_once()
+    rust_call = rust_generate.await_args.kwargs
+    assert rust_call["user_id"] == USER_ID
+    assert rust_call["conversation_id"] == CONV_ID
+    assert rust_call["task_type"] == "table_fill"
+    assert rust_call["temperature"] == table_fill_module.DEFAULT_SCHEME_TEMPERATURE
+    assert rust_call["max_tokens"] == table_fill_module.DEFAULT_TABLE_FILL_MAX_TOKENS
+    assert "[system]" in rust_call["prompt"]
+    assert "[user]" in rust_call["prompt"]
+
+    safe_record_usage.assert_awaited_once()
+    usage = safe_record_usage.await_args.args[2]
+    assert usage.task_type == "table_fill"
+    assert usage.provider == "openai"
+    assert usage.model == "gpt-5-mini"
+    assert result.thought == "sync"
+    assert len(result.instructions) == 1
+    assert result.instructions[0].table == "tasks"
+    assert result.instructions[0].op == "insert"

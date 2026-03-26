@@ -1,4 +1,4 @@
-.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-frontend dev-worker dev-scheduler dev-setup dev-migrate test test-backend test-frontend test-e2e
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-rust-api dev-frontend dev-worker dev-scheduler dev-setup dev-migrate test test-backend test-frontend test-e2e
 
 # ─── OS Detection ───
 ifeq ($(OS),Windows_NT)
@@ -23,6 +23,7 @@ help: ## Show this help
 	@echo "  make dev-infra-down  Stop Docker infra"
 	@echo "  make dev-infra-reset Stop Docker infra and delete data volumes"
 	@echo "  make dev-backend     Start backend with hot-reload"
+	@echo "  make dev-rust-api    Start Rust API lane"
 	@echo "  make dev-frontend    Start frontend with hot-reload"
 	@echo "  make dev-worker      Start TaskIQ worker for async tasks"
 	@echo "  make dev-scheduler   Start TaskIQ scheduler for cron tasks"
@@ -86,6 +87,20 @@ dev-backend: ## Start backend with hot-reload
 	@cp .env.dev backend/.env && echo "Synced .env.dev -> backend/.env"
 	cd backend && $(CURDIR)/$(VENV_PY) -m uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
+dev-rust-api: ## Start Rust API lane
+	@set -a; \
+	. ./.env.dev; \
+	set +a; \
+	RUST_API_BIND_ADDR="0.0.0.0:$${RUST_API_PORT:-8080}" \
+	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell
+
+dev-rust-memory-writeback-worker: ## Start Rust memory writeback worker
+	@set -a; \
+	. ./.env.dev; \
+	set +a; \
+	BLACKBOX_RUST_ROLE="memory-writeback-worker" \
+	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell
+
 dev-frontend: ## Start frontend with hot-reload
 	cd frontend && npm run dev
 
@@ -111,10 +126,16 @@ dev: dev-infra ## Start full dev stack
 	@echo "Starting backend and frontend..."
 	@echo "  Backend:  http://localhost:8000"
 	@echo "  Frontend: http://localhost:3000"
+	@RUST_MODE=$$(awk -F= '/^RUST_RUNTIME_MODE=/{print $$2}' .env.dev | tail -n 1); \
+	if [ "$$RUST_MODE" = "candidate_write" ]; then \
+		echo "  Rust API: http://localhost:$$(awk -F= '/^RUST_API_PORT=/{print $$2}' .env.dev | tail -n 1 | sed 's/[[:space:]]//g' || true)"; \
+	fi
 	@echo ""
 	@echo "Press Ctrl+C to stop both servers."
 	@trap 'kill 0' INT TERM; \
 		$(MAKE) dev-backend & \
+		RUST_MODE=$$(awk -F= '/^RUST_RUNTIME_MODE=/{print $$2}' .env.dev | tail -n 1); \
+		if [ "$$RUST_MODE" = "candidate_write" ]; then $(MAKE) dev-rust-api & $(MAKE) dev-rust-memory-writeback-worker & fi; \
 		$(MAKE) dev-worker & \
 		$(MAKE) dev-scheduler & \
 		$(MAKE) dev-frontend & \

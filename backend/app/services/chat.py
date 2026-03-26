@@ -38,6 +38,13 @@ from app.services.prompt_metrics import (
     summarize_single_text_metric,
     summarize_text_metrics,
 )
+from app.services.rust_candidate_write import (
+    create_candidate_message_start,
+    enqueue_candidate_memory_writeback,
+    persist_candidate_message_content,
+    record_candidate_token_usage,
+    rust_candidate_write_enabled,
+)
 from app.services.sticker import build_sticker_context_from_meta, resolve_sticker_markers
 from app.services.token_usage_runtime import RuntimeUsageService
 
@@ -79,6 +86,19 @@ async def load_conversation_messages(
         ).order_by(Message.created_at)
     )
     return list(result.scalars().all())
+
+
+async def load_message_by_id(
+    db: AsyncSession,
+    message_id: uuid.UUID,
+) -> Message:
+    result = await db.execute(
+        select(Message).where(Message.id == message_id)
+    )
+    message = result.scalar_one_or_none()
+    if message is None:
+        raise RuntimeError(f"Message {message_id} not found after candidate write")
+    return message
 
 
 def build_llm_messages(
@@ -201,21 +221,34 @@ async def stream_chat_response(
         parent_message: The message to attach the assistant reply to (user msg or regen parent).
         regen_group_id: If set, marks this as a regeneration in the given group.
     """
-    assistant_msg = Message(
-        conversation_id=conversation.id,
-        parent_id=parent_message.id,
-        regen_group_id=regen_group_id,
-        role="assistant",
-        content="",
-        is_active=True,
-    )
-    db.add(assistant_msg)
-    await db.commit()
-    await db.refresh(assistant_msg)
+    candidate_write_active = rust_candidate_write_enabled()
+    if candidate_write_active:
+        start_payload = await create_candidate_message_start(
+            conversation_id=conversation.id,
+            parent_id=parent_message.id,
+            regen_group_id=regen_group_id,
+        )
+        assistant_msg = await load_message_by_id(
+            db,
+            uuid.UUID(start_payload["message_id"]),
+        )
+    else:
+        assistant_msg = Message(
+            conversation_id=conversation.id,
+            parent_id=parent_message.id,
+            regen_group_id=regen_group_id,
+            role="assistant",
+            content="",
+            is_active=True,
+        )
+        db.add(assistant_msg)
+        await db.commit()
+        await db.refresh(assistant_msg)
 
-    # Deactivate sibling assistant messages at the same branch point
-    await deactivate_siblings(db, parent_message.id, conversation.id, assistant_msg.id)
-    await db.commit()
+        # Deactivate sibling assistant messages at the same branch point
+        await deactivate_siblings(db, parent_message.id, conversation.id, assistant_msg.id)
+        await db.commit()
+    assistant_msg_id = assistant_msg.id
 
     event_seq = 0
 
@@ -232,6 +265,7 @@ async def stream_chat_response(
 
     # Stream content from LLM
     collected_content: list[str] = []
+    content_write_delegated = False
     try:
         history = await load_conversation_messages(db, conversation.id)
 
@@ -830,7 +864,17 @@ async def stream_chat_response(
             **(assistant_msg.metadata_ or {}),
             "prompt_inspect": _truncate_for_storage(prompt_inspect_data),
         }
-        await db.commit()
+        if candidate_write_active:
+            await persist_candidate_message_content(
+                assistant_message_id=assistant_msg_id,
+                final_content=assistant_msg.content or "",
+                thinking=assistant_msg.thinking,
+                metadata=assistant_msg.metadata_,
+            )
+            await db.rollback()
+            assistant_msg = await load_message_by_id(db, assistant_msg_id)
+        else:
+            await db.commit()
 
         # Emit prompt_inspect SSE event
         event_seq += 1
@@ -858,7 +902,7 @@ async def stream_chat_response(
                 collected_thinking.append(event.text)
                 event_seq += 1
                 yield {"event": "thinking_chunk", "data": json.dumps({
-                    "message_id": str(assistant_msg.id),
+                    "message_id": str(assistant_msg_id),
                     "content": event.text,
                 }, ensure_ascii=False), "id": str(event_seq)}
                 continue
@@ -867,7 +911,7 @@ async def stream_chat_response(
             collected_content.append(event.text)
             event_seq += 1
             yield {"event": "content_chunk", "data": json.dumps({
-                "message_id": str(assistant_msg.id),
+                "message_id": str(assistant_msg_id),
                 "content": event.text,
             }, ensure_ascii=False), "id": str(event_seq)}
 
@@ -896,19 +940,30 @@ async def stream_chat_response(
         image_jobs = []
         if parse_image_tags(assistant_msg.content or ""):
             modified_text, image_jobs = await process_image_tags(
-                db, user_id, assistant_msg.id, conversation.id,
+                db, user_id, assistant_msg_id, conversation.id,
                 assistant_msg.content or "",
             )
             assistant_msg.content = modified_text
 
-        await db.commit()
+        content_write_delegated = candidate_write_active and not matched_stickers and not image_jobs
+        if content_write_delegated:
+            await persist_candidate_message_content(
+                assistant_message_id=assistant_msg_id,
+                final_content=assistant_msg.content or "",
+                thinking=assistant_msg.thinking,
+                metadata=assistant_msg.metadata_,
+            )
+            await db.rollback()
+            assistant_msg = await load_message_by_id(db, assistant_msg_id)
+        else:
+            await db.commit()
 
         # Execute image generation jobs and send SSE events (13.6-13.7)
         for job in image_jobs:
             event_seq += 1
             yield {"event": "image_job", "data": json.dumps({
                 "job_id": str(job.id),
-                "message_id": str(assistant_msg.id),
+                "message_id": str(assistant_msg_id),
                 "status": "running",
             }, ensure_ascii=False), "id": str(event_seq)}
 
@@ -917,7 +972,7 @@ async def stream_chat_response(
                 event_seq += 1
                 yield {"event": "image_job", "data": json.dumps({
                     "job_id": str(completed_job.id),
-                    "message_id": str(assistant_msg.id),
+                    "message_id": str(assistant_msg_id),
                     "status": completed_job.status,
                     **(completed_job.result or {}),
                 }, ensure_ascii=False), "id": str(event_seq)}
@@ -933,7 +988,7 @@ async def stream_chat_response(
                 event_seq += 1
                 yield {"event": "image_job", "data": json.dumps({
                     "job_id": str(job.id),
-                    "message_id": str(assistant_msg.id),
+                    "message_id": str(assistant_msg_id),
                     "status": "failed",
                     "error": "Image generation failed",
                 }, ensure_ascii=False), "id": str(event_seq)}
@@ -941,42 +996,57 @@ async def stream_chat_response(
         # Enqueue async memory writeback (8.5) — only if write is enabled
         if write_enabled and assistant_msg.content:
             try:
-                from taskiq import TaskiqMessage
-                from redis.asyncio import Redis as _AsyncRedis
-                from app.taskiq_broker import broker as _broker
+                message_ids = [parent_message.id, assistant_msg.id]
+                if candidate_write_active:
+                    await enqueue_candidate_memory_writeback(
+                        message_id=assistant_msg.id,
+                        user_id=user_id,
+                        character_id=conversation.character_id,
+                        conversation_id=conversation.id,
+                        user_profile_id=conversation.user_profile_id,
+                        message_ids=message_ids,
+                    )
+                    logger.info(
+                        "Rust candidate-write memory writeback enqueued for message=%s",
+                        assistant_msg.id,
+                    )
+                else:
+                    from taskiq import TaskiqMessage
+                    from redis.asyncio import Redis as _AsyncRedis
+                    from app.taskiq_broker import broker as _broker
 
-                message_ids = [str(parent_message.id), str(assistant_msg.id)]
-
-                # Build a TaskiqMessage manually and push directly to Redis.
-                # taskiq's kiq()/kick() silently fail to persist data when
-                # called from within an SSE async-generator context, while
-                # direct async lpush with the same connection pool works.
-                task_message = TaskiqMessage(
-                    task_id=str(uuid.uuid4()),
-                    task_name="app.services.rag.writeback:memory_writeback_task",
-                    labels={},
-                    args=[],
-                    kwargs={
-                        "user_id": str(user_id),
-                        "character_id": str(conversation.character_id),
-                        "conversation_id": str(conversation.id),
-                        "user_profile_id": str(conversation.user_profile_id),
-                        "message_ids": message_ids,
-                    },
-                )
-                broker_msg = _broker.formatter.dumps(task_message)
-                queue_name = broker_msg.labels.get("queue_name") or _broker.queue_name
-                async with _AsyncRedis(connection_pool=_broker.connection_pool) as conn:
-                    _push_result = await conn.lpush(queue_name, broker_msg.message)
-                logger.info("Writeback enqueued: queue=%s", queue_name)
+                    # Build a TaskiqMessage manually and push directly to Redis.
+                    # taskiq's kiq()/kick() silently fail to persist data when
+                    # called from within an SSE async-generator context, while
+                    # direct async lpush with the same connection pool works.
+                    task_message = TaskiqMessage(
+                        task_id=str(uuid.uuid4()),
+                        task_name="app.services.rag.writeback:memory_writeback_task",
+                        labels={},
+                        args=[],
+                        kwargs={
+                            "user_id": str(user_id),
+                            "character_id": str(conversation.character_id),
+                            "conversation_id": str(conversation.id),
+                            "user_profile_id": str(conversation.user_profile_id),
+                            "message_ids": [str(item) for item in message_ids],
+                        },
+                    )
+                    broker_msg = _broker.formatter.dumps(task_message)
+                    queue_name = broker_msg.labels.get("queue_name") or _broker.queue_name
+                    async with _AsyncRedis(connection_pool=_broker.connection_pool) as conn:
+                        _push_result = await conn.lpush(queue_name, broker_msg.message)
+                    logger.info("Writeback enqueued: queue=%s", queue_name)
 
                 if write_visible_in_chat:
                     event_seq += 1
                     yield {"event": "memory_update", "data": json.dumps({
-                        "message_id": str(assistant_msg.id),
+                        "message_id": str(assistant_msg_id),
                         "status": "enqueued",
                     }, ensure_ascii=False), "id": str(event_seq)}
             except Exception as e:
+                if candidate_write_active:
+                    raise
                 logger.warning("Memory writeback enqueue failed (non-fatal): %s", e)
 
         # Record token usage to ledger (16.1)
@@ -987,16 +1057,24 @@ async def stream_chat_response(
             task_type="main_chat",
         )
         usage_info = usage_result.usage
-        try:
-            await RuntimeUsageService.safe_record_usage(
-                db,
-                user_id,
-                usage_info,
-                task_type="main_chat",
+        if candidate_write_active:
+            await record_candidate_token_usage(
+                assistant_message_id=assistant_msg_id,
+                user_id=user_id,
                 conversation_id=conversation.id,
+                usage=usage_info,
             )
-        except Exception as e:
-            logger.warning("Token usage recording failed (non-fatal): %s", e)
+        else:
+            try:
+                await RuntimeUsageService.safe_record_usage(
+                    db,
+                    user_id,
+                    usage_info,
+                    task_type="main_chat",
+                    conversation_id=conversation.id,
+                )
+            except Exception as e:
+                logger.warning("Token usage recording failed (non-fatal): %s", e)
 
         event_seq += 1
         yield {
@@ -1019,6 +1097,7 @@ async def stream_chat_response(
                     event_seq += 1
                     yield {"event": "table_edit_suggestion", "data": json.dumps({
                         "message_id": str(assistant_msg.id),
+                        "message_id": str(assistant_msg_id),
                         "instructions": te_data if isinstance(te_data, list) else te_data.get("instructions", []),
                     }, ensure_ascii=False), "id": str(event_seq)}
 
@@ -1030,18 +1109,38 @@ async def stream_chat_response(
                         flags=re.DOTALL,
                     ).strip()
                     assistant_msg.content = cleaned
-                    await db.commit()
+                    if content_write_delegated:
+                        await persist_candidate_message_content(
+                            assistant_message_id=assistant_msg_id,
+                            final_content=assistant_msg.content or "",
+                            thinking=assistant_msg.thinking,
+                            metadata=assistant_msg.metadata_,
+                        )
+                        await db.rollback()
+                        assistant_msg = await load_message_by_id(db, assistant_msg_id)
+                    else:
+                        await db.commit()
             except Exception as e:
                 logger.warning("tableEdit extraction failed (non-fatal): %s", e)
 
     except Exception as e:
         logger.exception("stream_chat_response failed: %s", e)
         assistant_msg.content = "".join(collected_content) or None
-        await db.commit()
+        if content_write_delegated:
+            await persist_candidate_message_content(
+                assistant_message_id=assistant_msg_id,
+                final_content=assistant_msg.content or "",
+                thinking=assistant_msg.thinking,
+                metadata=assistant_msg.metadata_,
+            )
+            await db.rollback()
+            assistant_msg = await load_message_by_id(db, assistant_msg_id)
+        else:
+            await db.commit()
 
         event_seq += 1
         yield {"event": "error", "data": json.dumps({
-            "message_id": str(assistant_msg.id),
+            "message_id": str(assistant_msg_id),
             "error": str(e),
         }, ensure_ascii=False), "id": str(event_seq)}
 

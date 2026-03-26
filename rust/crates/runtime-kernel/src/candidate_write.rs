@@ -25,10 +25,11 @@ impl CandidateWriteDomain {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TokenUsageLedgerWrite {
     pub user_id: Uuid,
     pub conversation_id: Option<Uuid>,
+    pub model_preset_id: Option<Uuid>,
     pub provider: String,
     pub model: String,
     pub task_type: String,
@@ -37,6 +38,7 @@ pub struct TokenUsageLedgerWrite {
     pub cache_read_prompt_tokens: u32,
     pub completion_tokens: u32,
     pub total_tokens: u32,
+    pub estimated_cost: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,7 +50,7 @@ pub struct MemoryWritebackCommand {
     pub message_ids: Vec<Uuid>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChatStreamWritePlan {
     pub assistant_message_id: Uuid,
     pub token_usage: TokenUsageLedgerWrite,
@@ -80,6 +82,7 @@ mod tests {
         TokenUsageLedgerWrite {
             user_id: uuid!("00000000-0000-0000-0000-000000000001"),
             conversation_id: Some(uuid!("00000000-0000-0000-0000-000000000002")),
+            model_preset_id: Some(uuid!("00000000-0000-0000-0000-000000000008")),
             provider: "openai".to_string(),
             model: "gpt-5.4".to_string(),
             task_type: "main_chat".to_string(),
@@ -88,6 +91,7 @@ mod tests {
             cache_read_prompt_tokens: 0,
             completion_tokens: 34,
             total_tokens: 46,
+            estimated_cost: 0.42,
         }
     }
 

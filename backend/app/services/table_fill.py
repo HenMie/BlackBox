@@ -20,8 +20,12 @@ from app.schemas.table_fill import (
     TableFillInstruction,
     TableFillResponse,
 )
-from app.services.llm.base import LLMMessage
+from app.services.llm.base import LLMMessage, UsageInfo
 from app.services.llm.gateway import ModelPolicy
+from app.services.rust_candidate_write import (
+    generate_candidate_text,
+    rust_candidate_write_enabled,
+)
 from app.services.token_usage_runtime import safe_record_usage
 from app.services.memory import (
     BUILTIN_TABLE_NAMES,
@@ -47,6 +51,7 @@ from app.services.user_profile import load_user_profile_context
 
 logger = logging.getLogger(__name__)
 DEFAULT_TABLE_FILL_SCHEME_NAME = "默认填表方案"
+DEFAULT_TABLE_FILL_MAX_TOKENS = 4096
 DEFAULT_TABLE_FILL_SCHEME_NAME_MAP = {
     "zh": "默认填表方案",
     "zh-CN": "默认填表方案",
@@ -949,6 +954,35 @@ def _build_fill_prompt(
     ]
 
 
+def _render_candidate_text_prompt(messages: list[LLMMessage]) -> str:
+    """Flatten chat-style prompt messages into one explicit prompt string."""
+    rendered_parts: list[str] = []
+    for message in messages:
+        content = message.content.strip()
+        if not content:
+            continue
+        rendered_parts.append(f"[{message.role}]\n{content}")
+    return "\n\n".join(rendered_parts)
+
+
+def _candidate_text_usage_info(
+    response: dict[str, object],
+    *,
+    task_type: str,
+) -> UsageInfo:
+    return UsageInfo(
+        provider=str(response["provider"]),
+        model=str(response["model"]),
+        task_type=task_type,
+        prompt_tokens=int(response.get("prompt_tokens", 0)),
+        cache_write_prompt_tokens=int(response.get("cache_write_prompt_tokens", 0)),
+        cache_read_prompt_tokens=int(response.get("cache_read_prompt_tokens", 0)),
+        completion_tokens=int(response.get("completion_tokens", 0)),
+        total_tokens=int(response.get("total_tokens", 0)),
+        estimated_cost=float(response.get("estimated_cost", 0.0)),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Response parsing — CoAT format
 # ---------------------------------------------------------------------------
@@ -1385,14 +1419,37 @@ async def generate_fill_instructions(
         ),
     )
 
-    adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
-    response = await adapter.generate(llm_messages, temperature=temperature)
-    await safe_record_usage(
-        db,
-        user_id,
-        response.usage,
-        task_type="table_fill",
-    )
+    if rust_candidate_write_enabled():
+        response = await generate_candidate_text(
+            user_id=user_id,
+            conversation_id=conversation_id,
+            task_type="table_fill",
+            prompt=_render_candidate_text_prompt(llm_messages),
+            max_tokens=DEFAULT_TABLE_FILL_MAX_TOKENS,
+            temperature=temperature,
+        )
+        response_content = str(response["content"])
+        usage = _candidate_text_usage_info(response, task_type="table_fill")
+        await safe_record_usage(
+            db,
+            user_id,
+            usage,
+            task_type="table_fill",
+        )
+    else:
+        adapter = await ModelPolicy.resolve(db, user_id, "table_fill")
+        response = await adapter.generate(
+            llm_messages,
+            temperature=temperature,
+            max_tokens=DEFAULT_TABLE_FILL_MAX_TOKENS,
+        )
+        response_content = response.content
+        await safe_record_usage(
+            db,
+            user_id,
+            response.usage,
+            task_type="table_fill",
+        )
 
     # Build CoAT parse context
     table_index_map = {i: tn for i, tn in enumerate(target_tables)}
@@ -1404,7 +1461,7 @@ async def generate_fill_instructions(
     column_maps: dict[str, list[dict]] = column_defs_for_table
 
     return _parse_llm_response(
-        response.content,
+        response_content,
         table_index_map=table_index_map,
         row_id_map=row_id_map,
         column_maps=column_maps,

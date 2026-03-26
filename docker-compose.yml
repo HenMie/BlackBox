@@ -55,6 +55,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      blackbox-rust-api:
+        condition: service_started
     expose:
       - "${BACKEND_PORT:-8000}"
     healthcheck:
@@ -180,6 +182,27 @@ services:
         max-size: "20m"
         max-file: "5"
 
+  blackbox-rust-memory-writeback-worker:
+    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      blackbox-rust-api:
+        condition: service_started
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+
   blackbox-gateway:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
@@ -191,9 +214,9 @@ services:
       BLACKBOX_RUNTIME_ROLE: gateway
       FRONTEND_UPSTREAM: blackbox-frontend:3001
       DEFAULT_API_UPSTREAM: blackbox-api:${BACKEND_PORT:-8000}
-      CHAT_API_UPSTREAM: ${CHAT_API_UPSTREAM:-blackbox-api:${BACKEND_PORT:-8000}}
-      TOKEN_USAGE_API_UPSTREAM: ${TOKEN_USAGE_API_UPSTREAM:-blackbox-api:${BACKEND_PORT:-8000}}
-      MEMORY_WRITEBACK_API_UPSTREAM: ${MEMORY_WRITEBACK_API_UPSTREAM:-blackbox-api:${BACKEND_PORT:-8000}}
+      CHAT_API_UPSTREAM: ${CHAT_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
+      TOKEN_USAGE_API_UPSTREAM: ${TOKEN_USAGE_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
+      MEMORY_WRITEBACK_API_UPSTREAM: ${MEMORY_WRITEBACK_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       RUST_API_UPSTREAM: blackbox-rust-api:${RUST_API_PORT:-8080}
     depends_on:
       blackbox-api:

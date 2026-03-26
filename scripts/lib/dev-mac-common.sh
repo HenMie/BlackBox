@@ -10,9 +10,11 @@ readonly BACKEND_ENV_FILE="$ROOT_DIR/backend/.env"
 readonly COMPOSE_FILE="$ROOT_DIR/docker-compose.dev.yml"
 readonly DEFAULT_BACKEND_PORT=8000
 readonly DEFAULT_FRONTEND_PORT=3000
+readonly DEFAULT_RUST_API_PORT=8080
 readonly DEFAULT_POSTGRES_USER="blackbox"
 BACKEND_PORT="$DEFAULT_BACKEND_PORT"
 FRONTEND_PORT="$DEFAULT_FRONTEND_PORT"
+RUST_API_PORT="$DEFAULT_RUST_API_PORT"
 POSTGRES_USER_NAME="$DEFAULT_POSTGRES_USER"
 log_step() { printf '[Step] %s\n' "$1"; }
 log_info() { printf '[Info] %s\n' "$1"; }
@@ -87,8 +89,16 @@ load_dev_env() {
   [ -n "$port_value" ] && BACKEND_PORT="$port_value"
   port_value="$(read_env_value "FRONTEND_PORT" || true)"
   [ -n "$port_value" ] && FRONTEND_PORT="$port_value"
+  port_value="$(read_env_value "RUST_API_PORT" || true)"
+  [ -n "$port_value" ] && RUST_API_PORT="$port_value"
   port_value="$(read_env_value "POSTGRES_USER" || true)"
   [ -n "$port_value" ] && POSTGRES_USER_NAME="$port_value"
+}
+rust_candidate_write_enabled() {
+  [ -f "$DEV_ENV_FILE" ] || return 1
+  local mode=""
+  mode="$(read_env_value "RUST_RUNTIME_MODE" || true)"
+  [ "$mode" = "candidate_write" ]
 }
 bootstrap_if_missing() {
   local needs_setup=0
@@ -152,6 +162,8 @@ save_state_file() {
 UPDATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 BACKEND_PID=${BACKEND_PID_VALUE:-}
 FRONTEND_PID=${FRONTEND_PID_VALUE:-}
+RUST_API_PID=${RUST_API_PID_VALUE:-}
+RUST_WRITEBACK_WORKER_PID=${RUST_WRITEBACK_WORKER_PID_VALUE:-}
 WORKER_PID=${WORKER_PID_VALUE:-}
 SCHEDULER_PID=${SCHEDULER_PID_VALUE:-}
 EOF
@@ -270,6 +282,7 @@ stop_managed_processes() {
   local pid=""
   if load_state_file; then
     for pid in "${BACKEND_PID:-}" "${FRONTEND_PID:-}" \
+      "${RUST_API_PID:-}" "${RUST_WRITEBACK_WORKER_PID:-}" \
       "${WORKER_PID:-}" "${SCHEDULER_PID:-}"; do
       [ -n "$pid" ] || continue
       kill_process_tree "$pid"
@@ -278,6 +291,7 @@ stop_managed_processes() {
 
   stop_port_listeners "$BACKEND_PORT"
   stop_port_listeners "$FRONTEND_PORT"
+  stop_port_listeners "$RUST_API_PORT"
   stop_taskiq_processes "app.taskiq_broker:broker"
   stop_taskiq_processes "app.taskiq_scheduler:scheduler"
   clear_state_file

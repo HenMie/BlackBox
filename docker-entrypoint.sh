@@ -11,6 +11,21 @@ run_db_migrations() {
   fi
 }
 
+configure_candidate_write_base_url() {
+  if [ -n "${RUST_CANDIDATE_WRITE_BASE_URL:-}" ]; then
+    return
+  fi
+
+  local rust_host
+  if [ "$ROLE" = "all" ]; then
+    rust_host="127.0.0.1"
+  else
+    rust_host="blackbox-rust-api"
+  fi
+
+  export RUST_CANDIDATE_WRITE_BASE_URL="http://${rust_host}:${RUST_API_PORT:-8080}"
+}
+
 render_nginx_config() {
   local default_api_upstream default_frontend_upstream rust_api_upstream
 
@@ -26,10 +41,10 @@ render_nginx_config() {
 
   export FRONTEND_UPSTREAM="${FRONTEND_UPSTREAM:-$default_frontend_upstream}"
   export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"
-  export CHAT_API_UPSTREAM="${CHAT_API_UPSTREAM:-$DEFAULT_API_UPSTREAM}"
-  export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$DEFAULT_API_UPSTREAM}"
-  export MEMORY_WRITEBACK_API_UPSTREAM="${MEMORY_WRITEBACK_API_UPSTREAM:-$DEFAULT_API_UPSTREAM}"
   export RUST_API_UPSTREAM="${RUST_API_UPSTREAM:-$rust_api_upstream}"
+  export CHAT_API_UPSTREAM="${CHAT_API_UPSTREAM:-$RUST_API_UPSTREAM}"
+  export TOKEN_USAGE_API_UPSTREAM="${TOKEN_USAGE_API_UPSTREAM:-$RUST_API_UPSTREAM}"
+  export MEMORY_WRITEBACK_API_UPSTREAM="${MEMORY_WRITEBACK_API_UPSTREAM:-$RUST_API_UPSTREAM}"
 
   envsubst '
     ${FRONTEND_UPSTREAM}
@@ -43,6 +58,7 @@ render_nginx_config() {
 
 run_api() {
   run_db_migrations
+  configure_candidate_write_base_url
   cd /app/backend
   exec uvicorn app.main:app \
     --host "${PYTHON_API_HOST:-0.0.0.0}" \
@@ -78,10 +94,20 @@ run_rust_api() {
   exec blackbox-rust-api
 }
 
+run_rust_memory_writeback_worker() {
+  export BLACKBOX_RUST_ROLE="memory-writeback-worker"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}"
+  exec blackbox-rust-api
+}
+
 run_all() {
   export PYTHON_API_HOST="127.0.0.1"
   export FRONTEND_HOST="127.0.0.1"
   export RUN_DB_MIGRATIONS="${RUN_DB_MIGRATIONS:-1}"
+  if [ "${RUST_RUNTIME_MODE:-shadow}" = "candidate_write" ]; then
+    export ENABLE_RUST_API="${ENABLE_RUST_API:-1}"
+  fi
+  configure_candidate_write_base_url
 
   run_db_migrations
 
@@ -109,8 +135,19 @@ run_all() {
     RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
     blackbox-rust-api &
     RUST_API_PID=$!
+
+    if [ "${RUST_RUNTIME_MODE:-shadow}" = "candidate_write" ]; then
+      echo "Starting Rust memory writeback worker..."
+      BLACKBOX_RUST_ROLE="memory-writeback-worker" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
+      blackbox-rust-api &
+      RUST_WRITEBACK_WORKER_PID=$!
+    else
+      RUST_WRITEBACK_WORKER_PID=""
+    fi
   else
     RUST_API_PID=""
+    RUST_WRITEBACK_WORKER_PID=""
   fi
 
   echo "Starting gateway..."
@@ -118,12 +155,12 @@ run_all() {
   nginx -g 'daemon off;' &
   NGINX_PID=$!
 
-  trap 'echo "Shutting down..."; kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} 2>/dev/null || true; wait || true; exit 0' SIGTERM SIGINT
+  trap 'echo "Shutting down..."; kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} 2>/dev/null || true; wait || true; exit 0' SIGTERM SIGINT
 
-  wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID ${RUST_API_PID:-} 2>/dev/null || true
+  wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} 2>/dev/null || true
   EXIT_CODE=$?
 
-  kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} 2>/dev/null || true
+  kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} 2>/dev/null || true
   wait || true
   exit $EXIT_CODE
 }
@@ -146,6 +183,9 @@ case "$ROLE" in
     ;;
   rust-api)
     run_rust_api
+    ;;
+  rust-memory-writeback-worker)
+    run_rust_memory_writeback_worker
     ;;
   all)
     run_all

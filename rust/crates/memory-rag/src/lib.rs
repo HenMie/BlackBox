@@ -1,4 +1,10 @@
+pub mod writeback_chunking;
+
 use blackbox_runtime_kernel::{DomainError, MEMORY_RETRIEVE_CONTRACT};
+pub use writeback_chunking::{
+    WritebackChunkMetadata, WritebackMessageInput, WritebackTextChunk, WritebackVectorRecordPlan,
+    build_writeback_vector_record_plans, chunk_messages_by_turns,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RetrieveRequest<'a> {

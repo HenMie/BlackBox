@@ -9,6 +9,10 @@ from app.models.memory import MemoryCharacter, MemoryWorldAnchor
 from app.services.llm.base import LLMMessage
 from app.services.llm.gateway import ModelPolicy
 from app.services.memory import ai_cas_update_record, get_model_class
+from app.services.rust_candidate_write import (
+    generate_candidate_text,
+    rust_candidate_write_enabled,
+)
 from app.services.token_usage_runtime import safe_record_usage
 
 
@@ -19,10 +23,20 @@ async def _summarize(
     max_chars: int,
 ) -> str:
     """Use the main_chat LLM to compress text within a character limit."""
-    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
     prompt = (
         f"请将以下内容压缩到{max_chars}字以内，保留关键信息，直接输出压缩结果：\n\n{text}"
     )
+    if rust_candidate_write_enabled():
+        response = await generate_candidate_text(
+            user_id=user_id,
+            task_type="main_chat",
+            prompt=prompt,
+            max_tokens=max_chars,
+            temperature=0.3,
+        )
+        return str(response["content"])[:max_chars]
+
+    adapter = await ModelPolicy.resolve(db, user_id, "main_chat")
     resp = await adapter.generate(
         [LLMMessage(role="user", content=prompt)],
         temperature=0.3,

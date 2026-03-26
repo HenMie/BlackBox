@@ -6,14 +6,20 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+async-trait = "0.1"
 axum.workspace = true
+chrono.workspace = true
+redis.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sqlx.workspace = true
+pgvector.workspace = true
+reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+uuid.workspace = true
 blackbox-auth = { path = "../auth" }
 blackbox-memory-rag = { path = "../memory-rag" }
 blackbox-provider-gateway = { path = "../provider-gateway" }
 blackbox-runtime-kernel = { path = "../runtime-kernel" }
 tower = { version = "0.5", features = ["util"] }
-

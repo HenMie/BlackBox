@@ -13,10 +13,23 @@ from app.models.vector import ChatMemoryVector
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
 from app.services.rag.compressor import run_compression
+from app.services.rust_candidate_write import (
+    compress_candidate_memory_tables,
+    embed_candidate_memory_texts,
+    execute_candidate_memory_writeback,
+    prepare_candidate_memory_writeback,
+    rust_candidate_write_enabled,
+    store_candidate_memory_vectors,
+    write_candidate_memory_writeback_progress,
+)
 from app.services.user_profile import load_user_profile_context
 from app.taskiq_broker import broker
 
 logger = logging.getLogger(__name__)
+
+
+def _map_execute_status_to_done_status(status: str) -> str:
+    return "error" if status in {"partial_error", "embedding_error", "error"} else "completed"
 
 
 async def _set_progress(
@@ -28,6 +41,30 @@ async def _set_progress(
     connects after a step completes). The Pub/Sub channel drives real-time
     SSE push so the frontend never needs to poll.
     """
+    if rust_candidate_write_enabled():
+        try:
+            user_uuid = uuid.UUID(user_id)
+            message_uuid = uuid.UUID(message_id)
+        except (ValueError, TypeError):
+            user_uuid = None
+            message_uuid = None
+        if user_uuid is not None and message_uuid is not None:
+            try:
+                await write_candidate_memory_writeback_progress(
+                    user_id=user_uuid,
+                    message_id=message_uuid,
+                    step=step,
+                    status=status,
+                    detail=detail,
+                )
+                return
+            except Exception as exc:
+                logger.warning(
+                    "Rust writeback progress tracking failed (non-fatal): %s",
+                    exc,
+                )
+                return
+
     payload = _json.dumps({"step": step, "status": status, "detail": detail or {}})
     try:
         from app.redis import redis_client
@@ -132,48 +169,83 @@ async def memory_writeback_task(
     progress_msg_id = message_ids[-1] if message_ids else ""
 
     async with async_session() as db:
-        # Skip writeback if a memory rebuild is in progress for this character
-        if await _is_rebuild_in_progress(db, cid):
-            logger.info("Skipping writeback: rebuild in progress for character %s", cid)
-            await _finish_progress(
-                user_id,
-                progress_msg_id,
-                "skipped",
-                {"reason": "rebuild_in_progress"},
-            )
-            return {"status": "skipped_rebuild_in_progress"}
-        # Load the specified messages (skip soft-deleted ones to prevent
-        # creating memory records for messages deleted before writeback runs)
-        stmt = (
-            select(Message)
-            .where(
-                Message.id.in_([uuid.UUID(mid) for mid in message_ids]),
-                Message.is_deleted == False,  # noqa: E712
-            )
-            .order_by(Message.created_at)
-        )
-        result = await db.execute(stmt)
-        messages = list(result.scalars().all())
+        candidate_write_active = rust_candidate_write_enabled()
 
-        if not messages:
-            await _finish_progress(
-                user_id,
-                progress_msg_id,
-                "skipped",
-                {"reason": "no_messages"},
+        if candidate_write_active:
+            execute_result = await execute_candidate_memory_writeback(
+                user_id=uid,
+                character_id=cid,
+                conversation_id=conv_id,
+                message_ids=[uuid.UUID(mid) for mid in message_ids],
+                user_profile_id=profile_id,
             )
-            return {"status": "no_messages"}
+            prepared_progress_message_id = _parse_optional_uuid(
+                execute_result.get("progress_message_id")
+            )
+            if prepared_progress_message_id is not None:
+                progress_msg_id = str(prepared_progress_message_id)
 
-        if not progress_msg_id:
-            progress_msg_id = str(messages[-1].id)
+            status = str(execute_result.get("status") or "error")
+            if status in {"skipped_rebuild_in_progress", "no_messages", "no_chunks"}:
+                return {"status": status}
 
-        active_profile_id = await _resolve_profile_id(db, conv_id, profile_id)
-        speaker_labels = await _build_speaker_labels(db, uid, cid, active_profile_id)
+            return {
+                "status": status,
+                "chunks_stored": int(execute_result.get("chunks_stored", 0)),
+                "compression": execute_result.get("compression"),
+                "auto_fill": None,
+                **({"error": execute_result["error"]} if execute_result.get("error") else {}),
+            }
+        else:
+            # Skip writeback if a memory rebuild is in progress for this character
+            if await _is_rebuild_in_progress(db, cid):
+                logger.info("Skipping writeback: rebuild in progress for character %s", cid)
+                await _finish_progress(
+                    user_id,
+                    progress_msg_id,
+                    "skipped",
+                    {"reason": "rebuild_in_progress"},
+                )
+                return {"status": "skipped_rebuild_in_progress"}
+            # Load the specified messages (skip soft-deleted ones to prevent
+            # creating memory records for messages deleted before writeback runs)
+            stmt = (
+                select(Message)
+                .where(
+                    Message.id.in_([uuid.UUID(mid) for mid in message_ids]),
+                    Message.is_deleted == False,  # noqa: E712
+                )
+                .order_by(Message.created_at)
+            )
+            result = await db.execute(stmt)
+            messages = list(result.scalars().all())
+
+            if not messages:
+                await _finish_progress(
+                    user_id,
+                    progress_msg_id,
+                    "skipped",
+                    {"reason": "no_messages"},
+                )
+                return {"status": "no_messages"}
+
+            if not progress_msg_id:
+                progress_msg_id = str(messages[-1].id)
+
+            active_profile_id = await _resolve_profile_id(db, conv_id, profile_id)
+            speaker_labels = await _build_speaker_labels(db, uid, cid, active_profile_id)
 
         # Chunk the messages
         await _set_progress(user_id, progress_msg_id, "chunking", "running")
-        chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
-        if not chunks:
+        chunks = None
+        if candidate_write_active:
+            chunk_count = len(record_plans)
+        else:
+            chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
+            record_plans = None
+            chunk_count = len(chunks)
+
+        if chunk_count == 0:
             await _set_progress(
                 user_id,
                 progress_msg_id,
@@ -188,13 +260,31 @@ async def memory_writeback_task(
                 {"reason": "no_chunks"},
             )
             return {"status": "no_chunks"}
-        await _set_progress(user_id, progress_msg_id, "chunking", "completed", {"chunk_count": len(chunks)})
+        await _set_progress(
+            user_id,
+            progress_msg_id,
+            "chunking",
+            "completed",
+            {"chunk_count": chunk_count},
+        )
 
         # Embed all chunk texts
-        texts = [c.text for c in chunks]
+        if candidate_write_active:
+            texts = [plan["content"] for plan in record_plans]
+        else:
+            texts = [chunk.text for chunk in chunks]
         await _set_progress(user_id, progress_msg_id, "embedding", "running")
         try:
-            vectors = await embed_texts(db, uid, cid, texts)
+            if candidate_write_active:
+                embed_result = await embed_candidate_memory_texts(
+                    user_id=uid,
+                    character_id=cid,
+                    conversation_id=conv_id,
+                    texts=texts,
+                )
+                vectors = embed_result["vectors"]
+            else:
+                vectors = await embed_texts(db, uid, cid, texts)
         except Exception as e:
             logger.error("Embedding failed in writeback: %s", e)
             await _set_progress(
@@ -216,23 +306,43 @@ async def memory_writeback_task(
         # Store vectors in chat_memory_vectors
         await _set_progress(user_id, progress_msg_id, "storing", "running")
         stored = 0
-        for chunk, vector in zip(chunks, vectors):
-            # Extract source message IDs from chunk metadata
-            chunk_source_ids = chunk.metadata.get("message_ids")
-            if active_profile_id:
-                chunk.metadata["user_profile_id"] = str(active_profile_id)
-            record = ChatMemoryVector(
-                user_id=uid,
-                character_id=cid,
-                user_profile_id=active_profile_id,
-                content=chunk.text,
-                embedding=vector,
-                source_type="chat",
-                chunk_metadata=chunk.metadata_json(),
-                source_message_ids=chunk_source_ids,
+        if candidate_write_active:
+            store_result = await store_candidate_memory_vectors(
+                records=[
+                    {
+                        "user_id": str(uid),
+                        "character_id": str(cid),
+                        "user_profile_id": (
+                            str(active_profile_id) if active_profile_id else None
+                        ),
+                        "content": plan["content"],
+                        "embedding": vector,
+                        "source_type": "chat",
+                        "chunk_metadata_json": plan["chunk_metadata_json"],
+                        "source_message_ids": plan["source_message_ids"],
+                    }
+                    for plan, vector in zip(record_plans, vectors)
+                ]
             )
-            db.add(record)
-            stored += 1
+            stored = int(store_result["stored_count"])
+        else:
+            for chunk, vector in zip(chunks, vectors):
+                # Extract source message IDs from chunk metadata
+                chunk_source_ids = chunk.metadata.get("message_ids")
+                if active_profile_id:
+                    chunk.metadata["user_profile_id"] = str(active_profile_id)
+                record = ChatMemoryVector(
+                    user_id=uid,
+                    character_id=cid,
+                    user_profile_id=active_profile_id,
+                    content=chunk.text,
+                    embedding=vector,
+                    source_type="chat",
+                    chunk_metadata=chunk.metadata_json(),
+                    source_message_ids=chunk_source_ids,
+                )
+                db.add(record)
+                stored += 1
 
         await db.commit()
         await _set_progress(user_id, progress_msg_id, "storing", "completed", {"stored_count": stored})
@@ -242,7 +352,13 @@ async def memory_writeback_task(
         # Run rolling compression on memory tables
         await _set_progress(user_id, progress_msg_id, "compressing", "running")
         try:
-            compression_result = await run_compression(db, uid, cid)
+            if candidate_write_active:
+                compression_result = await compress_candidate_memory_tables(
+                    user_id=uid,
+                    character_id=cid,
+                )
+            else:
+                compression_result = await run_compression(db, uid, cid)
             await _set_progress(
                 user_id,
                 progress_msg_id,
@@ -294,4 +410,113 @@ async def memory_writeback_task(
             "chunks_stored": stored,
             "compression": compression_result,
             "auto_fill": fill_result,
+        }
+
+
+@broker.task
+async def memory_writeback_finalize_task(
+    user_id: str,
+    character_id: str,
+    conversation_id: str,
+    message_ids: list[str],
+    execute_result: dict,
+    user_profile_id: str | None = None,
+) -> dict:
+    """Python-owned follow-up after Rust consumer execution.
+
+    Rust owns dequeue + execute path; Python retains auto-fill ownership and
+    final progress/result shaping for table-fill semantics.
+    """
+    uid = uuid.UUID(user_id)
+    cid = uuid.UUID(character_id)
+    conv_id = uuid.UUID(conversation_id)
+    progress_msg_id = message_ids[-1] if message_ids else ""
+    status = str(execute_result.get("status") or "error")
+    chunks_stored = int(execute_result.get("chunks_stored", 0))
+    compression = execute_result.get("compression")
+    error = execute_result.get("error")
+
+    prepared_progress_message_id = _parse_optional_uuid(
+        execute_result.get("progress_message_id")
+    )
+    if prepared_progress_message_id is not None:
+        progress_msg_id = str(prepared_progress_message_id)
+
+    if status in {"skipped_rebuild_in_progress", "no_messages", "no_chunks"}:
+        done_status = "skipped"
+        await _finish_progress(
+            user_id,
+            progress_msg_id,
+            done_status,
+            {"reason": status},
+        )
+        return {"status": status}
+
+    if status in {"embedding_error", "error"}:
+        await _finish_progress(
+            user_id,
+            progress_msg_id,
+            "error",
+            {
+                "chunks_stored": chunks_stored,
+                **({"error": error} if error else {}),
+            },
+        )
+        return {
+            "status": status,
+            "chunks_stored": chunks_stored,
+            "compression": compression,
+            "auto_fill": None,
+            **({"error": error} if error else {}),
+        }
+
+    async with async_session() as db:
+        await _set_progress(user_id, progress_msg_id, "auto_filling", "running")
+        fill_result = None
+        auto_fill_status = "skipped"
+        has_error = status in {"partial_error", "embedding_error", "error"}
+        try:
+            from app.services.table_fill import auto_fill_if_due
+
+            fill_result = await auto_fill_if_due(
+                db,
+                uid,
+                cid,
+                conv_id,
+                source_message_ids=message_ids,
+            )
+            auto_fill_status = "completed" if fill_result else "skipped"
+        except Exception as exc:
+            logger.warning("Auto fill failed (non-fatal): %s", exc)
+            auto_fill_status = "error"
+            has_error = True
+
+        auto_fill_detail = {"updated": bool(fill_result)}
+        if auto_fill_status == "error":
+            auto_fill_detail["error"] = "auto_fill_failed"
+        await _set_progress(
+            user_id,
+            progress_msg_id,
+            "auto_filling",
+            auto_fill_status,
+            auto_fill_detail,
+        )
+
+        done_status = "error" if has_error else _map_execute_status_to_done_status(status)
+        done_detail = {"chunks_stored": chunks_stored}
+        if error:
+            done_detail["error"] = error
+        await _finish_progress(
+            user_id,
+            progress_msg_id,
+            done_status,
+            done_detail,
+        )
+
+        return {
+            "status": "ok" if not has_error else "partial_error",
+            "chunks_stored": chunks_stored,
+            "compression": compression,
+            "auto_fill": fill_result,
+            **({"error": error} if error else {}),
         }
