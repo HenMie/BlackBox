@@ -9,6 +9,12 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 
 - `deploy-split-review.md` — current topology evidence,
   gate checklist, and review verdict
+- `phase3-prereq-execution-plan.md` — ordered execution
+  addendum for deploy split, ADRs, rollback, and Phase 3 readiness
+- `deploy-unit-inventory.md` — current bundled runtime
+  topology, target split units, and rollback blast-radius inventory
+- `route-owner-manifest-v0.md` — first explicit traffic/write
+  ownership map for Phase 3 candidate and non-candidate domains
 - `control-plane-rollback-runbook.md` — route-owner,
   rollback-owner, shadow/mirror, and emitter-shutdown runbook
 - `job-semantics-adr-template.md` — ADR template for
@@ -88,3 +94,13 @@ read-only. The production-write hard gates remain operational:
    artifacts;
 3. approve job/storage ADRs before any Rust production-write handoff;
 4. record a rollback drill before any ownership transfer.
+
+## Current execution addendum
+
+The repo now also carries an execution-level addendum for the next branch of
+work:
+
+1. `phase3-prereq-execution-plan.md` defines the ordered deliverables required
+   before any Rust production-write ownership.
+2. `deploy-unit-inventory.md` is the first concrete artifact in that sequence
+   and anchors deploy split work to current repo truth.

@@ -1,0 +1,82 @@
+# Route-owner manifest v0
+
+Date: 2026-03-26
+Status: draft v0
+Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
+
+## Purpose
+
+Make traffic ownership, write ownership, rollback target, and operational
+authority explicit before any Rust production-write handoff.
+
+## Current default rule
+
+Until a domain is explicitly approved for migration:
+
+- traffic owner = Python
+- DB write owner = Python
+- job emitter owner = Python
+- scheduler owner = Python
+- storage/artifact owner = Python
+- rollback target = Python
+
+## Manifest columns
+
+- route prefix / domain
+- current traffic owner
+- current traffic mode
+- DB write owner
+- job emitter owner
+- scheduler owner
+- storage/artifact owner
+- rollback target
+- evidence
+
+## Domain manifest v0
+
+| Route prefix / domain | Traffic owner | Traffic mode | DB write owner | Job emitter owner | Scheduler owner | Storage / artifact owner | Rollback target | Evidence |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `/api/v1/auth` auth/session | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:62`, `backend/app/routers/auth.py` |
+| `/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:76`, `backend/app/routers/providers.py` |
+| `/api/v1/conversations` chat + import + SSE | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:70-71`, `backend/app/services/chat.py:222-231`, `backend/app/services/chat.py:318-434` |
+| `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python | Python for rebuild-related cron remains global Python lane | Python | Python | `backend/app/main.py:74`, `backend/app/routers/memory.py:615-689`, `backend/app/services/rag/writeback.py:116-177`, `backend/app/services/memory_rebuild.py:610-700` |
+| `/api/v1/usage/tokens` token usage ledger/read API | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:82`, `backend/app/routers/token_usage.py`, `backend/app/models/token_usage.py:12-54` |
+| `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python | `backend/app/main.py:67`, `backend/app/routers/backup.py:63-160`, `backend/app/services/backup.py:55-170` |
+| `/api/v1/media` media/image pipeline | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:73`, `backend/app/routers/media.py`, `backend/app/services/image_gen.py` |
+| `/api/v1/moments` social moments API + tasks | Python | production | Python | Python | Python | Python | Python | `backend/app/main.py:75`, `backend/app/routers/moments.py`, `backend/app/services/moments.py:434-558` |
+| `/api/v1/diary` diary API + tasks | Python | production | Python | Python | Python | Python | Python | `backend/app/main.py:72`, `backend/app/routers/diary.py`, `backend/app/services/diary.py:352-430` |
+| `/api/v1/admin*` admin surfaces | Python | production | Python | Python | Python | Python | Python | `backend/app/main.py:63-66`, `backend/app/routers/admin*.py` |
+| `/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports` | Python | production | Python | Python | Python where background tasks are referenced indirectly; otherwise n/a | Python | Python | `backend/app/main.py:68-84` |
+
+## Phase 3 candidate domains only
+
+These are the only domains that may be considered for first Rust
+production-write ownership after all hard gates pass.
+
+| Candidate domain | Scope boundary | Allowed in Phase 3 | Notes |
+| --- | --- | --- | --- |
+| chat message stream write path | the write-producing chat stream path, not the whole conversations router | yes | must keep SSE event contract exact |
+| token usage ledger write path | ledger writes tied to migrated chat flow | yes | read API may remain Python initially |
+| memory writeback producer / consumer primitives | post-chat writeback enqueue + execution primitives only | yes | rebuild and other memory admin flows stay Python |
+
+## Explicitly excluded from Phase 3
+
+| Domain | Reason |
+| --- | --- |
+| media/image pipeline | async jobs + storage semantics are wider than first cutover scope |
+| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |
+| admin | low-value, broad blast radius |
+| long-tail CRUD | not part of first write-owner proof |
+| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |
+| moments / diary cron domains | cron and auto-post semantics still Python-owned |
+| memory rebuild | job semantics + cancellation + artifact/AsyncJob semantics are wider than first cutover |
+
+## Owner chain rules for future edits
+
+1. A domain row must not list both Python and Rust as production write owner.
+2. If traffic owner becomes Rust for a domain, rollback target must remain
+   explicit and operator-rehearsable.
+3. If job emitter owner becomes Rust, proof of Python emitter shutdown must be
+   linked before the cutover is approved.
+4. If storage/artifact owner changes, the storage migration ADR must be linked
+   in the evidence column.
