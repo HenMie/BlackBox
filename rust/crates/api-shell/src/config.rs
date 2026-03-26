@@ -2,15 +2,19 @@ use blackbox_runtime_kernel::{ConfigError, RuntimeMode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeOwnershipMode {
+    Disabled,
     Shadow,
     ReadOnlyParity,
+    CandidateWrite,
 }
 
 impl RuntimeOwnershipMode {
     pub const fn into_runtime_mode(self) -> RuntimeMode {
         match self {
+            Self::Disabled => RuntimeMode::Disabled,
             Self::Shadow => RuntimeMode::Shadow,
             Self::ReadOnlyParity => RuntimeMode::ReadOnlyParity,
+            Self::CandidateWrite => RuntimeMode::CandidateWrite,
         }
     }
 }
@@ -34,11 +38,13 @@ impl ApiShellConfig {
             .to_ascii_lowercase()
             .as_str()
         {
+            "disabled" => RuntimeOwnershipMode::Disabled,
             "shadow" => RuntimeOwnershipMode::Shadow,
             "read_only_parity" => RuntimeOwnershipMode::ReadOnlyParity,
+            "candidate_write" => RuntimeOwnershipMode::CandidateWrite,
             _ => {
                 return Err(ConfigError::Invalid(
-                    "RUST_RUNTIME_MODE must be shadow or read_only_parity",
+                    "RUST_RUNTIME_MODE must be disabled, shadow, read_only_parity, or candidate_write",
                 ));
             }
         };
@@ -71,5 +77,19 @@ mod tests {
         let config =
             ApiShellConfig::from_parts(None, Some("read_only_parity")).expect("config should load");
         assert_eq!(config.ownership_mode, RuntimeOwnershipMode::ReadOnlyParity);
+    }
+
+    #[test]
+    fn accepts_disabled_mode() {
+        let config =
+            ApiShellConfig::from_parts(None, Some("disabled")).expect("config should load");
+        assert_eq!(config.ownership_mode, RuntimeOwnershipMode::Disabled);
+    }
+
+    #[test]
+    fn accepts_candidate_write_mode() {
+        let config =
+            ApiShellConfig::from_parts(None, Some("candidate_write")).expect("config should load");
+        assert_eq!(config.ownership_mode, RuntimeOwnershipMode::CandidateWrite);
     }
 }

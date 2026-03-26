@@ -2,8 +2,8 @@ use axum::{Json, Router, routing::get};
 use blackbox_auth::TokenKind;
 use blackbox_provider_gateway::AdapterKind;
 use blackbox_runtime_kernel::{
-    AsyncJobStatus, ChatSseEventName, MEMORY_RETRIEVE_CONTRACT, MemoryRecallStep, OwnershipGate,
-    RuntimeMode,
+    AsyncJobStatus, CandidateWriteDomain, ChatSseEventName, MEMORY_RETRIEVE_CONTRACT,
+    MemoryRecallStep, OwnershipGate, RuntimeMode,
 };
 use serde::Serialize;
 
@@ -21,6 +21,8 @@ pub struct HealthPayload {
 pub struct RuntimeStatePayload {
     pub runtime_mode: &'static str,
     pub write_owner: &'static str,
+    pub production_write_allowed: bool,
+    pub candidate_domains: Vec<&'static str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -35,6 +37,7 @@ pub struct ParityContractsPayload {
     pub memory_retrieve_format_prefix: &'static str,
     pub auth_token_kinds: Vec<&'static str>,
     pub provider_adapter_kinds: Vec<&'static str>,
+    pub candidate_write_domains: Vec<&'static str>,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -42,9 +45,18 @@ pub fn health_payload() -> HealthPayload {
 }
 
 pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
+    let production_write_allowed = matches!(mode, RuntimeMode::CandidateWrite);
     RuntimeStatePayload {
         runtime_mode: mode.as_str(),
-        write_owner: "python",
+        write_owner: if production_write_allowed {
+            "rust"
+        } else {
+            "python"
+        },
+        production_write_allowed,
+        candidate_domains: CandidateWriteDomain::ALL
+            .map(CandidateWriteDomain::as_str)
+            .to_vec(),
     }
 }
 
@@ -60,6 +72,9 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         memory_retrieve_format_prefix: MEMORY_RETRIEVE_CONTRACT.format_prefix,
         auth_token_kinds: TokenKind::ALL.map(TokenKind::as_str).to_vec(),
         provider_adapter_kinds: AdapterKind::ALL.map(AdapterKind::as_str).to_vec(),
+        candidate_write_domains: CandidateWriteDomain::ALL
+            .map(CandidateWriteDomain::as_str)
+            .to_vec(),
     }
 }
 
@@ -100,6 +115,23 @@ mod tests {
         let payload = runtime_state_payload(RuntimeMode::Shadow);
         assert_eq!(payload.runtime_mode, "shadow");
         assert_eq!(payload.write_owner, "python");
+        assert!(!payload.production_write_allowed);
+        assert_eq!(
+            payload.candidate_domains,
+            vec![
+                "chat_message_stream",
+                "token_usage_ledger",
+                "memory_writeback",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn runtime_state_payload_exposes_candidate_write_mode_and_rust_owner() {
+        let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
+        assert_eq!(payload.runtime_mode, "candidate_write");
+        assert_eq!(payload.write_owner, "rust");
+        assert!(payload.production_write_allowed);
     }
 
     #[tokio::test]
@@ -147,7 +179,13 @@ mod tests {
             json,
             serde_json::json!({
                 "runtime_mode": "read_only_parity",
-                "write_owner": "python"
+                "write_owner": "python",
+                "production_write_allowed": false,
+                "candidate_domains": [
+                    "chat_message_stream",
+                    "token_usage_ledger",
+                    "memory_writeback"
+                ]
             })
         );
     }
@@ -175,7 +213,10 @@ mod tests {
         let payload = parity_contracts_payload();
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
-        assert_eq!(payload.runtime_modes, vec!["shadow", "read_only_parity"]);
+        assert_eq!(
+            payload.runtime_modes,
+            vec!["disabled", "shadow", "read_only_parity", "candidate_write"]
+        );
         assert!(payload.async_job_statuses.contains(&"pending"));
         assert!(payload.chat_sse_events.contains(&"message_start"));
         assert!(payload.memory_recall_steps.contains(&"vector_retrieval"));
@@ -189,6 +230,14 @@ mod tests {
             payload
                 .provider_adapter_kinds
                 .contains(&"openai_compat_litellm")
+        );
+        assert_eq!(
+            payload.candidate_write_domains,
+            vec![
+                "chat_message_stream",
+                "token_usage_ledger",
+                "memory_writeback",
+            ]
         );
     }
 
@@ -213,11 +262,19 @@ mod tests {
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
         assert_eq!(json["write_owner"], "python");
         assert_eq!(json["production_write_allowed"], false);
-        assert_eq!(json["runtime_modes"][0], "shadow");
+        assert_eq!(json["runtime_modes"][0], "disabled");
         assert_eq!(json["auth_token_kinds"][1], "refresh");
         assert_eq!(
             json["memory_retrieve_required_filters"],
             serde_json::json!(["user_id", "character_id"])
+        );
+        assert_eq!(
+            json["candidate_write_domains"],
+            serde_json::json!([
+                "chat_message_stream",
+                "token_usage_ledger",
+                "memory_writeback"
+            ])
         );
     }
 }
