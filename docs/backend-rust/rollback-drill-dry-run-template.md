@@ -19,7 +19,7 @@ Control-plane runbook: `docs/backend-rust/control-plane-rollback-runbook.md`
 
 - drill target: `chat message stream write path`
 - public route still owned by Python: `/api/v1/conversations`
-- narrow switch surface: `CHAT_API_UPSTREAM` via `/_internal/candidate-write/message-start, /chat-finalize, /message-content`
+- narrow switch surface: `CHAT_API_UPSTREAM` via `/_internal/candidate-write/message-start, /_internal/candidate-write/chat-finalize, /_internal/candidate-write/message-content`
 - rollback target remains: `python`
 - stop line: this template does **not** approve broad `/api` cutover, storage/artifact ownership transfer, or Phase 5 Python retirement
 - current owner note: Public conversations SSE traffic still lands on Python; only the narrow write-producing internals are switchable.

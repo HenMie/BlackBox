@@ -10,7 +10,7 @@ CANDIDATE_DOMAINS = {
         "label": "chat message stream write path",
         "switch_env": "CHAT_API_UPSTREAM",
         "public_route": "/api/v1/conversations",
-        "internal_routes": "/_internal/candidate-write/message-start, /chat-finalize, /message-content",
+        "internal_routes": "/_internal/candidate-write/message-start, /_internal/candidate-write/chat-finalize, /_internal/candidate-write/message-content",
         "owner_note": "Public conversations SSE traffic still lands on Python; only the narrow write-producing internals are switchable.",
         "rollback_value": "blackbox-api:${BACKEND_PORT:-8000}",
     },

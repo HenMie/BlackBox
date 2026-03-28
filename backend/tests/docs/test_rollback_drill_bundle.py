@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,21 @@ README_PATH = REPO_ROOT / "docs/backend-rust/README.md"
 ROLLBACK_PLAN_PATH = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 RUNBOOK_PATH = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 TEMPLATE_PATH = REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
+ROUTE_OWNER_MANIFEST_PATH = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+NGINX_CONF_PATH = REPO_ROOT / "nginx.conf"
+DOCKER_COMPOSE_PATH = REPO_ROOT / "docker-compose.yml"
+
+
+def _load_renderer_module():
+    spec = importlib.util.spec_from_file_location(
+        "rollback_drill_bundle_renderer",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def _render(candidate_domain: str) -> str:
@@ -64,3 +80,22 @@ def test_docs_reference_the_rendered_rollback_bundle_artifact():
     assert "render_backend_rust_rollback_drill_bundle.py" in rollback_plan
     assert "rollback-drill-dry-run-template.md" in rollback_plan
     assert "rollback-drill-dry-run-template.md" in runbook
+
+
+def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
+    module = _load_renderer_module()
+    manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()
+    nginx_conf = NGINX_CONF_PATH.read_text()
+    docker_compose = DOCKER_COMPOSE_PATH.read_text()
+
+    for domain in module.CANDIDATE_DOMAINS.values():
+        assert domain["label"] in manifest
+        assert domain["switch_env"] in nginx_conf
+        assert domain["switch_env"] in docker_compose
+
+        for route in domain["internal_routes"].split(", "):
+            if "*" in route:
+                route_prefix = route.rstrip("*")
+                assert route_prefix in nginx_conf
+            else:
+                assert f"location = {route} {{" in nginx_conf
