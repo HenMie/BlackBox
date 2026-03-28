@@ -14,6 +14,7 @@ AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
 ROLLBACK_DRY_RUN_TEMPLATE = (
     REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
 )
+ROLLBACK_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 
 
 def _read(path: Path) -> str:
@@ -210,6 +211,25 @@ def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():
         in normalized_deploy_review
     )
     assert "- [ ] storage migration ADR approved" in deploy_review
+
+
+def test_real_rollback_drill_stays_unrecorded_until_live_evidence_exists():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    rollback_plan = _read(ROLLBACK_PLAN)
+    normalized_readme = " ".join(readme.split())
+    normalized_deploy_review = " ".join(deploy_review.split())
+
+    assert (
+        "while still stopping short of claiming that a real drill has been recorded."
+        in normalized_readme
+    )
+    assert (
+        "no recorded rollback drill proving Rust can be removed from traffic without image rebuild"
+        in normalized_deploy_review
+    )
+    assert "- rollback completes without image rebuild" in rollback_plan
+    assert "- [ ] one dry-run execution recorded with real operator names and timestamps" in rollback_plan
 
 
 def test_rollback_drill_artifacts_keep_preparation_only_stop_line():
