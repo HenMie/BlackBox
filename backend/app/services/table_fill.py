@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
@@ -1830,7 +1831,7 @@ async def upsert_auto_fill_config(
 async def _count_messages_since(
     db: AsyncSession,
     conversation_id: uuid.UUID,
-    since: "datetime | None",
+    since: datetime | None,
 ) -> int:
     """Count non-deleted messages in a conversation since a given timestamp."""
     stmt = (
@@ -1858,8 +1859,6 @@ async def auto_fill_if_due(
 
     Returns a summary dict on success, or None if not triggered.
     """
-    from datetime import datetime, timezone
-
     config = await get_auto_fill_config(db, user_id, character_id)
     if not config or not config.enabled or not config.scheme_id:
         return None

@@ -14,12 +14,8 @@ from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
 from app.services.rag.compressor import run_compression
 from app.services.rust_candidate_write import (
-    compress_candidate_memory_tables,
-    embed_candidate_memory_texts,
     execute_candidate_memory_writeback,
-    prepare_candidate_memory_writeback,
     rust_candidate_write_enabled,
-    store_candidate_memory_vectors,
     write_candidate_memory_writeback_progress,
 )
 from app.services.user_profile import load_user_profile_context
@@ -235,15 +231,11 @@ async def memory_writeback_task(
             active_profile_id = await _resolve_profile_id(db, conv_id, profile_id)
             speaker_labels = await _build_speaker_labels(db, uid, cid, active_profile_id)
 
-        # Chunk the messages
+        # The remaining path below is Python-owned fallback execution.
+        # Candidate-write mode returns early after Rust execute materialization.
         await _set_progress(user_id, progress_msg_id, "chunking", "running")
-        chunks = None
-        if candidate_write_active:
-            chunk_count = len(record_plans)
-        else:
-            chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
-            record_plans = None
-            chunk_count = len(chunks)
+        chunks = chunk_by_turns(messages, speaker_labels=speaker_labels)
+        chunk_count = len(chunks)
 
         if chunk_count == 0:
             await _set_progress(
@@ -269,22 +261,10 @@ async def memory_writeback_task(
         )
 
         # Embed all chunk texts
-        if candidate_write_active:
-            texts = [plan["content"] for plan in record_plans]
-        else:
-            texts = [chunk.text for chunk in chunks]
+        texts = [chunk.text for chunk in chunks]
         await _set_progress(user_id, progress_msg_id, "embedding", "running")
         try:
-            if candidate_write_active:
-                embed_result = await embed_candidate_memory_texts(
-                    user_id=uid,
-                    character_id=cid,
-                    conversation_id=conv_id,
-                    texts=texts,
-                )
-                vectors = embed_result["vectors"]
-            else:
-                vectors = await embed_texts(db, uid, cid, texts)
+            vectors = await embed_texts(db, uid, cid, texts)
         except Exception as e:
             logger.error("Embedding failed in writeback: %s", e)
             await _set_progress(
@@ -306,43 +286,23 @@ async def memory_writeback_task(
         # Store vectors in chat_memory_vectors
         await _set_progress(user_id, progress_msg_id, "storing", "running")
         stored = 0
-        if candidate_write_active:
-            store_result = await store_candidate_memory_vectors(
-                records=[
-                    {
-                        "user_id": str(uid),
-                        "character_id": str(cid),
-                        "user_profile_id": (
-                            str(active_profile_id) if active_profile_id else None
-                        ),
-                        "content": plan["content"],
-                        "embedding": vector,
-                        "source_type": "chat",
-                        "chunk_metadata_json": plan["chunk_metadata_json"],
-                        "source_message_ids": plan["source_message_ids"],
-                    }
-                    for plan, vector in zip(record_plans, vectors)
-                ]
+        for chunk, vector in zip(chunks, vectors):
+            # Extract source message IDs from chunk metadata
+            chunk_source_ids = chunk.metadata.get("message_ids")
+            if active_profile_id:
+                chunk.metadata["user_profile_id"] = str(active_profile_id)
+            record = ChatMemoryVector(
+                user_id=uid,
+                character_id=cid,
+                user_profile_id=active_profile_id,
+                content=chunk.text,
+                embedding=vector,
+                source_type="chat",
+                chunk_metadata=chunk.metadata_json(),
+                source_message_ids=chunk_source_ids,
             )
-            stored = int(store_result["stored_count"])
-        else:
-            for chunk, vector in zip(chunks, vectors):
-                # Extract source message IDs from chunk metadata
-                chunk_source_ids = chunk.metadata.get("message_ids")
-                if active_profile_id:
-                    chunk.metadata["user_profile_id"] = str(active_profile_id)
-                record = ChatMemoryVector(
-                    user_id=uid,
-                    character_id=cid,
-                    user_profile_id=active_profile_id,
-                    content=chunk.text,
-                    embedding=vector,
-                    source_type="chat",
-                    chunk_metadata=chunk.metadata_json(),
-                    source_message_ids=chunk_source_ids,
-                )
-                db.add(record)
-                stored += 1
+            db.add(record)
+            stored += 1
 
         await db.commit()
         await _set_progress(user_id, progress_msg_id, "storing", "completed", {"stored_count": stored})
@@ -352,13 +312,7 @@ async def memory_writeback_task(
         # Run rolling compression on memory tables
         await _set_progress(user_id, progress_msg_id, "compressing", "running")
         try:
-            if candidate_write_active:
-                compression_result = await compress_candidate_memory_tables(
-                    user_id=uid,
-                    character_id=cid,
-                )
-            else:
-                compression_result = await run_compression(db, uid, cid)
+            compression_result = await run_compression(db, uid, cid)
             await _set_progress(
                 user_id,
                 progress_msg_id,

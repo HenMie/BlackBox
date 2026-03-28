@@ -9,7 +9,6 @@ from app.deps import get_admin_user
 from app.models.user import User
 from app.schemas.admin import (
     AdminAuditLogListResponse,
-    AdminAuditLogParams,
     AdminStatsResponse,
     AdminUserCreate,
     AdminUserListResponse,
