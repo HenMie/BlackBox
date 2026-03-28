@@ -15,7 +15,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   topology, target split units, and rollback blast-radius inventory
 - `route-owner-manifest-v0.md` — first explicit traffic/write
   ownership map for Phase 3 candidate and non-candidate domains
-- `control-plane-rollback-runbook.md` — route-owner,
+- `control-plane-rollback-runbook.md` — approval-ready draft route-owner,
   rollback-owner, shadow/mirror, and emitter-shutdown runbook
 - `job-semantics-adr-template.md` — approval-ready draft ADR for
   queue/runtime semantics before any Rust job ownership
@@ -124,8 +124,9 @@ work:
    and anchors deploy split work to current repo truth.
 3. job semantics + storage migration ADRs are now expanded from templates into
    approval-ready drafts grounded in current Python runtime/storage evidence.
-4. `shadow-mirror-policy.md` and `rollback-drill-plan.md` now fill the remaining
-   Phase 3 control-plane artifact gaps called out by the execution addendum.
+4. `control-plane-rollback-runbook.md`, `shadow-mirror-policy.md`, and
+   `rollback-drill-plan.md` now fill the remaining Phase 3 control-plane
+   artifact gaps called out by the execution addendum.
 5. `scripts/render_backend_rust_rollback_drill_bundle.py` +
    `rollback-drill-dry-run-template.md` now make the current rollback-drill
    evidence bundle shape executable and regenerable for the approved narrow

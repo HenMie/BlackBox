@@ -2,12 +2,18 @@
 
 Date: 2026-03-25
 Worker: worker-3
-Status: draft runbook scaffold grounded in current Python topology
+Status: approval-ready draft grounded in current Python topology
 
 ## Purpose
 
 Define the operational artifacts required before Rust can own any production
 write path.
+
+## Status boundary
+
+This runbook is an approval-ready draft for the current narrow candidate-write
+domains only. It does **not** by itself approve broad public `/api/` cutover,
+storage/artifact ownership transfer, or Phase 5 Python retirement.
 
 ## Current-state blockers
 
@@ -23,7 +29,9 @@ write path.
 ## Required control-plane artifacts
 
 ### 1. Route-owner manifest
+
 Must declare, per route/domain:
+
 - current owner: Python or Rust
 - traffic mode: production / shadow / replay-only / disabled
 - write owner: Python or Rust
@@ -31,6 +39,7 @@ Must declare, per route/domain:
 - approver / operator
 
 Suggested first columns:
+
 - route prefix
 - domain name
 - traffic owner
@@ -42,6 +51,7 @@ Suggested first columns:
 - evidence link
 
 Current repo status:
+
 - `docs/backend-rust/route-owner-manifest-v0.md` exists and freezes the owner
   chain for both Phase 3 candidate domains and explicitly Python-owned domains
 - the remaining gap is rehearsal/execution evidence, not the absence of a
@@ -51,28 +61,35 @@ Current repo status:
   domains; it is a readiness artifact, not an approved broader cutover
 
 ### 2. Shadow/mirror policy
+
 Must define:
+
 - which requests can be mirrored safely
 - what request/response metadata is captured
 - where parity verdicts are recorded
 - which payload classes are excluded for privacy or operational reasons
 
 Current repo status:
+
 - `docs/backend-rust/shadow-mirror-policy.md` exists
 - gateway upstream env vars now provide a narrow executable switch surface for
   current internal candidate-write lanes
 
 ### 3. Old-emitter shutdown checklist
+
 Before Rust becomes write owner for any domain:
+
 - disable Python producer path
 - confirm no new Python enqueues for that domain
 - confirm no duplicate cron producer remains enabled
 - record proof command/log link
 
 ### 4. Rollback checklist
+
 Rollback must be executable without rebuilding the whole app image.
 
 Required steps:
+
 1. flip route owner from Rust back to Python
 2. disable Rust write owner for that domain
 3. verify old Python producer/emitter is the only active writer
@@ -81,6 +98,7 @@ Required steps:
 6. record rollback timestamp, operator, and evidence
 
 Current repo status:
+
 - service-level split and upstream env switches now make a drill plausible for
   the current narrow candidate-write lanes
 - the missing piece is a recorded drill artifact with real commands,
@@ -100,6 +118,7 @@ Current repo status:
 ## Stop-ship conditions
 
 Do not cut over if any of the following is true:
+
 - route owner is ambiguous
 - Python and Rust can both enqueue the same production job type
 - scheduler uniqueness is unproven
