@@ -29,7 +29,7 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   evidence-bundle template for the current first rollback-drill target
 - `route-owner-switch-dry-run-template.md` — generated narrow
   route-owner switch scaffold for the current candidate domains
-- `auth-compat-gate-notes.md` — auth compatibility gate
+- `auth-compat-gate-notes.md` — accepted auth compatibility pre-write gate
   notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
 

@@ -10,6 +10,7 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
 ROLLBACK_DRY_RUN_TEMPLATE = (
     REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
 )
@@ -126,14 +127,20 @@ def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
     runbook = _read(ROLLBACK_RUNBOOK)
     job_adr = _read(JOB_SEMANTICS_ADR)
     storage_adr = _read(STORAGE_MIGRATION_ADR)
+    auth_gate = _read(AUTH_COMPAT_GATE)
 
     assert "approval-ready draft route-owner" in readme
+    assert "accepted auth compatibility pre-write gate" in readme
     assert "approval-ready draft grounded in current Python topology" in runbook
     assert "Status: approval-ready draft" in job_adr
     assert "Status: approval-ready draft" in storage_adr
+    assert "Status: accepted pre-write gate notes" in auth_gate
+    assert "accepted as the current auth/session compatibility pre-write" in auth_gate
+    assert "do **not** by themselves approve any public `/api/v1/auth` route" in auth_gate
     assert "approval-ready draft job/storage/runbook docs now exist" in deploy_review
     assert "no approved ADR/runbook set for write-owner handoff" in deploy_review
     assert "- [ ] route-owner / rollback-owner runbook approved" in deploy_review
+    assert "- [x] auth compatibility notes accepted as pre-write gate" in deploy_review
 
 
 def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():

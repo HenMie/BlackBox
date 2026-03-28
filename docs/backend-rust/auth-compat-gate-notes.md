@@ -2,13 +2,20 @@
 
 Date: 2026-03-25
 Worker: worker-3
-Status: draft gate notes
+Status: accepted pre-write gate notes
 
 ## Gate statement
 
 Before Rust owns any auth-related production write path, it must match current
 Python auth semantics. Password-format upgrades are explicitly **not** allowed as
 an early cutover shortcut.
+
+## Status boundary
+
+These notes are accepted as the current auth/session compatibility pre-write
+gate. They do **not** by themselves approve any public `/api/v1/auth` route
+cutover, password-hash format migration, Redis refresh replay runtime handoff,
+or Phase 5 Python retirement.
 
 ## Current Python auth truth
 
@@ -40,6 +47,7 @@ an early cutover shortcut.
 ## Stop-ship conditions
 
 Do not cut over auth if:
+
 - Rust requires password reset or hash migration before accepting existing users
 - JWT claims differ in a way that breaks current frontend/session behavior
 - refresh replay protection becomes weaker or ambiguous

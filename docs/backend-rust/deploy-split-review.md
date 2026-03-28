@@ -127,7 +127,7 @@ That coupling is too wide for a safe first write-owner handoff.
 - [ ] job semantics ADR approved
 - [ ] storage migration ADR approved
 - [ ] route-owner / rollback-owner runbook approved
-- [ ] auth compatibility notes accepted as pre-write gate
+- [x] auth compatibility notes accepted as pre-write gate
 
 ### Gate D — parity evidence recorded
 
@@ -147,8 +147,9 @@ That coupling is too wide for a safe first write-owner handoff.
    traffic remains Python-owned, while only the reviewed internal
    candidate-write lanes are explicitly switchable today
 
-3. approval-ready draft job/storage/runbook docs now exist, but there is still
-   no approved ADR/runbook set for write-owner handoff
+3. approval-ready draft job/storage/runbook docs now exist, and auth
+   compatibility notes are already accepted as a pre-write gate, but there is
+   still no approved ADR/runbook set for write-owner handoff
 
 4. no recorded rollback drill proving Rust can be removed
    from traffic without image rebuild
