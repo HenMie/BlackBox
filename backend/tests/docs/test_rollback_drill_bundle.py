@@ -178,6 +178,8 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     assert "rollback owner: `<fill-me>`" in template
     assert "observer: `<fill-me>`" in template
     assert "- [ ] deploy split artifacts reviewed" in template
+    assert "- [ ] route-owner manifest still names a single production owner and rollback target" in template
+    assert "- [ ] operator names, timestamps, and evidence output location chosen" in template
     assert "current route-owner manifest revision" in rollback_plan
     assert "current traffic mode for the candidate domain" in rollback_plan
     assert "current write owner and job emitter owner" in rollback_plan
@@ -185,6 +187,11 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     assert "latest shadow/parity verdict bundle for the candidate domain" in rollback_plan
     assert "verify old Python producer/emitter is the only active writer" in runbook
     assert "record rollback timestamp, operator, and evidence" in runbook
+    assert "preferred initial mode: `shadow` or reviewed canary-only internal route selection" in template
+    assert (
+        "operator command placeholder: `<fill with reviewed command that changes "
+        "CHAT_API_UPSTREAM without rebuilding images>`" in template
+    )
     assert "route-owner manifest revision: `<fill-me>`" in template
     assert "control-plane change reference: `<fill-me>`" in template
     assert "rollback trigger used: `<fill-me>`" in template
@@ -218,6 +225,7 @@ def test_rollback_pass_fail_and_recovery_stop_lines_stay_explicit():
     )
     assert "revert route ownership to Python" in rollback_plan
     assert "keep Rust production-write ownership disabled" in rollback_plan
+    assert "Python healthchecks green" in template
     assert "Rust lane disabled or shadow-only again" in template
     assert "no dual writer / dual emitter evidence remains" in template
     assert "storage/artifact ownership still singular" in template
