@@ -154,6 +154,20 @@ def test_rollback_evidence_bundle_requirements_stay_explicit():
     assert "pass/fail verdict: `<fill-me>`" in template
 
 
+def test_runbook_keeps_old_emitter_shutdown_and_cutover_evidence_requirements():
+    runbook = RUNBOOK_PATH.read_text()
+
+    assert "disable Python producer path" in runbook
+    assert "confirm no new Python enqueues for that domain" in runbook
+    assert "confirm no duplicate cron producer remains enabled" in runbook
+    assert "record proof command/log link" in runbook
+    assert "route-owner manifest revision" in runbook
+    assert "parity summary linked to truth-source corpus" in runbook
+    assert "emitter shutdown proof" in runbook
+    assert "healthcheck results for API / worker / scheduler" in runbook
+    assert "rollback dry-run or live rollback proof" in runbook
+
+
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
     module = _load_renderer_module()
     manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()
