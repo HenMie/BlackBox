@@ -27,6 +27,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   drill, trigger conditions, switch steps, and evidence bundle
 - `rollback-drill-dry-run-template.md` — generated dry-run
   evidence-bundle template for the current first rollback-drill target
+- `route-owner-switch-dry-run-template.md` — generated narrow
+  route-owner switch scaffold for the current candidate domains
 - `auth-compat-gate-notes.md` — auth compatibility gate
   notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
@@ -129,6 +131,10 @@ work:
    evidence bundle shape executable and regenerable for the approved narrow
    candidate domains, while still stopping short of claiming that a real drill
    has been recorded.
+6. `scripts/render_backend_rust_route_owner_switch_bundle.py` +
+   `route-owner-switch-dry-run-template.md` now make the current narrow
+   route-owner switch artifact executable and regenerable without claiming a
+   broader public `/api` cutover.
 
 ## Latest Phase 3 candidate-write status
 

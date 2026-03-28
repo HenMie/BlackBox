@@ -46,6 +46,9 @@ Current repo status:
   chain for both Phase 3 candidate domains and explicitly Python-owned domains
 - the remaining gap is rehearsal/execution evidence, not the absence of a
   manifest artifact
+- `docs/backend-rust/route-owner-switch-dry-run-template.md` now exists as a
+  generated operator-facing switch scaffold for the approved narrow candidate
+  domains; it is a readiness artifact, not an approved broader cutover
 
 ### 2. Shadow/mirror policy
 Must define:

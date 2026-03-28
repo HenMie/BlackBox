@@ -1,0 +1,115 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+from textwrap import dedent
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from render_backend_rust_rollback_drill_bundle import CANDIDATE_DOMAINS
+
+RUST_UPSTREAM_VALUE = "blackbox-rust-api:${RUST_API_PORT:-8080}"
+
+
+def render_bundle(candidate_domain: str) -> str:
+    domain = CANDIDATE_DOMAINS[candidate_domain]
+    return dedent(
+        f"""\
+        # Backend-rust route-owner switch dry-run template
+
+        Status: dry-run switch template only (not an approved cutover)
+        Date: <record-at-run>
+        Candidate domain: {domain['label']}
+        Route-owner manifest: `docs/backend-rust/route-owner-manifest-v0.md`
+        Control-plane runbook: `docs/backend-rust/control-plane-rollback-runbook.md`
+        Rollback drill plan: `docs/backend-rust/rollback-drill-plan.md`
+        Rollback drill bundle template: `docs/backend-rust/rollback-drill-dry-run-template.md`
+
+        ## Scope and stop line
+
+        - public route still owned by Python: `{domain['public_route']}`
+        - narrow switch surface: `{domain['switch_env']}` via `{domain['internal_routes']}`
+        - reviewed Rust lane value: `{RUST_UPSTREAM_VALUE}`
+        - reviewed Python rollback value: `{domain['rollback_value']}`
+        - stop line: this template does **not** approve broad `/api` cutover, storage/artifact ownership transfer, or Phase 5 Python retirement
+        - current owner note: {domain['owner_note']}
+
+        ## Preconditions checklist
+
+        - [ ] deploy split artifacts reviewed
+        - [ ] route-owner manifest still names Python as traffic owner and Python as rollback target for this domain
+        - [ ] route-owner / rollback-owner runbook approval status checked
+        - [ ] matching rollback drill bundle template prepared for this domain
+        - [ ] operator names, env injection method, and evidence output location chosen
+
+        ## Baseline capture commands
+
+        ```bash
+        nl -ba docs/backend-rust/route-owner-manifest-v0.md | sed -n '1,220p'
+        nl -ba docs/backend-rust/control-plane-rollback-runbook.md | sed -n '1,220p'
+        BLACKBOX_ENV_FILE=.env.example docker compose --env-file .env.example -f docker-compose.yml config \\
+          | rg '{domain['switch_env']}|DEFAULT_API_UPSTREAM|RUST_API_UPSTREAM' -n
+        rg -n '{domain['switch_env']}|{domain['internal_routes'].split(", ")[0]}' nginx.conf
+        ```
+
+        ## Planned Rust-owner switch
+
+        - reviewed switch env: `{domain['switch_env']}`
+        - reviewed Rust-owner value: `{RUST_UPSTREAM_VALUE}`
+        - operator command placeholder: `<fill with reviewed command that sets {domain['switch_env']}={RUST_UPSTREAM_VALUE} without rebuilding images>`
+        - before/after config proof reference: `<fill-me>`
+
+        ## Planned rollback switch
+
+        - reviewed rollback target: `python`
+        - reviewed Python-owner value: `{domain['rollback_value']}`
+        - operator command placeholder: `<fill with reviewed command that sets {domain['switch_env']}={domain['rollback_value']} without rebuilding images>`
+        - rollback proof reference: `<fill-me>`
+
+        ## Evidence bundle
+
+        - route-owner manifest revision: `<fill-me>`
+        - control-plane change reference: `<fill-me>`
+        - healthcheck output links: `<fill-me>`
+        - parity or shadow verdict link: `<fill-me>`
+        - active writer / emitter proof: `<fill-me>`
+        - pass/fail verdict: `<fill-me>`
+
+        ## Current limits
+
+        This artifact is preparation only. It does **not** satisfy the approved route-owner / rollback-owner artifact gate by itself.
+        """
+    )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Render a backend-rust route-owner switch dry-run template.",
+    )
+    parser.add_argument(
+        "--candidate-domain",
+        choices=sorted(CANDIDATE_DOMAINS),
+        default="chat_message_stream",
+        help="Which narrow candidate domain to render the switch template for.",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="Optional output path. Defaults to stdout when omitted.",
+    )
+    args = parser.parse_args()
+
+    content = render_bundle(args.candidate_domain)
+    if args.output is None:
+        print(content, end="")
+        return
+
+    args.output.write_text(content)
+
+
+if __name__ == "__main__":
+    main()
