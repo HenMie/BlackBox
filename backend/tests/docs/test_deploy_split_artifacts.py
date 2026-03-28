@@ -80,6 +80,19 @@ def test_gateway_config_exposes_narrow_candidate_write_switches():
     assert "proxy_pass http://${MEMORY_WRITEBACK_API_UPSTREAM};" in content
 
 
+def test_candidate_write_client_uses_same_domain_scoped_switch_envs_as_gateway():
+    content = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    normalized_content = " ".join(content.split())
+
+    assert "Python candidate-write client now consumes the same domain-scoped" in content
+    assert (
+        "switch envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and "
+        "`MEMORY_WRITEBACK_API_UPSTREAM`)" in normalized_content
+    )
+    assert "route-owner switch surface is now executable end-to-end" in deploy_review
+
+
 def test_deploy_split_review_tracks_split_service_reality():
     content = _read(DEPLOY_REVIEW)
 

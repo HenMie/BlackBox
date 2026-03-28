@@ -48,6 +48,10 @@ internal candidate-write lanes.
     `MEMORY_WRITEBACK_API_UPSTREAM`
   - the default public `/api/` upstream still points to Python, while the
     current narrow candidate-write internals can be routed independently
+- Python candidate-write client now consumes the same domain-scoped switch
+  envs for chat/token-usage/memory-writeback candidate lanes, so the current
+  route-owner switch surface is now executable end-to-end instead of being a
+  gateway-only scaffold
 - `docker-compose.yml:38-238`
   - compose now defines separate runtime services for API / worker /
     scheduler / frontend / gateway / Rust API / Rust memory-writeback worker

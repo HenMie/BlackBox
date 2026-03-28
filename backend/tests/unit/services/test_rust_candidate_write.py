@@ -1,4 +1,5 @@
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -6,6 +7,7 @@ import pytest
 
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    _candidate_write_base_url_for_path,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
@@ -18,6 +20,72 @@ from app.services.rust_candidate_write import (
 from tests.conftest import CHAR_ID, USER_ID
 
 JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000010")
+
+
+def _settings(**overrides):
+    defaults = dict(
+        RUST_CANDIDATE_WRITE_BASE_URL="http://rust-api:8080",
+        CHAT_API_UPSTREAM=None,
+        TOKEN_USAGE_API_UPSTREAM=None,
+        MEMORY_WRITEBACK_API_UPSTREAM=None,
+    )
+    defaults.update(overrides)
+    return SimpleNamespace(**defaults)
+
+
+def test_chat_candidate_write_routes_use_chat_upstream_when_present():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(CHAT_API_UPSTREAM="chat-switch.internal:18080"),
+    ):
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/message-start")
+            == "http://chat-switch.internal:18080"
+        )
+
+
+def test_token_usage_candidate_write_route_uses_token_upstream_when_present():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(TOKEN_USAGE_API_UPSTREAM="http://token-switch.internal:28080"),
+    ):
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/token-usage")
+            == "http://token-switch.internal:28080"
+        )
+
+
+def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_present():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080"),
+    ):
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-execute")
+            == "http://memory-switch.internal:38080"
+        )
+
+
+def test_non_switch_scaffold_internal_routes_fall_back_to_generic_base_url():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="http://rust-control-plane:8080"),
+    ):
+        assert (
+            _candidate_write_base_url_for_path("/_internal/memory-rebuild/control-plane/estimate")
+            == "http://rust-control-plane:8080"
+        )
+
+
+def test_route_specific_upstream_falls_back_to_generic_base_url_when_missing():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-fallback.internal:8080"),
+    ):
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/message-content")
+            == "http://rust-fallback.internal:8080"
+        )
 
 
 @pytest.mark.asyncio

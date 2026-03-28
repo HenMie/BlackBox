@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     OPENAI_COMPAT_LITELLM_ENABLED: bool = False
     RUST_RUNTIME_MODE: str = "shadow"
     RUST_CANDIDATE_WRITE_BASE_URL: str | None = None
+    CHAT_API_UPSTREAM: str | None = None
+    TOKEN_USAGE_API_UPSTREAM: str | None = None
+    MEMORY_WRITEBACK_API_UPSTREAM: str | None = None
 
     @field_validator("ENCRYPTION_KEY")
     @classmethod

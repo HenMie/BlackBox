@@ -136,6 +136,11 @@ work:
    `route-owner-switch-dry-run-template.md` now make the current narrow
    route-owner switch artifact executable and regenerable without claiming a
    broader public `/api` cutover.
+7. Python candidate-write client now consumes the same domain-scoped switch
+   envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
+   `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
+   while `RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for
+   non-switch-scaffold internal control-plane lookups.
 
 ## Latest Phase 3 candidate-write status
 

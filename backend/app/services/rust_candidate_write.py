@@ -9,6 +9,24 @@ from app.config import get_settings
 from app.services.llm.base import UsageInfo
 
 _REQUEST_TIMEOUT_SECONDS = 15
+_CHAT_CANDIDATE_WRITE_PATHS = {
+    "/_internal/candidate-write/message-start",
+    "/_internal/candidate-write/chat-finalize",
+    "/_internal/candidate-write/message-content",
+}
+_TOKEN_USAGE_CANDIDATE_WRITE_PATHS = {
+    "/_internal/candidate-write/token-usage",
+}
+_MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
+    "/_internal/candidate-write/memory-writeback",
+    "/_internal/candidate-write/memory-writeback-prepare",
+    "/_internal/candidate-write/memory-writeback-store",
+    "/_internal/candidate-write/memory-writeback-embed",
+    "/_internal/candidate-write/text-generate",
+    "/_internal/candidate-write/memory-writeback-progress",
+    "/_internal/candidate-write/memory-writeback-compress",
+    "/_internal/candidate-write/memory-writeback-execute",
+}
 
 
 class CandidateWriteClientError(RuntimeError):
@@ -31,18 +49,47 @@ def rust_candidate_write_enabled() -> bool:
     return settings.RUST_RUNTIME_MODE == "candidate_write"
 
 
+def _normalize_candidate_write_base_url(raw: str | None) -> str:
+    value = (raw or "").strip()
+    if not value:
+        return ""
+    if value.startswith(("http://", "https://")):
+        return value.rstrip("/")
+    return f"http://{value.rstrip('/')}"
+
+
 def _candidate_write_base_url() -> str:
     settings = get_settings()
-    raw = (settings.RUST_CANDIDATE_WRITE_BASE_URL or "").strip()
-    if not raw:
+    normalized = _normalize_candidate_write_base_url(settings.RUST_CANDIDATE_WRITE_BASE_URL)
+    if not normalized:
         raise CandidateWriteClientError(
             "RUST_CANDIDATE_WRITE_BASE_URL is required when RUST_RUNTIME_MODE=candidate_write",
         )
-    return raw.rstrip("/")
+    return normalized
+
+
+def _candidate_write_base_url_for_path(path: str) -> str:
+    settings = get_settings()
+    raw: str | None = None
+    if path in _CHAT_CANDIDATE_WRITE_PATHS:
+        raw = settings.CHAT_API_UPSTREAM
+    elif path in _TOKEN_USAGE_CANDIDATE_WRITE_PATHS:
+        raw = settings.TOKEN_USAGE_API_UPSTREAM
+    elif path in _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS:
+        raw = settings.MEMORY_WRITEBACK_API_UPSTREAM
+
+    normalized = _normalize_candidate_write_base_url(raw)
+    if normalized:
+        return normalized
+    return _candidate_write_base_url()
+
+
+def _candidate_write_url(path: str) -> str:
+    return f"{_candidate_write_base_url_for_path(path)}{path}"
 
 
 async def _post_api_shell(path: str, payload: dict[str, Any]) -> Any:
-    url = f"{_candidate_write_base_url()}{path}"
+    url = _candidate_write_url(path)
     try:
         async with httpx.AsyncClient(
             timeout=_REQUEST_TIMEOUT_SECONDS,
