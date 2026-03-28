@@ -1,0 +1,82 @@
+# Phase 5 decommission blocker matrix — 2026-03-29
+
+Status: evidence-grounding draft (not a decommission approval)
+Date: 2026-03-29
+Operator: `worker-1`
+
+## Purpose
+
+Freeze the exact repo-side blockers that still prevent any truthful “Phase 5
+Python retirement” claim.
+
+This artifact does **not** approve Phase 5 decommission. It exists so future
+reviews can point at exact files and ownership truths instead of collapsing the
+remaining stop-line into a vague “approval pending” summary.
+
+## Current blocker matrix
+
+| Blocker | Current ownership truth | Exact repo evidence | Why Phase 5 is still blocked |
+| --- | --- | --- | --- |
+| Public `/api` route ownership still lands on Python | Python is still the public traffic owner for the shipped API surface | `backend/app/main.py`, `nginx.conf`, `docs/backend-rust/route-owner-manifest-v0.md` | Rust has not taken broad public route ownership, so Python cannot be retired |
+| Candidate-write routing is still narrow and hybrid | Rust only owns the reviewed internal candidate-write slice; the public route and rollback target remain Python | `backend/app/services/rust_candidate_write.py`, `rust/crates/api-shell/src/runtime_domain_ownership.rs`, `docs/backend-rust/route-owner-manifest-v0.md` | The current code proves a narrow hybrid cut, not full-route or full-runtime replacement |
+| Job runtime and scheduler ownership still remain Python | TaskIQ broker discovery, scheduler execution, and multiple worker task domains still run through Python | `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`, `backend/app/services/backup.py`, `docs/backend-rust/job-semantics-adr-template.md` | Python still owns real queue/runtime semantics, so removing it would orphan active job domains |
+| Storage / artifact ownership still remains Python | Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned | `backend/app/services/backup_catalog.py`, `backend/app/services/backup_restore.py`, `backend/app/services/media.py`, `docs/backend-rust/storage-migration-adr-template.md` | Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts |
+| Approval and shadow-review gates remain open | Required route-owner, job/runtime, storage, and shadow sample review sign-offs are still unchecked | `docs/backend-rust/route-owner-approval-packet-20260328.md`, `docs/backend-rust/shadow-mirror-policy.md`, `docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md` | Even the current narrow candidate-write evidence is not yet fully approved for broader handoff decisions |
+| Broader expansion beyond the reviewed narrow lanes is still unapproved | Recorded drills only cover narrow `chat_message_stream`, `token_usage_ledger`, and `memory_writeback` candidate lanes | `docs/backend-rust/deploy-split-review.md`, `docs/backend-rust/route-owner-switch-live-exercise-20260328.md`, `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md`, `docs/backend-rust/token-usage-rollback-drill-20260328.md`, `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` | The repo has rollback confidence for narrow internal lanes only, not for broad public cutover or Python shutdown |
+
+## Ownership truths that matter most
+
+1. **Python still owns public traffic ingress.**
+   - `backend/app/main.py` still mounts the public routers on the Python app.
+   - `nginx.conf` still sends `location /api/` to `DEFAULT_API_UPSTREAM`.
+   - `docs/backend-rust/route-owner-manifest-v0.md` still lists every public
+     route family with `Traffic owner = Python`.
+
+2. **Rust ownership is still explicitly hybrid, not global.**
+   - `backend/app/services/rust_candidate_write.py` only routes selected
+     `/_internal/candidate-write/*` paths through the domain-scoped switch envs.
+   - `rust/crates/api-shell/src/runtime_domain_ownership.rs` still reports
+     `runtime_state_write_owner(...) == "hybrid"` when candidate-write is enabled.
+   - `docs/backend-rust/route-owner-manifest-v0.md` still keeps the rollback
+     target as Python for all current candidate domains.
+
+3. **Python still owns real job-runtime infrastructure.**
+   - `backend/app/taskiq_broker.py` still defines the production `ListQueueBroker`
+     and task discovery import surface.
+   - `backend/app/taskiq_scheduler.py` still defines the production
+     `TaskiqScheduler`.
+   - `backend/app/services/backup.py` still exposes Python-owned `@broker.task`
+     handlers for backup/export/restore execution.
+
+4. **Python still owns storage and artifact safety boundaries.**
+   - `backend/app/services/backup_catalog.py` still defines the live backup,
+     export, and uploads directory helpers plus export visibility rules.
+   - `backend/app/services/backup_restore.py` still owns restore extraction,
+     stage-and-swap safety, and rebuild follow-up.
+   - `backend/app/services/media.py` still owns upload path generation and
+     filesystem boundary enforcement.
+
+5. **The remaining stop-line is both operational and approval-bound.**
+   - `docs/backend-rust/route-owner-approval-packet-20260328.md` still leaves
+     route-owner, job semantics, storage migration, and shadow review sign-offs open.
+   - `docs/backend-rust/deploy-split-review.md` still says broad Rust
+     production-write ownership is not ready.
+   - `docs/backend-rust/route-owner-switch-live-exercise-20260328.md` still
+     stops short of broad public `/api` cutover or Python retirement.
+
+## Truthful current statement
+
+- The narrow Phase 3 candidate-write slice is materially implemented.
+- The Phase 4 review/approval packet set is materially prepared.
+- Python retirement is still blocked by active Python ownership in public route
+  ingress, job runtime, scheduler, and storage/artifact surfaces.
+- Python retirement is also still blocked by open approval/review gates for the
+  route-owner artifact set, job semantics ADR, storage migration ADR, and first
+  live shadow sample-set review.
+
+No truthful repo-side statement can currently claim:
+
+- broad public `/api` cutover to Rust
+- storage/artifact ownership handoff
+- full scheduler/runtime ownership handoff
+- completed Phase 5 Python decommission

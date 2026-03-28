@@ -1,0 +1,53 @@
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+BLOCKERS_PATH = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+README_PATH = REPO_ROOT / "docs/backend-rust/README.md"
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def test_phase5_blocker_matrix_stays_precutover_and_nonclaiming():
+    content = _read(BLOCKERS_PATH)
+
+    assert "Status: evidence-grounding draft (not a decommission approval)" in content
+    assert "This artifact does **not** approve Phase 5 decommission." in content
+    assert "Public `/api` route ownership still lands on Python" in content
+    assert "Candidate-write routing is still narrow and hybrid" in content
+    assert "Job runtime and scheduler ownership still remain Python" in content
+    assert "Storage / artifact ownership still remains Python" in content
+    assert "Approval and shadow-review gates remain open" in content
+    assert "completed Phase 5 Python decommission" in content
+
+
+def test_phase5_blocker_matrix_names_exact_repo_truth_files():
+    content = _read(BLOCKERS_PATH)
+
+    for needle in [
+        "backend/app/main.py",
+        "nginx.conf",
+        "backend/app/services/rust_candidate_write.py",
+        "rust/crates/api-shell/src/runtime_domain_ownership.rs",
+        "backend/app/taskiq_broker.py",
+        "backend/app/taskiq_scheduler.py",
+        "backend/app/services/backup.py",
+        "backend/app/services/backup_catalog.py",
+        "backend/app/services/backup_restore.py",
+        "backend/app/services/media.py",
+        "docs/backend-rust/route-owner-approval-packet-20260328.md",
+        "docs/backend-rust/shadow-mirror-policy.md",
+        "docs/backend-rust/deploy-split-review.md",
+    ]:
+        assert needle in content
+
+
+def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
+    readme = _read(README_PATH)
+
+    assert "phase5-decommission-blockers-20260329.md" in readme
+    assert "Phase 5 decommission is still blocked." in readme
+    assert "future reviews name exact Python-owned files and open approval gates" in readme
