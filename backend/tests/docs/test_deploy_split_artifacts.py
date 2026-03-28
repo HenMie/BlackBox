@@ -120,6 +120,8 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "Phase 5 Python retirement." in content
     assert "route-owner-manifest-v0.md" in content
     assert "remaining gap is rehearsal/execution evidence" in content
+    assert "generated operator-facing switch scaffold" in content
+    assert "readiness artifact, not an approved broader cutover" in content
     assert "gateway upstream env vars now provide a narrow executable switch surface" in content
     assert "recorded drill artifact" in content
 
@@ -222,6 +224,10 @@ def test_real_rollback_drill_stays_unrecorded_until_live_evidence_exists():
 
     assert (
         "while still stopping short of claiming that a real drill has been recorded."
+        in normalized_readme
+    )
+    assert (
+        "route-owner switch artifact executable and regenerable without claiming a broader public `/api` cutover."
         in normalized_readme
     )
     assert (
