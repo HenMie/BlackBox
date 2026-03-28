@@ -61,6 +61,10 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
         return_value=_settings(MEMORY_WRITEBACK_API_UPSTREAM="memory-switch.internal:38080"),
     ):
         assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-store")
+            == "http://memory-switch.internal:38080"
+        )
+        assert (
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-execute")
             == "http://memory-switch.internal:38080"
         )

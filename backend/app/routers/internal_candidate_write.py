@@ -159,6 +159,25 @@ class CandidateMemoryWritebackEmbedResponsePayload(BaseModel):
     estimated_cost: float
 
 
+class CandidateMemoryVectorRecordWritePayload(BaseModel):
+    user_id: uuid.UUID
+    character_id: uuid.UUID
+    user_profile_id: uuid.UUID | None = None
+    content: str
+    embedding: list[float]
+    source_type: str
+    chunk_metadata_json: str | None = None
+    source_message_ids: list[str] | None = None
+
+
+class CandidateMemoryVectorStoreRequestPayload(BaseModel):
+    records: list[CandidateMemoryVectorRecordWritePayload]
+
+
+class CandidateMemoryVectorStoreResponsePayload(BaseModel):
+    stored_count: int
+
+
 class CandidateMemoryWritebackProgressRequestPayload(BaseModel):
     user_id: uuid.UUID
     message_id: uuid.UUID
@@ -538,6 +557,29 @@ async def candidate_write_memory_writeback_embed(
         total_tokens=merged_usage.total_tokens,
         estimated_cost=merged_usage.estimated_cost,
     )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback-store",
+    response_model=CandidateMemoryVectorStoreResponsePayload,
+)
+async def candidate_write_memory_writeback_store(
+    body: CandidateMemoryVectorStoreRequestPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    for record in body.records:
+        db.add(ChatMemoryVector(
+            user_id=record.user_id,
+            character_id=record.character_id,
+            user_profile_id=record.user_profile_id,
+            content=record.content,
+            embedding=record.embedding,
+            source_type=record.source_type,
+            chunk_metadata=record.chunk_metadata_json,
+            source_message_ids=record.source_message_ids,
+        ))
+    await db.commit()
+    return CandidateMemoryVectorStoreResponsePayload(stored_count=len(body.records))
 
 
 @router.post(

@@ -479,6 +479,48 @@ async def test_internal_candidate_memory_writeback_embed_surfaces_configuration_
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_store_persists_records(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    source_message_id = str(uuid.uuid4())
+
+    resp = await client.post(
+        "/_internal/candidate-write/memory-writeback-store",
+        json={
+            "records": [
+                {
+                    "user_id": str(user_id),
+                    "character_id": str(character_id),
+                    "user_profile_id": str(profile_id),
+                    "content": "小林: hello",
+                    "embedding": [0.1, 0.2, 0.3],
+                    "source_type": "chat",
+                    "chunk_metadata_json": "{\"turn_count\":1}",
+                    "source_message_ids": [source_message_id],
+                }
+            ]
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"stored_count": 1}
+    mock_db.commit.assert_awaited_once()
+    stored_record = mock_db.add.call_args.args[0]
+    assert stored_record.user_id == user_id
+    assert stored_record.character_id == character_id
+    assert stored_record.user_profile_id == profile_id
+    assert stored_record.content == "小林: hello"
+    assert stored_record.embedding == [0.1, 0.2, 0.3]
+    assert stored_record.source_type == "chat"
+    assert stored_record.chunk_metadata == "{\"turn_count\":1}"
+    assert stored_record.source_message_ids == [source_message_id]
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_memory_writeback_progress_writes_snapshot_and_event(
     client,
 ):
