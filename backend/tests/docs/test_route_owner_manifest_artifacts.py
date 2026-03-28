@@ -157,6 +157,27 @@ def test_table_fill_orchestration_stays_python_owned_outside_phase3_scope():
     assert "- broader job runtime / scheduler ownership" in readme
 
 
+def test_cron_and_scheduler_ownership_stay_python_only_until_gate_changes():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+
+    excluded_rows = _table_rows(manifest, "## Explicitly excluded from Phase 3")
+    reasons_by_domain = {row["Domain"]: row["Reason"] for row in excluded_rows}
+
+    assert (
+        reasons_by_domain["full cron runtime"]
+        == "blocked on job semantics ADR and scheduler uniqueness proof"
+    )
+    assert (
+        reasons_by_domain["moments / diary cron domains"]
+        == "cron and auto-post semantics still Python-owned"
+    )
+    assert "- broader job runtime / scheduler ownership" in readme
+    assert "2. job runtime ownership" in deploy_review
+    assert "3. scheduler ownership" in deploy_review
+
+
 def test_manifest_snapshot_stays_pre_approval_until_live_route_owner_artifact_exists():
     manifest = _read(ROUTE_OWNER_MANIFEST)
     deploy_review = _read(DEPLOY_REVIEW)
