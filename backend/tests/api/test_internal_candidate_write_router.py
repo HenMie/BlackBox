@@ -206,6 +206,119 @@ async def test_internal_candidate_memory_writeback_enqueues_command(
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_prepare_builds_record_plans(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    first_message_id = uuid.uuid4()
+    second_message_id = uuid.uuid4()
+    first_message = MagicMock()
+    first_message.id = first_message_id
+    first_message.role = "user"
+    first_message.content = "hello"
+    first_message.created_at = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
+    second_message = MagicMock()
+    second_message.id = second_message_id
+    second_message.role = "assistant"
+    second_message.content = "world"
+    second_message.created_at = datetime(2026, 1, 1, 10, 1, tzinfo=timezone.utc)
+
+    execute_result = MagicMock()
+    execute_result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=[first_message, second_message]))
+    )
+    mock_db.execute = AsyncMock(return_value=execute_result)
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write._is_rebuild_in_progress",
+            new_callable=AsyncMock,
+            return_value=False,
+        ),
+        patch(
+            "app.routers.internal_candidate_write._resolve_profile_id",
+            new_callable=AsyncMock,
+            return_value=profile_id,
+        ),
+        patch(
+            "app.routers.internal_candidate_write._build_speaker_labels",
+            new_callable=AsyncMock,
+            return_value={"user": "小林", "assistant": "Ava"},
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-prepare",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "message_ids": [str(first_message_id), str(second_message_id)],
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(second_message_id),
+        "user_profile_id": str(profile_id),
+        "message_count": 2,
+        "skip_reason": None,
+        "record_plans": [
+            {
+                "content": "小林: hello\nAva: world",
+                "chunk_metadata_json": (
+                    "{\"speakers\": [\"Ava\", \"小林\"], \"turn_count\": 2, "
+                    "\"message_ids\": [\"%s\", \"%s\"], \"date\": \"2026-01-01\", "
+                    "\"time_start\": \"10:00\", \"time_end\": \"10:01\"}"
+                )
+                % (str(first_message_id), str(second_message_id)),
+                "source_message_ids": [str(first_message_id), str(second_message_id)],
+                "user_profile_id": str(profile_id),
+            }
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_prepare_short_circuits_on_rebuild(
+    client,
+):
+    assistant_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write._is_rebuild_in_progress",
+        new_callable=AsyncMock,
+        return_value=True,
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-prepare",
+            json={
+                "user_id": str(uuid.uuid4()),
+                "character_id": str(uuid.uuid4()),
+                "conversation_id": str(uuid.uuid4()),
+                "message_ids": [str(assistant_message_id)],
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(assistant_message_id),
+        "user_profile_id": str(profile_id),
+        "message_count": 0,
+        "skip_reason": "rebuild_in_progress",
+        "record_plans": [],
+    }
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_chat_finalize_updates_message_and_usage(
     client,
     mock_db,

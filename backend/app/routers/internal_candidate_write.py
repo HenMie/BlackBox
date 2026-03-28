@@ -12,6 +12,12 @@ from taskiq import TaskiqMessage
 
 from app.db import get_db
 from app.models.conversation import Message
+from app.services.rag.chunker import chunk_by_turns
+from app.services.rag.writeback import (
+    _build_speaker_labels,
+    _is_rebuild_in_progress,
+    _resolve_profile_id,
+)
 from app.services.chat import deactivate_siblings
 from app.services.llm.base import UsageInfo
 from app.services.token_usage import record_usage
@@ -99,6 +105,30 @@ class CandidateMemoryWritebackRequestPayload(BaseModel):
     command: MemoryWritebackCommandPayload
 
 
+class CandidateMemoryWritebackPrepareRequestPayload(BaseModel):
+    user_id: uuid.UUID
+    character_id: uuid.UUID
+    conversation_id: uuid.UUID
+    message_ids: list[uuid.UUID]
+    user_profile_id: uuid.UUID | None = None
+    max_chunk_chars: int = 2000
+
+
+class CandidateMemoryVectorRecordPlanPayload(BaseModel):
+    content: str
+    chunk_metadata_json: str
+    source_message_ids: list[str]
+    user_profile_id: uuid.UUID | None = None
+
+
+class CandidateMemoryWritebackPrepareResponsePayload(BaseModel):
+    progress_message_id: uuid.UUID | None = None
+    user_profile_id: uuid.UUID | None = None
+    message_count: int
+    skip_reason: str | None = None
+    record_plans: list[CandidateMemoryVectorRecordPlanPayload]
+
+
 class CandidateTokenUsageEventPayload(BaseModel):
     provider: str
     model: str
@@ -183,6 +213,21 @@ async def _record_token_usage_ledger(
         usage,
         conversation_id=payload.conversation_id,
     )
+
+
+async def _load_candidate_messages(
+    db: AsyncSession,
+    message_ids: list[uuid.UUID],
+) -> list[Message]:
+    result = await db.execute(
+        select(Message)
+        .where(
+            Message.id.in_(message_ids),
+            Message.is_deleted == False,  # noqa: E712
+        )
+        .order_by(Message.created_at)
+    )
+    return list(result.scalars().all())
 
 
 @router.post(
@@ -277,6 +322,49 @@ async def candidate_write_memory_writeback(
     return CandidateMemoryUpdateEventPayload(
         message_id=body.message_id,
         status="enqueued",
+    )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback-prepare",
+    response_model=CandidateMemoryWritebackPrepareResponsePayload,
+)
+async def candidate_write_memory_writeback_prepare(
+    body: CandidateMemoryWritebackPrepareRequestPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    if await _is_rebuild_in_progress(db, body.character_id):
+        return CandidateMemoryWritebackPrepareResponsePayload(
+            progress_message_id=body.message_ids[-1] if body.message_ids else None,
+            user_profile_id=body.user_profile_id,
+            message_count=0,
+            skip_reason="rebuild_in_progress",
+            record_plans=[],
+        )
+
+    messages = await _load_candidate_messages(db, body.message_ids)
+    profile_id = await _resolve_profile_id(db, body.conversation_id, body.user_profile_id)
+    speaker_labels = await _build_speaker_labels(db, body.user_id, body.character_id, profile_id)
+    chunks = chunk_by_turns(
+        messages,
+        max_chunk_chars=body.max_chunk_chars,
+        speaker_labels=speaker_labels,
+    )
+    record_plans = [
+        CandidateMemoryVectorRecordPlanPayload(
+            content=chunk.text,
+            chunk_metadata_json=chunk.metadata_json(),
+            source_message_ids=list(chunk.metadata.get("message_ids") or []),
+            user_profile_id=profile_id,
+        )
+        for chunk in chunks
+    ]
+    return CandidateMemoryWritebackPrepareResponsePayload(
+        progress_message_id=messages[-1].id if messages else None,
+        user_profile_id=profile_id,
+        message_count=len(messages),
+        skip_reason=None,
+        record_plans=record_plans,
     )
 
 
