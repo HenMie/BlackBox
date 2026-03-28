@@ -55,18 +55,21 @@ def test_renderer_supports_all_current_candidate_domains():
             "`CHAT_API_UPSTREAM`",
             "`/api/v1/conversations`",
             "reviewed `.env.example` value: `blackbox-rust-api:8080`",
+            "Public conversations SSE traffic still lands on Python; only the narrow write-producing internals are switchable.",
         ),
         "token_usage_ledger": (
             "Candidate domain: token usage ledger write path",
             "`TOKEN_USAGE_API_UPSTREAM`",
             "`/api/v1/usage/tokens`",
             "reviewed `.env.example` value: `blackbox-rust-api:8080`",
+            "The public token-usage read API remains Python-owned; only the narrow ledger-write internal is switchable.",
         ),
         "memory_writeback": (
             "Candidate domain: memory writeback producer / consumer primitives",
             "`MEMORY_WRITEBACK_API_UPSTREAM`",
             "`/api/v1/memory`",
             "reviewed `.env.example` value: `blackbox-rust-api:8080`",
+            "Python still owns memory CRUD, rebuild runtime, and finalize follow-up; only the narrow writeback internals are switchable.",
         ),
     }
 
@@ -104,6 +107,20 @@ def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
     assert "traffic remains Python-owned" in deploy_review
     assert "no approved route-owner manifest / switch artifact has" in deploy_review
     assert "been exercised in a live rollback drill yet" in deploy_review
+
+
+def test_route_owner_switch_template_keeps_python_public_route_boundary_explicit():
+    template = TEMPLATE_PATH.read_text()
+
+    assert "public route still owned by Python: `/api/v1/conversations`" in template
+    assert (
+        "current owner note: Public conversations SSE traffic still lands on Python; "
+        "only the narrow write-producing internals are switchable." in template
+    )
+    assert (
+        "route-owner manifest still names Python as traffic owner and Python as "
+        "rollback target for this domain" in template
+    )
 
 
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():

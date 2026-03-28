@@ -52,16 +52,19 @@ def test_renderer_supports_all_current_candidate_domains():
             "Candidate domain: chat message stream write path",
             "`CHAT_API_UPSTREAM`",
             "`/api/v1/conversations`",
+            "Public conversations SSE traffic still lands on Python; only the narrow write-producing internals are switchable.",
         ),
         "token_usage_ledger": (
             "Candidate domain: token usage ledger write path",
             "`TOKEN_USAGE_API_UPSTREAM`",
             "`/api/v1/usage/tokens`",
+            "The public token-usage read API remains Python-owned; only the narrow ledger-write internal is switchable.",
         ),
         "memory_writeback": (
             "Candidate domain: memory writeback producer / consumer primitives",
             "`MEMORY_WRITEBACK_API_UPSTREAM`",
             "`/api/v1/memory`",
+            "Python still owns memory CRUD, rebuild runtime, and finalize follow-up; only the narrow writeback internals are switchable.",
         ),
     }
 
@@ -103,6 +106,35 @@ def test_rollback_plan_stays_approval_ready_until_real_drill_exists():
         "does **not** satisfy the “recorded rollback drill with real operator names and timestamps” gate by itself."
         in template
     )
+
+
+def test_rollback_drill_scope_and_single_writer_stop_lines_stay_explicit():
+    rollback_plan = ROLLBACK_PLAN_PATH.read_text()
+    template = TEMPLATE_PATH.read_text()
+    runbook = RUNBOOK_PATH.read_text()
+    normalized_plan = " ".join(rollback_plan.split())
+
+    assert 'the candidate domain is narrower than "chat router as a whole"' in normalized_plan
+    assert (
+        "if the flip requires rebuilding API/worker images, the drill fails "
+        "immediately because the deploy split prerequisite is not met."
+        in normalized_plan
+    )
+    assert "stop any further ownership expansion for the candidate domain" in rollback_plan
+    assert "only one active write owner exists before and after rollback" in rollback_plan
+    assert (
+        "route-owner manifest still names a single production owner and rollback "
+        "target" in template
+    )
+    assert (
+        "production public route owner must remain Python unless a separately "
+        "approved cutover artifact exists" in template
+    )
+    assert "Python and Rust can both enqueue the same production job type" in runbook
+    assert "scheduler uniqueness is unproven" in runbook
+    assert "rollback requires image rebuild or multi-service manual surgery" in runbook
+    assert "route owner is ambiguous" in runbook
+    assert "storage cleanup owner is ambiguous" in runbook
 
 
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
