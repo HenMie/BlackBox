@@ -206,6 +206,23 @@ def test_rollback_pass_fail_and_recovery_stop_lines_stay_explicit():
     assert "storage/artifact ownership still singular" in template
 
 
+def test_rollback_trigger_and_required_step_guards_stay_explicit():
+    template = TEMPLATE_PATH.read_text()
+    runbook = RUNBOOK_PATH.read_text()
+
+    assert "parity mismatch above threshold" in template
+    assert "Rust lane healthcheck failed after flip" in template
+    assert "evidence of dual producer / dual writer" in template
+    assert "storage or cleanup authority ambiguity" in template
+    assert "operator could not prove active write owner quickly enough" in template
+    assert "disable any Rust write mode specific to this candidate domain" in template
+    assert "operator control-plane change reference: `<fill-me>`" in template
+    assert "flip route owner from Rust back to Python" in runbook
+    assert "disable Rust write owner for that domain" in runbook
+    assert "verify scheduler uniqueness for any cron-owned domain" in runbook
+    assert "verify storage/artifact cleanup authority is singular" in runbook
+
+
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
     module = _load_renderer_module()
     manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()

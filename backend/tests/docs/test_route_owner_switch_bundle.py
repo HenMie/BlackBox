@@ -126,6 +126,8 @@ def test_route_owner_switch_template_keeps_python_public_route_boundary_explicit
 def test_route_owner_switch_evidence_placeholders_stay_explicit():
     template = TEMPLATE_PATH.read_text()
 
+    assert "reviewed rollback target: `python`" in template
+    assert "reviewed Python-owner value: `blackbox-api:${BACKEND_PORT:-8000}`" in template
     assert "route-owner manifest revision: `<fill-me>`" in template
     assert "control-plane change reference: `<fill-me>`" in template
     assert "healthcheck output links: `<fill-me>`" in template
@@ -134,6 +136,11 @@ def test_route_owner_switch_evidence_placeholders_stay_explicit():
     assert "pass/fail verdict: `<fill-me>`" in template
     assert "before/after config proof reference: `<fill-me>`" in template
     assert "rollback proof reference: `<fill-me>`" in template
+    assert (
+        "operator command placeholder: `<fill with reviewed command that sets "
+        "CHAT_API_UPSTREAM=blackbox-api:${BACKEND_PORT:-8000} without rebuilding "
+        "images>`" in template
+    )
 
 
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
