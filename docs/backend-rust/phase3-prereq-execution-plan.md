@@ -2452,3 +2452,23 @@ Latest closeout update:
   - no new implementation lane
 
 Phase 4 owner-boundary planning is now complete.
+
+Latest rollback-drill evidence update:
+
+- **memory_writeback narrow live rollback drill** is now treated as recorded
+- artifact:
+  `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` plus
+  `.omx/artifacts/backend-rust-memory-writeback-rollback-drill-20260328T171512Z/`
+- gateway-only `--no-deps blackbox-gateway` control-plane flip/rollback
+  changed only the gateway container id; `blackbox-api`,
+  `blackbox-rust-api`, and `blackbox-frontend` stayed fixed
+- Python baseline, Rust flip, and Python rollback all returned the same narrow
+  probe surface for `store`, `progress`, `embed`, `execute`, and `compress`
+- enqueue proof flipped from Python `taskiq` /
+  `app.services.rag.writeback:memory_writeback_task` to Rust
+  `rust-memory-writeback` / `rust.memory_writeback.execute`
+- explicit stop line: Rust still re-enqueues
+  `app.services.rag.writeback:memory_writeback_finalize_task` on Python
+  `taskiq`, so this drill does not prove full memory_writeback runtime
+  ownership transfer, broad public `/api` cutover, storage/artifact handoff,
+  approved route-owner artifact status, or Phase 5 Python retirement

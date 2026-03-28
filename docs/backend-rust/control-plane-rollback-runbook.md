@@ -23,8 +23,8 @@ storage/artifact ownership transfer, or Phase 5 Python retirement.
 - `docker-entrypoint.sh:4-197` still ships as one shared entrypoint script and
   one shared image, even though it now exposes role-specific launch paths
 - `docker-compose.yml:38-238` now exposes separate runtime services, but those
-  services still share one built image and have not yet been exercised through
-  a recorded rollback drill
+  services still share one built image, and only the narrow memory_writeback
+  candidate lane has been exercised through a recorded rollback drill so far
 
 ## Required control-plane artifacts
 
@@ -101,8 +101,13 @@ Current repo status:
 
 - service-level split and upstream env switches now make a drill plausible for
   the current narrow candidate-write lanes
-- the missing piece is a recorded drill artifact with real commands,
-  timestamps, and post-rollback proof
+- `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` now records
+  one live gateway-only rollback drill for the narrow memory_writeback
+  candidate lane, with real operator names, timestamps, no-deps gateway
+  flip/rollback, probe parity, and queue-emitter proof
+- the remaining gap is approved route-owner / rollback-owner artifact status
+  and broader domain/public-route rollback coverage, not the absence of any
+  recorded drill evidence
 - `docs/backend-rust/rollback-drill-dry-run-template.md` now exists as a
   generated evidence-bundle scaffold for the approved narrow candidate domains;
   it is a readiness artifact, not an executed drill record

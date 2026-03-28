@@ -85,10 +85,10 @@ def test_docs_reference_the_rendered_rollback_bundle_artifact():
     assert "render_backend_rust_rollback_drill_bundle.py" in rollback_plan
     assert "rollback-drill-dry-run-template.md" in rollback_plan
     assert "rollback-drill-dry-run-template.md" in runbook
-    assert "- [ ] rollback drill evidence recorded" in deploy_review
+    assert "rollback drill evidence recorded" in deploy_review
 
 
-def test_rollback_plan_stays_approval_ready_until_real_drill_exists():
+def test_rollback_plan_stays_approval_ready_after_narrow_drill_is_recorded():
     rollback_plan = ROLLBACK_PLAN_PATH.read_text()
     template = TEMPLATE_PATH.read_text()
 
@@ -96,9 +96,10 @@ def test_rollback_plan_stays_approval_ready_until_real_drill_exists():
     assert "This generated file is a preparation artifact only." in rollback_plan
     assert "It does **not** count as a" in rollback_plan
     assert (
-        "- [ ] one dry-run execution recorded with real operator names and timestamps"
+        "- [x] one dry-run execution recorded with real operator names and timestamps"
         in rollback_plan
     )
+    assert "memory-writeback-rollback-drill-20260328.md" in rollback_plan
     assert "Status: dry-run template only (not an executed drill)" in template
     assert "storage/artifact ownership transfer" in template
     assert "Phase 5 Python retirement" in template

@@ -142,6 +142,16 @@ This generated file is a preparation artifact only. It does **not** count as a
 recorded drill until real operator names, timestamps, commands, and post-
 rollback proof are filled in from an executed dry-run.
 
+## Current recorded execution
+
+- `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` records one
+  live gateway-only rollback drill for the narrow `memory_writeback`
+  candidate-write lane.
+- That recorded execution proves rollback without image rebuild for this one
+  internal candidate lane only; it does **not** prove broad public `/api`
+  cutover, storage/artifact ownership transfer, approved route-owner artifact
+  status, or Phase 5 Python retirement.
+
 ## Pass criteria
 
 The drill passes only if all statements below are true:
@@ -168,4 +178,5 @@ If the drill fails:
 - [x] switch steps are explicit
 - [x] post-rollback proof requirements are explicit
 - [x] evidence bundle location and contents are explicit
-- [ ] one dry-run execution recorded with real operator names and timestamps
+- [x] one dry-run execution recorded with real operator names and timestamps
+  for the narrow memory_writeback candidate lane

@@ -15,6 +15,9 @@ ROLLBACK_DRY_RUN_TEMPLATE = (
     REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
 )
 ROLLBACK_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
+MEMORY_WRITEBACK_ROLLBACK_DRILL = (
+    REPO_ROOT / "docs/backend-rust/memory-writeback-rollback-drill-20260328.md"
+)
 
 
 def _read(path: Path) -> str:
@@ -100,7 +103,8 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "each runtime service now has its own healthcheck" in content
     assert "shared image" in content
     assert "default public `/api/` upstream still points to Python" in content
-    assert "recorded rollback drill" in content
+    assert "memory-writeback-rollback-drill-20260328.md" in content
+    assert "narrow memory_writeback rollback drill evidence recorded" in content
 
 
 def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
@@ -132,11 +136,12 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "storage/artifact ownership transfer" in content
     assert "Phase 5 Python retirement." in content
     assert "route-owner-manifest-v0.md" in content
-    assert "remaining gap is rehearsal/execution evidence" in content
+    assert "memory-writeback-rollback-drill-20260328.md" in content
+    assert "broader domain/public-route rollback coverage" in content
     assert "generated operator-facing switch scaffold" in content
     assert "readiness artifact, not an approved broader cutover" in content
     assert "gateway upstream env vars now provide a narrow executable switch surface" in content
-    assert "recorded drill artifact" in content
+    assert "recorded drill evidence" in content
 
 
 def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
@@ -169,10 +174,10 @@ def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():
     assert "- [ ] job semantics ADR approved" in deploy_review
     assert "- [ ] storage migration ADR approved" in deploy_review
     assert "- [ ] route-owner / rollback-owner runbook approved" in deploy_review
-    assert "- [ ] rollback drill evidence recorded" in deploy_review
+    assert "- [x] narrow memory_writeback rollback drill evidence recorded" in deploy_review
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
-    assert "ADR approval, rollback-drill" in deploy_review
-    assert "evidence, and explicit route-owner expansion" in deploy_review
+    assert "recorded narrow memory_writeback drill improves rollback confidence" in deploy_review
+    assert "route-owner expansion beyond the currently narrow" in deploy_review
 
 
 def test_auth_compat_gate_stays_pre_write_only_until_auth_handoff_is_approved():
@@ -228,10 +233,11 @@ def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():
     assert "- [ ] storage migration ADR approved" in deploy_review
 
 
-def test_real_rollback_drill_stays_unrecorded_until_live_evidence_exists():
+def test_narrow_memory_writeback_rollback_drill_is_recorded_without_broad_cutover_claims():
     readme = _read(BACKEND_RUST_README)
     deploy_review = _read(DEPLOY_REVIEW)
     rollback_plan = _read(ROLLBACK_PLAN)
+    drill_record = _read(MEMORY_WRITEBACK_ROLLBACK_DRILL)
     normalized_readme = " ".join(readme.split())
     normalized_deploy_review = " ".join(deploy_review.split())
 
@@ -239,16 +245,22 @@ def test_real_rollback_drill_stays_unrecorded_until_live_evidence_exists():
         "while still stopping short of claiming that a real drill has been recorded."
         in normalized_readme
     )
+    assert "memory-writeback-rollback-drill-20260328.md" in readme
+    assert "memory-writeback-rollback-drill-20260328.md" in deploy_review
+    assert "Status: recorded live rollback drill for the narrow `memory_writeback`" in drill_record
     assert (
         "route-owner switch artifact executable and regenerable without claiming a broader public `/api` cutover."
         in normalized_readme
     )
     assert (
-        "no recorded rollback drill proving Rust can be removed from traffic without image rebuild"
+        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
         in normalized_deploy_review
     )
     assert "- rollback completes without image rebuild" in rollback_plan
-    assert "- [ ] one dry-run execution recorded with real operator names and timestamps" in rollback_plan
+    assert (
+        "- [x] one dry-run execution recorded with real operator names and timestamps"
+        in rollback_plan
+    )
 
 
 def test_rollback_drill_artifacts_keep_preparation_only_stop_line():

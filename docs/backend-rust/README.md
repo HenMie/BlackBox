@@ -27,6 +27,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   drill, trigger conditions, switch steps, and evidence bundle
 - `rollback-drill-dry-run-template.md` — generated dry-run
   evidence-bundle template for the current first rollback-drill target
+- `memory-writeback-rollback-drill-20260328.md` — recorded live
+  gateway-only rollback drill for the narrow memory writeback candidate lane
 - `route-owner-switch-dry-run-template.md` — generated narrow
   route-owner switch scaffold for the current candidate domains
 - `auth-compat-gate-notes.md` — accepted auth compatibility pre-write gate
@@ -141,6 +143,23 @@ work:
    `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
    while `RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for
    non-switch-scaffold internal control-plane lookups.
+8. `memory-writeback-rollback-drill-20260328.md` now records one live
+   gateway-only rollback drill for the narrow `memory_writeback`
+   candidate-write lane, including no-deps gateway flip/rollback evidence,
+   probe parity, and queue-emitter proof, while still stopping short of any
+   broad public `/api`, storage/artifact, or Phase 5 claim.
+
+## Recorded rollback drill evidence
+
+- `memory-writeback-rollback-drill-20260328.md` records one live
+  gateway-only flip → probe → rollback rehearsal for the narrow
+  `memory_writeback` candidate-write lane.
+- That drill proves the current `MEMORY_WRITEBACK_API_UPSTREAM` switch can be
+  flipped and rolled back without rebuilding `blackbox-api` or
+  `blackbox-rust-api`, and that the narrow Python rollback targets are now
+  real for `store`, `progress`, `embed`, `execute`, and `compress`.
+- It does **not** prove broad public `/api` cutover, storage/artifact owner
+  handoff, approved route-owner artifact status, or Phase 5 Python retirement.
 
 ## Latest Phase 3 candidate-write status
 
