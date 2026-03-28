@@ -188,6 +188,24 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     assert "capture the exact rollback command/log reference: `<fill-me>`" in template
 
 
+def test_rollback_pass_fail_and_recovery_stop_lines_stay_explicit():
+    rollback_plan = ROLLBACK_PLAN_PATH.read_text()
+    template = TEMPLATE_PATH.read_text()
+
+    assert "fresh requests or replay samples are served by Python again" in rollback_plan
+    assert "the rollback target (Python) serves the candidate domain again" in rollback_plan
+    assert "the Rust lane is visibly disabled or shadow-only after rollback" in rollback_plan
+    assert (
+        "the evidence bundle is complete enough for a reviewer to replay the "
+        "decision" in rollback_plan
+    )
+    assert "revert route ownership to Python" in rollback_plan
+    assert "keep Rust production-write ownership disabled" in rollback_plan
+    assert "Rust lane disabled or shadow-only again" in template
+    assert "no dual writer / dual emitter evidence remains" in template
+    assert "storage/artifact ownership still singular" in template
+
+
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
     module = _load_renderer_module()
     manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()
