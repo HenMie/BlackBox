@@ -179,6 +179,24 @@ def test_auth_compat_gate_stays_pre_write_only_until_auth_handoff_is_approved():
     assert "an early cutover shortcut." in auth_gate
 
 
+def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    normalized_readme = " ".join(readme.split())
+    normalized_deploy_review = " ".join(deploy_review.split())
+
+    assert "the approved narrow Phase 3 candidate-write slice is materially implemented" in readme
+    assert (
+        "but this is still **not** a full backend-Rust completion, nor a full job runtime cutover"
+        in normalized_readme
+    )
+    assert (
+        "the split runtime still shares one built image, so deploy separation exists at the service/role layer but not yet as independently versioned images"
+        in normalized_deploy_review
+    )
+    assert "It is still not ready for broad Rust production-write ownership." in deploy_review
+
+
 def test_rollback_drill_artifacts_keep_preparation_only_stop_line():
     runbook = _read(ROLLBACK_RUNBOOK)
     template = _read(ROLLBACK_DRY_RUN_TEMPLATE)
