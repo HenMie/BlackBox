@@ -2472,3 +2472,18 @@ Latest rollback-drill evidence update:
   `taskiq`, so this drill does not prove full memory_writeback runtime
   ownership transfer, broad public `/api` cutover, storage/artifact handoff,
   approved route-owner artifact status, or Phase 5 Python retirement
+
+- **token_usage_ledger narrow live rollback drill** is now treated as recorded
+- artifact:
+  `docs/backend-rust/token-usage-rollback-drill-20260328.md` plus
+  `.omx/artifacts/backend-rust-token-usage-rollback-drill-20260328T183145Z/`
+- gateway-only `--no-deps blackbox-gateway` control-plane rollback/restore
+  changed only the gateway container id; `blackbox-api`,
+  `blackbox-rust-api`, and `blackbox-frontend` stayed fixed
+- Rust baseline, Python rollback, and Rust restore all returned `200
+  application/json` and wrote real `token_usage_ledger` rows for the recorded
+  drill models
+- explicit stop line: this drill covers only the narrow internal
+  `token_usage_ledger` candidate-write lane and does not prove public
+  `/api/v1/usage/tokens` ownership transfer, broader chat ownership transfer,
+  approved route-owner artifact status, or Phase 5 Python retirement

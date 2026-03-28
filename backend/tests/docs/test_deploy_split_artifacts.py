@@ -18,6 +18,9 @@ ROLLBACK_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 MEMORY_WRITEBACK_ROLLBACK_DRILL = (
     REPO_ROOT / "docs/backend-rust/memory-writeback-rollback-drill-20260328.md"
 )
+TOKEN_USAGE_ROLLBACK_DRILL = (
+    REPO_ROOT / "docs/backend-rust/token-usage-rollback-drill-20260328.md"
+)
 
 
 def _read(path: Path) -> str:
@@ -104,7 +107,9 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "shared image" in content
     assert "default public `/api/` upstream still points to Python" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
+    assert "token-usage-rollback-drill-20260328.md" in content
     assert "narrow memory_writeback rollback drill evidence recorded" in content
+    assert "narrow token_usage_ledger rollback drill evidence recorded" in content
 
 
 def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
@@ -137,6 +142,7 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "Phase 5 Python retirement." in content
     assert "route-owner-manifest-v0.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
+    assert "token-usage-rollback-drill-20260328.md" in content
     assert "broader domain/public-route rollback coverage" in content
     assert "generated operator-facing switch scaffold" in content
     assert "readiness artifact, not an approved broader cutover" in content
@@ -175,8 +181,9 @@ def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():
     assert "- [ ] storage migration ADR approved" in deploy_review
     assert "- [ ] route-owner / rollback-owner runbook approved" in deploy_review
     assert "- [x] narrow memory_writeback rollback drill evidence recorded" in deploy_review
+    assert "- [x] narrow token_usage_ledger rollback drill evidence recorded" in deploy_review
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
-    assert "recorded narrow memory_writeback drill improves rollback confidence" in deploy_review
+    assert "recorded narrow memory_writeback and token_usage_ledger drills improve rollback confidence" in deploy_review
     assert "route-owner expansion beyond the currently narrow" in deploy_review
 
 
@@ -259,6 +266,28 @@ def test_narrow_memory_writeback_rollback_drill_is_recorded_without_broad_cutove
     assert "- rollback completes without image rebuild" in rollback_plan
     assert (
         "- [x] one dry-run execution recorded with real operator names and timestamps"
+        in rollback_plan
+    )
+
+
+def test_narrow_token_usage_rollback_drill_is_recorded_without_broad_cutover_claims():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    rollback_plan = _read(ROLLBACK_PLAN)
+    drill_record = _read(TOKEN_USAGE_ROLLBACK_DRILL)
+    normalized_deploy_review = " ".join(deploy_review.split())
+
+    assert "token-usage-rollback-drill-20260328.md" in readme
+    assert "token-usage-rollback-drill-20260328.md" in deploy_review
+    assert "Status: recorded live rollback drill for the narrow `token_usage_ledger`" in drill_record
+    assert "both sides now perform real `token_usage_ledger` writes" in drill_record
+    assert (
+        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
+        in normalized_deploy_review
+    )
+    assert (
+        "- [x] one dry-run execution recorded with real operator names and timestamps\n"
+        "  for the narrow token_usage_ledger candidate lane"
         in rollback_plan
     )
 

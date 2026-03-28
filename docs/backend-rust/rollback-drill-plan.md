@@ -147,8 +147,11 @@ rollback proof are filled in from an executed dry-run.
 - `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` records one
   live gateway-only rollback drill for the narrow `memory_writeback`
   candidate-write lane.
-- That recorded execution proves rollback without image rebuild for this one
-  internal candidate lane only; it does **not** prove broad public `/api`
+- `docs/backend-rust/token-usage-rollback-drill-20260328.md` records one live
+  gateway-only rollback/restore drill for the narrow `token_usage_ledger`
+  candidate-write lane.
+- Those recorded executions prove rollback without image rebuild for these
+  internal candidate lanes only; they do **not** prove broad public `/api`
   cutover, storage/artifact ownership transfer, approved route-owner artifact
   status, or Phase 5 Python retirement.
 
@@ -180,3 +183,5 @@ If the drill fails:
 - [x] evidence bundle location and contents are explicit
 - [x] one dry-run execution recorded with real operator names and timestamps
   for the narrow memory_writeback candidate lane
+- [x] one dry-run execution recorded with real operator names and timestamps
+  for the narrow token_usage_ledger candidate lane

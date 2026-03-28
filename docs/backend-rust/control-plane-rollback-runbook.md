@@ -24,7 +24,8 @@ storage/artifact ownership transfer, or Phase 5 Python retirement.
   one shared image, even though it now exposes role-specific launch paths
 - `docker-compose.yml:38-238` now exposes separate runtime services, but those
   services still share one built image, and only the narrow memory_writeback
-  candidate lane has been exercised through a recorded rollback drill so far
+  and token_usage_ledger candidate lanes have been exercised through recorded
+  rollback drills so far
 
 ## Required control-plane artifacts
 
@@ -105,6 +106,10 @@ Current repo status:
   one live gateway-only rollback drill for the narrow memory_writeback
   candidate lane, with real operator names, timestamps, no-deps gateway
   flip/rollback, probe parity, and queue-emitter proof
+- `docs/backend-rust/token-usage-rollback-drill-20260328.md` now records one
+  live gateway-only rollback/restore drill for the narrow token_usage_ledger
+  candidate lane, with real operator names, timestamps, no-deps gateway
+  rollback/restore, and Python/Rust ledger-write proof
 - the remaining gap is approved route-owner / rollback-owner artifact status
   and broader domain/public-route rollback coverage, not the absence of any
   recorded drill evidence

@@ -29,7 +29,7 @@ service” snapshot at the compose / entrypoint layer:
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
 lanes, and rollback coverage beyond the currently recorded narrow
-memory_writeback rehearsal.
+memory_writeback and token_usage_ledger rehearsals.
 
 ## Current deploy topology evidence
 
@@ -142,6 +142,7 @@ That coupling is too wide for a safe first write-owner handoff.
 - [x] provider validation parity passes
 - [x] AsyncJob transition parity passes
 - [x] narrow memory_writeback rollback drill evidence recorded
+- [x] narrow token_usage_ledger rollback drill evidence recorded
 
 ## Recorded narrow rollback drill evidence
 
@@ -160,6 +161,19 @@ That coupling is too wide for a safe first write-owner handoff.
   `LPUSH rust-memory-writeback` / `rust.memory_writeback.execute`.
 - Stop line: Rust still hands finalize follow-up back to Python `taskiq`, so
   this is not full Rust-only memory_writeback runtime proof.
+- `docs/backend-rust/token-usage-rollback-drill-20260328.md` records one live
+  gateway-only rollback/restore drill for the narrow `token_usage_ledger`
+  candidate-write lane.
+- `TOKEN_USAGE_API_UPSTREAM` was flipped between `blackbox-api:8000` and
+  `blackbox-rust-api:8080` with `docker compose ... up -d --no-deps
+  blackbox-gateway`, so only the gateway container id changed during the
+  recorded rollback and restore.
+- Both the Python rollback target and the Rust baseline/restore target wrote
+  real `token_usage_ledger` rows for the recorded drill models, so this is a
+  real narrow ledger-write rehearsal rather than a 422-only surface check.
+- Stop line: this drill does not prove public `/api/v1/usage/tokens`
+  ownership transfer, broader chat ownership transfer, approved route-owner
+  artifact status, or Phase 5 readiness.
 
 ## Missing artifacts in current repo
 
@@ -176,11 +190,12 @@ That coupling is too wide for a safe first write-owner handoff.
 
 4. no recorded rollback drill yet proving broad Rust/public traffic can be
    removed from traffic without image rebuild; current live evidence covers
-   only the narrow memory_writeback candidate-write lane
+   only the narrow memory_writeback and token_usage_ledger candidate-write
+   lanes
 
 5. no approved route-owner manifest / switch artifact has
    been exercised in a live rollback drill yet; the recorded
-   memory_writeback rehearsal used the current draft narrow
+   memory_writeback and token_usage_ledger rehearsals used the current draft narrow
    candidate-write scaffold only
 
 ## Review conclusion
@@ -191,4 +206,4 @@ The deploy split artifact set is also materially stronger than the older
 single-service snapshot: compose, entrypoint, gateway upstreams, and per-unit
 healthchecks now exist for the current runtime roles.
 
-It is still not ready for broad Rust production-write ownership. The recorded narrow memory_writeback drill improves rollback confidence for that one candidate lane only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.
+It is still not ready for broad Rust production-write ownership. The recorded narrow memory_writeback and token_usage_ledger drills improve rollback confidence for those candidate lanes only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.

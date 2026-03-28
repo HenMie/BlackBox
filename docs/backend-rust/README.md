@@ -29,6 +29,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   evidence-bundle template for the current first rollback-drill target
 - `memory-writeback-rollback-drill-20260328.md` — recorded live
   gateway-only rollback drill for the narrow memory writeback candidate lane
+- `token-usage-rollback-drill-20260328.md` — recorded live
+  gateway-only rollback drill for the narrow token usage ledger candidate lane
 - `route-owner-switch-dry-run-template.md` — generated narrow
   route-owner switch scaffold for the current candidate domains
 - `auth-compat-gate-notes.md` — accepted auth compatibility pre-write gate
@@ -148,16 +150,28 @@ work:
    candidate-write lane, including no-deps gateway flip/rollback evidence,
    probe parity, and queue-emitter proof, while still stopping short of any
    broad public `/api`, storage/artifact, or Phase 5 claim.
+9. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
+   rollback drill for the narrow `token_usage_ledger` candidate-write lane,
+   including no-deps gateway flip/rollback evidence plus Python/Rust ledger
+   write proof, while still stopping short of any broad public `/api`,
+   storage/artifact, or Phase 5 claim.
 
 ## Recorded rollback drill evidence
 
 - `memory-writeback-rollback-drill-20260328.md` records one live
   gateway-only flip → probe → rollback rehearsal for the narrow
   `memory_writeback` candidate-write lane.
+- `token-usage-rollback-drill-20260328.md` records one live gateway-only
+  flip → rollback → restore rehearsal for the narrow `token_usage_ledger`
+  candidate-write lane.
 - That drill proves the current `MEMORY_WRITEBACK_API_UPSTREAM` switch can be
   flipped and rolled back without rebuilding `blackbox-api` or
   `blackbox-rust-api`, and that the narrow Python rollback targets are now
   real for `store`, `progress`, `embed`, `execute`, and `compress`.
+- The token drill proves the current `TOKEN_USAGE_API_UPSTREAM` switch can be
+  moved between Rust and Python without rebuilding `blackbox-api` or
+  `blackbox-rust-api`, and that both sides now perform real
+  `token_usage_ledger` writes for the narrow candidate lane.
 - It does **not** prove broad public `/api` cutover, storage/artifact owner
   handoff, approved route-owner artifact status, or Phase 5 Python retirement.
 
