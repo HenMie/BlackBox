@@ -137,6 +137,23 @@ def test_rollback_drill_scope_and_single_writer_stop_lines_stay_explicit():
     assert "storage cleanup owner is ambiguous" in runbook
 
 
+def test_rollback_evidence_bundle_requirements_stay_explicit():
+    rollback_plan = ROLLBACK_PLAN_PATH.read_text()
+    template = TEMPLATE_PATH.read_text()
+    runbook = RUNBOOK_PATH.read_text()
+
+    assert "health-check output" in rollback_plan
+    assert "emitter shutdown / reactivation proof" in rollback_plan
+    assert "queue or job-state observation proving a single active writer" in rollback_plan
+    assert "post-rollback request or replay verdict" in rollback_plan
+    assert "linked command logs under approved team state artifacts" in rollback_plan
+    assert "rollback dry-run or live rollback proof" in runbook
+    assert "healthcheck output links: `<fill-me>`" in template
+    assert "write-owner proof: `<fill-me>`" in template
+    assert "post-rollback request or replay proof: `<fill-me>`" in template
+    assert "pass/fail verdict: `<fill-me>`" in template
+
+
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
     module = _load_renderer_module()
     manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()
