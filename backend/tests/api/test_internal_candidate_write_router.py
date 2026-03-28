@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -11,6 +13,15 @@ def _scalar_result(value):
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=value)
     return result
+
+
+class _FakeChunk:
+    def __init__(self, text: str, metadata: dict):
+        self.text = text
+        self.metadata = metadata
+
+    def metadata_json(self) -> str:
+        return json.dumps(self.metadata, ensure_ascii=False)
 
 
 @pytest.mark.asyncio
@@ -316,6 +327,335 @@ async def test_internal_candidate_memory_writeback_prepare_short_circuits_on_reb
         "skip_reason": "rebuild_in_progress",
         "record_plans": [],
     }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_short_circuits_on_rebuild(
+    client,
+):
+    assistant_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+        new_callable=AsyncMock,
+        return_value=SimpleNamespace(
+            progress_message_id=assistant_message_id,
+            user_profile_id=profile_id,
+            messages=[],
+            chunks=[],
+            skip_reason="rebuild_in_progress",
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(uuid.uuid4()),
+                "character_id": str(uuid.uuid4()),
+                "conversation_id": str(uuid.uuid4()),
+                "message_ids": [str(assistant_message_id)],
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(assistant_message_id),
+        "user_profile_id": str(profile_id),
+        "status": "skipped_rebuild_in_progress",
+        "chunks_stored": 0,
+        "compression": None,
+        "error": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_returns_no_messages(
+    client,
+):
+    progress_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+        new_callable=AsyncMock,
+        return_value=SimpleNamespace(
+            progress_message_id=progress_message_id,
+            user_profile_id=profile_id,
+            messages=[],
+            chunks=[],
+            skip_reason=None,
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(uuid.uuid4()),
+                "character_id": str(uuid.uuid4()),
+                "conversation_id": str(uuid.uuid4()),
+                "message_ids": [str(progress_message_id)],
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(progress_message_id),
+        "user_profile_id": str(profile_id),
+        "status": "no_messages",
+        "chunks_stored": 0,
+        "compression": None,
+        "error": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_returns_no_chunks(
+    client,
+):
+    progress_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+        new_callable=AsyncMock,
+        return_value=SimpleNamespace(
+            progress_message_id=progress_message_id,
+            user_profile_id=profile_id,
+            messages=[MagicMock(id=progress_message_id)],
+            chunks=[],
+            skip_reason=None,
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(uuid.uuid4()),
+                "character_id": str(uuid.uuid4()),
+                "conversation_id": str(uuid.uuid4()),
+                "message_ids": [str(progress_message_id)],
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(progress_message_id),
+        "user_profile_id": str(profile_id),
+        "status": "no_chunks",
+        "chunks_stored": 0,
+        "compression": None,
+        "error": None,
+    }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_returns_embedding_error(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    progress_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    chunk = _FakeChunk(
+        text="小林: hello\nAva: world",
+        metadata={"message_ids": [str(progress_message_id)]},
+    )
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(
+                progress_message_id=progress_message_id,
+                user_profile_id=profile_id,
+                messages=[MagicMock(id=progress_message_id)],
+                chunks=[chunk],
+                skip_reason=None,
+            ),
+        ),
+        patch(
+            "app.routers.internal_candidate_write.embed_texts",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("embedding boom"),
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "message_ids": [str(progress_message_id)],
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(progress_message_id),
+        "user_profile_id": str(profile_id),
+        "status": "embedding_error",
+        "chunks_stored": 0,
+        "compression": None,
+        "error": "embedding boom",
+    }
+    mock_db.add.assert_not_called()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_stores_vectors_and_compresses(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    progress_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    source_message_ids = [str(uuid.uuid4()), str(progress_message_id)]
+    chunk = _FakeChunk(
+        text="小林: hello\nAva: world",
+        metadata={"message_ids": source_message_ids, "turn_count": 2},
+    )
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(
+                progress_message_id=progress_message_id,
+                user_profile_id=profile_id,
+                messages=[MagicMock(id=progress_message_id)],
+                chunks=[chunk],
+                skip_reason=None,
+            ),
+        ),
+        patch(
+            "app.routers.internal_candidate_write.embed_texts",
+            new_callable=AsyncMock,
+            return_value=[[0.1, 0.2, 0.3]],
+        ) as mock_embed,
+        patch(
+            "app.routers.internal_candidate_write.run_compression",
+            new_callable=AsyncMock,
+            return_value={
+                "world_anchor_compressed": True,
+                "character_dynamics_compressed": 2,
+            },
+        ) as mock_compress,
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "message_ids": source_message_ids,
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(progress_message_id),
+        "user_profile_id": str(profile_id),
+        "status": "ok",
+        "chunks_stored": 1,
+        "compression": {
+            "world_anchor_compressed": True,
+            "character_dynamics_compressed": 2,
+        },
+        "error": None,
+    }
+    mock_embed.assert_awaited_once_with(
+        mock_db,
+        user_id,
+        character_id,
+        [chunk.text],
+    )
+    mock_compress.assert_awaited_once_with(mock_db, user_id, character_id)
+    mock_db.commit.assert_awaited_once()
+    stored_record = mock_db.add.call_args.args[0]
+    assert stored_record.user_id == user_id
+    assert stored_record.character_id == character_id
+    assert stored_record.user_profile_id == profile_id
+    assert stored_record.content == chunk.text
+    assert stored_record.embedding == [0.1, 0.2, 0.3]
+    assert stored_record.source_type == "chat"
+    assert stored_record.source_message_ids == source_message_ids
+    assert json.loads(stored_record.chunk_metadata)["user_profile_id"] == str(profile_id)
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_execute_returns_partial_error_on_compression_failure(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    progress_message_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    source_message_ids = [str(uuid.uuid4()), str(progress_message_id)]
+    chunk = _FakeChunk(
+        text="小林: hello\nAva: world",
+        metadata={"message_ids": source_message_ids, "turn_count": 2},
+    )
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write._prepare_memory_writeback_context",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(
+                progress_message_id=progress_message_id,
+                user_profile_id=profile_id,
+                messages=[MagicMock(id=progress_message_id)],
+                chunks=[chunk],
+                skip_reason=None,
+            ),
+        ),
+        patch(
+            "app.routers.internal_candidate_write.embed_texts",
+            new_callable=AsyncMock,
+            return_value=[[0.1, 0.2, 0.3]],
+        ),
+        patch(
+            "app.routers.internal_candidate_write.run_compression",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("compression boom"),
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-execute",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "message_ids": source_message_ids,
+                "user_profile_id": str(profile_id),
+                "max_chunk_chars": 2000,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "progress_message_id": str(progress_message_id),
+        "user_profile_id": str(profile_id),
+        "status": "partial_error",
+        "chunks_stored": 1,
+        "compression": None,
+        "error": "compression boom",
+    }
+    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

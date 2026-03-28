@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,7 +13,10 @@ from taskiq import TaskiqMessage
 
 from app.db import get_db
 from app.models.conversation import Message
+from app.models.vector import ChatMemoryVector
+from app.services.rag.compressor import run_compression
 from app.services.rag.chunker import chunk_by_turns
+from app.services.rag.embedding import embed_texts
 from app.services.rag.writeback import (
     _build_speaker_labels,
     _is_rebuild_in_progress,
@@ -129,6 +133,29 @@ class CandidateMemoryWritebackPrepareResponsePayload(BaseModel):
     record_plans: list[CandidateMemoryVectorRecordPlanPayload]
 
 
+class CandidateMemoryWritebackExecuteRequestPayload(BaseModel):
+    user_id: uuid.UUID
+    character_id: uuid.UUID
+    conversation_id: uuid.UUID
+    message_ids: list[uuid.UUID]
+    user_profile_id: uuid.UUID | None = None
+    max_chunk_chars: int = 2000
+
+
+class CandidateMemoryCompressionResponsePayload(BaseModel):
+    world_anchor_compressed: bool
+    character_dynamics_compressed: int
+
+
+class CandidateMemoryWritebackExecuteResponsePayload(BaseModel):
+    progress_message_id: uuid.UUID | None = None
+    user_profile_id: uuid.UUID | None = None
+    status: str
+    chunks_stored: int
+    compression: CandidateMemoryCompressionResponsePayload | None = None
+    error: str | None = None
+
+
 class CandidateTokenUsageEventPayload(BaseModel):
     provider: str
     model: str
@@ -228,6 +255,51 @@ async def _load_candidate_messages(
         .order_by(Message.created_at)
     )
     return list(result.scalars().all())
+
+
+@dataclass
+class _PreparedMemoryWritebackContext:
+    progress_message_id: uuid.UUID | None
+    user_profile_id: uuid.UUID | None
+    messages: list[Message]
+    chunks: list[Any]
+    skip_reason: str | None
+
+
+async def _prepare_memory_writeback_context(
+    db: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    message_ids: list[uuid.UUID],
+    user_profile_id: uuid.UUID | None,
+    max_chunk_chars: int,
+) -> _PreparedMemoryWritebackContext:
+    progress_message_id = message_ids[-1] if message_ids else None
+    if await _is_rebuild_in_progress(db, character_id):
+        return _PreparedMemoryWritebackContext(
+            progress_message_id=progress_message_id,
+            user_profile_id=user_profile_id,
+            messages=[],
+            chunks=[],
+            skip_reason="rebuild_in_progress",
+        )
+
+    messages = await _load_candidate_messages(db, message_ids)
+    profile_id = await _resolve_profile_id(db, conversation_id, user_profile_id)
+    speaker_labels = await _build_speaker_labels(db, user_id, character_id, profile_id)
+    return _PreparedMemoryWritebackContext(
+        progress_message_id=messages[-1].id if messages else progress_message_id,
+        user_profile_id=profile_id,
+        messages=messages,
+        chunks=chunk_by_turns(
+            messages,
+            max_chunk_chars=max_chunk_chars,
+            speaker_labels=speaker_labels,
+        ),
+        skip_reason=None,
+    )
 
 
 @router.post(
@@ -333,38 +405,140 @@ async def candidate_write_memory_writeback_prepare(
     body: CandidateMemoryWritebackPrepareRequestPayload,
     db: AsyncSession = Depends(get_db),
 ):
-    if await _is_rebuild_in_progress(db, body.character_id):
+    prepared = await _prepare_memory_writeback_context(
+        db,
+        user_id=body.user_id,
+        character_id=body.character_id,
+        conversation_id=body.conversation_id,
+        message_ids=body.message_ids,
+        user_profile_id=body.user_profile_id,
+        max_chunk_chars=body.max_chunk_chars,
+    )
+    if prepared.skip_reason is not None:
         return CandidateMemoryWritebackPrepareResponsePayload(
-            progress_message_id=body.message_ids[-1] if body.message_ids else None,
-            user_profile_id=body.user_profile_id,
+            progress_message_id=prepared.progress_message_id,
+            user_profile_id=prepared.user_profile_id,
             message_count=0,
-            skip_reason="rebuild_in_progress",
+            skip_reason=prepared.skip_reason,
             record_plans=[],
         )
-
-    messages = await _load_candidate_messages(db, body.message_ids)
-    profile_id = await _resolve_profile_id(db, body.conversation_id, body.user_profile_id)
-    speaker_labels = await _build_speaker_labels(db, body.user_id, body.character_id, profile_id)
-    chunks = chunk_by_turns(
-        messages,
-        max_chunk_chars=body.max_chunk_chars,
-        speaker_labels=speaker_labels,
-    )
     record_plans = [
         CandidateMemoryVectorRecordPlanPayload(
             content=chunk.text,
             chunk_metadata_json=chunk.metadata_json(),
             source_message_ids=list(chunk.metadata.get("message_ids") or []),
-            user_profile_id=profile_id,
+            user_profile_id=prepared.user_profile_id,
         )
-        for chunk in chunks
+        for chunk in prepared.chunks
     ]
     return CandidateMemoryWritebackPrepareResponsePayload(
-        progress_message_id=messages[-1].id if messages else None,
-        user_profile_id=profile_id,
-        message_count=len(messages),
+        progress_message_id=prepared.progress_message_id,
+        user_profile_id=prepared.user_profile_id,
+        message_count=len(prepared.messages),
         skip_reason=None,
         record_plans=record_plans,
+    )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback-execute",
+    response_model=CandidateMemoryWritebackExecuteResponsePayload,
+)
+async def candidate_write_memory_writeback_execute(
+    body: CandidateMemoryWritebackExecuteRequestPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    prepared = await _prepare_memory_writeback_context(
+        db,
+        user_id=body.user_id,
+        character_id=body.character_id,
+        conversation_id=body.conversation_id,
+        message_ids=body.message_ids,
+        user_profile_id=body.user_profile_id,
+        max_chunk_chars=body.max_chunk_chars,
+    )
+    if prepared.skip_reason is not None:
+        return CandidateMemoryWritebackExecuteResponsePayload(
+            progress_message_id=prepared.progress_message_id,
+            user_profile_id=prepared.user_profile_id,
+            status="skipped_rebuild_in_progress",
+            chunks_stored=0,
+            compression=None,
+            error=None,
+        )
+    if not prepared.messages:
+        return CandidateMemoryWritebackExecuteResponsePayload(
+            progress_message_id=prepared.progress_message_id,
+            user_profile_id=prepared.user_profile_id,
+            status="no_messages",
+            chunks_stored=0,
+            compression=None,
+            error=None,
+        )
+    if not prepared.chunks:
+        return CandidateMemoryWritebackExecuteResponsePayload(
+            progress_message_id=prepared.progress_message_id,
+            user_profile_id=prepared.user_profile_id,
+            status="no_chunks",
+            chunks_stored=0,
+            compression=None,
+            error=None,
+        )
+
+    try:
+        vectors = await embed_texts(
+            db,
+            body.user_id,
+            body.character_id,
+            [chunk.text for chunk in prepared.chunks],
+        )
+    except Exception as exc:
+        return CandidateMemoryWritebackExecuteResponsePayload(
+            progress_message_id=prepared.progress_message_id,
+            user_profile_id=prepared.user_profile_id,
+            status="embedding_error",
+            chunks_stored=0,
+            compression=None,
+            error=str(exc),
+        )
+
+    stored = 0
+    for chunk, vector in zip(prepared.chunks, vectors):
+        chunk_source_ids = chunk.metadata.get("message_ids")
+        if prepared.user_profile_id:
+            chunk.metadata["user_profile_id"] = str(prepared.user_profile_id)
+        db.add(ChatMemoryVector(
+            user_id=body.user_id,
+            character_id=body.character_id,
+            user_profile_id=prepared.user_profile_id,
+            content=chunk.text,
+            embedding=vector,
+            source_type="chat",
+            chunk_metadata=chunk.metadata_json(),
+            source_message_ids=chunk_source_ids,
+        ))
+        stored += 1
+    await db.commit()
+
+    try:
+        compression = await run_compression(db, body.user_id, body.character_id)
+    except Exception as exc:
+        return CandidateMemoryWritebackExecuteResponsePayload(
+            progress_message_id=prepared.progress_message_id,
+            user_profile_id=prepared.user_profile_id,
+            status="partial_error",
+            chunks_stored=stored,
+            compression=None,
+            error=str(exc),
+        )
+
+    return CandidateMemoryWritebackExecuteResponsePayload(
+        progress_message_id=prepared.progress_message_id,
+        user_profile_id=prepared.user_profile_id,
+        status="ok",
+        chunks_stored=stored,
+        compression=CandidateMemoryCompressionResponsePayload(**compression),
+        error=None,
     )
 
 
