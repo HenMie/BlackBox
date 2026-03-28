@@ -115,6 +115,8 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "Status: approval-ready draft grounded in current Python topology" in content
     assert "approval-ready draft for the current narrow candidate-write" in content
     assert "does **not** by itself approve broad public `/api/` cutover" in content
+    assert "storage/artifact ownership transfer" in content
+    assert "Phase 5 Python retirement." in content
     assert "route-owner-manifest-v0.md" in content
     assert "remaining gap is rehearsal/execution evidence" in content
     assert "gateway upstream env vars now provide a narrow executable switch surface" in content
