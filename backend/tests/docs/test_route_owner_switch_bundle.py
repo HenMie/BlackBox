@@ -94,6 +94,8 @@ def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
 
     assert "Status: dry-run switch template only (not an approved cutover)" in template
     assert "stop line: this template does **not** approve broad `/api` cutover" in template
+    assert "storage/artifact ownership transfer" in template
+    assert "Phase 5 Python retirement" in template
     assert (
         "does **not** satisfy the approved route-owner / rollback-owner artifact gate by itself."
         in template

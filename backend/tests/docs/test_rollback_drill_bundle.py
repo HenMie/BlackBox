@@ -97,6 +97,8 @@ def test_rollback_plan_stays_approval_ready_until_real_drill_exists():
         in rollback_plan
     )
     assert "Status: dry-run template only (not an executed drill)" in template
+    assert "storage/artifact ownership transfer" in template
+    assert "Phase 5 Python retirement" in template
     assert (
         "does **not** satisfy the “recorded rollback drill with real operator names and timestamps” gate by itself."
         in template
