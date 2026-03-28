@@ -157,6 +157,28 @@ def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():
     assert "evidence, and explicit route-owner expansion" in deploy_review
 
 
+def test_auth_compat_gate_stays_pre_write_only_until_auth_handoff_is_approved():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    auth_gate = _read(AUTH_COMPAT_GATE)
+    normalized_deploy_review = " ".join(deploy_review.split())
+    normalized_auth_gate = " ".join(auth_gate.split())
+
+    assert "accepted auth compatibility pre-write gate" in readme
+    assert "- [x] auth compatibility notes accepted as pre-write gate" in deploy_review
+    assert (
+        "there is still no approved ADR/runbook set for write-owner handoff"
+        in normalized_deploy_review
+    )
+    assert (
+        "They do **not** by themselves approve any public `/api/v1/auth` route "
+        "cutover, password-hash format migration, Redis refresh replay runtime handoff, "
+        "or Phase 5 Python retirement." in normalized_auth_gate
+    )
+    assert "Password-format upgrades are explicitly **not** allowed as" in auth_gate
+    assert "an early cutover shortcut." in auth_gate
+
+
 def test_rollback_drill_artifacts_keep_preparation_only_stop_line():
     runbook = _read(ROLLBACK_RUNBOOK)
     template = _read(ROLLBACK_DRY_RUN_TEMPLATE)
