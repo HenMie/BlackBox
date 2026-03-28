@@ -89,17 +89,27 @@ both Rust and Python test harnesses.
 8. No new production traffic ownership, no deploy split bypass, no storage/job
    ownership changes were introduced in this increment.
 
-## Next phase boundary
+## Current truthful boundary
 
-Phase 1 / 1.1 is now complete. The next planned increment is
-**Phase 2a — Chat SSE shadow**, but it must stay shadow-only /
-read-only. The production-write hard gates remain operational:
+The older “next planned increment is Phase 2a — Chat SSE shadow” boundary has
+been superseded by the current execution addendum on this branch.
 
-1. keep the deploy split gate hard;
-2. convert route-owner / rollback-owner notes into executable control-plane
-   artifacts;
-3. approve job/storage ADRs before any Rust production-write handoff;
-4. record a rollback drill before any ownership transfer.
+The repo's current verified state is now:
+
+1. Phase 1 / 1.1 truth-source binding is complete.
+2. The approved narrow Phase 3 candidate-write slice is materially implemented.
+3. Phase 4 owner-boundary planning is complete.
+4. Phase 5 decommission is still blocked.
+
+The remaining production-write / decommission hard gates are now:
+
+1. keep the deploy split gate hard for any broader route-owner expansion;
+2. approve the job semantics, storage migration, and route-owner /
+   rollback-owner artifacts before any broader Rust production-write handoff;
+3. record a rollback drill with real operator evidence before any ownership
+   transfer beyond the currently narrow candidate-write lanes;
+4. keep public `/api/` route ownership, storage/artifact ownership, and Python
+   retirement blocked until those approval and rehearsal gates are satisfied.
 
 ## Current execution addendum
 

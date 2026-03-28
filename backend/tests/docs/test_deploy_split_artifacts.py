@@ -6,6 +6,7 @@ DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 DEPLOY_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 
 
@@ -89,6 +90,17 @@ def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
     assert "blackbox-rust-memory-writeback-worker" in content
     assert "independently startable/selectable" in content
     assert "public route-owner split is still narrow" in content
+
+
+def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
+    content = _read(BACKEND_RUST_README)
+
+    assert "## Current truthful boundary" in content
+    assert "Phase 4 owner-boundary planning is complete." in content
+    assert "Phase 5 decommission is still blocked." in content
+    assert "record a rollback drill with real operator evidence" in content
+    assert "The older “next planned increment is Phase 2a — Chat SSE shadow” boundary" in content
+    assert "## Next phase boundary" not in content
 
 
 def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
