@@ -15,6 +15,7 @@ remaining stop-line into a vague “approval pending” summary.
 
 ## Current blocker matrix
 
+<!-- markdownlint-disable MD013 -->
 | Blocker | Current ownership truth | Exact repo evidence | Why Phase 5 is still blocked |
 | --- | --- | --- | --- |
 | Public `/api` route ownership still lands on Python | Python is still the public traffic owner for the shipped API surface | `backend/app/main.py`, `nginx.conf`, `docs/backend-rust/route-owner-manifest-v0.md` | Rust has not taken broad public route ownership, so Python cannot be retired |
@@ -23,6 +24,7 @@ remaining stop-line into a vague “approval pending” summary.
 | Storage / artifact ownership still remains Python | Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned | `backend/app/services/backup_catalog.py`, `backend/app/services/backup_restore.py`, `backend/app/services/media.py`, `docs/backend-rust/storage-migration-adr-template.md` | Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts |
 | Approval and shadow-review gates remain open | Required route-owner, job/runtime, storage, and shadow sample review sign-offs are still unchecked | `docs/backend-rust/route-owner-approval-packet-20260328.md`, `docs/backend-rust/shadow-mirror-policy.md`, `docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md` | Even the current narrow candidate-write evidence is not yet fully approved for broader handoff decisions |
 | Broader expansion beyond the reviewed narrow lanes is still unapproved | Recorded drills only cover narrow `chat_message_stream`, `token_usage_ledger`, and `memory_writeback` candidate lanes | `docs/backend-rust/deploy-split-review.md`, `docs/backend-rust/route-owner-switch-live-exercise-20260328.md`, `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md`, `docs/backend-rust/token-usage-rollback-drill-20260328.md`, `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` | The repo has rollback confidence for narrow internal lanes only, not for broad public cutover or Python shutdown |
+<!-- markdownlint-enable MD013 -->
 
 ## Ownership truths that matter most
 
@@ -58,7 +60,8 @@ remaining stop-line into a vague “approval pending” summary.
 
 5. **The remaining stop-line is both operational and approval-bound.**
    - `docs/backend-rust/route-owner-approval-packet-20260328.md` still leaves
-     route-owner, job semantics, storage migration, and shadow review sign-offs open.
+     route-owner, job semantics, storage migration, and shadow review
+     sign-offs open.
    - `docs/backend-rust/deploy-split-review.md` still says broad Rust
      production-write ownership is not ready.
    - `docs/backend-rust/route-owner-switch-live-exercise-20260328.md` still
