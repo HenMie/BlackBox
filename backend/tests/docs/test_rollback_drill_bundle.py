@@ -8,6 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "render_backend_rust_rollback_drill_bundle.py"
 README_PATH = REPO_ROOT / "docs/backend-rust/README.md"
+DEPLOY_REVIEW_PATH = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 ROLLBACK_PLAN_PATH = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 RUNBOOK_PATH = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 TEMPLATE_PATH = REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
@@ -73,6 +74,7 @@ def test_renderer_supports_all_current_candidate_domains():
 
 def test_docs_reference_the_rendered_rollback_bundle_artifact():
     readme = README_PATH.read_text()
+    deploy_review = DEPLOY_REVIEW_PATH.read_text()
     rollback_plan = ROLLBACK_PLAN_PATH.read_text()
     runbook = RUNBOOK_PATH.read_text()
 
@@ -80,6 +82,25 @@ def test_docs_reference_the_rendered_rollback_bundle_artifact():
     assert "render_backend_rust_rollback_drill_bundle.py" in rollback_plan
     assert "rollback-drill-dry-run-template.md" in rollback_plan
     assert "rollback-drill-dry-run-template.md" in runbook
+    assert "- [ ] rollback drill evidence recorded" in deploy_review
+
+
+def test_rollback_plan_stays_approval_ready_until_real_drill_exists():
+    rollback_plan = ROLLBACK_PLAN_PATH.read_text()
+    template = TEMPLATE_PATH.read_text()
+
+    assert "Status: approval-ready draft" in rollback_plan
+    assert "This generated file is a preparation artifact only." in rollback_plan
+    assert "It does **not** count as a" in rollback_plan
+    assert (
+        "- [ ] one dry-run execution recorded with real operator names and timestamps"
+        in rollback_plan
+    )
+    assert "Status: dry-run template only (not an executed drill)" in template
+    assert (
+        "does **not** satisfy the “recorded rollback drill with real operator names and timestamps” gate by itself."
+        in template
+    )
 
 
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
