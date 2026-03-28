@@ -136,6 +136,11 @@ def test_route_owner_switch_evidence_placeholders_stay_explicit():
     assert "reviewed switch env: `CHAT_API_UPSTREAM`" in template
     assert "reviewed Rust-owner value: `blackbox-rust-api:${RUST_API_PORT:-8080}`" in template
     assert "`.env.example` currently seeds `CHAT_API_UPSTREAM=blackbox-rust-api:8080`" in template
+    assert (
+        "operator command placeholder: `<fill with reviewed command that sets "
+        "CHAT_API_UPSTREAM=blackbox-rust-api:${RUST_API_PORT:-8080} without "
+        "rebuilding images>`" in template
+    )
     assert "reviewed rollback target: `python`" in template
     assert "reviewed Python-owner value: `blackbox-api:${BACKEND_PORT:-8000}`" in template
     assert "route-owner manifest revision: `<fill-me>`" in template

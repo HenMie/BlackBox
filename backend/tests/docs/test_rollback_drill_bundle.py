@@ -179,6 +179,9 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     assert "observer: `<fill-me>`" in template
     assert "- [ ] deploy split artifacts reviewed" in template
     assert "- [ ] route-owner manifest still names a single production owner and rollback target" in template
+    assert "- [ ] job semantics ADR approved" in template
+    assert "- [ ] storage migration ADR approved" in template
+    assert "- [ ] shadow / mirror policy approved for this candidate domain" in template
     assert "- [ ] operator names, timestamps, and evidence output location chosen" in template
     assert "current route-owner manifest revision" in rollback_plan
     assert "current traffic mode for the candidate domain" in rollback_plan
@@ -197,6 +200,10 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     assert "rollback trigger used: `<fill-me>`" in template
     assert "trigger timestamp: `<fill-me>`" in template
     assert "rollback completion timestamp: `<fill-me>`" in template
+    assert (
+        "reset `CHAT_API_UPSTREAM` to `blackbox-api:${BACKEND_PORT:-8000}` or "
+        "other reviewed Python-owned value" in template
+    )
     assert "capture the exact rollback command/log reference: `<fill-me>`" in template
 
 
@@ -227,6 +234,7 @@ def test_rollback_pass_fail_and_recovery_stop_lines_stay_explicit():
     assert "keep Rust production-write ownership disabled" in rollback_plan
     assert "Python healthchecks green" in template
     assert "Rust lane disabled or shadow-only again" in template
+    assert "fresh request or replay served by Python-owned lane again" in template
     assert "no dual writer / dual emitter evidence remains" in template
     assert "storage/artifact ownership still singular" in template
 
