@@ -28,8 +28,8 @@ service” snapshot at the compose / entrypoint layer:
 
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
-lanes, and rollback coverage beyond the currently recorded narrow
-chat_message_stream, memory_writeback, and token_usage_ledger rehearsals.
+lanes, and approver review of the first live shadow sample-set packet before
+any live shadow enablement beyond the current reviewed evidence set.
 
 ## Current deploy topology evidence
 
@@ -219,6 +219,10 @@ That coupling is too wide for a safe first write-owner handoff.
    reviewer-facing packet, but the sign-off boxes inside that packet remain
    open
 
+7. `first-live-shadow-sample-set-packet-20260328.md` now exists as the first
+   reviewer packet for shadow-safe sample-set review, but the approver review
+   box in `shadow-mirror-policy.md` remains open
+
 ## Review conclusion
 
 This repo is ready for continued design/verification work, and the parity corpus
@@ -227,4 +231,4 @@ The deploy split artifact set is also materially stronger than the older
 single-service snapshot: compose, entrypoint, gateway upstreams, and per-unit
 healthchecks now exist for the current runtime roles.
 
-It is still not ready for broad Rust production-write ownership. The recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence for those candidate lanes only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.
+It is still not ready for broad Rust production-write ownership. The recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence for those candidate lanes only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, approver review of the first live shadow sample-set packet, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.

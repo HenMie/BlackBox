@@ -6,6 +6,9 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 ROLLBACK_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 ROLLBACK_TEMPLATE = REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
 DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+SHADOW_PACKET = (
+    REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+)
 
 
 def _read(path: Path) -> str:
@@ -16,9 +19,11 @@ def test_shadow_policy_stays_approval_ready_not_approved():
     policy = _read(SHADOW_POLICY)
 
     assert "Status: approval-ready draft" in policy
+    assert "first-live-shadow-sample-set-packet-20260328.md" in policy
     assert "This policy only permits **read-only parity capture** or **shadow replay**." in policy
     assert "It does **not** permit:" in policy
     assert "- Rust becoming a production write owner" in policy
+    assert "- [x] first live shadow sample-set review packet exists" in policy
     assert "- [ ] first live shadow sample set reviewed by approver" in policy
 
 
@@ -35,3 +40,12 @@ def test_summary_docs_keep_shadow_policy_as_pre_approval_artifact():
     assert "- [ ] shadow / mirror policy approved for this candidate domain" in rollback_template
     assert "approval-ready draft job/storage/runbook docs now exist" in deploy_review
     assert "no approved ADR/runbook set for write-owner handoff" in deploy_review
+
+
+def test_shadow_packet_is_linked_to_policy_and_stays_pre_approval():
+    packet = _read(SHADOW_PACKET)
+
+    assert "Status: review packet draft (approver review pending)" in packet
+    assert "shadow-mirror-policy.md" in packet
+    assert "It is a reviewer-facing preparation artifact only." in packet
+    assert "- [ ] first live shadow sample set reviewed by approver" in packet

@@ -24,6 +24,7 @@ missing before any broader production cutover.
 | `job-semantics-adr-template.md` | approval-ready draft | freezes queue/runtime semantics required before broader job cutover |
 | `storage-migration-adr-template.md` | approval-ready draft | freezes storage/artifact ownership rules |
 | `shadow-mirror-policy.md` | approval-ready draft | constrains read-only/shadow-safe parity capture |
+| `first-live-shadow-sample-set-packet-20260328.md` | review packet draft | collects the first reviewer packet for shadow-safe sample-set review |
 | `rollback-drill-plan.md` | approval-ready draft | defines rollback evidence requirements and pass/fail rules |
 | `auth-compat-gate-notes.md` | accepted pre-write gate | records auth/session compatibility stop-lines |
 | `route-owner-switch-dry-run-template.md` | dry-run template only | operator scaffold for the narrow switch surface |
@@ -44,6 +45,7 @@ missing before any broader production cutover.
 - [x] rollback drill plan exists as an approval-ready draft
 - [x] all three narrow candidate domains have recorded live rollback drills
 - [x] the current draft narrow route-owner switch scaffold has been exercised live
+- [x] the first live shadow sample-set review packet exists
 
 ### Sign-offs still missing
 
@@ -78,5 +80,5 @@ The truthful current state is:
 
 - the narrow Phase 3 candidate-write slice is materially implemented
 - the narrow rollback and switch scaffold evidence is recorded
-- the remaining blockers are now primarily **sign-off blockers**, not missing
-  narrow-lane exercise evidence
+- the remaining blockers are now primarily **approval / review blockers**, not
+  missing narrow-lane exercise evidence or missing reviewer-packet preparation

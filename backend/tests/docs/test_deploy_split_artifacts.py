@@ -115,6 +115,7 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "narrow chat_message_stream rollback drill evidence recorded" in content
     assert "narrow memory_writeback rollback drill evidence recorded" in content
     assert "narrow token_usage_ledger rollback drill evidence recorded" in content
+    assert "first live shadow sample-set packet" in content
 
 
 def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
@@ -133,6 +134,7 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
     assert "Phase 4 owner-boundary planning is complete." in content
     assert "Phase 5 decommission is still blocked." in content
     assert "record a rollback drill with real operator evidence" in content
+    assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "The older “next planned increment is Phase 2a — Chat SSE shadow” boundary" in content
     assert "## Next phase boundary" not in content
 
@@ -191,6 +193,7 @@ def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():
     assert "- [x] narrow token_usage_ledger rollback drill evidence recorded" in deploy_review
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
     assert "recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence" in deploy_review
+    assert "approver review of the first live shadow sample-set packet" in deploy_review
     assert "route-owner expansion beyond the currently narrow" in deploy_review
 
 

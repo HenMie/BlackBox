@@ -7,6 +7,8 @@ Related execution addendum:
 `docs/backend-rust/phase3-prereq-execution-plan.md`
 Related rollback drill:
 `docs/backend-rust/rollback-drill-plan.md`
+Related review packet:
+`docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md`
 
 ## Purpose
 
@@ -164,4 +166,5 @@ Stop shadow or mirror activity immediately if any of the following is true:
 - [x] excluded write-heavy domains are explicit
 - [x] privacy/redaction rules are explicit
 - [x] verdict artifact locations are explicit
+- [x] first live shadow sample-set review packet exists
 - [ ] first live shadow sample set reviewed by approver
