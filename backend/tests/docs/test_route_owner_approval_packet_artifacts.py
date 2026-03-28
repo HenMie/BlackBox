@@ -1,0 +1,45 @@
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+PACKET_PATH = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+README_PATH = REPO_ROOT / "docs/backend-rust/README.md"
+DEPLOY_REVIEW_PATH = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
+    content = _read(PACKET_PATH)
+
+    assert "Status: approval packet draft (sign-off pending)" in content
+    assert "This packet is **not** the approval itself." in content
+    assert "### Evidence already in place" in content
+    assert "### Sign-offs still missing" in content
+    assert "- [ ] route-owner / rollback-owner artifact approved" in content
+    assert "- [ ] job semantics ADR approved" in content
+    assert "- [ ] storage migration ADR approved" in content
+
+
+def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
+    content = _read(PACKET_PATH)
+
+    assert "route-owner-manifest-v0.md" in content
+    assert "control-plane-rollback-runbook.md" in content
+    assert "job-semantics-adr-template.md" in content
+    assert "storage-migration-adr-template.md" in content
+    assert "route-owner-switch-live-exercise-20260328.md" in content
+    assert "chat-message-stream-rollback-drill-20260328.md" in content
+    assert "token-usage-rollback-drill-20260328.md" in content
+    assert "memory-writeback-rollback-drill-20260328.md" in content
+
+
+def test_route_owner_approval_packet_is_linked_from_summary_docs():
+    readme = _read(README_PATH)
+    deploy_review = _read(DEPLOY_REVIEW_PATH)
+
+    assert "route-owner-approval-packet-20260328.md" in readme
+    assert "route-owner-approval-packet-20260328.md" in deploy_review

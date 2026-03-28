@@ -214,6 +214,11 @@ That coupling is too wide for a safe first write-owner handoff.
    production cutover; the remaining gap is approval status, not scaffold
    exercisability
 
+6. `route-owner-approval-packet-20260328.md` now aggregates the current
+   approval-ready drafts, accepted auth gate, and recorded drills into one
+   reviewer-facing packet, but the sign-off boxes inside that packet remain
+   open
+
 ## Review conclusion
 
 This repo is ready for continued design/verification work, and the parity corpus
