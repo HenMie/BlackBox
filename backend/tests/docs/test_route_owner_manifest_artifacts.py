@@ -190,3 +190,25 @@ def test_manifest_snapshot_stays_pre_approval_until_live_route_owner_artifact_ex
     )
     assert "no approved route-owner manifest / switch artifact has" in deploy_review
     assert "been exercised in a live rollback drill yet" in deploy_review
+
+
+def test_manifest_owner_chain_rules_keep_rollback_emitter_and_storage_guards_explicit():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    normalized_manifest = " ".join(manifest.split())
+
+    assert (
+        "A domain row must not list both Python and Rust as production write owner."
+        in manifest
+    )
+    assert (
+        "If traffic owner becomes Rust for a domain, rollback target must "
+        "remain explicit and operator-rehearsable." in normalized_manifest
+    )
+    assert (
+        "If job emitter owner becomes Rust, proof of Python emitter shutdown must "
+        "be linked before the cutover is approved." in normalized_manifest
+    )
+    assert (
+        "If storage/artifact owner changes, the storage migration ADR must be "
+        "linked in the evidence column." in normalized_manifest
+    )
