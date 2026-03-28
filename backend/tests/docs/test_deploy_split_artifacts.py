@@ -197,6 +197,19 @@ def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
 
 
+def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    normalized_deploy_review = " ".join(deploy_review.split())
+
+    assert "keep public `/api/` route ownership, storage/artifact ownership, and Python" in readme
+    assert (
+        "storage is still shared across Python-owned runtime services, so deploy split does not by itself imply storage/artifact owner transfer"
+        in normalized_deploy_review
+    )
+    assert "- [ ] storage migration ADR approved" in deploy_review
+
+
 def test_rollback_drill_artifacts_keep_preparation_only_stop_line():
     runbook = _read(ROLLBACK_RUNBOOK)
     template = _read(ROLLBACK_DRY_RUN_TEMPLATE)
