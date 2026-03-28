@@ -8,6 +8,9 @@ DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 DEPLOY_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+ROLLBACK_DRY_RUN_TEMPLATE = (
+    REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
+)
 
 
 def _read(path: Path) -> str:
@@ -110,3 +113,30 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "remaining gap is rehearsal/execution evidence" in content
     assert "gateway upstream env vars now provide a narrow executable switch surface" in content
     assert "recorded drill artifact" in content
+
+
+def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+
+    assert "Phase 5 decommission is still blocked." in readme
+    assert "- [ ] job semantics ADR approved" in deploy_review
+    assert "- [ ] storage migration ADR approved" in deploy_review
+    assert "- [ ] route-owner / rollback-owner runbook approved" in deploy_review
+    assert "- [ ] rollback drill evidence recorded" in deploy_review
+    assert "It is still not ready for broad Rust production-write ownership." in deploy_review
+    assert "ADR approval, rollback-drill" in deploy_review
+    assert "evidence, and explicit route-owner expansion" in deploy_review
+
+
+def test_rollback_drill_artifacts_keep_preparation_only_stop_line():
+    runbook = _read(ROLLBACK_RUNBOOK)
+    template = _read(ROLLBACK_DRY_RUN_TEMPLATE)
+
+    assert "Status: dry-run template only (not an executed drill)" in template
+    assert "stop line: this template does **not** approve broad `/api` cutover" in template
+    assert (
+        "does **not** satisfy the “recorded rollback drill with real operator names and timestamps” gate by itself."
+        in template
+    )
+    assert "it is a readiness artifact, not an executed drill record" in runbook
