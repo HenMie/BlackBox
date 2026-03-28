@@ -99,6 +99,7 @@ def test_rollback_plan_stays_approval_ready_after_narrow_drill_is_recorded():
         "- [x] one dry-run execution recorded with real operator names and timestamps"
         in rollback_plan
     )
+    assert "chat-message-stream-rollback-drill-20260328.md" in rollback_plan
     assert "memory-writeback-rollback-drill-20260328.md" in rollback_plan
     assert "token-usage-rollback-drill-20260328.md" in rollback_plan
     assert "Status: dry-run template only (not an executed drill)" in template

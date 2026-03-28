@@ -15,6 +15,9 @@ ROLLBACK_DRY_RUN_TEMPLATE = (
     REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
 )
 ROLLBACK_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
+CHAT_MESSAGE_STREAM_ROLLBACK_DRILL = (
+    REPO_ROOT / "docs/backend-rust/chat-message-stream-rollback-drill-20260328.md"
+)
 MEMORY_WRITEBACK_ROLLBACK_DRILL = (
     REPO_ROOT / "docs/backend-rust/memory-writeback-rollback-drill-20260328.md"
 )
@@ -106,8 +109,10 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "each runtime service now has its own healthcheck" in content
     assert "shared image" in content
     assert "default public `/api/` upstream still points to Python" in content
+    assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
     assert "token-usage-rollback-drill-20260328.md" in content
+    assert "narrow chat_message_stream rollback drill evidence recorded" in content
     assert "narrow memory_writeback rollback drill evidence recorded" in content
     assert "narrow token_usage_ledger rollback drill evidence recorded" in content
 
@@ -141,6 +146,7 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "storage/artifact ownership transfer" in content
     assert "Phase 5 Python retirement." in content
     assert "route-owner-manifest-v0.md" in content
+    assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
     assert "token-usage-rollback-drill-20260328.md" in content
     assert "broader domain/public-route rollback coverage" in content
@@ -180,10 +186,11 @@ def test_phase5_blocker_docs_stay_explicit_across_summary_artifacts():
     assert "- [ ] job semantics ADR approved" in deploy_review
     assert "- [ ] storage migration ADR approved" in deploy_review
     assert "- [ ] route-owner / rollback-owner runbook approved" in deploy_review
+    assert "- [x] narrow chat_message_stream rollback drill evidence recorded" in deploy_review
     assert "- [x] narrow memory_writeback rollback drill evidence recorded" in deploy_review
     assert "- [x] narrow token_usage_ledger rollback drill evidence recorded" in deploy_review
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
-    assert "recorded narrow memory_writeback and token_usage_ledger drills improve rollback confidence" in deploy_review
+    assert "recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence" in deploy_review
     assert "route-owner expansion beyond the currently narrow" in deploy_review
 
 
@@ -266,6 +273,28 @@ def test_narrow_memory_writeback_rollback_drill_is_recorded_without_broad_cutove
     assert "- rollback completes without image rebuild" in rollback_plan
     assert (
         "- [x] one dry-run execution recorded with real operator names and timestamps"
+        in rollback_plan
+    )
+
+
+def test_narrow_chat_message_stream_rollback_drill_is_recorded_without_broad_cutover_claims():
+    readme = _read(BACKEND_RUST_README)
+    deploy_review = _read(DEPLOY_REVIEW)
+    rollback_plan = _read(ROLLBACK_PLAN)
+    drill_record = _read(CHAT_MESSAGE_STREAM_ROLLBACK_DRILL)
+    normalized_deploy_review = " ".join(deploy_review.split())
+
+    assert "chat-message-stream-rollback-drill-20260328.md" in readme
+    assert "chat-message-stream-rollback-drill-20260328.md" in deploy_review
+    assert "Status: recorded live rollback drill for the narrow `chat_message_stream`" in drill_record
+    assert "public `/api/v1/conversations` SSE surface" in drill_record
+    assert (
+        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
+        in normalized_deploy_review
+    )
+    assert (
+        "- [x] one dry-run execution recorded with real operator names and timestamps\n"
+        "  for the narrow chat_message_stream candidate lane"
         in rollback_plan
     )
 

@@ -144,6 +144,9 @@ rollback proof are filled in from an executed dry-run.
 
 ## Current recorded execution
 
+- `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md` records
+  one live gateway-only rollback/restore drill for the narrow
+  `chat_message_stream` candidate-write lane.
 - `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` records one
   live gateway-only rollback drill for the narrow `memory_writeback`
   candidate-write lane.
@@ -181,6 +184,8 @@ If the drill fails:
 - [x] switch steps are explicit
 - [x] post-rollback proof requirements are explicit
 - [x] evidence bundle location and contents are explicit
+- [x] one dry-run execution recorded with real operator names and timestamps
+  for the narrow chat_message_stream candidate lane
 - [x] one dry-run execution recorded with real operator names and timestamps
   for the narrow memory_writeback candidate lane
 - [x] one dry-run execution recorded with real operator names and timestamps

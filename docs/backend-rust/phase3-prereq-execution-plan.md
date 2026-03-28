@@ -2455,6 +2455,22 @@ Phase 4 owner-boundary planning is now complete.
 
 Latest rollback-drill evidence update:
 
+- **chat_message_stream narrow live rollback drill** is now treated as recorded
+- artifact:
+  `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md` plus
+  `.omx/artifacts/backend-rust-chat-message-stream-rollback-drill-20260328T185915Z/`
+- gateway-only `--no-deps blackbox-gateway` control-plane rollback/restore
+  changed only the gateway container id; `blackbox-api`,
+  `blackbox-rust-api`, and `blackbox-frontend` stayed fixed
+- Rust baseline, Python rollback, and Rust restore all returned `200
+  application/json` for `message-start`, `message-content`, and
+  `chat-finalize`, with real `messages` updates and final
+  `token_usage_ledger` writes under both owners
+- explicit stop line: this drill covers only the narrow internal
+  `chat_message_stream` write-producing endpoints and does not prove public
+  `/api/v1/conversations` SSE ownership transfer, full stream-ordering parity,
+  approved route-owner artifact status, or Phase 5 Python retirement
+
 - **memory_writeback narrow live rollback drill** is now treated as recorded
 - artifact:
   `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` plus

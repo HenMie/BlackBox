@@ -23,9 +23,9 @@ storage/artifact ownership transfer, or Phase 5 Python retirement.
 - `docker-entrypoint.sh:4-197` still ships as one shared entrypoint script and
   one shared image, even though it now exposes role-specific launch paths
 - `docker-compose.yml:38-238` now exposes separate runtime services, but those
-  services still share one built image, and only the narrow memory_writeback
-  and token_usage_ledger candidate lanes have been exercised through recorded
-  rollback drills so far
+  services still share one built image, and the recorded rollback coverage
+  still stops at the narrow chat_message_stream, memory_writeback, and
+  token_usage_ledger candidate lanes
 
 ## Required control-plane artifacts
 
@@ -102,6 +102,10 @@ Current repo status:
 
 - service-level split and upstream env switches now make a drill plausible for
   the current narrow candidate-write lanes
+- `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md` now
+  records one live gateway-only rollback/restore drill for the narrow
+  chat_message_stream candidate lane, with real operator names, timestamps,
+  no-deps gateway rollback/restore, and message persistence proof
 - `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` now records
   one live gateway-only rollback drill for the narrow memory_writeback
   candidate lane, with real operator names, timestamps, no-deps gateway
