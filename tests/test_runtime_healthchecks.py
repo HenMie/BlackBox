@@ -31,6 +31,24 @@ class RuntimeHealthcheckTests(unittest.TestCase):
         self.assertIn(url_fragment, body)
         self.assertNotIn("curl -fsS", body)
 
+    def assert_depends_on_service_started(self, service: str, dependency: str) -> None:
+        start = None
+        for idx, line in enumerate(self.lines):
+            if line == f"  {service}:":
+                start = idx + 1
+                break
+        self.assertIsNotNone(start, f"missing service block for {service}")
+
+        body_lines: list[str] = []
+        for line in self.lines[start:]:
+            if re.match(r"^  [A-Za-z0-9_-]+:$", line):
+                break
+            body_lines.append(line)
+        body = "\n".join(body_lines)
+        self.assertIn("    depends_on:", body, f"{service} should declare depends_on")
+        self.assertIn(f"      {dependency}:", body, f"{service} should depend on {dependency}")
+        self.assertIn("        condition: service_started", body)
+
     def test_blackbox_api_healthcheck_does_not_depend_on_curl(self) -> None:
         self.assert_healthcheck_uses_python_http_probe(
             "blackbox-api",
@@ -47,6 +65,18 @@ class RuntimeHealthcheckTests(unittest.TestCase):
         self.assert_healthcheck_uses_python_http_probe(
             "blackbox-gateway",
             "http://127.0.0.1:3000/healthz",
+        )
+
+    def test_blackbox_api_waits_for_rust_memory_writeback_worker(self) -> None:
+        self.assert_depends_on_service_started(
+            "blackbox-api",
+            "blackbox-rust-memory-writeback-worker",
+        )
+
+    def test_blackbox_gateway_waits_for_rust_memory_writeback_worker(self) -> None:
+        self.assert_depends_on_service_started(
+            "blackbox-gateway",
+            "blackbox-rust-memory-writeback-worker",
         )
 
 

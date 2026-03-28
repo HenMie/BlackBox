@@ -57,6 +57,8 @@ services:
         condition: service_healthy
       blackbox-rust-api:
         condition: service_started
+      blackbox-rust-memory-writeback-worker:
+        condition: service_started
     expose:
       - "${BACKEND_PORT:-8000}"
     healthcheck:
@@ -230,6 +232,8 @@ services:
       blackbox-frontend:
         condition: service_healthy
       blackbox-rust-api:
+        condition: service_started
+      blackbox-rust-memory-writeback-worker:
         condition: service_started
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/healthz').status == 200 else 1)\""]
