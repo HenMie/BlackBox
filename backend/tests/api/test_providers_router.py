@@ -101,3 +101,40 @@ async def test_delete_credential_not_found(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "User Provider Credential not found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("validation_result", "expected_valid", "expected_message"),
+    [
+        ((True, "API key is valid"), True, "API key is valid"),
+        ((False, "API key is invalid: HTTP 401"), False, "API key is invalid: HTTP 401"),
+    ],
+)
+async def test_validate_credential_updates_validity_and_returns_message(
+    client,
+    mock_db,
+    validation_result,
+    expected_valid,
+    expected_message,
+):
+    """POST /api/v1/providers/credentials/{id}/validate validates and persists status."""
+    cred = _make_credential(is_valid=not expected_valid)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=cred)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.providers.decrypt_api_key", return_value="sk-test"), patch(
+        "app.routers.providers.validate_api_key",
+        new=AsyncMock(return_value=validation_result),
+    ):
+        resp = await client.post(f"/api/v1/providers/credentials/{CRED_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "provider": "openai",
+        "is_valid": expected_valid,
+        "message": expected_message,
+    }
+    assert cred.is_valid is expected_valid
+    mock_db.commit.assert_awaited()

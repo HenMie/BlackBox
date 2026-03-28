@@ -261,6 +261,43 @@ async def test_refresh_success_updates_last_online(auth_client, mock_db_auth):
 
 
 @pytest.mark.asyncio
+async def test_refresh_rejects_reused_token(auth_client, mock_db_auth):
+    with patch(
+        "app.routers.auth.decode_token",
+        return_value={"type": "refresh", "sub": str(USER_ID), "jti": "used-jti"},
+    ), patch(
+        "app.routers.auth.mark_refresh_token_used_once",
+        new=AsyncMock(return_value=False),
+    ):
+        resp = await auth_client.post("/api/v1/auth/refresh", json={"refresh_token": "used-rt"})
+
+    assert resp.status_code == 401
+    assert resp.json()["detail"] == "Token has been revoked"
+
+
+@pytest.mark.asyncio
+async def test_refresh_allows_restoring_user(auth_client, mock_db_auth):
+    user = _make_user_for_login(status="restoring")
+
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=user)
+    mock_db_auth.execute = AsyncMock(return_value=result)
+
+    with patch(
+        "app.routers.auth.decode_token",
+        return_value={"type": "refresh", "sub": str(USER_ID), "jti": "rt-jti"},
+    ), patch(
+        "app.routers.auth.mark_refresh_token_used_once",
+        new=AsyncMock(return_value=True),
+    ):
+        resp = await auth_client.post("/api/v1/auth/refresh", json={"refresh_token": "restoring-rt"})
+
+    assert resp.status_code == 200
+    assert user.last_online_at is not None
+    mock_db_auth.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_me_includes_last_online_at(client, mock_user):
     mock_user.last_online_at = datetime(2026, 1, 2, tzinfo=timezone.utc)
 
