@@ -12,6 +12,29 @@ from sqlalchemy.sql import Select
 
 from app.models.conversation import MessageMedia
 from app.models.token_usage import AsyncJob
+from app.services.backup import (
+    BACKUP_RETENTION_DAYS,
+    EXPORT_FAILURE_MESSAGE,
+    EXPORT_RETENTION_COUNT,
+    _DIRECT_USER_ID_TABLES,
+    _IMPORT_ORDER,
+    _INDIRECT_TABLES,
+    _USER_TABLES,
+    _delete_user_data,
+    _extract_upload_files,
+    _migrate_old_sticker_rows,
+    _row_to_dict,
+    _serialize_value,
+    backup_date_from_filename,
+    cleanup_old_backups,
+    cleanup_old_exports,
+    export_record_from_job,
+    import_user_data,
+    list_backups,
+    public_job_error_message,
+    public_job_result,
+)
+from tests.conftest import USER_ID
 
 
 class _FakePath:
@@ -36,33 +59,6 @@ class _FakePath:
 
     def __repr__(self):
         return f"_FakePath({self.name!r})"
-
-from app.services.backup import (
-    _export_user_data,
-    _delete_user_data,
-    _extract_upload_files,
-    _serialize_value,
-    _row_to_dict,
-    _migrate_old_sticker_rows,
-    _USER_TABLES,
-    _DIRECT_USER_ID_TABLES,
-    _INDIRECT_TABLES,
-    _IMPORT_ORDER,
-    BACKUP_RETENTION_DAYS,
-    EXPORT_FAILURE_MESSAGE,
-    EXPORT_RETENTION_COUNT,
-    backup_date_from_filename,
-    cleanup_old_exports,
-    export_file_path,
-    export_record_from_job,
-    import_user_data,
-    list_backups,
-    cleanup_old_backups,
-    public_job_error_message,
-    public_job_result,
-)
-
-from tests.conftest import USER_ID
 
 
 JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000070")
@@ -202,13 +198,14 @@ class TestExportUserData:
         We test the structural properties without running through all SQL queries,
         since the real SQLAlchemy model attributes cannot be easily mocked.
         """
-        from unittest.mock import patch as upatch
-
         mock_user_obj = MagicMock()
         mock_user_obj.__table__ = MagicMock()
-        col_id = MagicMock(); col_id.key = "id"
-        col_email = MagicMock(); col_email.key = "email"
-        col_pw = MagicMock(); col_pw.key = "password_hash"
+        col_id = MagicMock()
+        col_id.key = "id"
+        col_email = MagicMock()
+        col_email.key = "email"
+        col_pw = MagicMock()
+        col_pw.key = "password_hash"
         mock_user_obj.__table__.columns = [col_id, col_email, col_pw]
         mock_user_obj.id = USER_ID
         mock_user_obj.email = "test@test.com"
@@ -260,6 +257,28 @@ class TestPublicExportErrors:
         record = export_record_from_job(job)
         assert record.error_message == EXPORT_FAILURE_MESSAGE
 
+    def test_export_record_running_job_stays_not_ready(self):
+        job = _make_job(status="running")
+        with patch("app.services.backup_catalog.export_file_path") as mock_path:
+            mock_file = MagicMock(spec=Path)
+            mock_file.exists.return_value = True
+            mock_path.return_value = mock_file
+            record = export_record_from_job(job)
+
+        assert record.status == "running"
+        assert record.download_ready is False
+
+    def test_export_record_completed_job_missing_archive_stays_not_ready(self):
+        job = _make_job()
+        with patch("app.services.backup_catalog.export_file_path") as mock_path:
+            mock_file = MagicMock(spec=Path)
+            mock_file.exists.return_value = False
+            mock_path.return_value = mock_file
+            record = export_record_from_job(job)
+
+        assert record.status == "completed"
+        assert record.download_ready is False
+
     def test_public_job_result_only_exposes_export_metadata(self):
         job = _make_job(
             result={
@@ -279,6 +298,46 @@ class TestPublicExportErrors:
             "size_bytes": 512,
             "download_ready": True,
         }
+
+    def test_public_job_result_marks_export_not_ready_when_archive_missing(self):
+        job = _make_job(
+            result={
+                "filename": "safe.tar.gz",
+                "size_bytes": 512,
+            }
+        )
+        with patch("app.services.backup_catalog.export_file_path") as mock_path:
+            mock_file = MagicMock(spec=Path)
+            mock_file.exists.return_value = False
+            mock_path.return_value = mock_file
+            result = public_job_result(job)
+
+        assert result == {
+            "filename": "safe.tar.gz",
+            "size_bytes": 512,
+            "download_ready": False,
+        }
+
+    def test_public_job_result_preserves_non_export_payload(self):
+        job = _make_job(
+            job_type="restore",
+            result={
+                "status": "ok",
+                "message": "Restore completed successfully",
+                "queued_rebuild_jobs": [],
+            },
+        )
+
+        assert public_job_result(job) == {
+            "status": "ok",
+            "message": "Restore completed successfully",
+            "queued_rebuild_jobs": [],
+        }
+
+    def test_public_job_result_returns_none_when_non_export_payload_missing(self):
+        job = _make_job(job_type="restore", status="pending", result=None)
+
+        assert public_job_result(job) is None
 
 
 # ---------------------------------------------------------------------------

@@ -149,15 +149,6 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
             "error": None,
         }
     )
-    rust_prepare_call = AsyncMock(
-        side_effect=AssertionError("prepare_candidate_memory_writeback should not run")
-    )
-    rust_embed = AsyncMock(
-        side_effect=AssertionError("embed_candidate_memory_texts should not run")
-    )
-    rust_vector_store = AsyncMock(
-        side_effect=AssertionError("store_candidate_memory_vectors should not run")
-    )
     embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
     python_chunker = MagicMock(side_effect=AssertionError("Python chunker should not run"))
     resolve_profile = AsyncMock(side_effect=AssertionError("_resolve_profile_id should not run"))
@@ -175,35 +166,12 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
         "execute_candidate_memory_writeback",
         execute_writeback,
     )
-    monkeypatch.setattr(
-        writeback_module,
-        "prepare_candidate_memory_writeback",
-        rust_prepare_call,
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "embed_candidate_memory_texts",
-        rust_embed,
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "store_candidate_memory_vectors",
-        rust_vector_store,
-    )
     monkeypatch.setattr(writeback_module, "_resolve_profile_id", resolve_profile)
     monkeypatch.setattr(writeback_module, "_build_speaker_labels", build_labels)
     monkeypatch.setattr(writeback_module, "chunk_by_turns", python_chunker)
     monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
-    rust_compress = AsyncMock(
-        side_effect=AssertionError("compress_candidate_memory_tables should not run")
-    )
     python_compress = AsyncMock(
         side_effect=AssertionError("run_compression should not run in candidate_write mode")
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "compress_candidate_memory_tables",
-        rust_compress,
     )
     monkeypatch.setattr(writeback_module, "run_compression", python_compress)
 
@@ -234,15 +202,11 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
         message_ids=[uuid.UUID(user_msg_id), uuid.UUID(assistant_msg_id)],
         user_profile_id=None,
     )
-    rust_prepare_call.assert_not_awaited()
     python_chunker.assert_not_called()
     rebuild_check.assert_not_awaited()
     resolve_profile.assert_not_awaited()
     build_labels.assert_not_awaited()
-    rust_embed.assert_not_awaited()
     embed_texts.assert_not_awaited()
-    rust_vector_store.assert_not_awaited()
-    rust_compress.assert_not_awaited()
     python_compress.assert_not_awaited()
     db.execute.assert_not_awaited()
     assert db.add.call_count == 0
@@ -269,11 +233,7 @@ async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_
             "error": None,
         }
     )
-    rust_prepare_call = AsyncMock(
-        side_effect=AssertionError("prepare_candidate_memory_writeback should not run")
-    )
     embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
-    rust_vector_store = AsyncMock(side_effect=AssertionError("vector store should not run"))
     rebuild_check = AsyncMock(
         side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
     )
@@ -287,13 +247,7 @@ async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_
         "execute_candidate_memory_writeback",
         execute_writeback,
     )
-    monkeypatch.setattr(
-        writeback_module,
-        "prepare_candidate_memory_writeback",
-        rust_prepare_call,
-    )
     monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
-    monkeypatch.setattr(writeback_module, "store_candidate_memory_vectors", rust_vector_store)
 
     result_data = await writeback_module.memory_writeback_task(
         user_id=str(USER_ID),
@@ -310,10 +264,8 @@ async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_
         message_ids=[uuid.UUID(assistant_msg_id)],
         user_profile_id=None,
     )
-    rust_prepare_call.assert_not_awaited()
     rebuild_check.assert_not_awaited()
     embed_texts.assert_not_awaited()
-    rust_vector_store.assert_not_awaited()
     db.execute.assert_not_awaited()
 
 
@@ -342,18 +294,6 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
             "error": None,
         }
     )
-    rust_prepare_call = AsyncMock(
-        side_effect=AssertionError("prepare_candidate_memory_writeback should not run")
-    )
-    rust_embed = AsyncMock(
-        side_effect=AssertionError("embed_candidate_memory_texts should not run")
-    )
-    rust_vector_store = AsyncMock(
-        side_effect=AssertionError("store_candidate_memory_vectors should not run")
-    )
-    rust_compress = AsyncMock(
-        side_effect=AssertionError("compress_candidate_memory_tables should not run")
-    )
     python_compress = AsyncMock(
         side_effect=AssertionError("run_compression should not run in candidate_write mode")
     )
@@ -369,26 +309,6 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
         writeback_module,
         "execute_candidate_memory_writeback",
         execute_writeback,
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "prepare_candidate_memory_writeback",
-        rust_prepare_call,
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "embed_candidate_memory_texts",
-        rust_embed,
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "store_candidate_memory_vectors",
-        rust_vector_store,
-    )
-    monkeypatch.setattr(
-        writeback_module,
-        "compress_candidate_memory_tables",
-        rust_compress,
     )
     monkeypatch.setattr(writeback_module, "run_compression", python_compress)
 
@@ -412,10 +332,6 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
         message_ids=[uuid.UUID(user_msg_id), uuid.UUID(assistant_msg_id)],
         user_profile_id=None,
     )
-    rust_prepare_call.assert_not_awaited()
-    rust_embed.assert_not_awaited()
-    rust_vector_store.assert_not_awaited()
-    rust_compress.assert_not_awaited()
     rebuild_check.assert_not_awaited()
     python_compress.assert_not_awaited()
     db.execute.assert_not_awaited()
