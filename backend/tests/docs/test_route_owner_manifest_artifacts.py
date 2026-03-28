@@ -127,3 +127,17 @@ def test_broader_route_owner_expansion_stays_blocked_until_manifest_changes():
     assert "retirement blocked until those approval and rehearsal gates are satisfied." in readme
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
     assert "explicit route-owner expansion beyond the currently narrow" in deploy_review
+
+
+def test_manifest_snapshot_stays_pre_approval_until_live_route_owner_artifact_exists():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    deploy_review = _read(DEPLOY_REVIEW)
+    normalized_manifest = " ".join(manifest.split())
+
+    assert "Status: draft v0" in manifest
+    assert (
+        "not a statement that the full route has already been globally approved "
+        "for production ownership transfer." in normalized_manifest
+    )
+    assert "no approved route-owner manifest / switch artifact has" in deploy_review
+    assert "been exercised in a live rollback drill yet" in deploy_review
