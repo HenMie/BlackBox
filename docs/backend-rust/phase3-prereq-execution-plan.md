@@ -31,7 +31,7 @@ true:
 2. route owner, write owner, or rollback owner is ambiguous
 3. Python and Rust can both enqueue the same production job domain
 4. storage/artifact cleanup authority is ambiguous
-5. job semantics ADR or storage migration ADR is still draft-only
+5. job semantics ADR or storage migration ADR is still less than approval-ready
 
 ## Deliverables and order
 
