@@ -46,8 +46,11 @@ class RuntimeHealthcheckTests(unittest.TestCase):
             body_lines.append(line)
         body = "\n".join(body_lines)
         self.assertIn("    depends_on:", body, f"{service} should declare depends_on")
-        self.assertIn(f"      {dependency}:", body, f"{service} should depend on {dependency}")
-        self.assertIn("        condition: service_started", body)
+        self.assertRegex(
+            body,
+            rf"{re.escape(f'      {dependency}:')}\n\s+condition: service_started",
+            f"{service} should wait for {dependency} to start",
+        )
 
     def test_blackbox_api_healthcheck_does_not_depend_on_curl(self) -> None:
         self.assert_healthcheck_uses_python_http_probe(
