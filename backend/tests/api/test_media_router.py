@@ -68,7 +68,7 @@ async def test_upload_file_success(client, mock_db):
          patch("app.routers.media.compute_checksum") as mock_checksum, \
          patch("app.routers.media.get_image_dimensions") as mock_dims, \
          patch("app.routers.media.build_storage_path") as mock_path, \
-         patch("app.routers.media.save_file", new_callable=AsyncMock) as mock_save:
+         patch("app.routers.media.save_file", new_callable=AsyncMock):
 
         mock_read.return_value = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
         mock_validate.return_value = "image/png"

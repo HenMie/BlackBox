@@ -633,6 +633,143 @@ async def test_chat_sse_image_job_failed_transcript_matches_fixture(monkeypatch,
 
 
 @pytest.mark.asyncio
+async def test_chat_sse_image_job_candidate_write_stop_line_matches_fixture(monkeypatch, mock_db):
+    contract = IMAGE_JOB_FIXTURE["candidate_write_stop_line"]
+
+    conversation = Conversation()
+    conversation.id = CONV_ID
+    conversation.user_id = USER_ID
+    conversation.character_id = uuid.uuid4()
+    conversation.user_profile_id = uuid.uuid4()
+
+    parent_message = make_message(id=uuid.uuid4(), conversation_id=CONV_ID, content="draw this")
+    assistant_initial = make_message(
+        id=uuid.uuid4(),
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    assistant_prompt_inspect = make_message(
+        id=assistant_initial.id,
+        conversation_id=CONV_ID,
+        parent_id=parent_message.id,
+        role="assistant",
+        content="",
+    )
+    assistant_prompt_inspect.metadata_ = {"prompt_inspect": {"total_token_estimate": 3}}
+
+    async def _fake_resolve(db, user_id, task_type):
+        adapter = MagicMock()
+        adapter.provider = "fake"
+        adapter.model = "fake-model"
+
+        async def _stream(*args, **kwargs):
+            yield LLMStreamEvent(type="content", text="Look image###(sunset)###")
+
+        adapter.stream = _stream
+        return adapter
+
+    async def _fake_process_image_tags(db, user_id, message_id, conversation_id, content):
+        job = MagicMock()
+        job.id = uuid.uuid4()
+        job.status = "pending"
+        job.result = IMAGE_JOB_FIXTURE["image_job_success"]["subset"]
+        return f"Look [generating_image:{job.id}]", [job]
+
+    async def _fake_execute_image_job(db, job):
+        completed = MagicMock()
+        completed.id = job.id
+        completed.status = "completed"
+        completed.result = IMAGE_JOB_FIXTURE["image_job_success"]["subset"]
+        return completed
+
+    character = AICharacter()
+    character.id = conversation.character_id
+    character.memory_recall_enabled = False
+    character.memory_write_enabled = False
+    character.memory_recall_visible_in_chat = False
+    character.memory_write_visible_in_chat = False
+
+    mock_db.execute = AsyncMock(side_effect=[
+        _make_scalars_result([]),
+        _make_scalar_result(character),
+    ])
+    mock_db.refresh = AsyncMock()
+    mock_db.commit = AsyncMock()
+    mock_db.rollback = AsyncMock()
+    mock_db.add = MagicMock()
+
+    create_start = AsyncMock(return_value={
+        "message_id": str(assistant_initial.id),
+        "conversation_id": str(conversation.id),
+        "role": "assistant",
+        "regen_group_id": None,
+    })
+    persist_content = AsyncMock(return_value={
+        "assistant_message_id": str(assistant_initial.id),
+    })
+    record_usage = AsyncMock(return_value={"status": "ok"})
+    safe_record_usage = AsyncMock()
+
+    monkeypatch.setattr(chat_module.ModelPolicy, "resolve", _fake_resolve)
+    monkeypatch.setattr(chat_module, "load_template_config", _fake_load_template_config)
+    monkeypatch.setattr(chat_module, "load_bound_template_blocks", _fake_load_bound_template_blocks)
+    monkeypatch.setattr(chat_module, "load_user_profile_context", _fake_load_user_profile_context)
+    monkeypatch.setattr(chat_module, "resolve_sticker_markers", _fake_resolve_sticker_markers)
+    monkeypatch.setattr(chat_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(chat_module, "create_candidate_message_start", create_start)
+    monkeypatch.setattr(chat_module, "persist_candidate_message_content", persist_content)
+    monkeypatch.setattr(chat_module, "record_candidate_token_usage", record_usage)
+    monkeypatch.setattr(
+        chat_module,
+        "load_message_by_id",
+        _candidate_loader(
+            assistant_initial,
+            assistant_prompt_inspect,
+        ),
+    )
+    monkeypatch.setattr(chat_module, "process_image_tags", _fake_process_image_tags)
+    monkeypatch.setattr(chat_module, "execute_image_job", _fake_execute_image_job)
+    monkeypatch.setattr(chat_module.RuntimeUsageService, "safe_record_usage", safe_record_usage)
+
+    events = []
+    async for payload in chat_module.stream_chat_response(mock_db, USER_ID, conversation, parent_message):
+        event_name = payload["event"]
+        data = json.loads(payload["data"])
+        events.append((event_name, data))
+        required = set(_catalog_by_event()[event_name]["required_keys"])
+        assert required.issubset(_payload_keys(event_name, data))
+
+    assert [name for name, _ in events] == contract["transcript"]
+    image_jobs = _event_payloads(events, "image_job")
+    assert [payload["status"] for payload in image_jobs] == contract["image_job_statuses"]
+    _assert_subset(
+        image_jobs[-1],
+        IMAGE_JOB_FIXTURE["image_job_success"]["subset"],
+        path="image_job[completed]",
+    )
+
+    create_start.assert_awaited_once()
+    assert create_start.await_count == contract["candidate_message_start_calls"]
+    persist_content.assert_has_awaits(
+        [
+            call(
+                assistant_message_id=assistant_initial.id,
+                final_content=contract["persisted_final_contents"][0],
+                thinking=None,
+                metadata=ANY,
+            ),
+        ]
+    )
+    assert persist_content.await_count == contract["persist_call_count"]
+    assert mock_db.rollback.await_count == contract["rollback_count"]
+    record_usage.assert_awaited_once()
+    assert record_usage.await_count == contract["record_candidate_token_usage_calls"]
+    safe_record_usage.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_chat_sse_memory_recall_progress_error_details_match_fixture(monkeypatch, mock_db):
     recall_events = await collect_visible_memory_recall_progress_error_events(
         monkeypatch, mock_db

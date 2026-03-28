@@ -1256,8 +1256,8 @@ async def collect_image_job_success_events(
     monkeypatch, mock_db
 ) -> list[tuple[str, dict]]:
     success_result = {
-        "asset_id": "asset-1",
-        "image_url": "/storage/asset-1.png",
+        "media_asset_id": "00000000-0000-0000-0000-000000000123",
+        "url": "/v1/media/00000000-0000-0000-0000-000000000123",
     }
 
     async def fake_execute_image_job(db, job):

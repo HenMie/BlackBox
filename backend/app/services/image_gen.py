@@ -20,7 +20,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.conversation import Message, MessageMedia
+from app.models.conversation import MessageMedia
 from app.models.media import MediaAsset
 from app.models.token_usage import AsyncJob
 from app.services.llm.gateway import ModelPolicy

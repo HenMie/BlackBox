@@ -1096,7 +1096,6 @@ async def stream_chat_response(
                     te_data = json.loads(te_json_str)
                     event_seq += 1
                     yield {"event": "table_edit_suggestion", "data": json.dumps({
-                        "message_id": str(assistant_msg.id),
                         "message_id": str(assistant_msg_id),
                         "instructions": te_data if isinstance(te_data, list) else te_data.get("instructions", []),
                     }, ensure_ascii=False), "id": str(event_seq)}
