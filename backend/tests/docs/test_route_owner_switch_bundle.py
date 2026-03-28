@@ -13,6 +13,7 @@ README_PATH = REPO_ROOT / "docs/backend-rust/README.md"
 RUNBOOK_PATH = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 TEMPLATE_PATH = REPO_ROOT / "docs/backend-rust/route-owner-switch-dry-run-template.md"
 ROUTE_OWNER_MANIFEST_PATH = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+DEPLOY_REVIEW_PATH = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 NGINX_CONF_PATH = REPO_ROOT / "nginx.conf"
 DOCKER_COMPOSE_PATH = REPO_ROOT / "docker-compose.yml"
 ENV_EXAMPLE_PATH = REPO_ROOT / ".env.example"
@@ -78,11 +79,29 @@ def test_renderer_supports_all_current_candidate_domains():
 
 def test_docs_reference_the_rendered_route_owner_switch_artifact():
     readme = README_PATH.read_text()
+    deploy_review = DEPLOY_REVIEW_PATH.read_text()
     runbook = RUNBOOK_PATH.read_text()
 
     assert "route-owner-switch-dry-run-template.md" in readme
     assert "render_backend_rust_route_owner_switch_bundle.py" in readme
     assert "route-owner-switch-dry-run-template.md" in runbook
+    assert "no approved route-owner manifest / switch artifact has" in deploy_review
+
+
+def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
+    deploy_review = DEPLOY_REVIEW_PATH.read_text()
+    template = TEMPLATE_PATH.read_text()
+
+    assert "Status: dry-run switch template only (not an approved cutover)" in template
+    assert "stop line: this template does **not** approve broad `/api` cutover" in template
+    assert (
+        "does **not** satisfy the approved route-owner / rollback-owner artifact gate by itself."
+        in template
+    )
+    assert "the current route-owner switch artifact is still narrow: public `/api/`" in deploy_review
+    assert "traffic remains Python-owned" in deploy_review
+    assert "no approved route-owner manifest / switch artifact has" in deploy_review
+    assert "been exercised in a live rollback drill yet" in deploy_review
 
 
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
