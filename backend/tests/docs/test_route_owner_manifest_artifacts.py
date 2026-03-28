@@ -129,6 +129,34 @@ def test_broader_route_owner_expansion_stays_blocked_until_manifest_changes():
     assert "explicit route-owner expansion beyond the currently narrow" in deploy_review
 
 
+def test_table_fill_orchestration_stays_python_owned_outside_phase3_scope():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    readme = _read(BACKEND_RUST_README)
+    normalized_readme = " ".join(readme.split())
+
+    excluded_rows = _table_rows(manifest, "## Explicitly excluded from Phase 3")
+    reasons_by_domain = {row["Domain"]: row["Reason"] for row in excluded_rows}
+    snapshot_rows = _table_rows(
+        manifest,
+        "## Current implemented candidate-write owner snapshot",
+    )
+    memory_writeback_row = {
+        row["Candidate domain"]: row for row in snapshot_rows
+    }["memory writeback producer / consumer primitives"]
+
+    assert (
+        reasons_by_domain["table-fill application / auto-fill orchestration"]
+        == "not part of post-chat memory-writeback producer / consumer primitives; remains Python-owned outside current Phase 3 allowed-domain scope"
+    )
+    assert "table-fill application / auto-fill orchestration remain Python-owned" in memory_writeback_row["Notes"]
+    assert (
+        "What still remains explicitly Python-owned is now mostly **outside this approved Phase 3 narrow scope**:"
+        in normalized_readme
+    )
+    assert "- table-fill application / auto-fill orchestration" in readme
+    assert "- broader job runtime / scheduler ownership" in readme
+
+
 def test_manifest_snapshot_stays_pre_approval_until_live_route_owner_artifact_exists():
     manifest = _read(ROUTE_OWNER_MANIFEST)
     deploy_review = _read(DEPLOY_REVIEW)
