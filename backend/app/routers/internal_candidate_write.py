@@ -94,6 +94,11 @@ class CandidateMemoryUpdateEventPayload(BaseModel):
     status: str
 
 
+class CandidateMemoryWritebackRequestPayload(BaseModel):
+    message_id: uuid.UUID
+    command: MemoryWritebackCommandPayload
+
+
 class CandidateTokenUsageEventPayload(BaseModel):
     provider: str
     model: str
@@ -258,6 +263,20 @@ async def candidate_write_token_usage(
         completion_tokens=ledger.completion_tokens,
         total_tokens=ledger.total_tokens,
         has_split_cache_tokens=ledger.has_split_cache_tokens,
+    )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback",
+    response_model=CandidateMemoryUpdateEventPayload,
+)
+async def candidate_write_memory_writeback(
+    body: CandidateMemoryWritebackRequestPayload,
+):
+    await _enqueue_memory_writeback(body.command)
+    return CandidateMemoryUpdateEventPayload(
+        message_id=body.message_id,
+        status="enqueued",
     )
 
 

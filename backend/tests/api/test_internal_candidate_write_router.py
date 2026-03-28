@@ -163,6 +163,49 @@ async def test_internal_candidate_token_usage_records_ledger_entry(
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_enqueues_command(
+    client,
+):
+    message_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    source_message_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write._enqueue_memory_writeback",
+        new_callable=AsyncMock,
+    ) as mock_enqueue:
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback",
+            json={
+                "message_id": str(message_id),
+                "command": {
+                    "user_id": str(user_id),
+                    "character_id": str(character_id),
+                    "conversation_id": str(conversation_id),
+                    "user_profile_id": str(profile_id),
+                    "message_ids": [str(source_message_id), str(message_id)],
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "message_id": str(message_id),
+        "status": "enqueued",
+    }
+    mock_enqueue.assert_awaited_once()
+    enqueued_command = mock_enqueue.await_args.args[0]
+    assert enqueued_command.user_id == user_id
+    assert enqueued_command.character_id == character_id
+    assert enqueued_command.conversation_id == conversation_id
+    assert enqueued_command.user_profile_id == profile_id
+    assert enqueued_command.message_ids == [source_message_id, message_id]
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_chat_finalize_updates_message_and_usage(
     client,
     mock_db,
