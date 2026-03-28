@@ -6,6 +6,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 HYBRID_OWNER_CHAIN_FIXTURE = (
     REPO_ROOT
     / "backend/tests/fixtures/rust_parity/hybrid_candidate_domain_owner_chain_contracts.json"
@@ -107,3 +108,22 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
         in deploy_review
     )
     assert "traffic remains Python-owned" in deploy_review
+
+
+def test_broader_route_owner_expansion_stays_blocked_until_manifest_changes():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    deploy_review = _read(DEPLOY_REVIEW)
+    readme = _read(BACKEND_RUST_README)
+    allowed_rows = _table_rows(manifest, "## Phase 3 candidate domains only")
+
+    assert len(allowed_rows) == 3
+    assert {row["Candidate domain"] for row in allowed_rows} == {
+        "chat message stream write path",
+        "token usage ledger write path",
+        "memory writeback producer / consumer primitives",
+    }
+    assert "keep the deploy split gate hard for any broader route-owner expansion;" in readme
+    assert "keep public `/api/` route ownership, storage/artifact ownership, and Python" in readme
+    assert "retirement blocked until those approval and rehearsal gates are satisfied." in readme
+    assert "It is still not ready for broad Rust production-write ownership." in deploy_review
+    assert "explicit route-owner expansion beyond the currently narrow" in deploy_review
