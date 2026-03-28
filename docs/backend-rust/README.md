@@ -39,6 +39,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   live exercise status for the current draft narrow route-owner switch scaffold
 - `first-live-shadow-sample-set-packet-20260328.md` — reviewer-facing packet
   for the first shadow-safe sample-set review; approver review still pending
+- `phase5-decommission-blockers-20260329.md` — exact repo-side blocker matrix
+  for truthful Phase 5 stop-lines and Python-retirement non-claims
 - `route-owner-approval-packet-20260328.md` — reviewer-facing packet that
   aggregates current approval-ready artifacts, recorded drills, and remaining
   sign-off blockers
@@ -125,6 +127,9 @@ The remaining production-write / decommission hard gates are now:
    transfer beyond the currently narrow candidate-write lanes;
 4. keep public `/api/` route ownership, storage/artifact ownership, and Python
    retirement blocked until those approval and rehearsal gates are satisfied.
+5. keep `phase5-decommission-blockers-20260329.md` aligned with repo truth so
+   future reviews name exact Python-owned files and open approval gates instead
+   of overclaiming Phase 5 completion.
 
 ## Current execution addendum
 
