@@ -330,6 +330,155 @@ async def test_internal_candidate_memory_writeback_prepare_short_circuits_on_reb
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_embed_rejects_empty_texts(
+    client,
+):
+    resp = await client.post(
+        "/_internal/candidate-write/memory-writeback-embed",
+        json={
+            "user_id": str(uuid.uuid4()),
+            "character_id": str(uuid.uuid4()),
+            "conversation_id": str(uuid.uuid4()),
+            "texts": [],
+        },
+    )
+
+    assert resp.status_code == 422
+    assert resp.json() == {
+        "error": "invalid input: memory writeback embedding texts cannot be empty",
+    }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_embed_returns_vectors_and_usage(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    usage_one = SimpleNamespace(
+        provider="openai",
+        model="text-embedding-3-small",
+        task_type="embedding",
+        model_preset_id=None,
+        prompt_tokens=12,
+        cache_write_prompt_tokens=0,
+        cache_read_prompt_tokens=2,
+        completion_tokens=0,
+        total_tokens=12,
+        estimated_cost=0.0012,
+    )
+    usage_two = SimpleNamespace(
+        provider="openai",
+        model="text-embedding-3-small",
+        task_type="embedding",
+        model_preset_id=None,
+        prompt_tokens=8,
+        cache_write_prompt_tokens=0,
+        cache_read_prompt_tokens=1,
+        completion_tokens=0,
+        total_tokens=8,
+        estimated_cost=0.0008,
+    )
+    fake_adapter = SimpleNamespace(
+        embed=AsyncMock(
+            side_effect=[
+                SimpleNamespace(vector=[0.1, 0.2], usage=usage_one),
+                SimpleNamespace(vector=[0.3, 0.4], usage=usage_two),
+            ]
+        )
+    )
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write.ModelPolicy.resolve",
+            new_callable=AsyncMock,
+            return_value=fake_adapter,
+        ) as mock_resolve,
+        patch(
+            "app.routers.internal_candidate_write.validate_and_lock_embedding_dim",
+            new_callable=AsyncMock,
+        ) as mock_lock_dim,
+        patch(
+            "app.routers.internal_candidate_write.safe_record_usage",
+            new_callable=AsyncMock,
+        ) as mock_safe_record_usage,
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-embed",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "texts": ["hello", "world"],
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "provider": "openai",
+        "model": "text-embedding-3-small",
+        "vectors": [[0.1, 0.2], [0.3, 0.4]],
+        "prompt_tokens": 20,
+        "cache_write_prompt_tokens": 0,
+        "cache_read_prompt_tokens": 3,
+        "completion_tokens": 0,
+        "total_tokens": 20,
+        "estimated_cost": 0.002,
+    }
+    mock_resolve.assert_awaited_once_with(mock_db, user_id, "embedding")
+    assert fake_adapter.embed.await_count == 2
+    mock_lock_dim.assert_awaited_once_with(
+        mock_db,
+        character_id,
+        embedding_dim=2,
+        embedding_model="text-embedding-3-small",
+    )
+    mock_safe_record_usage.assert_awaited_once()
+    _, called_user_id, called_usage = mock_safe_record_usage.await_args.args
+    assert called_user_id == user_id
+    assert called_usage.prompt_tokens == 20
+    assert called_usage.cache_read_prompt_tokens == 3
+    assert called_usage.total_tokens == 20
+    assert called_usage.estimated_cost == 0.002
+    assert mock_safe_record_usage.await_args.kwargs == {
+        "task_type": "embedding",
+        "conversation_id": conversation_id,
+    }
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_embed_surfaces_configuration_error(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write.ModelPolicy.resolve",
+        new_callable=AsyncMock,
+        side_effect=ValueError("No model configured for task_type=embedding. Admin default is not configured."),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-embed",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "conversation_id": str(conversation_id),
+                "texts": ["hello"],
+            },
+        )
+
+    assert resp.status_code == 500
+    assert resp.json() == {
+        "error": "No model configured for task_type=embedding. Admin default is not configured.",
+    }
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_memory_writeback_execute_short_circuits_on_rebuild(
     client,
 ):

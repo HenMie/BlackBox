@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from redis.asyncio import Redis as AsyncRedis
 from sqlalchemy import select
@@ -14,6 +16,7 @@ from taskiq import TaskiqMessage
 from app.db import get_db
 from app.models.conversation import Message
 from app.models.vector import ChatMemoryVector
+from app.services.embedding import validate_and_lock_embedding_dim
 from app.services.rag.compressor import run_compression
 from app.services.rag.chunker import chunk_by_turns
 from app.services.rag.embedding import embed_texts
@@ -23,8 +26,10 @@ from app.services.rag.writeback import (
     _resolve_profile_id,
 )
 from app.services.chat import deactivate_siblings
+from app.services.llm.gateway import ModelPolicy
 from app.services.llm.base import UsageInfo
 from app.services.token_usage import record_usage
+from app.services.token_usage_runtime import merge_usage_infos, safe_record_usage
 from app.taskiq_broker import broker as taskiq_broker
 
 router = APIRouter(tags=["internal-candidate-write"])
@@ -131,6 +136,25 @@ class CandidateMemoryWritebackPrepareResponsePayload(BaseModel):
     message_count: int
     skip_reason: str | None = None
     record_plans: list[CandidateMemoryVectorRecordPlanPayload]
+
+
+class CandidateMemoryWritebackEmbedRequestPayload(BaseModel):
+    user_id: uuid.UUID
+    character_id: uuid.UUID
+    conversation_id: uuid.UUID
+    texts: list[str]
+
+
+class CandidateMemoryWritebackEmbedResponsePayload(BaseModel):
+    provider: str
+    model: str
+    vectors: list[list[float]]
+    prompt_tokens: int
+    cache_write_prompt_tokens: int
+    cache_read_prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    estimated_cost: float
 
 
 class CandidateMemoryWritebackExecuteRequestPayload(BaseModel):
@@ -437,6 +461,66 @@ async def candidate_write_memory_writeback_prepare(
         message_count=len(prepared.messages),
         skip_reason=None,
         record_plans=record_plans,
+    )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback-embed",
+    response_model=CandidateMemoryWritebackEmbedResponsePayload,
+)
+async def candidate_write_memory_writeback_embed(
+    body: CandidateMemoryWritebackEmbedRequestPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    if not body.texts:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": "invalid input: memory writeback embedding texts cannot be empty",
+            },
+        )
+
+    try:
+        adapter = await ModelPolicy.resolve(db, body.user_id, "embedding")
+        results = await asyncio.gather(*(adapter.embed(text) for text in body.texts))
+        first_usage = results[0].usage
+        await validate_and_lock_embedding_dim(
+            db,
+            body.character_id,
+            embedding_dim=len(results[0].vector),
+            embedding_model=first_usage.model,
+        )
+        usage = merge_usage_infos((result.usage for result in results), task_type="embedding")
+        merged_usage = usage or first_usage
+        await safe_record_usage(
+            db,
+            body.user_id,
+            merged_usage,
+            task_type="embedding",
+            conversation_id=body.conversation_id,
+        )
+    except HTTPException as exc:
+        detail = exc.detail if isinstance(exc.detail, str) else str(exc.detail)
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"error": detail},
+        )
+    except Exception as exc:
+        return JSONResponse(
+            status_code=500,
+            content={"error": str(exc)},
+        )
+
+    return CandidateMemoryWritebackEmbedResponsePayload(
+        provider=merged_usage.provider,
+        model=merged_usage.model,
+        vectors=[result.vector for result in results],
+        prompt_tokens=merged_usage.prompt_tokens,
+        cache_write_prompt_tokens=merged_usage.cache_write_prompt_tokens,
+        cache_read_prompt_tokens=merged_usage.cache_read_prompt_tokens,
+        completion_tokens=merged_usage.completion_tokens,
+        total_tokens=merged_usage.total_tokens,
+        estimated_cost=merged_usage.estimated_cost,
     )
 
 
