@@ -51,6 +51,20 @@ class ChatStreamWritePlanPayload(BaseModel):
     memory_writeback: MemoryWritebackCommandPayload | None = None
 
 
+class CandidateTokenLedgerEntryPayload(BaseModel):
+    id: uuid.UUID
+    conversation_id: uuid.UUID | None = None
+    provider: str
+    model: str
+    task_type: str
+    prompt_tokens: int
+    cache_write_prompt_tokens: int
+    cache_read_prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+    has_split_cache_tokens: bool
+
+
 class CandidateMessageStartRequestPayload(BaseModel):
     conversation_id: uuid.UUID
     parent_id: uuid.UUID
@@ -153,6 +167,19 @@ async def _enqueue_memory_writeback(command: MemoryWritebackCommandPayload) -> N
         await conn.lpush(queue_name, broker_message.message)
 
 
+async def _record_token_usage_ledger(
+    db: AsyncSession,
+    payload: TokenUsageLedgerWritePayload,
+):
+    usage = _usage_from_payload(payload)
+    return await record_usage(
+        db,
+        payload.user_id,
+        usage,
+        conversation_id=payload.conversation_id,
+    )
+
+
 @router.post(
     "/_internal/candidate-write/message-start",
     response_model=CandidateMessageStartResponsePayload,
@@ -210,6 +237,31 @@ async def candidate_write_message_content(
 
 
 @router.post(
+    "/_internal/candidate-write/token-usage",
+    response_model=CandidateTokenLedgerEntryPayload,
+)
+async def candidate_write_token_usage(
+    body: ChatStreamWritePlanPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    ledger = await _record_token_usage_ledger(db, body.token_usage)
+    await db.commit()
+    return CandidateTokenLedgerEntryPayload(
+        id=ledger.id,
+        conversation_id=ledger.conversation_id,
+        provider=ledger.provider,
+        model=ledger.model,
+        task_type=ledger.task_type,
+        prompt_tokens=ledger.prompt_tokens,
+        cache_write_prompt_tokens=ledger.cache_write_prompt_tokens,
+        cache_read_prompt_tokens=ledger.cache_read_prompt_tokens,
+        completion_tokens=ledger.completion_tokens,
+        total_tokens=ledger.total_tokens,
+        has_split_cache_tokens=ledger.has_split_cache_tokens,
+    )
+
+
+@router.post(
     "/_internal/candidate-write/chat-finalize",
     response_model=CandidateChatFinalizeResponsePayload,
 )
@@ -222,13 +274,7 @@ async def candidate_write_chat_finalize(
     message.thinking = body.thinking
     message.metadata_ = body.metadata
 
-    usage = _usage_from_payload(body.plan.token_usage)
-    ledger = await record_usage(
-        db,
-        body.plan.token_usage.user_id,
-        usage,
-        conversation_id=body.plan.token_usage.conversation_id,
-    )
+    ledger = await _record_token_usage_ledger(db, body.plan.token_usage)
 
     memory_update_event = None
     if body.plan.memory_writeback is not None:
@@ -250,7 +296,7 @@ async def candidate_write_chat_finalize(
             cache_read_prompt_tokens=ledger.cache_read_prompt_tokens,
             completion_tokens=ledger.completion_tokens,
             total_tokens=ledger.total_tokens,
-            estimated_cost=usage.estimated_cost,
+            estimated_cost=body.plan.token_usage.estimated_cost,
         ),
         memory_update_event=memory_update_event,
     )

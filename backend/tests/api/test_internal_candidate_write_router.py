@@ -95,6 +95,74 @@ async def test_internal_candidate_message_content_updates_existing_message(
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_token_usage_records_ledger_entry(
+    client,
+    mock_db,
+):
+    assistant_message_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+
+    ledger_id = uuid.uuid4()
+    ledger = MagicMock()
+    ledger.id = ledger_id
+    ledger.conversation_id = conversation_id
+    ledger.provider = "fake"
+    ledger.model = "fake-model"
+    ledger.task_type = "main_chat"
+    ledger.prompt_tokens = 12
+    ledger.cache_write_prompt_tokens = 1
+    ledger.cache_read_prompt_tokens = 2
+    ledger.completion_tokens = 6
+    ledger.total_tokens = 21
+    ledger.has_split_cache_tokens = True
+
+    with patch(
+        "app.routers.internal_candidate_write.record_usage",
+        new_callable=AsyncMock,
+        return_value=ledger,
+    ) as mock_record_usage:
+        resp = await client.post(
+            "/_internal/candidate-write/token-usage",
+            json={
+                "assistant_message_id": str(assistant_message_id),
+                "token_usage": {
+                    "user_id": str(user_id),
+                    "conversation_id": str(conversation_id),
+                    "model_preset_id": None,
+                    "provider": "fake",
+                    "model": "fake-model",
+                    "task_type": "main_chat",
+                    "prompt_tokens": 12,
+                    "cache_write_prompt_tokens": 1,
+                    "cache_read_prompt_tokens": 2,
+                    "completion_tokens": 6,
+                    "total_tokens": 21,
+                    "estimated_cost": 0.42,
+                },
+                "memory_writeback": None,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(ledger_id),
+        "conversation_id": str(conversation_id),
+        "provider": "fake",
+        "model": "fake-model",
+        "task_type": "main_chat",
+        "prompt_tokens": 12,
+        "cache_write_prompt_tokens": 1,
+        "cache_read_prompt_tokens": 2,
+        "completion_tokens": 6,
+        "total_tokens": 21,
+        "has_split_cache_tokens": True,
+    }
+    mock_record_usage.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_chat_finalize_updates_message_and_usage(
     client,
     mock_db,
