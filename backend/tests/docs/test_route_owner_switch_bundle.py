@@ -126,6 +126,16 @@ def test_route_owner_switch_template_keeps_python_public_route_boundary_explicit
 def test_route_owner_switch_evidence_placeholders_stay_explicit():
     template = TEMPLATE_PATH.read_text()
 
+    assert "- [ ] deploy split artifacts reviewed" in template
+    assert "- [ ] route-owner / rollback-owner runbook approval status checked" in template
+    assert "- [ ] matching rollback drill bundle template prepared for this domain" in template
+    assert (
+        "- [ ] operator names, env injection method, and evidence output location "
+        "chosen" in template
+    )
+    assert "reviewed switch env: `CHAT_API_UPSTREAM`" in template
+    assert "reviewed Rust-owner value: `blackbox-rust-api:${RUST_API_PORT:-8080}`" in template
+    assert "`.env.example` currently seeds `CHAT_API_UPSTREAM=blackbox-rust-api:8080`" in template
     assert "reviewed rollback target: `python`" in template
     assert "reviewed Python-owner value: `blackbox-api:${BACKEND_PORT:-8000}`" in template
     assert "route-owner manifest revision: `<fill-me>`" in template

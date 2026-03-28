@@ -173,6 +173,11 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     template = TEMPLATE_PATH.read_text()
     runbook = RUNBOOK_PATH.read_text()
 
+    assert "route owner: `<fill-me>`" in template
+    assert "write owner: `<fill-me>`" in template
+    assert "rollback owner: `<fill-me>`" in template
+    assert "observer: `<fill-me>`" in template
+    assert "- [ ] deploy split artifacts reviewed" in template
     assert "current route-owner manifest revision" in rollback_plan
     assert "current traffic mode for the candidate domain" in rollback_plan
     assert "current write owner and job emitter owner" in rollback_plan
@@ -186,6 +191,18 @@ def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
     assert "trigger timestamp: `<fill-me>`" in template
     assert "rollback completion timestamp: `<fill-me>`" in template
     assert "capture the exact rollback command/log reference: `<fill-me>`" in template
+
+
+def test_rollback_plan_evidence_summary_requirements_stay_explicit():
+    rollback_plan = ROLLBACK_PLAN_PATH.read_text()
+
+    assert "operator names and roles" in rollback_plan
+    assert "candidate domain name" in rollback_plan
+    assert "rollback trigger used" in rollback_plan
+    assert "control-plane change reference" in rollback_plan
+    assert "overall pass/fail summary" in rollback_plan
+    assert "checked-in markdown summary under `docs/backend-rust/`" in rollback_plan
+    assert "linked parity evidence from fixture-backed or shadow-safe runs" in rollback_plan
 
 
 def test_rollback_pass_fail_and_recovery_stop_lines_stay_explicit():
