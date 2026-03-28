@@ -41,7 +41,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: api
       RUN_DB_MIGRATIONS: ${RUN_DB_MIGRATIONS:-1}
@@ -75,7 +75,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: worker
       STORAGE_PATH: /app/backend/storage
@@ -104,7 +104,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: scheduler
       STORAGE_PATH: /app/backend/storage
@@ -133,7 +133,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: frontend
       FRONTEND_HOST: 0.0.0.0
@@ -159,7 +159,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-api
       RUST_API_PORT: ${RUST_API_PORT:-8080}
@@ -186,7 +186,7 @@ services:
     image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
     restart: unless-stopped
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker
       RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
@@ -197,6 +197,12 @@ services:
         condition: service_healthy
       blackbox-rust-api:
         condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=memory-writeback-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     logging:
       driver: json-file
       options:
@@ -209,7 +215,7 @@ services:
     ports:
       - "${FRONTEND_PORT:-3000}:3000"
     env_file:
-      - .env
+      - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: gateway
       FRONTEND_UPSTREAM: blackbox-frontend:3001

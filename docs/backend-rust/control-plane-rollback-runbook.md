@@ -11,10 +11,14 @@ write path.
 
 ## Current-state blockers
 
-- `nginx.conf:17-56` currently exposes a single Python `/api/` upstream only
-- `docker-entrypoint.sh:6-47` binds API, worker, scheduler, frontend, and nginx
-  into one process lifecycle
-- `docker-compose.yml:42-66` exposes a single deployable `blackbox` unit
+- `nginx.conf:201-223` still sends the public `/api/` surface to the Python
+  upstream by default, even though narrow candidate-write internals now have
+  explicit Rust-selectable upstreams
+- `docker-entrypoint.sh:4-197` still ships as one shared entrypoint script and
+  one shared image, even though it now exposes role-specific launch paths
+- `docker-compose.yml:38-238` now exposes separate runtime services, but those
+  services still share one built image and have not yet been exercised through
+  a recorded rollback drill
 
 ## Required control-plane artifacts
 
@@ -37,12 +41,23 @@ Suggested first columns:
 - rollback target
 - evidence link
 
+Current repo status:
+- `docs/backend-rust/route-owner-manifest-v0.md` exists and freezes the owner
+  chain for both Phase 3 candidate domains and explicitly Python-owned domains
+- the remaining gap is rehearsal/execution evidence, not the absence of a
+  manifest artifact
+
 ### 2. Shadow/mirror policy
 Must define:
 - which requests can be mirrored safely
 - what request/response metadata is captured
 - where parity verdicts are recorded
 - which payload classes are excluded for privacy or operational reasons
+
+Current repo status:
+- `docs/backend-rust/shadow-mirror-policy.md` exists
+- gateway upstream env vars now provide a narrow executable switch surface for
+  current internal candidate-write lanes
 
 ### 3. Old-emitter shutdown checklist
 Before Rust becomes write owner for any domain:
@@ -61,6 +76,12 @@ Required steps:
 4. verify scheduler uniqueness for any cron-owned domain
 5. verify storage/artifact cleanup authority is singular
 6. record rollback timestamp, operator, and evidence
+
+Current repo status:
+- service-level split and upstream env switches now make a drill plausible for
+  the current narrow candidate-write lanes
+- the missing piece is a recorded drill artifact with real commands,
+  timestamps, and post-rollback proof
 
 ## Minimum evidence bundle for each cutover
 

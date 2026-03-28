@@ -13,8 +13,22 @@ current single-image, multi-process runtime topology.
 At the same time, `d918ec2` materially improved Phase 1 safety: the shared parity
 corpus now exists under `backend/tests/contracts/**` and
 `backend/tests/fixtures/rust_parity/**`, and the Rust workspace already consumes
-that corpus in read-only / shadow-safe tests. The remaining blockers are now
-operational ownership artifacts, not missing parity scaffolding.
+that corpus in read-only / shadow-safe tests.
+
+The repo has also moved beyond the earlier “single deployable `blackbox`
+service” snapshot at the compose / entrypoint layer:
+
+- `docker-compose.yml` now defines separate runtime services for
+  `blackbox-api`, `blackbox-worker`, `blackbox-scheduler`,
+  `blackbox-frontend`, `blackbox-gateway`, `blackbox-rust-api`, and
+  `blackbox-rust-memory-writeback-worker`
+- `docker-entrypoint.sh` now exposes matching role-specific launch paths
+- `nginx.conf` now carries env-driven upstream selection for the current narrow
+  Rust candidate-write domains
+
+The remaining blockers are now narrower: approved ADRs, a recorded rollback
+drill, and broader public route-owner expansion beyond the currently explicit
+internal candidate-write lanes.
 
 ## Current deploy topology evidence
 
@@ -23,15 +37,23 @@ operational ownership artifacts, not missing parity scaffolding.
 - `Dockerfile:24-65`
   - one runtime image contains Python backend, TaskIQ worker, TaskIQ scheduler,
     Next.js standalone output, and nginx
-- `docker-entrypoint.sh:6-47`
-  - one shell entrypoint runs Alembic migrations, uvicorn, TaskIQ worker,
-    TaskIQ scheduler, frontend server, and nginx
-  - one process exit tears down all siblings
-- `nginx.conf:17-56`
-  - one `/api/` upstream points to Python backend only
-  - no route-owner split, no mirror/shadow config, no rollback switch artifact
-- `docker-compose.yml:42-66`
-  - one `blackbox` service owns the mounted storage path and single healthcheck
+- `docker-entrypoint.sh:4-197`
+  - one shell entrypoint still ships with the shared image, but it now exposes
+    explicit role-specific launch paths for `api`, `worker`, `scheduler`,
+    `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`, and
+    `all`
+- `nginx.conf:5-225`
+  - env-driven upstream selection now exists for `DEFAULT_API_UPSTREAM`,
+    `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
+    `MEMORY_WRITEBACK_API_UPSTREAM`
+  - the default public `/api/` upstream still points to Python, while the
+    current narrow candidate-write internals can be routed independently
+- `docker-compose.yml:38-238`
+  - compose now defines separate runtime services for API / worker /
+    scheduler / frontend / gateway / Rust API / Rust memory-writeback worker
+  - each runtime service now has its own healthcheck
+  - storage is still shared across Python-owned runtime services, so deploy
+    split does not by itself imply storage/artifact owner transfer
 
 ## Why deploy split is a hard gate
 
@@ -77,17 +99,17 @@ That coupling is too wide for a safe first write-owner handoff.
 
 ### Gate A — deploy split ready
 
-- [ ] API runtime can be deployed independently from
+- [x] API runtime can be deployed independently from
   worker/scheduler
-- [ ] worker runtime can be deployed independently from API/frontend
-- [ ] scheduler runtime can be deployed independently from API/worker
-- [ ] edge/router config supports explicit route owner
-  selection for Python vs Rust
-- [ ] shadow/mirror config exists for Rust read-only or shadow lanes
-- [ ] rollback switch can remove Rust from traffic
+- [x] worker runtime can be deployed independently from API/frontend
+- [x] scheduler runtime can be deployed independently from API/worker
+- [x] edge/router config supports explicit route owner
+  selection for the current Python vs Rust candidate-write lanes
+- [x] shadow/mirror config exists for Rust read-only or shadow lanes
+- [x] rollback switch can remove Rust candidate lanes from traffic
   without rebuilding the whole stack
-- [ ] health checks are per-unit, not single-container aggregate only
-- [ ] ownership artifact names storage/artifact owner explicitly
+- [x] health checks are per-unit, not single-container aggregate only
+- [x] ownership artifact names storage/artifact owner explicitly
 
 ### Gate B — truth-source corpus complete
 
@@ -118,11 +140,12 @@ That coupling is too wide for a safe first write-owner handoff.
 
 ## Missing artifacts in current repo
 
-1. no separate deploy units for backend / worker /
-   scheduler in production manifests
+1. the split runtime still shares one built image, so deploy separation exists
+   at the service/role layer but not yet as independently versioned images
 
-2. no executable route-owner manifest or control-plane
-   switch artifact for Python vs Rust traffic ownership
+2. the current route-owner switch artifact is still narrow: public `/api/`
+   traffic remains Python-owned, while only the reviewed internal
+   candidate-write lanes are explicitly switchable today
 
 3. only draft job/storage/runbook docs exist; there is no
    approved ADR set for write-owner handoff
@@ -137,6 +160,11 @@ That coupling is too wide for a safe first write-owner handoff.
 
 This repo is ready for continued design/verification work, and the parity corpus
 foundation is now materially stronger than the earlier review snapshot implied.
-It is still not ready for any Rust production-write ownership. The deploy split
-gate should remain hard. Phase 1 / 1.1 parity work is code-quality clean, but
-the remaining blockers are operational, not implementation-local.
+The deploy split artifact set is also materially stronger than the older
+single-service snapshot: compose, entrypoint, gateway upstreams, and per-unit
+healthchecks now exist for the current runtime roles.
+
+It is still not ready for broad Rust production-write ownership. The remaining
+blockers are approval and rehearsal oriented: ADR approval, rollback-drill
+evidence, and explicit route-owner expansion beyond the currently narrow
+candidate-write internal lanes.

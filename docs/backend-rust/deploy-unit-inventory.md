@@ -6,18 +6,28 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 
 ## Current topology evidence
 
-### Bundled runtime image
+### Shared runtime image plus split runtime roles
 
 - `Dockerfile:24-65`
   - one runtime image contains Python backend, TaskIQ worker, TaskIQ scheduler,
     Next.js standalone output, and nginx
-- `docker-entrypoint.sh:6-47`
-  - one entrypoint runs Alembic, uvicorn, TaskIQ worker, TaskIQ scheduler,
-    frontend server, and nginx in one process family
-- `nginx.conf:17-56`
-  - one `/api/` upstream points only at the Python backend
-- `docker-compose.yml:42-66`
-  - one `blackbox` service exposes the app and mounts storage as a single unit
+- `docker-entrypoint.sh:4-197`
+  - one shared entrypoint script still ships with the image, but it now exposes
+    explicit role-specific launch paths for `api`, `worker`, `scheduler`,
+    `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`, and
+    `all`
+- `nginx.conf:5-225`
+  - env-driven upstream selection now exists for the current narrow
+    candidate-write internals (`CHAT_API_UPSTREAM`,
+    `TOKEN_USAGE_API_UPSTREAM`, `MEMORY_WRITEBACK_API_UPSTREAM`) while the
+    public `/api/` surface still defaults to Python
+- `docker-compose.yml:38-238`
+  - compose now exposes separate runtime services for `blackbox-api`,
+    `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
+    `blackbox-gateway`, `blackbox-rust-api`, and
+    `blackbox-rust-memory-writeback-worker`
+  - each runtime service now has its own healthcheck
+  - storage remains shared for the Python-owned storage/artifact chain
 
 ### Backend ownership surface
 
@@ -36,18 +46,29 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 ## Why this inventory matters
 
 Before any Rust production-write handoff, deploy ownership must be separable at
-the unit level. Today, a failure or rollback in one part of the stack forces a
-restart of the whole runtime family.
+the unit level. The repo is materially closer than the earlier single-unit
+snapshot, but rollback still shares one built image and the public route-owner
+split remains narrower than a full `/api` cutover.
 
 ## Current deploy units
 
-There is effectively only one deployable application unit today:
+There are now multiple **runtime service units** at the compose / entrypoint
+layer, even though they still share one built image:
 
-1. `blackbox`
-   - contains edge, frontend, API, worker, scheduler
-   - shares one image lifecycle
-   - shares one entrypoint
-   - shares one rollback boundary
+1. `blackbox-api`
+2. `blackbox-worker`
+3. `blackbox-scheduler`
+4. `blackbox-frontend`
+5. `blackbox-gateway`
+6. `blackbox-rust-api`
+7. `blackbox-rust-memory-writeback-worker`
+
+Current remaining limitation:
+
+- these units are independently startable/selectable, but not yet independently
+  versioned images
+- the public route-owner split is still narrow rather than `/api`-wide
+- storage/artifact ownership is still intentionally Python-owned
 
 Infra services are already separate:
 
@@ -56,7 +77,7 @@ Infra services are already separate:
 
 ## Required target units before Rust write ownership
 
-### 1. Edge
+### 1. Edge / gateway
 
 Responsibilities:
 - external HTTP entry point
@@ -147,7 +168,8 @@ It only requires Python runtime roles to become independently deployable:
   └── [python-scheduler]
 ```
 
-This topology is the minimum viable operational baseline for later introducing:
+This topology is now partially implemented at the service/role layer and is the
+minimum viable operational baseline for later introducing:
 
 ```text
 [edge]
@@ -178,14 +200,15 @@ This topology is the minimum viable operational baseline for later introducing:
 - rollback should not require API restart
 
 ### Rust API
-- removal from traffic should be possible by edge switch alone
+- removal from the current narrow candidate-write lanes should be possible by
+  edge switch alone
 
 ### Rust worker / scheduler
 - disablement should be domain-scoped and must not create double producers
 
 ## Acceptance criteria for this artifact
 
-- current single-unit topology is evidenced
+- current shared-image plus split-role topology is evidenced
 - target independent units are explicit
 - split-ready Python topology is explicit
 - later Rust insertion points are explicit

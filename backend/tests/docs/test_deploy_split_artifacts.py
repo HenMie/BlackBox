@@ -1,0 +1,100 @@
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DOCKER_COMPOSE = REPO_ROOT / "docker-compose.yml"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+DEPLOY_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def test_compose_defines_split_runtime_services_and_healthchecks():
+    content = _read(DOCKER_COMPOSE)
+
+    required_services = [
+        "blackbox-api:",
+        "blackbox-worker:",
+        "blackbox-scheduler:",
+        "blackbox-frontend:",
+        "blackbox-gateway:",
+        "blackbox-rust-api:",
+        "blackbox-rust-memory-writeback-worker:",
+    ]
+    for service in required_services:
+        assert service in content
+
+    assert content.count("healthcheck:") >= 7
+    assert "BLACKBOX_RUNTIME_ROLE: api" in content
+    assert "BLACKBOX_RUNTIME_ROLE: worker" in content
+    assert "BLACKBOX_RUNTIME_ROLE: scheduler" in content
+    assert "BLACKBOX_RUNTIME_ROLE: gateway" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-api" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker" in content
+
+
+def test_entrypoint_exposes_role_specific_launch_paths():
+    content = _read(DOCKER_ENTRYPOINT)
+
+    required_cases = [
+        "api)",
+        "worker)",
+        "scheduler)",
+        "frontend)",
+        "gateway)",
+        "rust-api)",
+        "rust-memory-writeback-worker)",
+    ]
+    for case in required_cases:
+        assert case in content
+
+    assert 'ROLE="${BLACKBOX_RUNTIME_ROLE:-all}"' in content
+    assert "run_rust_memory_writeback_worker()" in content
+    assert 'BLACKBOX_RUST_ROLE="memory-writeback-worker"' in content
+
+
+def test_gateway_config_exposes_narrow_candidate_write_switches():
+    content = _read(NGINX_CONF)
+
+    assert "env DEFAULT_API_UPSTREAM;" in content
+    assert "env CHAT_API_UPSTREAM;" in content
+    assert "env TOKEN_USAGE_API_UPSTREAM;" in content
+    assert "env MEMORY_WRITEBACK_API_UPSTREAM;" in content
+    assert "location /api/ {" in content
+    assert "proxy_pass http://${DEFAULT_API_UPSTREAM};" in content
+    assert "location = /_internal/candidate-write/message-start {" in content
+    assert "proxy_pass http://${CHAT_API_UPSTREAM};" in content
+    assert "proxy_pass http://${TOKEN_USAGE_API_UPSTREAM};" in content
+    assert "proxy_pass http://${MEMORY_WRITEBACK_API_UPSTREAM};" in content
+
+
+def test_deploy_split_review_tracks_split_service_reality():
+    content = _read(DEPLOY_REVIEW)
+
+    assert "compose now defines separate runtime services" in content
+    assert "each runtime service now has its own healthcheck" in content
+    assert "shared image" in content
+    assert "default public `/api/` upstream still points to Python" in content
+    assert "recorded rollback drill" in content
+
+
+def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
+    content = _read(DEPLOY_INVENTORY)
+
+    assert "Shared runtime image plus split runtime roles" in content
+    assert "blackbox-rust-memory-writeback-worker" in content
+    assert "independently startable/selectable" in content
+    assert "public route-owner split is still narrow" in content
+
+
+def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
+    content = _read(ROLLBACK_RUNBOOK)
+
+    assert "route-owner-manifest-v0.md" in content
+    assert "remaining gap is rehearsal/execution evidence" in content
+    assert "gateway upstream env vars now provide a narrow executable switch surface" in content
+    assert "recorded drill artifact" in content
