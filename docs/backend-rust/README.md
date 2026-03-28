@@ -25,6 +25,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   policy, exclusions, redaction rules, and verdict storage
 - `rollback-drill-plan.md` — approval-ready dry-run rollback
   drill, trigger conditions, switch steps, and evidence bundle
+- `rollback-drill-dry-run-template.md` — generated dry-run
+  evidence-bundle template for the current first rollback-drill target
 - `auth-compat-gate-notes.md` — auth compatibility gate
   notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
@@ -112,6 +114,11 @@ work:
    approval-ready drafts grounded in current Python runtime/storage evidence.
 4. `shadow-mirror-policy.md` and `rollback-drill-plan.md` now fill the remaining
    Phase 3 control-plane artifact gaps called out by the execution addendum.
+5. `scripts/render_backend_rust_rollback_drill_bundle.py` +
+   `rollback-drill-dry-run-template.md` now make the current rollback-drill
+   evidence bundle shape executable and regenerable for the approved narrow
+   candidate domains, while still stopping short of claiming that a real drill
+   has been recorded.
 
 ## Latest Phase 3 candidate-write status
 

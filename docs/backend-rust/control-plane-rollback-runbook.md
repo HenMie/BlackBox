@@ -82,6 +82,9 @@ Current repo status:
   the current narrow candidate-write lanes
 - the missing piece is a recorded drill artifact with real commands,
   timestamps, and post-rollback proof
+- `docs/backend-rust/rollback-drill-dry-run-template.md` now exists as a
+  generated evidence-bundle scaffold for the approved narrow candidate domains;
+  it is a readiness artifact, not an executed drill record
 
 ## Minimum evidence bundle for each cutover
 

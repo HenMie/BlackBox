@@ -9,6 +9,10 @@ Related control-plane runbook:
 `docs/backend-rust/control-plane-rollback-runbook.md`
 Related shadow policy:
 `docs/backend-rust/shadow-mirror-policy.md`
+Generated dry-run bundle template:
+`docs/backend-rust/rollback-drill-dry-run-template.md`
+Renderer:
+`scripts/render_backend_rust_rollback_drill_bundle.py`
 
 ## Purpose
 
@@ -124,6 +128,19 @@ Suggested storage locations:
 - checked-in markdown summary under `docs/backend-rust/`
 - linked command logs under approved team state artifacts
 - linked parity evidence from fixture-backed or shadow-safe runs
+
+For the currently approved narrow candidate domains, the evidence-bundle shape
+may be bootstrapped from:
+
+```bash
+python scripts/render_backend_rust_rollback_drill_bundle.py \
+  --candidate-domain chat_message_stream \
+  --output docs/backend-rust/rollback-drill-dry-run-template.md
+```
+
+This generated file is a preparation artifact only. It does **not** count as a
+recorded drill until real operator names, timestamps, commands, and post-
+rollback proof are filled in from an executed dry-run.
 
 ## Pass criteria
 
