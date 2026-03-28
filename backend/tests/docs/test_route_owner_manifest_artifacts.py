@@ -1,0 +1,90 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+HYBRID_OWNER_CHAIN_FIXTURE = (
+    REPO_ROOT
+    / "backend/tests/fixtures/rust_parity/hybrid_candidate_domain_owner_chain_contracts.json"
+)
+
+DOMAIN_LABELS = {
+    "chat_message_stream": "chat message stream write path",
+    "token_usage_ledger": "token usage ledger write path",
+    "memory_writeback": "memory writeback producer / consumer primitives",
+}
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def test_manifest_candidate_snapshot_matches_hybrid_owner_chain_fixture():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    snapshot_rows = _table_rows(
+        manifest,
+        "## Current implemented candidate-write owner snapshot",
+    )
+    fixture_rows = json.loads(_read(HYBRID_OWNER_CHAIN_FIXTURE))["candidate_domains"]
+
+    assert len(snapshot_rows) == len(fixture_rows)
+
+    rows_by_label = {row["Candidate domain"]: row for row in snapshot_rows}
+    for fixture_row in fixture_rows:
+        label = DOMAIN_LABELS[fixture_row["domain"]]
+        manifest_row = rows_by_label[label]
+
+        assert manifest_row["Traffic owner"].lower().startswith(
+            fixture_row["traffic_owner"]
+        )
+        assert manifest_row["DB write owner"].lower().startswith(
+            fixture_row["db_write_owner"]
+        )
+
+        expected_emitter = fixture_row["job_emitter_owner"]
+        if expected_emitter == "n/a":
+            assert manifest_row["Job emitter owner"] == "n/a"
+        else:
+            assert manifest_row["Job emitter owner"].lower().startswith(
+                expected_emitter
+            )
+
+        assert manifest_row["Scheduler owner"] == fixture_row["scheduler_owner"]
+        assert manifest_row["Rollback target"].lower() == fixture_row[
+            "rollback_target"
+        ]
+
+
+def test_manifest_keeps_non_candidate_blockers_explicit():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    excluded_rows = _table_rows(manifest, "## Explicitly excluded from Phase 3")
+    reasons_by_domain = {row["Domain"]: row["Reason"] for row in excluded_rows}
+
+    assert (
+        reasons_by_domain["backup/export/restore"]
+        == "storage/artifact ownership remains Python until storage ADR approval"
+    )
+    assert (
+        reasons_by_domain["full cron runtime"]
+        == "blocked on job semantics ADR and scheduler uniqueness proof"
+    )
