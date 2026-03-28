@@ -201,6 +201,11 @@ class CandidateMemoryWritebackExecuteRequestPayload(BaseModel):
     max_chunk_chars: int = 2000
 
 
+class CandidateMemoryCompressionRequestPayload(BaseModel):
+    user_id: uuid.UUID
+    character_id: uuid.UUID
+
+
 class CandidateMemoryCompressionResponsePayload(BaseModel):
     world_anchor_compressed: bool
     character_dynamics_compressed: int
@@ -605,6 +610,18 @@ async def candidate_write_memory_writeback_progress(
         step=body.step,
         status=body.status,
     )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback-compress",
+    response_model=CandidateMemoryCompressionResponsePayload,
+)
+async def candidate_write_memory_writeback_compress(
+    body: CandidateMemoryCompressionRequestPayload,
+    db: AsyncSession = Depends(get_db),
+):
+    compression = await run_compression(db, body.user_id, body.character_id)
+    return CandidateMemoryCompressionResponsePayload(**compression)
 
 
 @router.post(

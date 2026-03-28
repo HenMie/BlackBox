@@ -575,6 +575,38 @@ async def test_internal_candidate_memory_writeback_progress_writes_snapshot_and_
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_compress_returns_summary(
+    client,
+    mock_db,
+):
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.internal_candidate_write.run_compression",
+        new_callable=AsyncMock,
+        return_value={
+            "world_anchor_compressed": True,
+            "character_dynamics_compressed": 2,
+        },
+    ) as mock_compress:
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-compress",
+            json={
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "world_anchor_compressed": True,
+        "character_dynamics_compressed": 2,
+    }
+    mock_compress.assert_awaited_once_with(mock_db, user_id, character_id)
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_memory_writeback_execute_short_circuits_on_rebuild(
     client,
 ):
