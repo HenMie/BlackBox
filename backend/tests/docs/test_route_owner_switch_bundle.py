@@ -86,9 +86,10 @@ def test_docs_reference_the_rendered_route_owner_switch_artifact():
     runbook = RUNBOOK_PATH.read_text()
 
     assert "route-owner-switch-dry-run-template.md" in readme
+    assert "route-owner-switch-live-exercise-20260328.md" in readme
     assert "render_backend_rust_route_owner_switch_bundle.py" in readme
     assert "route-owner-switch-dry-run-template.md" in runbook
-    assert "no approved route-owner manifest / switch artifact has" in deploy_review
+    assert "route-owner-switch-live-exercise-20260328.md" in deploy_review
 
 
 def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
@@ -105,8 +106,9 @@ def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
     )
     assert "the current route-owner switch artifact is still narrow: public `/api/`" in deploy_review
     assert "traffic remains Python-owned" in deploy_review
-    assert "no approved route-owner manifest / switch artifact has" in deploy_review
-    assert "been exercised in a live rollback drill yet" in deploy_review
+    assert "current draft narrow route-owner switch scaffold has now been exercised" in deploy_review
+    assert "no **approved** route-owner manifest / switch artifact" in deploy_review
+    assert "remaining gap is approval status" in deploy_review
 
 
 def test_route_owner_switch_template_keeps_python_public_route_boundary_explicit():

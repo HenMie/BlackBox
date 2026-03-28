@@ -35,6 +35,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   gateway-only rollback drill for the narrow token usage ledger candidate lane
 - `route-owner-switch-dry-run-template.md` — generated narrow
   route-owner switch scaffold for the current candidate domains
+- `route-owner-switch-live-exercise-20260328.md` — summary of the recorded
+  live exercise status for the current draft narrow route-owner switch scaffold
 - `auth-compat-gate-notes.md` — accepted auth compatibility pre-write gate
   notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
@@ -142,22 +144,27 @@ work:
    `route-owner-switch-dry-run-template.md` now make the current narrow
    route-owner switch artifact executable and regenerable without claiming a
    broader public `/api` cutover.
-7. Python candidate-write client now consumes the same domain-scoped switch
+7. `route-owner-switch-live-exercise-20260328.md` now records that the
+   current draft narrow candidate-write switch scaffold has been exercised live
+   across `chat_message_stream`, `token_usage_ledger`, and
+   `memory_writeback`, while still stopping short of any approved cutover
+   claim.
+8. Python candidate-write client now consumes the same domain-scoped switch
    envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
    `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
    while `RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for
    non-switch-scaffold internal control-plane lookups.
-8. `memory-writeback-rollback-drill-20260328.md` now records one live
+9. `memory-writeback-rollback-drill-20260328.md` now records one live
    gateway-only rollback drill for the narrow `memory_writeback`
    candidate-write lane, including no-deps gateway flip/rollback evidence,
    probe parity, and queue-emitter proof, while still stopping short of any
    broad public `/api`, storage/artifact, or Phase 5 claim.
-9. `chat-message-stream-rollback-drill-20260328.md` now records one live
+10. `chat-message-stream-rollback-drill-20260328.md` now records one live
    gateway-only rollback drill for the narrow `chat_message_stream`
    candidate-write lane, including no-deps gateway rollback/restore evidence
    plus assistant-message persistence proof, while still stopping short of any
    public `/api/v1/conversations` cutover or broader SSE-ownership claim.
-10. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
+11. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
    rollback drill for the narrow `token_usage_ledger` candidate-write lane,
    including no-deps gateway flip/rollback evidence plus Python/Rust ledger
    write proof, while still stopping short of any broad public `/api`,

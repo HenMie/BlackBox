@@ -208,10 +208,11 @@ That coupling is too wide for a safe first write-owner handoff.
    only the current narrow chat_message_stream, memory_writeback, and
    token_usage_ledger candidate-write lanes
 
-5. no approved route-owner manifest / switch artifact has
-   been exercised in a live rollback drill yet; the recorded
-   chat_message_stream, memory_writeback, and token_usage_ledger rehearsals
-   used the current draft narrow candidate-write scaffold only
+5. the current draft narrow route-owner switch scaffold has now been exercised
+   live (`route-owner-switch-live-exercise-20260328.md`), but there is still
+   no **approved** route-owner manifest / switch artifact for broader
+   production cutover; the remaining gap is approval status, not scaffold
+   exercisability
 
 ## Review conclusion
 

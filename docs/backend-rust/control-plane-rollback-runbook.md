@@ -114,6 +114,9 @@ Current repo status:
   live gateway-only rollback/restore drill for the narrow token_usage_ledger
   candidate lane, with real operator names, timestamps, no-deps gateway
   rollback/restore, and Python/Rust ledger-write proof
+- `docs/backend-rust/route-owner-switch-live-exercise-20260328.md` now
+  records that the current draft narrow candidate-write switch scaffold has
+  been exercised live across all three reviewed candidate domains
 - the remaining gap is approved route-owner / rollback-owner artifact status
   and broader domain/public-route rollback coverage, not the absence of any
   recorded drill evidence

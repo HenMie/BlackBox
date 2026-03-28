@@ -188,8 +188,8 @@ def test_manifest_snapshot_stays_pre_approval_until_live_route_owner_artifact_ex
         "not a statement that the full route has already been globally approved "
         "for production ownership transfer." in normalized_manifest
     )
-    assert "no approved route-owner manifest / switch artifact has" in deploy_review
-    assert "been exercised in a live rollback drill yet" in deploy_review
+    assert "current draft narrow route-owner switch scaffold has now been exercised" in deploy_review
+    assert "no **approved** route-owner manifest / switch artifact" in deploy_review
 
 
 def test_manifest_owner_chain_rules_keep_rollback_emitter_and_storage_guards_explicit():
