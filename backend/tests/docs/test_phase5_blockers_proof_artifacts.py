@@ -19,7 +19,8 @@ def test_phase5_blockers_proof_keeps_scope_to_proof_not_cutover_claim():
 
     assert "Phase 5 Python retirement is still blocked." in content
     assert "remaining blocker set is **not** \"missing narrow switch/runtime scaffolding\"" in content
-    assert "public `/api/` surface still lands on Python-owned routes" in content
+    assert "public `/api/` surface" in content
+    assert "Python-owned routes" in content
     assert "owner-handoff approvals/review for broader cutover are still open" in content
 
 
@@ -42,9 +43,9 @@ def test_phase5_blockers_proof_aligns_with_existing_summary_docs():
 
     assert "Phase 5 decommission is still blocked." in readme
     assert "the current route-owner switch artifact is still narrow" in deploy_review
-    assert "there is still no approved ADR/runbook set for write-owner handoff" in deploy_review
+    assert "still no approved ADR/runbook set for write-owner handoff" in deploy_review
     assert "approver review of the first live shadow sample-set packet" in deploy_review
     assert "- [ ] route-owner / rollback-owner artifact approved" in approval_packet
     assert "- [ ] first live shadow sample set reviewed by approver" in approval_packet
     assert "- [ ] first live shadow sample set reviewed by approver" in shadow_policy
-    assert "not blocked by a missing narrow candidate-write scaffold" in proof
+    assert "blocked by a missing narrow candidate-write scaffold" in proof

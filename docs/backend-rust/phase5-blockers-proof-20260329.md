@@ -10,8 +10,7 @@ on `spike/backend-rust-planning` without overclaiming new readiness.
 Phase 5 Python retirement is still blocked.
 
 The repo already proves the narrow candidate-write scaffold is implemented and
-operator-exercisable, so the remaining blocker set is **not** “missing narrow
-switch/runtime scaffolding”. The remaining blockers are now the broader control
+operator-exercisable, so the remaining blocker set is **not** "missing narrow switch/runtime scaffolding". The remaining blockers are now the broader control
 plane and approval gates required before Python can stop owning production
 traffic and runtime duties.
 
