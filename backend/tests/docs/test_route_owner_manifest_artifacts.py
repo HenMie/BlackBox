@@ -5,6 +5,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 HYBRID_OWNER_CHAIN_FIXTURE = (
     REPO_ROOT
     / "backend/tests/fixtures/rust_parity/hybrid_candidate_domain_owner_chain_contracts.json"
@@ -88,3 +89,21 @@ def test_manifest_keeps_non_candidate_blockers_explicit():
         reasons_by_domain["full cron runtime"]
         == "blocked on job semantics ADR and scheduler uniqueness proof"
     )
+
+
+def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    deploy_review = _read(DEPLOY_REVIEW)
+    domain_rows = _table_rows(manifest, "## Domain manifest v0")
+
+    assert len(domain_rows) >= 10
+    for row in domain_rows:
+        assert row["Traffic owner"] == "Python"
+        assert row["Traffic mode"] == "production"
+        assert row["Rollback target"] == "Python"
+
+    assert (
+        "the current route-owner switch artifact is still narrow: public `/api/`"
+        in deploy_review
+    )
+    assert "traffic remains Python-owned" in deploy_review
