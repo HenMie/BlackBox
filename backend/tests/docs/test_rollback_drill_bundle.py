@@ -168,6 +168,26 @@ def test_runbook_keeps_old_emitter_shutdown_and_cutover_evidence_requirements():
     assert "rollback dry-run or live rollback proof" in runbook
 
 
+def test_rollback_plan_and_template_keep_operator_evidence_capture_explicit():
+    rollback_plan = ROLLBACK_PLAN_PATH.read_text()
+    template = TEMPLATE_PATH.read_text()
+    runbook = RUNBOOK_PATH.read_text()
+
+    assert "current route-owner manifest revision" in rollback_plan
+    assert "current traffic mode for the candidate domain" in rollback_plan
+    assert "current write owner and job emitter owner" in rollback_plan
+    assert "latest health checks for API / worker / scheduler lanes" in rollback_plan
+    assert "latest shadow/parity verdict bundle for the candidate domain" in rollback_plan
+    assert "verify old Python producer/emitter is the only active writer" in runbook
+    assert "record rollback timestamp, operator, and evidence" in runbook
+    assert "route-owner manifest revision: `<fill-me>`" in template
+    assert "control-plane change reference: `<fill-me>`" in template
+    assert "rollback trigger used: `<fill-me>`" in template
+    assert "trigger timestamp: `<fill-me>`" in template
+    assert "rollback completion timestamp: `<fill-me>`" in template
+    assert "capture the exact rollback command/log reference: `<fill-me>`" in template
+
+
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
     module = _load_renderer_module()
     manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()

@@ -126,10 +126,14 @@ def test_route_owner_switch_template_keeps_python_public_route_boundary_explicit
 def test_route_owner_switch_evidence_placeholders_stay_explicit():
     template = TEMPLATE_PATH.read_text()
 
+    assert "route-owner manifest revision: `<fill-me>`" in template
+    assert "control-plane change reference: `<fill-me>`" in template
     assert "healthcheck output links: `<fill-me>`" in template
     assert "parity or shadow verdict link: `<fill-me>`" in template
     assert "active writer / emitter proof: `<fill-me>`" in template
     assert "pass/fail verdict: `<fill-me>`" in template
+    assert "before/after config proof reference: `<fill-me>`" in template
+    assert "rollback proof reference: `<fill-me>`" in template
 
 
 def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth():
