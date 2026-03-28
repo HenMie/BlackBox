@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+
+def _scalar_result(value):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=value)
+    return result
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_message_start_creates_assistant_message(
+    client,
+    mock_db,
+):
+    created_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    parent_id = uuid.uuid4()
+    regen_group_id = uuid.uuid4()
+
+    async def _refresh_side_effect(message):
+        message.id = created_id
+        message.conversation_id = conversation_id
+        message.parent_id = parent_id
+        message.regen_group_id = regen_group_id
+        message.role = "assistant"
+        message.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with patch(
+        "app.routers.internal_candidate_write.deactivate_siblings",
+        new_callable=AsyncMock,
+    ) as mock_deactivate:
+        resp = await client.post(
+            "/_internal/candidate-write/message-start",
+            json={
+                "conversation_id": str(conversation_id),
+                "parent_id": str(parent_id),
+                "regen_group_id": str(regen_group_id),
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "message_id": str(created_id),
+        "conversation_id": str(conversation_id),
+        "role": "assistant",
+        "regen_group_id": str(regen_group_id),
+    }
+    mock_db.add.assert_called_once()
+    assert mock_db.commit.await_count == 2
+    mock_deactivate.assert_awaited_once_with(
+        mock_db,
+        parent_id,
+        conversation_id,
+        created_id,
+    )
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_message_content_updates_existing_message(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    message = MagicMock()
+    message.id = message_id
+    message.content = ""
+    message.thinking = None
+    message.metadata_ = None
+    mock_db.execute = AsyncMock(return_value=_scalar_result(message))
+
+    resp = await client.post(
+        "/_internal/candidate-write/message-content",
+        json={
+            "assistant_message_id": str(message_id),
+            "final_content": "updated content",
+            "thinking": "step 1",
+            "metadata": {"prompt_inspect": {"total_token_estimate": 3}},
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"assistant_message_id": str(message_id)}
+    assert message.content == "updated content"
+    assert message.thinking == "step 1"
+    assert message.metadata_ == {"prompt_inspect": {"total_token_estimate": 3}}
+    mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_chat_finalize_updates_message_and_usage(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    conversation_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    character_id = uuid.uuid4()
+    profile_id = uuid.uuid4()
+    source_message_id = uuid.uuid4()
+
+    message = MagicMock()
+    message.id = message_id
+    message.content = ""
+    message.thinking = None
+    message.metadata_ = None
+    mock_db.execute = AsyncMock(return_value=_scalar_result(message))
+
+    ledger = MagicMock()
+    ledger.provider = "fake"
+    ledger.model = "fake-model"
+    ledger.prompt_tokens = 12
+    ledger.cache_write_prompt_tokens = 1
+    ledger.cache_read_prompt_tokens = 2
+    ledger.completion_tokens = 6
+    ledger.total_tokens = 21
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write.record_usage",
+            new_callable=AsyncMock,
+            return_value=ledger,
+        ) as mock_record_usage,
+        patch(
+            "app.routers.internal_candidate_write._enqueue_memory_writeback",
+            new_callable=AsyncMock,
+        ) as mock_enqueue,
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/chat-finalize",
+            json={
+                "assistant_message_id": str(message_id),
+                "final_content": "final answer",
+                "thinking": "step 2",
+                "metadata": {"source": "python-rollback"},
+                "plan": {
+                    "assistant_message_id": str(message_id),
+                    "token_usage": {
+                        "user_id": str(user_id),
+                        "conversation_id": str(conversation_id),
+                        "model_preset_id": None,
+                        "provider": "fake",
+                        "model": "fake-model",
+                        "task_type": "main_chat",
+                        "prompt_tokens": 12,
+                        "cache_write_prompt_tokens": 1,
+                        "cache_read_prompt_tokens": 2,
+                        "completion_tokens": 6,
+                        "total_tokens": 21,
+                        "estimated_cost": 0.42,
+                    },
+                    "memory_writeback": {
+                        "user_id": str(user_id),
+                        "character_id": str(character_id),
+                        "conversation_id": str(conversation_id),
+                        "user_profile_id": str(profile_id),
+                        "message_ids": [str(source_message_id), str(message_id)],
+                    },
+                },
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "assistant_message_id": str(message_id),
+        "token_usage_event": {
+            "provider": "fake",
+            "model": "fake-model",
+            "prompt_tokens": 12,
+            "cache_write_prompt_tokens": 1,
+            "cache_read_prompt_tokens": 2,
+            "completion_tokens": 6,
+            "total_tokens": 21,
+            "estimated_cost": 0.42,
+        },
+        "memory_update_event": {
+            "message_id": str(message_id),
+            "status": "enqueued",
+        },
+    }
+    assert message.content == "final answer"
+    assert message.thinking == "step 2"
+    assert message.metadata_ == {"source": "python-rollback"}
+    mock_record_usage.assert_awaited_once()
+    mock_enqueue.assert_awaited_once()
+    mock_db.commit.assert_awaited_once()

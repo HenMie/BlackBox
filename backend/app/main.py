@@ -20,6 +20,7 @@ from app.routers import (
     conversations,
     diary,
     error_reports,
+    internal_candidate_write,
     media,
     memory,
     model_config,
@@ -70,6 +71,7 @@ app.include_router(characters.router)
 app.include_router(chat_import.router)
 app.include_router(conversations.router)
 app.include_router(diary.router)
+app.include_router(internal_candidate_write.router)
 app.include_router(media.router)
 app.include_router(memory.router)
 app.include_router(moments.router)
