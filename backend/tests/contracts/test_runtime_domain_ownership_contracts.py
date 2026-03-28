@@ -1,0 +1,39 @@
+import json
+from pathlib import Path
+
+
+FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
+OWNERSHIP_FIXTURE = json.loads(
+    (FIXTURES_DIR / "runtime_domain_ownership_contracts.json").read_text()
+)
+
+
+def test_runtime_domain_ownership_contract_has_expected_domains():
+    domains = [item["domain"] for item in OWNERSHIP_FIXTURE["ownership_surfaces"]]
+    assert domains == [
+        "chat_message_stream",
+        "token_usage_ledger",
+        "memory_writeback",
+        "memory_rebuild_control_plane",
+        "memory_rebuild_runtime",
+    ]
+
+
+def test_runtime_domain_ownership_contract_keeps_memory_rebuild_runtime_python_owned():
+    runtime_row = next(
+        item
+        for item in OWNERSHIP_FIXTURE["ownership_surfaces"]
+        if item["domain"] == "memory_rebuild_runtime"
+    )
+    assert runtime_row["surface"] == "job_runtime"
+    assert runtime_row["owner"] == "python"
+
+
+def test_runtime_domain_ownership_contract_marks_memory_rebuild_control_plane_rust_owned():
+    control_plane_row = next(
+        item
+        for item in OWNERSHIP_FIXTURE["ownership_surfaces"]
+        if item["domain"] == "memory_rebuild_control_plane"
+    )
+    assert control_plane_row["surface"] == "internal_control_plane"
+    assert control_plane_row["owner"] == "rust"

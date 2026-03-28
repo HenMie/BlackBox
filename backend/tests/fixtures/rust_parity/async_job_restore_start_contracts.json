@@ -1,0 +1,8 @@
+{
+  "response_contract": {
+    "job_id": "00000000-0000-0000-0000-000000000070",
+    "status": "pending",
+    "message": "Restore job started. Your data will be read-only during restore.",
+    "warnings": null
+  }
+}

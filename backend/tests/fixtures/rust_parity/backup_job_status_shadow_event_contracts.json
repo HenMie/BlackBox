@@ -1,0 +1,14 @@
+{
+  "event_name": "backup_job_status_shadow_compare_failed",
+  "schema_version": 1,
+  "required_keys": [
+    "event_name",
+    "schema_version",
+    "user_id",
+    "job_id",
+    "job_type",
+    "reason_code",
+    "public_detail",
+    "internal_detail"
+  ]
+}

@@ -1,0 +1,78 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HybridCandidateDomainOwnerChainRow {
+    pub domain: String,
+    pub traffic_owner: String,
+    pub db_write_owner: String,
+    pub job_emitter_owner: String,
+    pub scheduler_owner: String,
+    pub rollback_target: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HybridCandidateDomainOwnerChainContracts {
+    pub candidate_domains: Vec<HybridCandidateDomainOwnerChainRow>,
+}
+
+pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainOwnerChainContracts {
+    HybridCandidateDomainOwnerChainContracts {
+        candidate_domains: vec![
+            HybridCandidateDomainOwnerChainRow {
+                domain: "chat_message_stream".to_string(),
+                traffic_owner: "python".to_string(),
+                db_write_owner: "rust".to_string(),
+                job_emitter_owner: "n/a".to_string(),
+                scheduler_owner: "n/a".to_string(),
+                rollback_target: "python".to_string(),
+                notes: "user-facing /api/v1/conversations traffic still lands on Python; only the write-producing internals delegate to Rust".to_string(),
+            },
+            HybridCandidateDomainOwnerChainRow {
+                domain: "token_usage_ledger".to_string(),
+                traffic_owner: "python".to_string(),
+                db_write_owner: "rust".to_string(),
+                job_emitter_owner: "n/a".to_string(),
+                scheduler_owner: "n/a".to_string(),
+                rollback_target: "python".to_string(),
+                notes: "token ledger write is delegated through /_internal/candidate-write/token-usage; read API remains Python".to_string(),
+            },
+            HybridCandidateDomainOwnerChainRow {
+                domain: "memory_writeback".to_string(),
+                traffic_owner: "python".to_string(),
+                db_write_owner: "rust".to_string(),
+                job_emitter_owner: "rust".to_string(),
+                scheduler_owner: "n/a".to_string(),
+                rollback_target: "python".to_string(),
+                notes: "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up and broader table-fill/auto-fill orchestration stays outside current approved Phase 3 scope".to_string(),
+            },
+        ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf};
+
+    use super::{
+        HybridCandidateDomainOwnerChainContracts, hybrid_candidate_domain_owner_chain_contracts,
+    };
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
+
+    #[test]
+    fn hybrid_candidate_domain_owner_chain_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path(
+            "hybrid_candidate_domain_owner_chain_contracts.json",
+        ))
+        .expect("fixture should exist");
+        let contracts: HybridCandidateDomainOwnerChainContracts =
+            serde_json::from_str(&raw).expect("fixture should be valid json");
+
+        assert_eq!(hybrid_candidate_domain_owner_chain_contracts(), contracts);
+    }
+}

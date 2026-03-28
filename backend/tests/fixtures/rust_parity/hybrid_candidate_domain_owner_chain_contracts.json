@@ -1,0 +1,31 @@
+{
+  "candidate_domains": [
+    {
+      "domain": "chat_message_stream",
+      "traffic_owner": "python",
+      "db_write_owner": "rust",
+      "job_emitter_owner": "n/a",
+      "scheduler_owner": "n/a",
+      "rollback_target": "python",
+      "notes": "user-facing /api/v1/conversations traffic still lands on Python; only the write-producing internals delegate to Rust"
+    },
+    {
+      "domain": "token_usage_ledger",
+      "traffic_owner": "python",
+      "db_write_owner": "rust",
+      "job_emitter_owner": "n/a",
+      "scheduler_owner": "n/a",
+      "rollback_target": "python",
+      "notes": "token ledger write is delegated through /_internal/candidate-write/token-usage; read API remains Python"
+    },
+    {
+      "domain": "memory_writeback",
+      "traffic_owner": "python",
+      "db_write_owner": "rust",
+      "job_emitter_owner": "rust",
+      "scheduler_owner": "n/a",
+      "rollback_target": "python",
+      "notes": "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up and broader table-fill/auto-fill orchestration stays outside current approved Phase 3 scope"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "invalid_archive": {
+    "status_code": 400,
+    "detail": "File must be a .tar.gz archive"
+  },
+  "archive_too_large": {
+    "status_code": 400,
+    "detail": "Archive too large (max 500MB)"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "required_sections": [
+    "Public contract truth source",
+    "Operator telemetry envelope",
+    "Internal-detail families",
+    "Nested item guards",
+    "Truncation semantics",
+    "Runtime/helper regression surfaces",
+    "Owner boundary and failure policy"
+  ],
+  "required_paths": [
+    "backend/tests/fixtures/rust_parity/async_job_export_history_contracts.json",
+    "backend/tests/fixtures/rust_parity/export_history_shadow_event_contracts.json",
+    "backend/tests/fixtures/rust_parity/export_history_shadow_event_detail_contracts.json",
+    "backend/tests/fixtures/rust_parity/export_history_shadow_truncation_contracts.json",
+    "backend/tests/contracts/test_export_history_contracts.py",
+    "backend/tests/contracts/test_export_history_shadow_event_contracts.py",
+    "backend/tests/contracts/test_export_history_shadow_event_detail_contracts.py",
+    "backend/tests/contracts/test_export_history_shadow_truncation_contracts.py",
+    "backend/tests/unit/services/test_export_history_shadow_event_contract.py",
+    "backend/tests/api/test_backup_router.py"
+  ],
+  "required_owner_boundary_phrases": [
+    "Python remains the public route owner for export-history reads",
+    "Python remains the runtime and storage/artifact owner for export jobs in the current phase",
+    "no silent fallback is allowed",
+    "candidate-write public reads intentionally surface `502`"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "truncate_text": {
+    "input": "abcdef",
+    "max_chars": 5,
+    "expected": "abcd…"
+  },
+  "normalize_missing": {
+    "expected": "<missing>"
+  },
+  "validation_cap": {
+    "max_items": 2,
+    "expected_count": 3,
+    "expected_truncated": true,
+    "expected_reported_len": 2
+  },
+  "mismatch_cap": {
+    "max_items": 2,
+    "expected_count": 3,
+    "expected_truncated": true,
+    "expected_reported_len": 2
+  }
+}

@@ -7,49 +7,85 @@ import uuid
 from datetime import date
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import async_session
 from app.models.token_usage import AsyncJob
 from app.models.user import User
 from app.taskiq_broker import broker
 
-from .backup_catalog import (
-    BACKUP_RETENTION_DAYS,
-    EXPORT_FAILURE_MESSAGE,
-    EXPORT_RETENTION_COUNT,
-    _DIRECT_USER_ID_TABLES,
-    _backup_dir,
-    _INDIRECT_TABLES,
-    _USER_TABLES,
-    _export_user_data,
-    _row_to_dict,
-    _serialize_value,
-    _uploads_dir,
-    _write_archive,
-    cleanup_old_backups,
-    cleanup_old_exports,
-    create_backup,
-    export_file_path,
-    export_record_from_job,
-    list_backups,
-    list_export_records,
-    public_job_error_message,
-    public_job_result,
-    backup_date_from_filename,
-)
-from .backup_restore import (
-    _IMPORT_ORDER,
-    _delete_user_data,
-    _extract_upload_files,
-    _migrate_old_sticker_rows,
-    _wipe_and_import,
-    enqueue_vector_rebuilds,
-    import_user_data,
-    restore_from_backup,
-)
+from . import backup_catalog as _backup_catalog
+from . import backup_restore as _backup_restore
 
 logger = logging.getLogger(__name__)
+
+BACKUP_RETENTION_DAYS = _backup_catalog.BACKUP_RETENTION_DAYS
+EXPORT_FAILURE_MESSAGE = _backup_catalog.EXPORT_FAILURE_MESSAGE
+EXPORT_RETENTION_COUNT = _backup_catalog.EXPORT_RETENTION_COUNT
+_DIRECT_USER_ID_TABLES = _backup_catalog._DIRECT_USER_ID_TABLES
+_backup_dir = _backup_catalog._backup_dir
+_INDIRECT_TABLES = _backup_catalog._INDIRECT_TABLES
+_USER_TABLES = _backup_catalog._USER_TABLES
+_export_user_data = _backup_catalog._export_user_data
+_row_to_dict = _backup_catalog._row_to_dict
+_serialize_value = _backup_catalog._serialize_value
+_uploads_dir = _backup_catalog._uploads_dir
+_write_archive = _backup_catalog._write_archive
+cleanup_old_backups = _backup_catalog.cleanup_old_backups
+cleanup_old_exports = _backup_catalog.cleanup_old_exports
+create_backup = _backup_catalog.create_backup
+export_file_path = _backup_catalog.export_file_path
+export_record_from_job = _backup_catalog.export_record_from_job
+list_backups = _backup_catalog.list_backups
+list_export_records = _backup_catalog.list_export_records
+public_job_error_message = _backup_catalog.public_job_error_message
+public_job_result = _backup_catalog.public_job_result
+backup_date_from_filename = _backup_catalog.backup_date_from_filename
+
+_IMPORT_ORDER = _backup_restore._IMPORT_ORDER
+_delete_user_data = _backup_restore._delete_user_data
+_extract_upload_files = _backup_restore._extract_upload_files
+_migrate_old_sticker_rows = _backup_restore._migrate_old_sticker_rows
+_wipe_and_import = _backup_restore._wipe_and_import
+enqueue_vector_rebuilds = _backup_restore.enqueue_vector_rebuilds
+import_user_data = _backup_restore.import_user_data
+restore_from_backup = _backup_restore.restore_from_backup
+
+__all__ = [
+    "BACKUP_RETENTION_DAYS",
+    "EXPORT_FAILURE_MESSAGE",
+    "EXPORT_RETENTION_COUNT",
+    "_DIRECT_USER_ID_TABLES",
+    "_backup_dir",
+    "_INDIRECT_TABLES",
+    "_IMPORT_ORDER",
+    "_USER_TABLES",
+    "_delete_user_data",
+    "_export_user_data",
+    "_extract_upload_files",
+    "_migrate_old_sticker_rows",
+    "_row_to_dict",
+    "_serialize_value",
+    "_uploads_dir",
+    "_wipe_and_import",
+    "_write_archive",
+    "backup_cron_task",
+    "backup_date_from_filename",
+    "backup_user_task",
+    "cleanup_old_backups",
+    "cleanup_old_exports",
+    "create_backup",
+    "enqueue_vector_rebuilds",
+    "export_file_path",
+    "export_record_from_job",
+    "export_user_task",
+    "import_user_data",
+    "list_backups",
+    "list_export_records",
+    "public_job_error_message",
+    "public_job_result",
+    "restore_from_backup",
+    "restore_user_task",
+]
 
 
 @broker.task

@@ -13,8 +13,7 @@ use blackbox_provider_gateway::{
     resolve_embedding_runtime_request, resolve_text_runtime_request,
 };
 use blackbox_runtime_kernel::{
-    ChatStreamWritePlan, MemoryWritebackCommand, OwnershipGate, RuntimeMode,
-    TokenUsageLedgerWrite,
+    ChatStreamWritePlan, MemoryWritebackCommand, OwnershipGate, RuntimeMode, TokenUsageLedgerWrite,
 };
 use pgvector::Vector;
 use redis::AsyncCommands;
@@ -301,6 +300,7 @@ pub enum CandidateWriteError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CandidateWriteConfig {
     pub database_url: String,
+    pub storage_path: String,
     pub runtime_mode: RuntimeMode,
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
@@ -318,10 +318,23 @@ impl CandidateWriteConfig {
     pub fn from_env(runtime_mode: RuntimeMode) -> Result<Self, CandidateWriteError> {
         let database_url = std::env::var("DATABASE_URL")
             .map_err(|_| CandidateWriteError::MissingConfig("DATABASE_URL"))?;
-        let redis_url = std::env::var("REDIS_URL")
-            .map_err(|_| CandidateWriteError::MissingConfig("REDIS_URL"))?;
-        let encryption_key_b64 = std::env::var("ENCRYPTION_KEY")
-            .map_err(|_| CandidateWriteError::MissingConfig("ENCRYPTION_KEY"))?;
+        let storage_path =
+            std::env::var("STORAGE_PATH").unwrap_or_else(|_| "/app/storage".to_string());
+        let candidate_runtime_assets_required = matches!(runtime_mode, RuntimeMode::CandidateWrite)
+            || std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref()
+                == Some("memory-writeback-worker");
+        let redis_url = if candidate_runtime_assets_required {
+            std::env::var("REDIS_URL")
+                .map_err(|_| CandidateWriteError::MissingConfig("REDIS_URL"))?
+        } else {
+            String::new()
+        };
+        let encryption_key_b64 = if candidate_runtime_assets_required {
+            std::env::var("ENCRYPTION_KEY")
+                .map_err(|_| CandidateWriteError::MissingConfig("ENCRYPTION_KEY"))?
+        } else {
+            String::new()
+        };
         let task_queue_name =
             std::env::var("TASKIQ_QUEUE_NAME").unwrap_or_else(|_| "taskiq".to_string());
         let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME")
@@ -336,6 +349,7 @@ impl CandidateWriteConfig {
             .unwrap_or(false);
         Ok(Self {
             database_url,
+            storage_path,
             runtime_mode,
             task_queue_name,
             memory_writeback_queue_name,
@@ -1406,7 +1420,9 @@ impl RedisMemoryWritebackWorkerQueue {
         })
     }
 
-    async fn dequeue_memory_writeback(&self) -> Result<MemoryWritebackCommand, CandidateWriteError> {
+    async fn dequeue_memory_writeback(
+        &self,
+    ) -> Result<MemoryWritebackCommand, CandidateWriteError> {
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
             .arg(&self.memory_writeback_queue_name)
@@ -1428,10 +1444,7 @@ impl RedisMemoryWritebackWorkerQueue {
         command: &MemoryWritebackCommand,
         execute_result: &CandidateMemoryWritebackExecuteResponse,
     ) -> Result<(), CandidateWriteError> {
-        let payload = build_memory_writeback_finalize_payload(
-            command,
-            execute_result,
-        )?;
+        let payload = build_memory_writeback_finalize_payload(command, execute_result)?;
         let encoded = serde_json::to_string(&payload)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
         let _: i64 = conn.lpush(&self.python_task_queue_name, encoded).await?;
@@ -1560,9 +1573,7 @@ where
     }
 
     fn build_compression_prompt(text: &str, max_chars: u32) -> String {
-        format!(
-            "请将以下内容压缩到{max_chars}字以内，保留关键信息，直接输出压缩结果：\n\n{text}"
-        )
+        format!("请将以下内容压缩到{max_chars}字以内，保留关键信息，直接输出压缩结果：\n\n{text}")
     }
 
     async fn summarize_memory_text(
@@ -1819,24 +1830,23 @@ where
             .repo
             .load_world_anchor_recent_life_track(request.user_id, request.character_id)
             .await?
+            && recent_life_track.chars().count() > 500
         {
-            if recent_life_track.chars().count() > 500 {
-                let compressed = self
-                    .summarize_memory_text(
-                        request.user_id,
-                        Self::build_compression_prompt(&recent_life_track, 500),
-                        500,
-                    )
-                    .await?;
-                self.repo
-                    .update_world_anchor_recent_life_track(
-                        request.user_id,
-                        request.character_id,
-                        &compressed,
-                    )
-                    .await?;
-                world_anchor_compressed = true;
-            }
+            let compressed = self
+                .summarize_memory_text(
+                    request.user_id,
+                    Self::build_compression_prompt(&recent_life_track, 500),
+                    500,
+                )
+                .await?;
+            self.repo
+                .update_world_anchor_recent_life_track(
+                    request.user_id,
+                    request.character_id,
+                    &compressed,
+                )
+                .await?;
+            world_anchor_compressed = true;
         }
 
         let mut character_dynamics_compressed = 0usize;

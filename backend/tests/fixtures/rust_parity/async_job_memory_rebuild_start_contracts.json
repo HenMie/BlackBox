@@ -1,0 +1,63 @@
+{
+  "accepted_modes": [
+    "vectors",
+    "table_fill",
+    "all"
+  ],
+  "request_cases": [
+    {
+      "name": "vectors_without_start_from_keeps_null_offset",
+      "request": {
+        "mode": "vectors"
+      },
+      "expected": {
+        "mode": "vectors",
+        "start_from": null
+      }
+    },
+    {
+      "name": "table_fill_with_zero_start_from_is_accepted",
+      "request": {
+        "mode": "table_fill",
+        "start_from": 0
+      },
+      "expected": {
+        "mode": "table_fill",
+        "start_from": 0
+      }
+    },
+    {
+      "name": "all_with_nonzero_start_from_is_accepted",
+      "request": {
+        "mode": "all",
+        "start_from": 50
+      },
+      "expected": {
+        "mode": "all",
+        "start_from": 50
+      }
+    }
+  ],
+  "invalid_cases": [
+    {
+      "name": "negative_start_from_is_rejected",
+      "request": {
+        "mode": "vectors",
+        "start_from": -1
+      },
+      "expected_error_contains": "greater than or equal to 0"
+    },
+    {
+      "name": "unknown_mode_is_rejected",
+      "request": {
+        "mode": "archive"
+      },
+      "expected_error_contains": "String should match pattern"
+    }
+  ],
+  "response_contract": {
+    "job_id": "00000000-0000-0000-0000-000000000010",
+    "status": "pending",
+    "mode": "vectors"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "start_conflict": {
+    "status_code": 409,
+    "detail": "A rebuild job is already active for this character"
+  },
+  "status_not_found": {
+    "status_code": 404,
+    "detail": "Job not found"
+  },
+  "cancel_not_found": {
+    "status_code": 404,
+    "detail": "Job not found or not cancellable"
+  },
+  "start_enqueue_failure": {
+    "status_code": 500,
+    "detail": "Failed to start rebuild job"
+  }
+}

@@ -28,14 +28,15 @@ async def test_memory_rebuild_cancel_response_contract(client, mock_db):
     job.status = "running"
     job.payload = {"character_id": str(CHAR_ID), "mode": "all"}
 
-    mock_db.execute = AsyncMock(return_value=_make_result(job))
+    select_result = _make_result(job)
+    update_result = MagicMock()
+    update_result.rowcount = 1
+    mock_db.execute = AsyncMock(side_effect=[select_result, update_result])
 
     resp = await client.post(f"/api/v1/memory/rebuild/{CHAR_ID}/cancel/{JOB_ID}?discard=true")
 
     assert resp.status_code == 200
     assert resp.json() == ASYNC_JOB_FIXTURE["cancel_response"]
-    assert job.status == "cancelled"
-    assert job.payload["cancel_discard"] is True
 
 
 @pytest.mark.asyncio

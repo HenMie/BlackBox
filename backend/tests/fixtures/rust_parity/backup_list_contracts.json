@@ -1,0 +1,18 @@
+{
+  "response_contract": {
+    "backups": [
+      {
+        "filename": "2026-02-09.tar.gz",
+        "date": "2026-02-09",
+        "size_bytes": 2097152,
+        "size_human": "2.0 MB"
+      },
+      {
+        "filename": "2026-02-08.tar.gz",
+        "date": "2026-02-08",
+        "size_bytes": 512,
+        "size_human": "512 B"
+      }
+    ]
+  }
+}

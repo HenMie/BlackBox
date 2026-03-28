@@ -1,0 +1,10 @@
+{
+  "response_contract": {
+    "job_id": "00000000-0000-0000-0000-000000000070",
+    "status": "completed",
+    "message": "Import (replace) completed",
+    "warnings": [
+      "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "ownership_surfaces": [
+    {
+      "domain": "chat_message_stream",
+      "surface": "production_write",
+      "owner": "rust",
+      "notes": "user-facing conversations traffic still lands on Python; Rust owns the write-producing internal path only"
+    },
+    {
+      "domain": "token_usage_ledger",
+      "surface": "production_write",
+      "owner": "rust",
+      "notes": "token usage write path is delegated to Rust; read API remains Python-owned"
+    },
+    {
+      "domain": "memory_writeback",
+      "surface": "production_write",
+      "owner": "rust",
+      "notes": "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up"
+    },
+    {
+      "domain": "memory_rebuild_control_plane",
+      "surface": "internal_control_plane",
+      "owner": "rust",
+      "notes": "estimate/active/status plus start/cancel orchestration helpers run through Rust internal endpoints in candidate_write mode"
+    },
+    {
+      "domain": "memory_rebuild_runtime",
+      "surface": "job_runtime",
+      "owner": "python",
+      "notes": "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned"
+    }
+  ]
+}

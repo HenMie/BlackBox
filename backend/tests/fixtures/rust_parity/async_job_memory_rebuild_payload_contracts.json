@@ -1,0 +1,51 @@
+{
+  "start_payload": {
+    "input": {
+      "mode": "all",
+      "start_from": 50
+    },
+    "expected": {
+      "character_id": "00000000-0000-0000-0000-000000000002",
+      "mode": "all",
+      "start_from": 50
+    }
+  },
+  "default_start_payload": {
+    "input": {
+      "mode": "vectors",
+      "start_from": null
+    },
+    "expected": {
+      "character_id": "00000000-0000-0000-0000-000000000002",
+      "mode": "vectors",
+      "start_from": 0
+    }
+  },
+  "cancel_payload": {
+    "input": {
+      "character_id": "00000000-0000-0000-0000-000000000002",
+      "mode": "all",
+      "start_from": 0
+    },
+    "discard": true,
+    "expected": {
+      "character_id": "00000000-0000-0000-0000-000000000002",
+      "mode": "all",
+      "start_from": 0,
+      "cancel_discard": true
+    }
+  },
+  "cancel_payload_noop": {
+    "input": {
+      "character_id": "00000000-0000-0000-0000-000000000002",
+      "mode": "vectors",
+      "start_from": 0
+    },
+    "discard": false,
+    "expected": {
+      "character_id": "00000000-0000-0000-0000-000000000002",
+      "mode": "vectors",
+      "start_from": 0
+    }
+  }
+}

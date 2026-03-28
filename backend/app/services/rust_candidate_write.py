@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import uuid
 from typing import Any
 
@@ -9,13 +8,22 @@ import httpx
 from app.config import get_settings
 from app.services.llm.base import UsageInfo
 
-logger = logging.getLogger(__name__)
-
 _REQUEST_TIMEOUT_SECONDS = 15
 
 
 class CandidateWriteClientError(RuntimeError):
     """Raised when the Rust candidate-write lane cannot be reached or rejects a write."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        body: Any | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.body = body
 
 
 def rust_candidate_write_enabled() -> bool:
@@ -33,13 +41,26 @@ def _candidate_write_base_url() -> str:
     return raw.rstrip("/")
 
 
-async def _post_candidate_write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+async def _post_api_shell(path: str, payload: dict[str, Any]) -> Any:
     url = f"{_candidate_write_base_url()}{path}"
-    async with httpx.AsyncClient(
-        timeout=_REQUEST_TIMEOUT_SECONDS,
-        follow_redirects=False,
-    ) as client:
-        response = await client.post(url, json=payload)
+    try:
+        async with httpx.AsyncClient(
+            timeout=_REQUEST_TIMEOUT_SECONDS,
+            follow_redirects=False,
+        ) as client:
+            response = await client.post(url, json=payload)
+    except httpx.TimeoutException as exc:
+        raise CandidateWriteClientError(
+            f"Rust candidate-write endpoint {path} timed out",
+            status_code=504,
+            body={"error": "Rust control-plane request timed out"},
+        ) from exc
+    except httpx.RequestError as exc:
+        raise CandidateWriteClientError(
+            f"Rust candidate-write endpoint {path} request failed: {exc}",
+            status_code=502,
+            body={"error": "Rust control-plane request failed"},
+        ) from exc
 
     try:
         body = response.json()
@@ -47,14 +68,168 @@ async def _post_candidate_write(path: str, payload: dict[str, Any]) -> dict[str,
         body = {"raw_text": response.text}
 
     if response.is_success:
-        if not isinstance(body, dict):
-            raise CandidateWriteClientError(
-                f"Rust candidate-write endpoint returned non-object JSON for {path}",
-            )
         return body
 
     raise CandidateWriteClientError(
         f"Rust candidate-write endpoint {path} failed with HTTP {response.status_code}: {body}",
+        status_code=response.status_code,
+        body=body,
+    )
+
+
+async def _post_candidate_write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    return _require_object_response(
+        await _post_api_shell(path, payload),
+        f"Rust candidate-write endpoint returned non-object JSON for {path}",
+    )
+
+
+def _require_object_response(body: Any, error_message: str) -> dict[str, Any]:
+    if not isinstance(body, dict):
+        raise CandidateWriteClientError(
+            error_message,
+            body=body,
+        )
+    return body
+
+
+async def _post_internal_object_response(
+    path: str,
+    payload: dict[str, Any],
+    error_message: str,
+) -> dict[str, Any]:
+    return _require_object_response(
+        await _post_api_shell(path, payload),
+        error_message,
+    )
+
+
+async def get_candidate_memory_rebuild_estimate(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/estimate",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+        },
+        "Rust memory rebuild estimate endpoint returned non-object JSON",
+    )
+
+
+async def get_candidate_memory_rebuild_active(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+) -> dict[str, Any] | None:
+    body = await _post_api_shell(
+        "/_internal/memory-rebuild/control-plane/active",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+        },
+    )
+    if body is None or isinstance(body, dict):
+        return body
+    raise CandidateWriteClientError(
+        "Rust memory rebuild active endpoint returned unexpected JSON",
+        body=body,
+    )
+
+
+async def get_candidate_memory_rebuild_status(
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/status",
+        {
+            "user_id": str(user_id),
+            "job_id": str(job_id),
+        },
+        "Rust memory rebuild status endpoint returned non-object JSON",
+    )
+
+
+async def get_candidate_backup_job_status(
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/job-status/lookup",
+        {
+            "user_id": str(user_id),
+            "job_id": str(job_id),
+        },
+        "Rust backup job-status endpoint returned non-object JSON",
+    )
+
+
+async def get_candidate_export_history(
+    *,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/export-history/lookup",
+        {
+            "user_id": str(user_id),
+        },
+        "Rust export history endpoint returned non-object JSON",
+    )
+
+
+async def get_candidate_backup_list(
+    *,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/list/lookup",
+        {
+            "user_id": str(user_id),
+        },
+        "Rust backup list endpoint returned non-object JSON",
+    )
+
+
+async def orchestrate_candidate_memory_rebuild_start(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    mode: str,
+    start_from: int | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/start-orchestration",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+            "mode": mode,
+            "start_from": start_from,
+        },
+        "Rust memory rebuild start-orchestration endpoint returned non-object JSON",
+    )
+
+
+async def orchestrate_candidate_memory_rebuild_cancel(
+    *,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    job_id: uuid.UUID,
+    discard: bool,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/cancel-orchestration",
+        {
+            "user_id": str(user_id),
+            "character_id": str(character_id),
+            "job_id": str(job_id),
+            "discard": discard,
+        },
+        "Rust memory rebuild cancel-orchestration endpoint returned non-object JSON",
     )
 
 

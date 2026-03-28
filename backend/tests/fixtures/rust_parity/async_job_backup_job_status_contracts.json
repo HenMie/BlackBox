@@ -1,0 +1,363 @@
+{
+  "cases": [
+    {
+      "name": "completed_export_exposes_only_public_metadata",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+          "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+          "size_bytes": 1024,
+          "error": "internal traceback"
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": true
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+          "download_ready": true,
+          "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+          "size_bytes": 1024
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "failed_export_sanitizes_error_message",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "failed",
+        "result": null,
+        "error_message": "type object 'Message' has no attribute 'user_id'",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "failed",
+        "result": null,
+        "error_message": "Export failed. Please try again. If the problem persists, contact support.",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "pending_export_keeps_public_result_and_error_empty",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "pending",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "pending",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "completed_export_without_archive_marks_download_not_ready",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+          "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+          "size_bytes": 2048
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+          "download_ready": false,
+          "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+          "size_bytes": 2048
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "running_export_keeps_public_result_and_error_empty",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "running",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "export",
+        "status": "running",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "pending_restore_keeps_public_result_and_error_empty",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "pending",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "pending",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "running_restore_keeps_public_result_and_error_empty",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "running",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "running",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "restore_job_preserves_public_result_and_error",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "failed",
+        "result": {
+          "status": "error",
+          "error": "restore exploded"
+        },
+        "error_message": "restore exploded",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "failed",
+        "result": {
+          "status": "error",
+          "error": "restore exploded"
+        },
+        "error_message": "restore exploded",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "failed_restore_surfaces_public_error_without_result",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "failed",
+        "result": null,
+        "error_message": "restore exploded",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "failed",
+        "result": null,
+        "error_message": "restore exploded",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "completed_restore_preserves_public_result_payload",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "completed",
+        "result": {
+          "status": "ok",
+          "message": "Restore completed successfully",
+          "queued_rebuild_jobs": [
+            {
+              "character_id": "00000000-0000-0000-0000-000000000010",
+              "job_id": "00000000-0000-0000-0000-000000000011"
+            }
+          ],
+          "warnings": [
+            "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000010: timeout"
+          ]
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "restore",
+        "status": "completed",
+        "result": {
+          "status": "ok",
+          "message": "Restore completed successfully",
+          "queued_rebuild_jobs": [
+            {
+              "character_id": "00000000-0000-0000-0000-000000000010",
+              "job_id": "00000000-0000-0000-0000-000000000011"
+            }
+          ],
+          "warnings": [
+            "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000010: timeout"
+          ]
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "running_import_keeps_public_result_and_error_empty",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "import",
+        "status": "running",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "import",
+        "status": "running",
+        "result": null,
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "failed_import_surfaces_public_error_without_result",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "import",
+        "status": "failed",
+        "result": null,
+        "error_message": "Import failed because archive was malformed",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "import",
+        "status": "failed",
+        "result": null,
+        "error_message": "Import failed because archive was malformed",
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    },
+    {
+      "name": "completed_import_preserves_public_result_payload",
+      "job": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "import",
+        "status": "completed",
+        "result": {
+          "status": "ok",
+          "message": "Import (replace) completed",
+          "queued_rebuild_jobs": [
+            {
+              "character_id": "00000000-0000-0000-0000-000000000012",
+              "job_id": "00000000-0000-0000-0000-000000000013"
+            }
+          ],
+          "warnings": [
+            "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
+          ]
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+        "export_file_exists": false
+      },
+      "expected_response": {
+        "id": "00000000-0000-0000-0000-000000000099",
+        "job_type": "import",
+        "status": "completed",
+        "result": {
+          "status": "ok",
+          "message": "Import (replace) completed",
+          "queued_rebuild_jobs": [
+            {
+              "character_id": "00000000-0000-0000-0000-000000000012",
+              "job_id": "00000000-0000-0000-0000-000000000013"
+            }
+          ],
+          "warnings": [
+            "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
+          ]
+        },
+        "error_message": null,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z"
+      }
+    }
+  ],
+  "not_found_error": {
+    "status_code": 404,
+    "detail": "Async Job not found"
+  }
+}

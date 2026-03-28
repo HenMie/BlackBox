@@ -12,11 +12,7 @@ async fn main() {
     let candidate_config =
         CandidateWriteConfig::from_env(config.ownership_mode.into_runtime_mode())
             .expect("candidate write config should load");
-    if std::env::var("BLACKBOX_RUST_ROLE")
-        .ok()
-        .as_deref()
-        == Some("memory-writeback-worker")
-    {
+    if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref() == Some("memory-writeback-worker") {
         run_memory_writeback_worker(&candidate_config)
             .await
             .expect("memory writeback worker should start");

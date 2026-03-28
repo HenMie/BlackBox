@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeDomainOwnershipSurface {
+    pub domain: String,
+    pub surface: String,
+    pub owner: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuntimeDomainOwnershipContracts {
+    pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
+}
+
+pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
+    RuntimeDomainOwnershipContracts {
+        ownership_surfaces: vec![
+            RuntimeDomainOwnershipSurface {
+                domain: "chat_message_stream".to_string(),
+                surface: "production_write".to_string(),
+                owner: "rust".to_string(),
+                notes: "user-facing conversations traffic still lands on Python; Rust owns the write-producing internal path only".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
+                domain: "token_usage_ledger".to_string(),
+                surface: "production_write".to_string(),
+                owner: "rust".to_string(),
+                notes: "token usage write path is delegated to Rust; read API remains Python-owned".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
+                domain: "memory_writeback".to_string(),
+                surface: "production_write".to_string(),
+                owner: "rust".to_string(),
+                notes: "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
+                domain: "memory_rebuild_control_plane".to_string(),
+                surface: "internal_control_plane".to_string(),
+                owner: "rust".to_string(),
+                notes: "estimate/active/status plus start/cancel orchestration helpers run through Rust internal endpoints in candidate_write mode".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
+                domain: "memory_rebuild_runtime".to_string(),
+                surface: "job_runtime".to_string(),
+                owner: "python".to_string(),
+                notes: "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned".to_string(),
+            },
+        ],
+    }
+}
+
+pub fn runtime_state_write_owner(candidate_write_enabled: bool) -> &'static str {
+    if candidate_write_enabled {
+        "hybrid"
+    } else {
+        "python"
+    }
+}
+
+pub fn runtime_state_ownership_surfaces(
+    candidate_write_enabled: bool,
+) -> Vec<RuntimeDomainOwnershipSurface> {
+    if candidate_write_enabled {
+        return runtime_domain_ownership_contracts().ownership_surfaces;
+    }
+
+    vec![
+        RuntimeDomainOwnershipSurface {
+            domain: "chat_message_stream".to_string(),
+            surface: "production_write".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python remains the active owner for the write-producing chat path".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "token_usage_ledger".to_string(),
+            surface: "production_write".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python remains the active owner for token usage writes".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "memory_writeback".to_string(),
+            surface: "production_write".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python remains the active owner for enqueue plus consumer follow-up".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "memory_rebuild_control_plane".to_string(),
+            surface: "internal_control_plane".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python serves estimate, active, status, and start/cancel orchestration locally".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "memory_rebuild_runtime".to_string(),
+            surface: "job_runtime".to_string(),
+            owner: "python".to_string(),
+            notes: "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned".to_string(),
+        },
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{fs, path::PathBuf};
+
+    use super::{RuntimeDomainOwnershipContracts, runtime_domain_ownership_contracts};
+
+    fn fixture_path(file_name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../backend/tests/fixtures/rust_parity")
+            .join(file_name)
+    }
+
+    #[test]
+    fn runtime_domain_ownership_contracts_match_shared_truth_source() {
+        let raw = fs::read_to_string(fixture_path("runtime_domain_ownership_contracts.json"))
+            .expect("fixture should exist");
+        let contracts: RuntimeDomainOwnershipContracts =
+            serde_json::from_str(&raw).expect("fixture should be valid json");
+
+        assert_eq!(runtime_domain_ownership_contracts(), contracts);
+    }
+}

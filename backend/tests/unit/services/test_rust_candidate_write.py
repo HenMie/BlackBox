@@ -1,0 +1,270 @@
+import uuid
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import httpx
+import pytest
+
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    get_candidate_backup_list,
+    get_candidate_backup_job_status,
+    get_candidate_export_history,
+    get_candidate_memory_rebuild_active,
+    get_candidate_memory_rebuild_estimate,
+    get_candidate_memory_rebuild_status,
+    orchestrate_candidate_memory_rebuild_cancel,
+    orchestrate_candidate_memory_rebuild_start,
+)
+from tests.conftest import CHAR_ID, USER_ID
+
+JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000010")
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_estimate_wraps_timeout_as_gateway_error():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.TimeoutException("timeout"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_memory_rebuild_estimate(
+                user_id=USER_ID,
+                character_id=CHAR_ID,
+            )
+
+    assert excinfo.value.status_code == 504
+    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_active_wraps_request_error_as_bad_gateway():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.ConnectError("connect failed"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_memory_rebuild_active(
+                user_id=USER_ID,
+                character_id=CHAR_ID,
+            )
+
+    assert excinfo.value.status_code == 502
+    assert excinfo.value.body == {"error": "Rust control-plane request failed"}
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_status_wraps_request_error_as_bad_gateway():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.RequestError(
+            "network down",
+            request=httpx.Request("POST", "http://rust-api/_internal/memory-rebuild/control-plane/status"),
+        ),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_memory_rebuild_status(
+                user_id=USER_ID,
+                job_id=JOB_ID,
+            )
+
+    assert excinfo.value.status_code == 502
+    assert excinfo.value.body == {"error": "Rust control-plane request failed"}
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_wraps_timeout_as_gateway_error():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.TimeoutException("timeout"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_backup_job_status(
+                user_id=USER_ID,
+                job_id=JOB_ID,
+            )
+
+    assert excinfo.value.status_code == 504
+    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_wraps_non_object_json():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = ["not", "an", "object"]
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_backup_job_status(
+                user_id=USER_ID,
+                job_id=JOB_ID,
+            )
+
+    assert "non-object JSON" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_export_history_wraps_timeout_as_gateway_error():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.TimeoutException("timeout"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_export_history(user_id=USER_ID)
+
+    assert excinfo.value.status_code == 504
+    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
+
+
+@pytest.mark.asyncio
+async def test_export_history_wraps_non_object_json():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = ["not", "an", "object"]
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_export_history(user_id=USER_ID)
+
+    assert "non-object JSON" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_backup_list_wraps_timeout_as_gateway_error():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.TimeoutException("timeout"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_backup_list(user_id=USER_ID)
+
+    assert excinfo.value.status_code == 504
+    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
+
+
+@pytest.mark.asyncio
+async def test_backup_list_wraps_non_object_json():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = ["not", "an", "object"]
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await get_candidate_backup_list(user_id=USER_ID)
+
+    assert "non-object JSON" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_start_orchestration_wraps_non_object_json():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = ["not", "an", "object"]
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await orchestrate_candidate_memory_rebuild_start(
+                user_id=USER_ID,
+                character_id=CHAR_ID,
+                mode="vectors",
+                start_from=None,
+            )
+
+    assert "non-object JSON" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_cancel_orchestration_wraps_non_object_json():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = ["not", "an", "object"]
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await orchestrate_candidate_memory_rebuild_cancel(
+                user_id=USER_ID,
+                character_id=CHAR_ID,
+                job_id=JOB_ID,
+                discard=True,
+            )
+
+    assert "non-object JSON" in str(excinfo.value)

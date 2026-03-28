@@ -1,0 +1,48 @@
+{
+  "transport": {
+    "required_keys": [
+      "message",
+      "reason_code",
+      "rust_status_code",
+      "rust_error"
+    ]
+  },
+  "validation": {
+    "required_keys": [
+      "message",
+      "reason_code",
+      "validation_error_count",
+      "validation_errors_truncated",
+      "validation_errors"
+    ],
+    "item_required_keys": [
+      "path",
+      "message",
+      "type"
+    ],
+    "expected_first_item": {
+      "path": "exports.0.status",
+      "message": "Field required",
+      "type": "missing"
+    }
+  },
+  "mismatch": {
+    "required_keys": [
+      "message",
+      "reason_code",
+      "mismatch_count",
+      "mismatched_fields_truncated",
+      "mismatched_fields"
+    ],
+    "item_required_keys": [
+      "path",
+      "python",
+      "rust"
+    ],
+    "expected_first_item": {
+      "path": "exports[0].download_ready",
+      "python": true,
+      "rust": false
+    }
+  }
+}

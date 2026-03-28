@@ -1,0 +1,12 @@
+{
+  "not_ready": {
+    "status_code": 400,
+    "detail_template": "Export not ready, status: {status}",
+    "non_completed_statuses": [
+      "pending",
+      "running",
+      "failed",
+      "cancelled"
+    ]
+  }
+}

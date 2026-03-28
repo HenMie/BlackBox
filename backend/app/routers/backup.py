@@ -1,8 +1,11 @@
+import json
+import logging
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query, status
 from fastapi.responses import FileResponse
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,10 +36,32 @@ from app.services.backup import (
     restore_user_task,
     export_user_task,
 )
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    get_candidate_backup_list,
+    get_candidate_backup_job_status,
+    get_candidate_export_history,
+    rust_candidate_write_enabled,
+)
 
 router = APIRouter(prefix="/api/v1/data", tags=["backup"])
 settings = get_settings()
 MAX_IMPORT_SIZE_BYTES = 500 * 1024 * 1024
+_SHADOW_COMPARE_JOB_TYPES = {
+    JobType.EXPORT.value,
+    JobType.RESTORE.value,
+    JobType.IMPORT.value,
+}
+_MAX_SHADOW_VALIDATION_ERRORS = 8
+_MAX_SHADOW_MISMATCH_FIELDS = 8
+_MAX_SHADOW_VALUE_CHARS = 160
+_SHADOW_EVENT_NAME = "backup_job_status_shadow_compare_failed"
+_SHADOW_EVENT_SCHEMA_VERSION = 1
+_EXPORT_HISTORY_SHADOW_EVENT_NAME = "export_history_shadow_compare_failed"
+_EXPORT_HISTORY_SHADOW_EVENT_SCHEMA_VERSION = 1
+_BACKUP_LIST_SHADOW_EVENT_NAME = "backup_list_shadow_compare_failed"
+_BACKUP_LIST_SHADOW_EVENT_SCHEMA_VERSION = 1
+logger = logging.getLogger(__name__)
 
 
 def _export_not_ready_detail(status_value: str) -> str:
@@ -51,13 +76,571 @@ def _import_failed_detail(result: dict) -> str:
     return result.get("error", "Import failed")
 
 
+def _build_job_status_response(job: AsyncJob) -> JobStatusResponse:
+    return JobStatusResponse(
+        id=job.id,
+        job_type=job.job_type,
+        status=job.status,
+        result=public_job_result(job),
+        error_message=public_job_error_message(job),
+        created_at=job.created_at,
+        updated_at=job.updated_at,
+    )
+
+
+def _backup_job_status_shadow_error_detail(
+    *,
+    reason_code: str,
+    message: str,
+    **evidence,
+) -> dict:
+    detail = {
+        "message": message,
+        "reason_code": reason_code,
+    }
+    detail.update(evidence)
+    return detail
+
+
+def _log_backup_job_status_shadow_failure(detail: dict) -> None:
+    logger.warning(
+        "Rust backup job-status shadow compare failed",
+        extra={"shadow_event": detail},
+    )
+
+
+def _build_backup_job_status_shadow_context(
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    job_type: str,
+) -> dict[str, str]:
+    return {
+        "user_id": str(user_id),
+        "job_id": str(job_id),
+        "job_type": job_type,
+    }
+
+
+def _build_backup_job_status_shadow_event(
+    *,
+    shadow_context: dict[str, str],
+    reason_code: str,
+    public_detail: dict,
+    internal_detail: dict,
+) -> dict:
+    return {
+        "event_name": _SHADOW_EVENT_NAME,
+        "schema_version": _SHADOW_EVENT_SCHEMA_VERSION,
+        **shadow_context,
+        "reason_code": reason_code,
+        "public_detail": public_detail,
+        "internal_detail": internal_detail,
+    }
+
+
+def _raise_backup_job_status_shadow_failure(
+    *,
+    shadow_context: dict[str, str],
+    reason_code: str,
+    message: str,
+    public_evidence: dict | None = None,
+    internal_evidence: dict | None = None,
+    cause: Exception | None = None,
+) -> None:
+    public_detail = _backup_job_status_shadow_error_detail(
+        reason_code=reason_code,
+        message=message,
+        **(public_evidence or {}),
+    )
+    log_detail = _backup_job_status_shadow_error_detail(
+        reason_code=reason_code,
+        message=message,
+        **(internal_evidence or public_evidence or {}),
+    )
+    _log_backup_job_status_shadow_failure(
+        _build_backup_job_status_shadow_event(
+            shadow_context=shadow_context,
+            reason_code=reason_code,
+            public_detail=public_detail,
+            internal_detail=log_detail,
+        )
+    )
+    shadow_error = HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=public_detail,
+    )
+    if cause is not None:
+        raise shadow_error from cause
+    raise shadow_error
+
+
+def _truncate_shadow_compare_text(
+    text: str,
+    *,
+    max_chars: int = _MAX_SHADOW_VALUE_CHARS,
+) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 1].rstrip() + "…"
+
+
+def _raise_backup_job_status_shadow_read_error(
+    err: CandidateWriteClientError,
+    *,
+    shadow_context: dict[str, str],
+) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    _raise_backup_job_status_shadow_failure(
+        shadow_context=shadow_context,
+        reason_code="rust_shadow_transport_error",
+        message="Rust backup job-status shadow read failed",
+        internal_evidence={
+            "rust_status_code": err.status_code,
+            "rust_error": _truncate_shadow_compare_text(str(detail or str(err))),
+        },
+    )
+
+
+def _format_shadow_compare_path(prefix: str, part: str) -> str:
+    if not prefix:
+        return part
+    if part.startswith("["):
+        return f"{prefix}{part}"
+    return f"{prefix}.{part}"
+
+
+def _normalize_shadow_compare_value(value):
+    if value is _MISSING:
+        return "<missing>"
+    if isinstance(value, str):
+        return _truncate_shadow_compare_text(value)
+    if isinstance(value, (bool, int, float)) or value is None:
+        return value
+    try:
+        serialized = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    except TypeError:
+        serialized = repr(value)
+    return _truncate_shadow_compare_text(serialized)
+
+
+def _cap_shadow_compare_entries(entries: list[dict], max_items: int) -> tuple[list[dict], bool]:
+    if len(entries) <= max_items:
+        return entries, False
+    return entries[:max_items], True
+
+
+def _build_shadow_validation_error_evidence(exc: ValidationError) -> dict:
+    validation_errors = _summarize_shadow_validation_errors(exc)
+    reported_errors, truncated = _cap_shadow_compare_entries(
+        validation_errors,
+        _MAX_SHADOW_VALIDATION_ERRORS,
+    )
+    return {
+        "validation_error_count": len(validation_errors),
+        "validation_errors_truncated": truncated,
+        "validation_errors": reported_errors,
+    }
+
+
+def _public_shadow_validation_error_evidence(internal_evidence: dict) -> dict:
+    return {
+        "validation_error_count": internal_evidence["validation_error_count"],
+        "validation_errors_truncated": internal_evidence["validation_errors_truncated"],
+    }
+
+
+def _build_shadow_mismatch_evidence(
+    expected_payload: dict,
+    rust_response_payload: dict,
+) -> dict:
+    mismatched_fields = _collect_shadow_compare_differences(
+        expected_payload,
+        rust_response_payload,
+    )
+    reported_fields, truncated = _cap_shadow_compare_entries(
+        mismatched_fields,
+        _MAX_SHADOW_MISMATCH_FIELDS,
+    )
+    return {
+        "mismatch_count": len(mismatched_fields),
+        "mismatched_fields_truncated": truncated,
+        "mismatched_fields": reported_fields,
+    }
+
+
+def _public_shadow_mismatch_evidence(internal_evidence: dict) -> dict:
+    return {
+        "mismatch_count": internal_evidence["mismatch_count"],
+        "mismatched_fields_truncated": internal_evidence["mismatched_fields_truncated"],
+    }
+
+
+_MISSING = object()
+
+
+def _collect_shadow_compare_differences(
+    expected,
+    actual,
+    *,
+    path: str = "",
+) -> list[dict]:
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        differences: list[dict] = []
+        for key in sorted(set(expected) | set(actual)):
+            differences.extend(
+                _collect_shadow_compare_differences(
+                    expected.get(key, _MISSING),
+                    actual.get(key, _MISSING),
+                    path=_format_shadow_compare_path(path, key),
+                )
+            )
+        return differences
+
+    if isinstance(expected, list) and isinstance(actual, list):
+        differences: list[dict] = []
+        max_len = max(len(expected), len(actual))
+        for index in range(max_len):
+            differences.extend(
+                _collect_shadow_compare_differences(
+                    expected[index] if index < len(expected) else _MISSING,
+                    actual[index] if index < len(actual) else _MISSING,
+                    path=_format_shadow_compare_path(path, f"[{index}]"),
+                )
+            )
+        return differences
+
+    if expected == actual:
+        return []
+
+    return [
+        {
+            "path": path or "$",
+            "python": _normalize_shadow_compare_value(expected),
+            "rust": _normalize_shadow_compare_value(actual),
+        }
+    ]
+
+
+def _summarize_shadow_validation_errors(exc: ValidationError) -> list[dict[str, str]]:
+    validation_errors: list[dict[str, str]] = []
+    for error in exc.errors(include_url=False):
+        loc = ".".join(str(part) for part in error.get("loc", ())) or "$"
+        validation_errors.append(
+            {
+                "path": loc,
+                "message": error.get("msg", "Validation error"),
+                "type": error.get("type", "unknown"),
+            }
+        )
+    return validation_errors
+
+
+def _assert_backup_job_status_shadow_matches(
+    *,
+    shadow_context: dict[str, str],
+    expected: JobStatusResponse,
+    rust_payload: dict,
+) -> None:
+    try:
+        rust_response = JobStatusResponse.model_validate(rust_payload)
+    except ValidationError as exc:
+        internal_evidence = _build_shadow_validation_error_evidence(exc)
+        _raise_backup_job_status_shadow_failure(
+            shadow_context=shadow_context,
+            reason_code="rust_shadow_validation_error",
+            message="Rust backup job-status shadow response validation failed",
+            public_evidence=_public_shadow_validation_error_evidence(internal_evidence),
+            internal_evidence=internal_evidence,
+            cause=exc,
+        )
+
+    expected_payload = expected.model_dump(mode="json")
+    rust_response_payload = rust_response.model_dump(mode="json")
+    if rust_response_payload != expected_payload:
+        mismatch_evidence = _build_shadow_mismatch_evidence(
+            expected_payload,
+            rust_response_payload,
+        )
+        _raise_backup_job_status_shadow_failure(
+            shadow_context=shadow_context,
+            reason_code="rust_shadow_mismatch",
+            message="Rust backup job-status shadow mismatch",
+            public_evidence=_public_shadow_mismatch_evidence(mismatch_evidence),
+            internal_evidence=mismatch_evidence,
+        )
+
+
+def _log_export_history_shadow_failure(detail: dict) -> None:
+    logger.warning(
+        "Rust export history shadow compare failed",
+        extra={"shadow_event": detail},
+    )
+
+
+def _build_export_history_shadow_context(
+    *,
+    user_id: uuid.UUID,
+) -> dict[str, str]:
+    return {
+        "user_id": str(user_id),
+    }
+
+
+def _build_export_history_shadow_event(
+    *,
+    shadow_context: dict[str, str],
+    reason_code: str,
+    public_detail: dict,
+    internal_detail: dict,
+) -> dict:
+    return {
+        "event_name": _EXPORT_HISTORY_SHADOW_EVENT_NAME,
+        "schema_version": _EXPORT_HISTORY_SHADOW_EVENT_SCHEMA_VERSION,
+        **shadow_context,
+        "reason_code": reason_code,
+        "public_detail": public_detail,
+        "internal_detail": internal_detail,
+    }
+
+
+def _raise_export_history_shadow_failure(
+    *,
+    shadow_context: dict[str, str],
+    reason_code: str,
+    message: str,
+    public_evidence: dict | None = None,
+    internal_evidence: dict | None = None,
+    cause: Exception | None = None,
+) -> None:
+    public_detail = _backup_job_status_shadow_error_detail(
+        reason_code=reason_code,
+        message=message,
+        **(public_evidence or {}),
+    )
+    log_detail = _backup_job_status_shadow_error_detail(
+        reason_code=reason_code,
+        message=message,
+        **(internal_evidence or public_evidence or {}),
+    )
+    _log_export_history_shadow_failure(
+        _build_export_history_shadow_event(
+            shadow_context=shadow_context,
+            reason_code=reason_code,
+            public_detail=public_detail,
+            internal_detail=log_detail,
+        )
+    )
+    shadow_error = HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=public_detail,
+    )
+    if cause is not None:
+        raise shadow_error from cause
+    raise shadow_error
+
+
+def _raise_export_history_shadow_read_error(
+    err: CandidateWriteClientError,
+    *,
+    shadow_context: dict[str, str],
+) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    _raise_export_history_shadow_failure(
+        shadow_context=shadow_context,
+        reason_code="rust_shadow_transport_error",
+        message="Rust export history shadow read failed",
+        internal_evidence={
+            "rust_status_code": err.status_code,
+            "rust_error": _truncate_shadow_compare_text(str(detail or str(err))),
+        },
+    )
+
+
+def _assert_export_history_shadow_matches(
+    *,
+    shadow_context: dict[str, str],
+    expected: ExportHistoryResponse,
+    rust_payload: dict,
+) -> None:
+    try:
+        rust_response = ExportHistoryResponse.model_validate(rust_payload)
+    except ValidationError as exc:
+        internal_evidence = _build_shadow_validation_error_evidence(exc)
+        _raise_export_history_shadow_failure(
+            shadow_context=shadow_context,
+            reason_code="rust_shadow_validation_error",
+            message="Rust export history shadow response validation failed",
+            public_evidence=_public_shadow_validation_error_evidence(internal_evidence),
+            internal_evidence=internal_evidence,
+            cause=exc,
+        )
+
+    expected_payload = expected.model_dump(mode="json")
+    rust_response_payload = rust_response.model_dump(mode="json")
+    if rust_response_payload != expected_payload:
+        mismatch_evidence = _build_shadow_mismatch_evidence(
+            expected_payload,
+            rust_response_payload,
+        )
+        _raise_export_history_shadow_failure(
+            shadow_context=shadow_context,
+            reason_code="rust_shadow_mismatch",
+            message="Rust export history shadow mismatch",
+            public_evidence=_public_shadow_mismatch_evidence(mismatch_evidence),
+            internal_evidence=mismatch_evidence,
+        )
+
+
+def _build_backup_list_shadow_context(
+    *,
+    user_id: uuid.UUID,
+) -> dict[str, str]:
+    return {
+        "user_id": str(user_id),
+    }
+
+
+def _build_backup_list_shadow_event(
+    *,
+    shadow_context: dict[str, str],
+    reason_code: str,
+    public_detail: dict,
+    internal_detail: dict,
+) -> dict:
+    return {
+        "event_name": _BACKUP_LIST_SHADOW_EVENT_NAME,
+        "schema_version": _BACKUP_LIST_SHADOW_EVENT_SCHEMA_VERSION,
+        **shadow_context,
+        "reason_code": reason_code,
+        "public_detail": public_detail,
+        "internal_detail": internal_detail,
+    }
+
+
+def _log_backup_list_shadow_failure(detail: dict) -> None:
+    logger.warning(
+        "Rust backup list shadow compare failed",
+        extra={"shadow_event": detail},
+    )
+
+
+def _raise_backup_list_shadow_failure(
+    *,
+    shadow_context: dict[str, str],
+    reason_code: str,
+    message: str,
+    public_evidence: dict | None = None,
+    internal_evidence: dict | None = None,
+    cause: Exception | None = None,
+) -> None:
+    public_detail = _backup_job_status_shadow_error_detail(
+        reason_code=reason_code,
+        message=message,
+        **(public_evidence or {}),
+    )
+    log_detail = _backup_job_status_shadow_error_detail(
+        reason_code=reason_code,
+        message=message,
+        **(internal_evidence or public_evidence or {}),
+    )
+    _log_backup_list_shadow_failure(
+        _build_backup_list_shadow_event(
+            shadow_context=shadow_context,
+            reason_code=reason_code,
+            public_detail=public_detail,
+            internal_detail=log_detail,
+        )
+    )
+    shadow_error = HTTPException(
+        status_code=status.HTTP_502_BAD_GATEWAY,
+        detail=public_detail,
+    )
+    if cause is not None:
+        raise shadow_error from cause
+    raise shadow_error
+
+
+def _raise_backup_list_shadow_read_error(
+    err: CandidateWriteClientError,
+    *,
+    shadow_context: dict[str, str],
+) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    _raise_backup_list_shadow_failure(
+        shadow_context=shadow_context,
+        reason_code="rust_shadow_transport_error",
+        message="Rust backup list shadow read failed",
+        internal_evidence={
+            "rust_status_code": err.status_code,
+            "rust_error": _truncate_shadow_compare_text(str(detail or str(err))),
+        },
+    )
+
+
+def _assert_backup_list_shadow_matches(
+    *,
+    shadow_context: dict[str, str],
+    expected: BackupListResponse,
+    rust_payload: dict,
+) -> None:
+    try:
+        rust_response = BackupListResponse.model_validate(rust_payload)
+    except ValidationError as exc:
+        internal_evidence = _build_shadow_validation_error_evidence(exc)
+        _raise_backup_list_shadow_failure(
+            shadow_context=shadow_context,
+            reason_code="rust_shadow_validation_error",
+            message="Rust backup list shadow response validation failed",
+            public_evidence=_public_shadow_validation_error_evidence(internal_evidence),
+            internal_evidence=internal_evidence,
+            cause=exc,
+        )
+
+    expected_payload = expected.model_dump(mode="json")
+    rust_response_payload = rust_response.model_dump(mode="json")
+    if rust_response_payload != expected_payload:
+        mismatch_evidence = _build_shadow_mismatch_evidence(
+            expected_payload,
+            rust_response_payload,
+        )
+        _raise_backup_list_shadow_failure(
+            shadow_context=shadow_context,
+            reason_code="rust_shadow_mismatch",
+            message="Rust backup list shadow mismatch",
+            public_evidence=_public_shadow_mismatch_evidence(mismatch_evidence),
+            internal_evidence=mismatch_evidence,
+        )
+
+
 @router.get("/backups", response_model=BackupListResponse)
 async def get_backup_list(
     user: User = Depends(get_current_user),
 ):
     """List available backups for the current user."""
     backups = list_backups(user.id)
-    return BackupListResponse(backups=backups)
+    response = BackupListResponse(backups=backups)
+    if rust_candidate_write_enabled():
+        shadow_context = _build_backup_list_shadow_context(user_id=user.id)
+        try:
+            rust_payload = await get_candidate_backup_list(user_id=user.id)
+        except CandidateWriteClientError as err:
+            _raise_backup_list_shadow_read_error(
+                err,
+                shadow_context=shadow_context,
+            )
+        _assert_backup_list_shadow_matches(
+            shadow_context=shadow_context,
+            expected=response,
+            rust_payload=rust_payload,
+        )
+    return response
 
 
 @router.post("/restore", response_model=RestoreResponse)
@@ -124,7 +707,7 @@ async def get_export_history(
 ):
     """List recent manual export jobs for the current user."""
     exports = await list_export_records(db, user.id)
-    return ExportHistoryResponse(
+    response = ExportHistoryResponse(
         exports=[
             ExportHistoryItem(
                 job_id=item.job_id,
@@ -139,6 +722,22 @@ async def get_export_history(
             for item in exports
         ]
     )
+    if rust_candidate_write_enabled():
+        shadow_context = _build_export_history_shadow_context(user_id=user.id)
+        try:
+            rust_payload = await get_candidate_export_history(user_id=user.id)
+        except CandidateWriteClientError as err:
+            _raise_export_history_shadow_read_error(
+                err,
+                shadow_context=shadow_context,
+            )
+        _assert_export_history_shadow_matches(
+            shadow_context=shadow_context,
+            expected=response,
+            rust_payload=rust_payload,
+        )
+
+    return response
 
 
 @router.get("/export/{job_id}/download")
@@ -247,13 +846,27 @@ async def get_job_status(
 ):
     """Check the status of a backup/export/import job."""
     job = await get_or_404(db, AsyncJob, id=job_id, user_id=user.id)
-
-    return JobStatusResponse(
-        id=job.id,
+    response = _build_job_status_response(job)
+    shadow_context = _build_backup_job_status_shadow_context(
+        user_id=user.id,
+        job_id=job.id,
         job_type=job.job_type,
-        status=job.status,
-        result=public_job_result(job),
-        error_message=public_job_error_message(job),
-        created_at=job.created_at,
-        updated_at=job.updated_at,
     )
+    if rust_candidate_write_enabled() and job.job_type in _SHADOW_COMPARE_JOB_TYPES:
+        try:
+            rust_payload = await get_candidate_backup_job_status(
+                user_id=user.id,
+                job_id=job_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_backup_job_status_shadow_read_error(
+                err,
+                shadow_context=shadow_context,
+            )
+        _assert_backup_job_status_shadow_matches(
+            shadow_context=shadow_context,
+            expected=response,
+            rust_payload=rust_payload,
+        )
+
+    return response

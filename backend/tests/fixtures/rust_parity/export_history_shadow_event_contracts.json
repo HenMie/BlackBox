@@ -1,0 +1,12 @@
+{
+  "event_name": "export_history_shadow_compare_failed",
+  "schema_version": 1,
+  "required_keys": [
+    "event_name",
+    "schema_version",
+    "user_id",
+    "reason_code",
+    "public_detail",
+    "internal_detail"
+  ]
+}

@@ -1,47 +1,162 @@
 pub mod app;
-pub mod async_job_backup_job_public_fields;
+pub mod async_job_backup_job_status;
+pub mod async_job_backup_job_status_lookup;
+pub mod async_job_export_download_missing_file;
+pub mod async_job_export_download_not_ready;
+pub mod async_job_export_history;
+pub mod async_job_export_history_lookup;
+pub mod async_job_export_start;
+pub mod async_job_import_error;
+pub mod async_job_import_success;
+pub mod async_job_memory_rebuild_active;
 pub mod async_job_memory_rebuild_cancelled;
+pub mod async_job_memory_rebuild_contract_catalog;
+pub mod async_job_memory_rebuild_control_plane;
+pub mod async_job_memory_rebuild_error;
+pub mod async_job_memory_rebuild_estimate;
+pub mod async_job_memory_rebuild_http_errors;
+pub mod async_job_memory_rebuild_lookup;
+pub mod async_job_memory_rebuild_payload;
+pub mod async_job_memory_rebuild_start;
 pub mod async_job_memory_rebuild_status;
 pub mod async_job_required_model_fields;
+pub mod async_job_restore_error;
+pub mod async_job_restore_start;
+pub mod backup_list;
+pub mod backup_list_lookup;
 pub mod candidate_write;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod config;
+pub mod hybrid_candidate_domain_owner_chain;
+pub mod runtime_domain_ownership;
 
 pub use app::{
     AppState, ParityContractsPayload, build_app_state_from_config, build_router, health_payload,
     parity_contracts_payload,
 };
-pub use async_job_backup_job_public_fields::{
-    AsyncJobPublicFieldsContract, async_job_backup_job_public_fields_contract,
+pub use async_job_backup_job_status::{
+    AsyncJobBackupStatusContracts, AsyncJobBackupStatusJobContract,
+    AsyncJobBackupStatusResponseContract, async_job_backup_job_status_contracts,
+    materialize_async_job_backup_status, public_backup_job_error_message, public_backup_job_result,
+};
+pub use async_job_backup_job_status_lookup::{
+    AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
+    AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
+    SqlxAsyncJobBackupStatusLookupService, build_async_job_backup_status_lookup_service,
+};
+pub use async_job_export_download_missing_file::{
+    ExportDownloadMissingFileContracts, ExportDownloadMissingFileDetailContract,
+    export_download_missing_file_contracts,
+};
+pub use async_job_export_download_not_ready::{
+    ExportDownloadNotReadyContracts, ExportDownloadNotReadyDetailContract,
+    export_download_not_ready_contracts,
+};
+pub use async_job_export_history::{
+    ExportHistoryContractCase, ExportHistoryContracts, ExportHistoryJobContract,
+    ExportHistoryMaterializeRequest, ExportHistoryRecordContract, ExportHistoryResponseContract,
+    export_history_contracts, materialize_export_history_response,
+    public_export_history_error_message, public_export_history_record,
+};
+pub use async_job_export_history_lookup::{
+    AsyncJobExportHistoryLookupPort, ExportHistoryLookupError, ExportHistoryLookupRequest,
+    SqlxAsyncJobExportHistoryLookupService, build_async_job_export_history_lookup_service,
+};
+pub use async_job_export_start::{
+    ExportStartContracts, ExportStartResponseContract, export_start_contracts,
+};
+pub use async_job_import_error::{
+    ImportErrorContracts, ImportErrorDetailContract, import_error_contracts,
+};
+pub use async_job_import_success::{
+    ImportSuccessContracts, ImportSuccessResponseContract, import_success_contracts,
+};
+pub use async_job_memory_rebuild_active::{
+    MemoryRebuildActiveContracts, memory_rebuild_active_contracts,
 };
 pub use async_job_memory_rebuild_cancelled::{
     MemoryRebuildCancelResponseContract, MemoryRebuildCancelledContracts,
-    MemoryRebuildCancelledStatusContract,
+    MemoryRebuildCancelledStatusContract, memory_rebuild_cancel_response,
+    memory_rebuild_cancelled_contracts,
+};
+pub use async_job_memory_rebuild_contract_catalog::{
+    MemoryRebuildContractCatalog, memory_rebuild_contract_catalog,
+};
+pub use async_job_memory_rebuild_control_plane::{
+    MemoryRebuildControlPlaneJobContract, MemoryRebuildControlPlaneMaterializeRequest,
+    MemoryRebuildControlPlaneResponseContract, materialize_memory_rebuild_control_plane_response,
+    sanitize_memory_rebuild_error,
+};
+pub use async_job_memory_rebuild_error::{
+    MemoryRebuildErrorContracts, memory_rebuild_error_contracts,
+};
+pub use async_job_memory_rebuild_estimate::{
+    MemoryRebuildEstimateContract, memory_rebuild_estimate_contract,
+};
+pub use async_job_memory_rebuild_http_errors::{
+    MemoryRebuildHttpErrorContracts, memory_rebuild_http_error_contracts,
+};
+pub use async_job_memory_rebuild_lookup::{
+    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+    MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
+    MemoryRebuildStatusLookupRequest, SqlxMemoryRebuildLookupService,
+    build_memory_rebuild_lookup_service,
+};
+pub use async_job_memory_rebuild_payload::{
+    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
+    MemoryRebuildPayloadContracts, MemoryRebuildStartOrchestrationRequest,
+    MemoryRebuildStartPayloadRequest, apply_memory_rebuild_cancel_payload,
+    build_memory_rebuild_start_payload,
+};
+pub use async_job_memory_rebuild_start::{
+    MemoryRebuildStartContracts, memory_rebuild_start_contracts, validate_memory_rebuild_start_mode,
 };
 pub use async_job_memory_rebuild_status::{MemoryRebuildStatusShape, memory_rebuild_status_shapes};
 pub use async_job_required_model_fields::{
     AsyncJobRequiredModelFieldsContract, async_job_required_model_fields_contract,
 };
+pub use async_job_restore_error::{
+    RestoreErrorContracts, RestoreErrorDetailContract, restore_error_contracts,
+};
+pub use async_job_restore_start::{
+    RestoreStartContracts, RestoreStartResponseContract, restore_start_contracts,
+};
+pub use backup_list::{
+    BackupInfoContract, BackupListContracts, BackupListFileContract, BackupListMaterializeRequest,
+    BackupListResponseContract, backup_list_contracts, materialize_backup_list_response,
+};
+pub use backup_list_lookup::{
+    BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
+    FsBackupListLookupService, build_backup_list_lookup_service,
+};
 pub use candidate_write::{
-    CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-    CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
+    CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
+    CandidateMemoryCompressionResponse, CandidateMemoryUpdateEvent,
+    CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
+    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+    CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
     CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-    CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
-    CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-    CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-    CandidateMemoryWritebackEnqueueRequest, CandidateMemoryWritebackPrepareRequest,
-    CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-    CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
-    CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageRecord,
-    CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateTextGenerateRequest,
-    CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateTokenUsageEvent,
-    CandidateWriteConfig, CandidateWriteError, CandidateWritePort, CandidateWriteQueue,
-    CandidateWriteRepository, CandidateWriteService, LiveCandidateWriteService,
-    RedisCandidateWriteQueue, SqlxCandidateWriteRepository, build_live_candidate_write_service,
-    run_memory_writeback_worker,
+    CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
+    CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
+    CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+    CandidateMessageContentResponse, CandidateMessageRecord, CandidateMessageStartRequest,
+    CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+    CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError,
+    CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
+    LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
+    build_live_candidate_write_service, run_memory_writeback_worker,
 };
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
+pub use hybrid_candidate_domain_owner_chain::{
+    HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
+    hybrid_candidate_domain_owner_chain_contracts,
+};
+pub use runtime_domain_ownership::{
+    RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    runtime_state_write_owner,
+};
 
 pub use character_memory_recall::{
     CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError, MemoryRecallFieldState,

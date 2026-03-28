@@ -1,9 +1,10 @@
 import logging
+import re as _re
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sse_starlette import EventSourceResponse
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.constants import JobStatus
@@ -79,7 +80,6 @@ from app.services.memory import (
     create_record,
     delete_record,
     get_model_class,
-    get_record,
     list_audit_logs,
     list_character_vectors,
     list_character_vectors_page,
@@ -88,13 +88,19 @@ from app.services.memory import (
     user_update_record,
 )
 from app.services.memory_health import get_memory_health_summary
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    get_candidate_memory_rebuild_active,
+    get_candidate_memory_rebuild_estimate,
+    get_candidate_memory_rebuild_status,
+    orchestrate_candidate_memory_rebuild_cancel,
+    orchestrate_candidate_memory_rebuild_start,
+    rust_candidate_write_enabled,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/memory", tags=["memory"])
-
-
-import re as _re
 
 _TABLE_NAME_RE = _re.compile(r'^[a-zA-Z_][a-zA-Z0-9_]{0,99}$')
 
@@ -141,6 +147,16 @@ def _validate_table(table_name: str):
             detail=f"Invalid table name format: {table_name}",
         )
     return get_model_class(table_name)
+
+
+def _raise_memory_rebuild_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 # --- Vector Management ---
@@ -605,6 +621,15 @@ async def get_rebuild_estimate_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     """Return rebuild estimate (conversation count, message count)."""
+    if rust_candidate_write_enabled():
+        try:
+            return await get_candidate_memory_rebuild_estimate(
+                user_id=user.id,
+                character_id=character_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_rebuild_control_plane_error(err)
+
     await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
     from app.services.memory_rebuild import get_rebuild_estimate
     result = await get_rebuild_estimate(db, user.id, character_id)
@@ -623,7 +648,23 @@ async def start_rebuild(
     db: AsyncSession = Depends(get_db),
 ):
     """Start a memory rebuild job with atomic concurrency guard."""
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    if rust_candidate_write_enabled():
+        try:
+            payload = await orchestrate_candidate_memory_rebuild_start(
+                user_id=user.id,
+                character_id=character_id,
+                mode=body.mode,
+                start_from=body.start_from,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_rebuild_control_plane_error(err)
+    else:
+        await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+        payload = {
+            "character_id": str(character_id),
+            "mode": body.mode,
+            "start_from": body.start_from if body.start_from is not None else 0,
+        }
 
     from app.models.token_usage import AsyncJob
     from sqlalchemy import text as _text
@@ -657,11 +698,7 @@ async def start_rebuild(
         user_id=user.id,
         job_type="memory_rebuild",
         status=JobStatus.PENDING,
-        payload={
-            "character_id": str(character_id),
-            "mode": body.mode,
-            "start_from": body.start_from if body.start_from is not None else 0,
-        },
+        payload=payload,
     )
     db.add(job)
     await db.commit()
@@ -701,6 +738,15 @@ async def get_active_rebuild_job(
     db: AsyncSession = Depends(get_db),
 ):
     """Return the latest rebuild job for this character (active or recently finished)."""
+    if rust_candidate_write_enabled():
+        try:
+            return await get_candidate_memory_rebuild_active(
+                user_id=user.id,
+                character_id=character_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_rebuild_control_plane_error(err)
+
     from app.models.token_usage import AsyncJob
     from sqlalchemy import text as _text
 
@@ -762,6 +808,15 @@ async def get_rebuild_status(
     db: AsyncSession = Depends(get_db),
 ):
     """Query rebuild job progress."""
+    if rust_candidate_write_enabled():
+        try:
+            return await get_candidate_memory_rebuild_status(
+                user_id=user.id,
+                job_id=job_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_rebuild_control_plane_error(err)
+
     from app.models.token_usage import AsyncJob
     result = await db.execute(
         select(AsyncJob).where(
@@ -819,32 +874,63 @@ async def cancel_rebuild(
 ):
     """Cancel a running rebuild job. If discard=True, also wipe all memory."""
     from app.models.token_usage import AsyncJob
-    job = (await db.execute(
-        select(AsyncJob).where(
+
+    if rust_candidate_write_enabled():
+        try:
+            updated_payload = await orchestrate_candidate_memory_rebuild_cancel(
+                user_id=user.id,
+                character_id=character_id,
+                job_id=job_id,
+                discard=discard,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_rebuild_control_plane_error(err)
+    else:
+        job = (
+            await db.execute(
+                select(AsyncJob).where(
+                    AsyncJob.id == job_id,
+                    AsyncJob.user_id == user.id,
+                    AsyncJob.job_type == "memory_rebuild",
+                )
+            )
+        ).scalar_one_or_none()
+        if not job:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Job not found or not cancellable",
+            )
+
+        updated_payload = dict(job.payload or {})
+        if job.status not in (JobStatus.PENDING, JobStatus.RUNNING):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Job not found or not cancellable",
+            )
+        if (job.payload or {}).get("character_id") != str(character_id):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Job not found or not cancellable",
+            )
+        if discard:
+            updated_payload["cancel_discard"] = True
+
+    result = await db.execute(
+        update(AsyncJob)
+        .where(
             AsyncJob.id == job_id,
             AsyncJob.user_id == user.id,
             AsyncJob.job_type == "memory_rebuild",
             AsyncJob.status.in_([JobStatus.PENDING, JobStatus.RUNNING]),
         )
-    )).scalar_one_or_none()
-    if not job:
+        .values(status=JobStatus.CANCELLED, payload=updated_payload)
+    )
+    if result.rowcount != 1:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job not found or not cancellable",
         )
 
-    # Validate character_id matches the job's target character
-    if (job.payload or {}).get("character_id") != str(character_id):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Job not found or not cancellable",
-        )
-
-    job.status = JobStatus.CANCELLED
-    if discard:
-        payload = dict(job.payload or {})
-        payload["cancel_discard"] = True
-        job.payload = payload
     await db.commit()
 
     return {"ok": True, "discard": discard}

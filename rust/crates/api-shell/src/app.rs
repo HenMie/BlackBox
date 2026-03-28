@@ -13,26 +13,61 @@ use blackbox_runtime_kernel::{
     MemoryRecallStep, OwnershipGate, RuntimeMode,
 };
 use serde::Serialize;
+use serde_json::{Map, Value};
 
 use crate::candidate_write::{
-    CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-    CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
+    CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
+    CandidateMemoryCompressionResponse, CandidateMemoryVectorStoreRequest,
+    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+    CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
     CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-    CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-    CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-    CandidateMemoryWritebackEnqueueRequest, CandidateMemoryWritebackPrepareRequest,
-    CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-    CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
-    CandidateMessageContentRequest, CandidateMessageContentResponse,
-    CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateTextGenerateRequest,
-    CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateWriteConfig,
-    CandidateWriteError, CandidateWritePort, build_live_candidate_write_service,
+    CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
+    CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
+    CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+    CandidateMessageContentResponse, CandidateMessageStartRequest, CandidateMessageStartResponse,
+    CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+    CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
+    build_live_candidate_write_service,
+};
+use crate::{
+    AsyncJobBackupStatusContracts, AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
+    AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
+    AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
+    BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
+    BackupListMaterializeRequest, BackupListResponseContract, ExportDownloadMissingFileContracts,
+    ExportDownloadNotReadyContracts, ExportHistoryContracts, ExportHistoryLookupError,
+    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
+    ExportStartContracts, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
+    ImportSuccessContracts, MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
+    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
+    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
+    MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
+    MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
+    MemoryRebuildStatusLookupRequest, RestoreErrorContracts, RestoreStartContracts,
+    RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
+    hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
+    import_success_contracts, materialize_async_job_backup_status,
+    materialize_export_history_response, materialize_memory_rebuild_control_plane_response,
+    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts, restore_error_contracts,
+    restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    runtime_state_write_owner, validate_memory_rebuild_start_mode,
 };
 
 #[derive(Clone)]
 pub struct AppState {
     pub ownership_mode: RuntimeMode,
     pub candidate_write: Option<Arc<dyn CandidateWritePort>>,
+    pub memory_rebuild_lookup: Option<Arc<dyn MemoryRebuildLookupPort>>,
+    pub backup_job_status_lookup: Option<Arc<dyn AsyncJobBackupStatusLookupPort>>,
+    pub export_history_lookup: Option<Arc<dyn AsyncJobExportHistoryLookupPort>>,
+    pub backup_list_lookup: Option<Arc<dyn BackupListLookupPort>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -46,9 +81,10 @@ pub struct RuntimeStatePayload {
     pub write_owner: &'static str,
     pub production_write_allowed: bool,
     pub candidate_domains: Vec<&'static str>,
+    pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ParityContractsPayload {
     pub runtime_modes: Vec<&'static str>,
     pub write_owner: &'static str,
@@ -61,6 +97,19 @@ pub struct ParityContractsPayload {
     pub auth_token_kinds: Vec<&'static str>,
     pub provider_adapter_kinds: Vec<&'static str>,
     pub candidate_write_domains: Vec<&'static str>,
+    pub hybrid_candidate_domain_owner_chain: HybridCandidateDomainOwnerChainContracts,
+    pub runtime_domain_ownership: RuntimeDomainOwnershipContracts,
+    pub backup_list_contracts: BackupListContracts,
+    pub backup_job_status_contracts: AsyncJobBackupStatusContracts,
+    pub export_download_missing_file_contracts: ExportDownloadMissingFileContracts,
+    pub export_download_not_ready_contracts: ExportDownloadNotReadyContracts,
+    pub export_history_contracts: ExportHistoryContracts,
+    pub export_start_contracts: ExportStartContracts,
+    pub import_error_contracts: ImportErrorContracts,
+    pub import_success_contracts: ImportSuccessContracts,
+    pub restore_error_contracts: RestoreErrorContracts,
+    pub restore_start_contracts: RestoreStartContracts,
+    pub memory_rebuild_contract_catalog: MemoryRebuildContractCatalog,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -71,15 +120,12 @@ pub fn runtime_state_payload(mode: RuntimeMode) -> RuntimeStatePayload {
     let production_write_allowed = matches!(mode, RuntimeMode::CandidateWrite);
     RuntimeStatePayload {
         runtime_mode: mode.as_str(),
-        write_owner: if production_write_allowed {
-            "rust"
-        } else {
-            "python"
-        },
+        write_owner: runtime_state_write_owner(production_write_allowed),
         production_write_allowed,
         candidate_domains: CandidateWriteDomain::ALL
             .map(CandidateWriteDomain::as_str)
             .to_vec(),
+        ownership_surfaces: runtime_state_ownership_surfaces(production_write_allowed),
     }
 }
 
@@ -98,6 +144,19 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         candidate_write_domains: CandidateWriteDomain::ALL
             .map(CandidateWriteDomain::as_str)
             .to_vec(),
+        hybrid_candidate_domain_owner_chain: hybrid_candidate_domain_owner_chain_contracts(),
+        runtime_domain_ownership: runtime_domain_ownership_contracts(),
+        backup_list_contracts: backup_list_contracts(),
+        backup_job_status_contracts: async_job_backup_job_status_contracts(),
+        export_download_missing_file_contracts: export_download_missing_file_contracts(),
+        export_download_not_ready_contracts: export_download_not_ready_contracts(),
+        export_history_contracts: export_history_contracts(),
+        export_start_contracts: export_start_contracts(),
+        import_error_contracts: import_error_contracts(),
+        import_success_contracts: import_success_contracts(),
+        restore_error_contracts: restore_error_contracts(),
+        restore_start_contracts: restore_start_contracts(),
+        memory_rebuild_contract_catalog: memory_rebuild_contract_catalog(),
     }
 }
 
@@ -154,6 +213,63 @@ pub fn build_router(state: AppState) -> Router {
             post(candidate_write_memory_writeback_execute),
         )
         .route(
+            "/_internal/memory-rebuild/control-plane/materialize",
+            post(memory_rebuild_control_plane_materialize),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/active",
+            post(memory_rebuild_control_plane_active_lookup),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/status",
+            post(memory_rebuild_control_plane_status_lookup),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/estimate",
+            post(memory_rebuild_control_plane_estimate_lookup),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/start-payload",
+            post(memory_rebuild_control_plane_start_payload),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/start-orchestration",
+            post(memory_rebuild_control_plane_start_orchestration),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/cancel-payload",
+            post(memory_rebuild_control_plane_cancel_payload),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/cancel-lookup",
+            post(memory_rebuild_control_plane_cancel_lookup),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/cancel-orchestration",
+            post(memory_rebuild_control_plane_cancel_orchestration),
+        )
+        .route(
+            "/_internal/backup/job-status/materialize",
+            post(backup_job_status_materialize),
+        )
+        .route(
+            "/_internal/backup/job-status/lookup",
+            post(backup_job_status_lookup),
+        )
+        .route(
+            "/_internal/backup/export-history/materialize",
+            post(export_history_materialize),
+        )
+        .route(
+            "/_internal/backup/export-history/lookup",
+            post(export_history_lookup),
+        )
+        .route(
+            "/_internal/backup/list/materialize",
+            post(backup_list_materialize),
+        )
+        .route("/_internal/backup/list/lookup", post(backup_list_lookup))
+        .route(
             "/_internal/parity-contracts",
             get(|| async move { Json(parity_contracts_payload()) }),
         )
@@ -167,10 +283,47 @@ pub fn build_router(state: AppState) -> Router {
 pub fn build_app_state_from_config(
     config: &CandidateWriteConfig,
 ) -> Result<AppState, CandidateWriteError> {
-    let candidate_write = build_live_candidate_write_service(config)?;
+    let candidate_write = if matches!(config.runtime_mode, RuntimeMode::CandidateWrite) {
+        Some(Arc::new(build_live_candidate_write_service(config)?) as Arc<dyn CandidateWritePort>)
+    } else {
+        None
+    };
+    let backup_job_status_lookup =
+        build_async_job_backup_status_lookup_service(&config.database_url, &config.storage_path)
+            .map_err(|err| match err {
+                AsyncJobBackupStatusLookupError::Database(source) => {
+                    CandidateWriteError::Database(source)
+                }
+                AsyncJobBackupStatusLookupError::NotFound => CandidateWriteError::NotFound(
+                    "backup job status lookup service missing".to_string(),
+                ),
+            })?;
+    let export_history_lookup =
+        build_async_job_export_history_lookup_service(&config.database_url, &config.storage_path)
+            .map_err(|err| match err {
+            ExportHistoryLookupError::Database(source) => CandidateWriteError::Database(source),
+        })?;
+    let backup_list_lookup = build_backup_list_lookup_service(&config.storage_path);
+    let memory_rebuild_lookup =
+        build_memory_rebuild_lookup_service(&config.database_url).map_err(|err| match err {
+            MemoryRebuildLookupError::Database(source) => CandidateWriteError::Database(source),
+            MemoryRebuildLookupError::CharacterNotFound => {
+                CandidateWriteError::NotFound("Ai Character not found".to_string())
+            }
+            MemoryRebuildLookupError::CancelNotFound => CandidateWriteError::NotFound(
+                "memory rebuild cancel lookup service missing".to_string(),
+            ),
+            MemoryRebuildLookupError::NotFound => {
+                CandidateWriteError::NotFound("memory rebuild lookup service missing".to_string())
+            }
+        })?;
     Ok(AppState {
         ownership_mode: config.runtime_mode,
-        candidate_write: Some(Arc::new(candidate_write)),
+        candidate_write,
+        memory_rebuild_lookup: Some(memory_rebuild_lookup),
+        backup_job_status_lookup: Some(backup_job_status_lookup),
+        export_history_lookup: Some(export_history_lookup),
+        backup_list_lookup: Some(backup_list_lookup),
     })
 }
 
@@ -354,6 +507,213 @@ async fn candidate_write_memory_writeback_execute(
         .map_err(map_candidate_write_error)
 }
 
+async fn memory_rebuild_control_plane_materialize(
+    Json(request): Json<MemoryRebuildControlPlaneMaterializeRequest>,
+) -> Json<Option<MemoryRebuildControlPlaneResponseContract>> {
+    Json(materialize_memory_rebuild_control_plane_response(
+        request.job.as_ref(),
+    ))
+}
+
+async fn memory_rebuild_control_plane_active_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildActiveLookupRequest>,
+) -> Result<Json<Option<MemoryRebuildControlPlaneResponseContract>>, (StatusCode, Json<ErrorPayload>)>
+{
+    let service = state
+        .memory_rebuild_lookup
+        .clone()
+        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    service
+        .ensure_character_owned(request.user_id, request.character_id)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    let job = service
+        .load_active_memory_rebuild_job(&request)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    Ok(Json(materialize_memory_rebuild_control_plane_response(
+        job.as_ref(),
+    )))
+}
+
+async fn memory_rebuild_control_plane_status_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildStatusLookupRequest>,
+) -> Result<Json<MemoryRebuildControlPlaneResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .memory_rebuild_lookup
+        .clone()
+        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    let job = service
+        .load_memory_rebuild_job_status(&request)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    Ok(Json(
+        materialize_memory_rebuild_control_plane_response(Some(&job))
+            .expect("status lookup should always materialize a response"),
+    ))
+}
+
+async fn memory_rebuild_control_plane_estimate_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildEstimateLookupRequest>,
+) -> Result<Json<MemoryRebuildEstimateContract>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .memory_rebuild_lookup
+        .clone()
+        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    service
+        .ensure_character_owned(request.user_id, request.character_id)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    let estimate = service
+        .load_memory_rebuild_estimate(&request)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    Ok(Json(estimate))
+}
+
+async fn memory_rebuild_control_plane_start_payload(
+    Json(request): Json<MemoryRebuildStartPayloadRequest>,
+) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
+    validate_memory_rebuild_start_mode(&request.mode).map_err(validation_error)?;
+    Ok(Json(build_memory_rebuild_start_payload(
+        &request.character_id,
+        &request.mode,
+        request.start_from,
+    )))
+}
+
+async fn memory_rebuild_control_plane_start_orchestration(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildStartOrchestrationRequest>,
+) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .memory_rebuild_lookup
+        .clone()
+        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    service
+        .ensure_character_owned(request.user_id, request.character_id)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    validate_memory_rebuild_start_mode(&request.mode).map_err(validation_error)?;
+    Ok(Json(build_memory_rebuild_start_payload(
+        &request.character_id.to_string(),
+        &request.mode,
+        request.start_from,
+    )))
+}
+
+async fn memory_rebuild_control_plane_cancel_payload(
+    Json(request): Json<MemoryRebuildCancelPayloadRequest>,
+) -> Json<Map<String, Value>> {
+    Json(apply_memory_rebuild_cancel_payload(
+        &request.payload,
+        request.discard,
+    ))
+}
+
+async fn memory_rebuild_control_plane_cancel_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildCancelLookupRequest>,
+) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .memory_rebuild_lookup
+        .clone()
+        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    let payload = service
+        .load_memory_rebuild_cancel_payload(&request)
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    Ok(Json(payload))
+}
+
+async fn memory_rebuild_control_plane_cancel_orchestration(
+    State(state): State<AppState>,
+    Json(request): Json<MemoryRebuildCancelOrchestrationRequest>,
+) -> Result<Json<Map<String, Value>>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .memory_rebuild_lookup
+        .clone()
+        .ok_or_else(|| internal_error("memory rebuild lookup service is not configured"))?;
+    let payload = service
+        .load_memory_rebuild_cancel_payload(&MemoryRebuildCancelLookupRequest {
+            user_id: request.user_id,
+            character_id: request.character_id,
+            job_id: request.job_id,
+        })
+        .await
+        .map_err(map_memory_rebuild_lookup_error)?;
+    Ok(Json(apply_memory_rebuild_cancel_payload(
+        &payload,
+        request.discard,
+    )))
+}
+
+async fn backup_job_status_materialize(
+    Json(request): Json<AsyncJobBackupStatusMaterializeRequest>,
+) -> Json<AsyncJobBackupStatusResponseContract> {
+    Json(materialize_async_job_backup_status(&request.job))
+}
+
+async fn backup_job_status_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<AsyncJobBackupStatusLookupRequest>,
+) -> Result<Json<AsyncJobBackupStatusResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .backup_job_status_lookup
+        .clone()
+        .ok_or_else(|| internal_error("backup job status lookup service is not configured"))?;
+    let job = service
+        .load_backup_job_status(&request)
+        .await
+        .map_err(map_backup_job_status_lookup_error)?;
+    Ok(Json(materialize_async_job_backup_status(&job)))
+}
+
+async fn export_history_materialize(
+    Json(request): Json<ExportHistoryMaterializeRequest>,
+) -> Json<ExportHistoryResponseContract> {
+    Json(materialize_export_history_response(&request.exports))
+}
+
+async fn export_history_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<ExportHistoryLookupRequest>,
+) -> Result<Json<ExportHistoryResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .export_history_lookup
+        .clone()
+        .ok_or_else(|| internal_error("export history lookup service is not configured"))?;
+    let exports = service
+        .load_export_history(&request)
+        .await
+        .map_err(map_export_history_lookup_error)?;
+    Ok(Json(materialize_export_history_response(&exports)))
+}
+
+async fn backup_list_materialize(
+    Json(request): Json<BackupListMaterializeRequest>,
+) -> Json<BackupListResponseContract> {
+    Json(crate::materialize_backup_list_response(&request.backups))
+}
+
+async fn backup_list_lookup(
+    State(state): State<AppState>,
+    Json(request): Json<BackupListLookupRequest>,
+) -> Result<Json<BackupListResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .backup_list_lookup
+        .clone()
+        .ok_or_else(|| internal_error("backup list lookup service is not configured"))?;
+    let backups = service
+        .load_backup_list(&request)
+        .await
+        .map_err(map_backup_list_lookup_error)?;
+    Ok(Json(crate::materialize_backup_list_response(&backups)))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct ErrorPayload {
     error: String,
@@ -366,6 +726,95 @@ fn internal_error(message: &str) -> (StatusCode, Json<ErrorPayload>) {
             error: message.to_string(),
         }),
     )
+}
+
+fn validation_error(message: &'static str) -> (StatusCode, Json<ErrorPayload>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorPayload {
+            error: message.to_string(),
+        }),
+    )
+}
+
+fn map_memory_rebuild_lookup_error(
+    err: MemoryRebuildLookupError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        MemoryRebuildLookupError::CharacterNotFound => (
+            StatusCode::NOT_FOUND,
+            Json(ErrorPayload {
+                error: "Ai Character not found".to_string(),
+            }),
+        ),
+        MemoryRebuildLookupError::NotFound => (
+            StatusCode::NOT_FOUND,
+            Json(ErrorPayload {
+                error: memory_rebuild_http_error_contracts()
+                    .status_not_found
+                    .detail,
+            }),
+        ),
+        MemoryRebuildLookupError::CancelNotFound => (
+            StatusCode::NOT_FOUND,
+            Json(ErrorPayload {
+                error: memory_rebuild_http_error_contracts()
+                    .cancel_not_found
+                    .detail,
+            }),
+        ),
+        MemoryRebuildLookupError::Database(source) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorPayload {
+                error: source.to_string(),
+            }),
+        ),
+    }
+}
+
+fn map_backup_job_status_lookup_error(
+    err: AsyncJobBackupStatusLookupError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        AsyncJobBackupStatusLookupError::NotFound => (
+            StatusCode::NOT_FOUND,
+            Json(ErrorPayload {
+                error: async_job_backup_job_status_contracts()
+                    .not_found_error
+                    .detail,
+            }),
+        ),
+        AsyncJobBackupStatusLookupError::Database(source) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorPayload {
+                error: source.to_string(),
+            }),
+        ),
+    }
+}
+
+fn map_export_history_lookup_error(
+    err: ExportHistoryLookupError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        ExportHistoryLookupError::Database(source) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorPayload {
+                error: source.to_string(),
+            }),
+        ),
+    }
+}
+
+fn map_backup_list_lookup_error(err: BackupListLookupError) -> (StatusCode, Json<ErrorPayload>) {
+    match err {
+        BackupListLookupError::Io(source) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ErrorPayload {
+                error: source.to_string(),
+            }),
+        ),
+    }
 }
 
 fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<ErrorPayload>) {
@@ -395,7 +844,7 @@ mod tests {
     use async_trait::async_trait;
     use axum::body::{Body, to_bytes};
     use axum::http::{Method, StatusCode};
-    use serde_json::Value;
+    use serde_json::{Map, Value};
     use tower::ServiceExt;
     use uuid::Uuid;
 
@@ -405,17 +854,28 @@ mod tests {
     use crate::candidate_write::{
         CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
         CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
-        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
         CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
         CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
         CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
+        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
         CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
         CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
         CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
         CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateTextGenerateRequest,
-        CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateTokenUsageEvent,
-        CandidateWriteError, CandidateWritePort,
+        CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+        CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteError,
+        CandidateWritePort,
+    };
+    use crate::{
+        AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
+        AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
+        AsyncJobExportHistoryLookupPort, BackupListLookupError, BackupListLookupPort,
+        BackupListLookupRequest, BackupListMaterializeRequest, ExportHistoryJobContract,
+        ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
+        MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+        MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
+        MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
+        MemoryRebuildStatusLookupRequest,
     };
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
@@ -423,6 +883,18 @@ mod tests {
 
     #[derive(Default)]
     struct StubCandidateWritePort;
+
+    #[derive(Default)]
+    struct StubMemoryRebuildLookupPort;
+
+    #[derive(Default)]
+    struct StubBackupJobStatusLookupPort;
+
+    #[derive(Default)]
+    struct StubExportHistoryLookupPort;
+
+    #[derive(Default)]
+    struct StubBackupListLookupPort;
 
     #[async_trait]
     impl CandidateWritePort for StubCandidateWritePort {
@@ -599,6 +1071,223 @@ mod tests {
         }
     }
 
+    #[async_trait]
+    impl MemoryRebuildLookupPort for StubMemoryRebuildLookupPort {
+        async fn ensure_character_owned(
+            &self,
+            _user_id: Uuid,
+            character_id: Uuid,
+        ) -> Result<(), MemoryRebuildLookupError> {
+            if character_id == Uuid::nil() {
+                Err(MemoryRebuildLookupError::CharacterNotFound)
+            } else {
+                Ok(())
+            }
+        }
+
+        async fn load_active_memory_rebuild_job(
+            &self,
+            request: &MemoryRebuildActiveLookupRequest,
+        ) -> Result<Option<MemoryRebuildControlPlaneJobContract>, MemoryRebuildLookupError>
+        {
+            if request.character_id == Uuid::nil() {
+                return Ok(None);
+            }
+            if request.character_id
+                == Uuid::parse_str("00000000-0000-0000-0000-000000000444")
+                    .expect("uuid should parse")
+            {
+                return Ok(None);
+            }
+            Ok(Some(MemoryRebuildControlPlaneJobContract {
+                job_id: "00000000-0000-0000-0000-000000000099".to_string(),
+                status: "running".to_string(),
+                mode: "vectors".to_string(),
+                result: serde_json::json!({
+                    "stage": "vectorizing",
+                    "processed": 3,
+                    "total": 10
+                }),
+                error_message: None,
+                created_at: "2026-01-01T00:00:00Z".to_string(),
+                updated_at: "2026-01-01T00:00:00Z".to_string(),
+            }))
+        }
+
+        async fn load_memory_rebuild_job_status(
+            &self,
+            request: &MemoryRebuildStatusLookupRequest,
+        ) -> Result<MemoryRebuildControlPlaneJobContract, MemoryRebuildLookupError> {
+            if request.job_id == Uuid::nil() {
+                return Err(MemoryRebuildLookupError::NotFound);
+            }
+            Ok(MemoryRebuildControlPlaneJobContract {
+                job_id: request.job_id.to_string(),
+                status: "completed".to_string(),
+                mode: "table_fill".to_string(),
+                result: serde_json::json!({
+                    "status": "completed",
+                    "processed": 10,
+                    "total": 10
+                }),
+                error_message: None,
+                created_at: "2026-01-01T00:00:00Z".to_string(),
+                updated_at: "2026-01-01T00:00:00Z".to_string(),
+            })
+        }
+
+        async fn load_memory_rebuild_estimate(
+            &self,
+            request: &MemoryRebuildEstimateLookupRequest,
+        ) -> Result<MemoryRebuildEstimateContract, MemoryRebuildLookupError> {
+            Ok(MemoryRebuildEstimateContract {
+                conversation_count: 10,
+                message_count: if request.character_id
+                    == Uuid::parse_str("00000000-0000-0000-0000-000000000555")
+                        .expect("uuid should parse")
+                {
+                    0
+                } else {
+                    100
+                },
+                context_depth: 5,
+                update_frequency: 2,
+                table_fill_batches: if request.character_id
+                    == Uuid::parse_str("00000000-0000-0000-0000-000000000555")
+                        .expect("uuid should parse")
+                {
+                    0
+                } else {
+                    24
+                },
+            })
+        }
+
+        async fn load_memory_rebuild_cancel_payload(
+            &self,
+            request: &MemoryRebuildCancelLookupRequest,
+        ) -> Result<Map<String, Value>, MemoryRebuildLookupError> {
+            if request.job_id == Uuid::nil() {
+                return Err(MemoryRebuildLookupError::CancelNotFound);
+            }
+            if request.character_id
+                == Uuid::parse_str("00000000-0000-0000-0000-000000000999")
+                    .expect("uuid should parse")
+            {
+                return Err(MemoryRebuildLookupError::CancelNotFound);
+            }
+            Ok(Map::from_iter([
+                (
+                    "character_id".to_string(),
+                    Value::String(request.character_id.to_string()),
+                ),
+                ("mode".to_string(), Value::String("all".to_string())),
+                ("start_from".to_string(), Value::from(0_u64)),
+            ]))
+        }
+    }
+
+    #[async_trait]
+    impl AsyncJobBackupStatusLookupPort for StubBackupJobStatusLookupPort {
+        async fn load_backup_job_status(
+            &self,
+            request: &AsyncJobBackupStatusLookupRequest,
+        ) -> Result<crate::AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError>
+        {
+            let contracts = crate::async_job_backup_job_status_contracts();
+            if request.job_id == Uuid::nil() {
+                return Err(AsyncJobBackupStatusLookupError::NotFound);
+            }
+
+            let case_name = if request.job_id
+                == Uuid::parse_str("00000000-0000-0000-0000-000000000444")
+                    .expect("uuid should parse")
+            {
+                "completed_export_without_archive_marks_download_not_ready"
+            } else {
+                "failed_import_surfaces_public_error_without_result"
+            };
+
+            Ok(contracts
+                .cases
+                .iter()
+                .find(|case| case.name == case_name)
+                .expect("fixture case should exist")
+                .job
+                .clone())
+        }
+    }
+
+    #[async_trait]
+    impl AsyncJobExportHistoryLookupPort for StubExportHistoryLookupPort {
+        async fn load_export_history(
+            &self,
+            request: &ExportHistoryLookupRequest,
+        ) -> Result<Vec<ExportHistoryJobContract>, ExportHistoryLookupError> {
+            if request.user_id == Uuid::nil() {
+                return Ok(vec![]);
+            }
+
+            Ok(vec![
+                ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000099".to_string(),
+                    status: "running".to_string(),
+                    filename: Some("00000000-0000-0000-0000-000000000099.tar.gz".to_string()),
+                    size_bytes: Some(2048),
+                    created_at: "2026-02-09T00:00:00Z".to_string(),
+                    updated_at: "2026-02-09T00:00:00Z".to_string(),
+                    error_message: None,
+                    export_file_exists: false,
+                },
+                ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000100".to_string(),
+                    status: "completed".to_string(),
+                    filename: Some("00000000-0000-0000-0000-000000000100.tar.gz".to_string()),
+                    size_bytes: Some(4096),
+                    created_at: "2026-02-10T00:00:00Z".to_string(),
+                    updated_at: "2026-02-10T00:00:00Z".to_string(),
+                    error_message: None,
+                    export_file_exists: true,
+                },
+                ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000101".to_string(),
+                    status: "failed".to_string(),
+                    filename: None,
+                    size_bytes: None,
+                    created_at: "2026-02-11T00:00:00Z".to_string(),
+                    updated_at: "2026-02-11T00:00:00Z".to_string(),
+                    error_message: Some(
+                        "type object 'Message' has no attribute 'user_id'".to_string(),
+                    ),
+                    export_file_exists: false,
+                },
+            ])
+        }
+    }
+
+    #[async_trait]
+    impl BackupListLookupPort for StubBackupListLookupPort {
+        async fn load_backup_list(
+            &self,
+            request: &BackupListLookupRequest,
+        ) -> Result<Vec<crate::BackupListFileContract>, BackupListLookupError> {
+            if request.user_id == Uuid::nil() {
+                return Ok(vec![]);
+            }
+
+            Ok(vec![
+                crate::BackupListFileContract {
+                    filename: "2026-02-08.tar.gz".to_string(),
+                    size_bytes: 512,
+                },
+                crate::BackupListFileContract {
+                    filename: "2026-02-09.tar.gz".to_string(),
+                    size_bytes: 2_097_152,
+                },
+            ])
+        }
+    }
+
     fn sample_plan() -> ChatStreamWritePlan {
         ChatStreamWritePlan {
             assistant_message_id: Uuid::parse_str("00000000-0000-0000-0000-000000000222")
@@ -662,14 +1351,33 @@ mod tests {
                 "memory_writeback",
             ]
         );
+        assert_eq!(payload.ownership_surfaces.len(), 5);
+        assert_eq!(payload.ownership_surfaces[0].owner, "python");
+        assert_eq!(
+            payload.ownership_surfaces[4].domain,
+            "memory_rebuild_runtime"
+        );
+        assert_eq!(payload.ownership_surfaces[4].owner, "python");
     }
 
     #[tokio::test]
-    async fn runtime_state_payload_exposes_candidate_write_mode_and_rust_owner() {
+    async fn runtime_state_payload_exposes_candidate_write_mode_and_hybrid_owner() {
         let payload = runtime_state_payload(RuntimeMode::CandidateWrite);
         assert_eq!(payload.runtime_mode, "candidate_write");
-        assert_eq!(payload.write_owner, "rust");
+        assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
+        let memory_rebuild_runtime = payload
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "memory_rebuild_runtime")
+            .expect("memory_rebuild_runtime ownership should exist");
+        let chat_write = payload
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "chat_message_stream")
+            .expect("chat_message_stream ownership should exist");
+        assert_eq!(memory_rebuild_runtime.owner, "python");
+        assert_eq!(chat_write.owner, "rust");
     }
 
     #[tokio::test]
@@ -677,6 +1385,10 @@ mod tests {
         let app = build_router(AppState {
             ownership_mode: RuntimeMode::ReadOnlyParity,
             candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
         });
         let response = app
             .oneshot(
@@ -700,6 +1412,10 @@ mod tests {
         let app = build_router(AppState {
             ownership_mode: RuntimeMode::ReadOnlyParity,
             candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
         });
         let response = app
             .oneshot(
@@ -725,6 +1441,38 @@ mod tests {
                     "chat_message_stream",
                     "token_usage_ledger",
                     "memory_writeback"
+                ],
+                "ownership_surfaces": [
+                    {
+                        "domain": "chat_message_stream",
+                        "surface": "production_write",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python remains the active owner for the write-producing chat path"
+                    },
+                    {
+                        "domain": "token_usage_ledger",
+                        "surface": "production_write",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python remains the active owner for token usage writes"
+                    },
+                    {
+                        "domain": "memory_writeback",
+                        "surface": "production_write",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python remains the active owner for enqueue plus consumer follow-up"
+                    },
+                    {
+                        "domain": "memory_rebuild_control_plane",
+                        "surface": "internal_control_plane",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python serves estimate, active, status, and start/cancel orchestration locally"
+                    },
+                    {
+                        "domain": "memory_rebuild_runtime",
+                        "surface": "job_runtime",
+                        "owner": "python",
+                        "notes": "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned"
+                    }
                 ]
             })
         );
@@ -735,6 +1483,10 @@ mod tests {
         let app = build_router(AppState {
             ownership_mode: RuntimeMode::Shadow,
             candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
         });
         let response = app
             .oneshot(
@@ -752,6 +1504,18 @@ mod tests {
     #[test]
     fn parity_contracts_payload_reports_gate_safe_catalog() {
         let payload = parity_contracts_payload();
+        let completed_ready_case = payload
+            .export_history_contracts
+            .cases
+            .iter()
+            .find(|case| case.name == "completed_export_history_exposes_download_ready")
+            .expect("completed download_ready export history case should exist");
+        let failed_error_case = payload
+            .export_history_contracts
+            .cases
+            .iter()
+            .find(|case| case.name == "failed_export_history_keeps_sanitized_error")
+            .expect("failed sanitized export history case should exist");
         assert_eq!(payload.write_owner, "python");
         assert!(!payload.production_write_allowed);
         assert_eq!(
@@ -780,6 +1544,186 @@ mod tests {
                 "memory_writeback",
             ]
         );
+        assert_eq!(
+            payload
+                .hybrid_candidate_domain_owner_chain
+                .candidate_domains
+                .len(),
+            3
+        );
+        assert_eq!(
+            payload
+                .hybrid_candidate_domain_owner_chain
+                .candidate_domains[0]
+                .domain,
+            "chat_message_stream"
+        );
+        assert_eq!(
+            payload
+                .hybrid_candidate_domain_owner_chain
+                .candidate_domains[0]
+                .traffic_owner,
+            "python"
+        );
+        assert_eq!(
+            payload
+                .hybrid_candidate_domain_owner_chain
+                .candidate_domains[2]
+                .domain,
+            "memory_writeback"
+        );
+        assert_eq!(
+            payload
+                .hybrid_candidate_domain_owner_chain
+                .candidate_domains[2]
+                .job_emitter_owner,
+            "rust"
+        );
+        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 5);
+        assert_eq!(
+            payload.runtime_domain_ownership.ownership_surfaces[3].domain,
+            "memory_rebuild_control_plane"
+        );
+        assert_eq!(
+            payload.runtime_domain_ownership.ownership_surfaces[3].owner,
+            "rust"
+        );
+        assert_eq!(
+            payload.runtime_domain_ownership.ownership_surfaces[4].domain,
+            "memory_rebuild_runtime"
+        );
+        assert_eq!(
+            payload.runtime_domain_ownership.ownership_surfaces[4].owner,
+            "python"
+        );
+        assert_eq!(
+            payload
+                .backup_list_contracts
+                .response_contract
+                .backups
+                .len(),
+            2
+        );
+        assert_eq!(
+            payload.backup_list_contracts.response_contract.backups[0].filename,
+            "2026-02-09.tar.gz"
+        );
+        assert_eq!(
+            payload.backup_list_contracts.response_contract.backups[1].size_human,
+            "512 B"
+        );
+        assert_eq!(
+            payload.backup_job_status_contracts.not_found_error.detail,
+            "Async Job not found"
+        );
+        assert_eq!(
+            payload.backup_job_status_contracts.cases[0]
+                .expected_response
+                .result,
+            Some(serde_json::json!({
+                "download_ready": true,
+                "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+                "size_bytes": 1024
+            }))
+        );
+        assert_eq!(
+            payload
+                .export_download_missing_file_contracts
+                .missing_file
+                .detail,
+            "Export file not found on disk"
+        );
+        assert_eq!(
+            payload
+                .export_download_not_ready_contracts
+                .not_ready
+                .status_code,
+            400
+        );
+        assert_eq!(
+            payload
+                .export_download_not_ready_contracts
+                .not_ready
+                .detail_template,
+            "Export not ready, status: {status}"
+        );
+        assert_eq!(
+            payload
+                .export_download_not_ready_contracts
+                .not_ready
+                .non_completed_statuses,
+            vec!["pending", "running", "failed", "cancelled"]
+        );
+        assert_eq!(
+            completed_ready_case.expected_response.exports[0].download_ready,
+            true
+        );
+        assert_eq!(
+            failed_error_case.expected_response.exports[0].error_message,
+            Some(
+                "Export failed. Please try again. If the problem persists, contact support."
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            payload.export_start_contracts.response_contract.status,
+            "pending"
+        );
+        assert_eq!(
+            payload.export_start_contracts.response_contract.message,
+            "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+        );
+        assert_eq!(
+            payload.import_error_contracts.invalid_archive.detail,
+            "File must be a .tar.gz archive"
+        );
+        assert_eq!(
+            payload.import_error_contracts.archive_too_large.detail,
+            "Archive too large (max 500MB)"
+        );
+        assert_eq!(
+            payload.import_success_contracts.response_contract.status,
+            "completed"
+        );
+        assert_eq!(
+            payload.import_success_contracts.response_contract.message,
+            "Import (replace) completed"
+        );
+        assert_eq!(
+            payload.import_success_contracts.response_contract.warnings,
+            Some(vec![
+                "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
+                    .to_string(),
+            ])
+        );
+        assert_eq!(
+            payload.restore_error_contracts.backup_not_found.detail,
+            "Backup not found"
+        );
+        assert_eq!(
+            payload.restore_start_contracts.response_contract.status,
+            "pending"
+        );
+        assert_eq!(
+            payload.restore_start_contracts.response_contract.message,
+            "Restore job started. Your data will be read-only during restore."
+        );
+        assert_eq!(
+            payload.restore_start_contracts.response_contract.warnings,
+            None
+        );
+        assert_eq!(
+            payload
+                .memory_rebuild_contract_catalog
+                .http_errors
+                .cancel_not_found
+                .status_code,
+            404
+        );
+        assert_eq!(
+            payload.memory_rebuild_contract_catalog.start.accepted_modes,
+            vec!["vectors", "table_fill", "all"]
+        );
     }
 
     #[tokio::test]
@@ -787,6 +1731,10 @@ mod tests {
         let app = build_router(AppState {
             ownership_mode: RuntimeMode::ReadOnlyParity,
             candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
         });
         let response = app
             .oneshot(
@@ -802,6 +1750,17 @@ mod tests {
             .await
             .expect("body bytes");
         let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        let export_history_cases = json["export_history_contracts"]["cases"]
+            .as_array()
+            .expect("export history cases should be an array");
+        let completed_ready_case = export_history_cases
+            .iter()
+            .find(|case| case["name"] == "completed_export_history_exposes_download_ready")
+            .expect("completed export history case should exist");
+        let failed_error_case = export_history_cases
+            .iter()
+            .find(|case| case["name"] == "failed_export_history_keeps_sanitized_error")
+            .expect("failed export history case should exist");
         assert_eq!(json["write_owner"], "python");
         assert_eq!(json["production_write_allowed"], false);
         assert_eq!(json["runtime_modes"][0], "disabled");
@@ -818,6 +1777,1239 @@ mod tests {
                 "memory_writeback"
             ])
         );
+        assert_eq!(
+            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][0]["domain"],
+            "chat_message_stream"
+        );
+        assert_eq!(
+            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][0]["traffic_owner"],
+            "python"
+        );
+        assert_eq!(
+            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][2]["domain"],
+            "memory_writeback"
+        );
+        assert_eq!(
+            json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][2]["job_emitter_owner"],
+            "rust"
+        );
+        assert_eq!(
+            json["runtime_domain_ownership"]["ownership_surfaces"][3]["domain"],
+            "memory_rebuild_control_plane"
+        );
+        assert_eq!(
+            json["runtime_domain_ownership"]["ownership_surfaces"][3]["owner"],
+            "rust"
+        );
+        assert_eq!(
+            json["runtime_domain_ownership"]["ownership_surfaces"][4]["domain"],
+            "memory_rebuild_runtime"
+        );
+        assert_eq!(
+            json["runtime_domain_ownership"]["ownership_surfaces"][4]["owner"],
+            "python"
+        );
+        assert_eq!(
+            json["backup_list_contracts"]["response_contract"]["backups"][0]["filename"],
+            "2026-02-09.tar.gz"
+        );
+        assert_eq!(
+            json["backup_list_contracts"]["response_contract"]["backups"][1]["size_human"],
+            "512 B"
+        );
+        assert_eq!(
+            json["backup_job_status_contracts"]["not_found_error"]["detail"],
+            "Async Job not found"
+        );
+        assert_eq!(
+            json["backup_job_status_contracts"]["cases"][1]["expected_response"]["error_message"],
+            "Export failed. Please try again. If the problem persists, contact support."
+        );
+        assert_eq!(
+            json["export_download_missing_file_contracts"]["missing_file"]["detail"],
+            "Export file not found on disk"
+        );
+        assert_eq!(
+            json["export_download_not_ready_contracts"]["not_ready"]["status_code"],
+            400
+        );
+        assert_eq!(
+            json["export_download_not_ready_contracts"]["not_ready"]["detail_template"],
+            "Export not ready, status: {status}"
+        );
+        assert_eq!(
+            json["export_download_not_ready_contracts"]["not_ready"]["non_completed_statuses"],
+            serde_json::json!(["pending", "running", "failed", "cancelled"])
+        );
+        assert_eq!(
+            completed_ready_case["expected_response"]["exports"][0]["download_ready"],
+            true
+        );
+        assert_eq!(
+            failed_error_case["expected_response"]["exports"][0]["error_message"],
+            "Export failed. Please try again. If the problem persists, contact support."
+        );
+        assert_eq!(
+            json["export_start_contracts"]["response_contract"]["status"],
+            "pending"
+        );
+        assert_eq!(
+            json["export_start_contracts"]["response_contract"]["message"],
+            "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+        );
+        assert_eq!(
+            json["import_error_contracts"]["invalid_archive"]["detail"],
+            "File must be a .tar.gz archive"
+        );
+        assert_eq!(
+            json["import_error_contracts"]["archive_too_large"]["detail"],
+            "Archive too large (max 500MB)"
+        );
+        assert_eq!(
+            json["import_success_contracts"]["response_contract"]["status"],
+            "completed"
+        );
+        assert_eq!(
+            json["import_success_contracts"]["response_contract"]["message"],
+            "Import (replace) completed"
+        );
+        assert_eq!(
+            json["import_success_contracts"]["response_contract"]["warnings"],
+            serde_json::json!([
+                "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
+            ])
+        );
+        assert_eq!(
+            json["restore_error_contracts"]["backup_not_found"]["detail"],
+            "Backup not found"
+        );
+        assert_eq!(
+            json["restore_start_contracts"]["response_contract"]["status"],
+            "pending"
+        );
+        assert_eq!(
+            json["restore_start_contracts"]["response_contract"]["message"],
+            "Restore job started. Your data will be read-only during restore."
+        );
+        assert_eq!(
+            json["restore_start_contracts"]["response_contract"]["warnings"],
+            serde_json::Value::Null
+        );
+        assert_eq!(
+            json["memory_rebuild_contract_catalog"]["http_errors"]["start_conflict"]["detail"],
+            "A rebuild job is already active for this character"
+        );
+        assert_eq!(
+            json["memory_rebuild_contract_catalog"]["estimate"]["table_fill_batches"],
+            24
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_backup_job_status_response() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&AsyncJobBackupStatusMaterializeRequest {
+            job: crate::async_job_backup_job_status_contracts()
+                .cases
+                .iter()
+                .find(|case| {
+                    case.name == "completed_export_without_archive_marks_download_not_ready"
+                })
+                .expect("fixture case should exist")
+                .job
+                .clone(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/job-status/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "id": "00000000-0000-0000-0000-000000000099",
+                "job_type": "export",
+                "status": "completed",
+                "result": {
+                    "download_ready": false,
+                    "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+                    "size_bytes": 2048
+                },
+                "error_message": null,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_backup_job_status_or_404() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: Some(Arc::new(StubBackupJobStatusLookupPort)),
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "job_id": "00000000-0000-0000-0000-000000000444"
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/job-status/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(ok_json["job_type"], "export");
+        assert_eq!(ok_json["result"]["download_ready"], false);
+
+        let missing_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "job_id": "00000000-0000-0000-0000-000000000000"
+        });
+        let missing_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/job-status/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(missing_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
+        let missing_json: Value = serde_json::from_slice(
+            &to_bytes(missing_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            missing_json,
+            serde_json::json!({ "error": "Async Job not found" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_export_history_response() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&ExportHistoryMaterializeRequest {
+            exports: vec![
+                ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000099".to_string(),
+                    status: "running".to_string(),
+                    filename: Some("00000000-0000-0000-0000-000000000099.tar.gz".to_string()),
+                    size_bytes: Some(2048),
+                    created_at: "2026-02-09T00:00:00Z".to_string(),
+                    updated_at: "2026-02-09T00:00:00Z".to_string(),
+                    error_message: None,
+                    export_file_exists: false,
+                },
+                ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000100".to_string(),
+                    status: "completed".to_string(),
+                    filename: Some("00000000-0000-0000-0000-000000000100.tar.gz".to_string()),
+                    size_bytes: Some(4096),
+                    created_at: "2026-02-10T00:00:00Z".to_string(),
+                    updated_at: "2026-02-10T00:00:00Z".to_string(),
+                    error_message: None,
+                    export_file_exists: true,
+                },
+                ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000101".to_string(),
+                    status: "failed".to_string(),
+                    filename: None,
+                    size_bytes: None,
+                    created_at: "2026-02-11T00:00:00Z".to_string(),
+                    updated_at: "2026-02-11T00:00:00Z".to_string(),
+                    error_message: Some(
+                        "type object 'Message' has no attribute 'user_id'".to_string(),
+                    ),
+                    export_file_exists: false,
+                },
+            ],
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/export-history/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "exports": [
+                    {
+                        "job_id": "00000000-0000-0000-0000-000000000099",
+                        "status": "running",
+                        "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
+                        "size_bytes": 2048,
+                        "created_at": "2026-02-09T00:00:00Z",
+                        "updated_at": "2026-02-09T00:00:00Z",
+                        "error_message": null,
+                        "download_ready": false
+                    },
+                    {
+                        "job_id": "00000000-0000-0000-0000-000000000100",
+                        "status": "completed",
+                        "filename": "00000000-0000-0000-0000-000000000100.tar.gz",
+                        "size_bytes": 4096,
+                        "created_at": "2026-02-10T00:00:00Z",
+                        "updated_at": "2026-02-10T00:00:00Z",
+                        "error_message": null,
+                        "download_ready": true
+                    },
+                    {
+                        "job_id": "00000000-0000-0000-0000-000000000101",
+                        "status": "failed",
+                        "filename": null,
+                        "size_bytes": null,
+                        "created_at": "2026-02-11T00:00:00Z",
+                        "updated_at": "2026-02-11T00:00:00Z",
+                        "error_message": "Export failed. Please try again. If the problem persists, contact support.",
+                        "download_ready": false
+                    }
+                ]
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_export_history_or_empty_list() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: Some(Arc::new(StubExportHistoryLookupPort)),
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111"
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/export-history/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(ok_json["exports"][0]["status"], "running");
+        assert_eq!(ok_json["exports"][0]["download_ready"], false);
+        assert_eq!(ok_json["exports"][1]["status"], "completed");
+        assert_eq!(ok_json["exports"][1]["download_ready"], true);
+        assert_eq!(
+            ok_json["exports"][2]["error_message"],
+            "Export failed. Please try again. If the problem persists, contact support."
+        );
+
+        let empty_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000000"
+        });
+        let empty_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/export-history/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(empty_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(empty_response.status(), StatusCode::OK);
+        let empty_json: Value = serde_json::from_slice(
+            &to_bytes(empty_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(empty_json, serde_json::json!({ "exports": [] }));
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_backup_list_response() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&BackupListMaterializeRequest {
+            backups: vec![
+                crate::BackupListFileContract {
+                    filename: "2026-02-08.tar.gz".to_string(),
+                    size_bytes: 512,
+                },
+                crate::BackupListFileContract {
+                    filename: "2026-02-09.tar.gz".to_string(),
+                    size_bytes: 2_097_152,
+                },
+            ],
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/list/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "backups": [
+                    {
+                        "filename": "2026-02-09.tar.gz",
+                        "date": "2026-02-09",
+                        "size_bytes": 2097152,
+                        "size_human": "2.0 MB"
+                    },
+                    {
+                        "filename": "2026-02-08.tar.gz",
+                        "date": "2026-02-08",
+                        "size_bytes": 512,
+                        "size_human": "512 B"
+                    }
+                ]
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_backup_list_or_empty_list() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: Some(Arc::new(StubBackupListLookupPort)),
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111"
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/list/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(ok_json["backups"][0]["filename"], "2026-02-09.tar.gz");
+        assert_eq!(ok_json["backups"][0]["size_human"], "2.0 MB");
+        assert_eq!(ok_json["backups"][1]["filename"], "2026-02-08.tar.gz");
+        assert_eq!(ok_json["backups"][1]["size_human"], "512 B");
+
+        let empty_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000000"
+        });
+        let empty_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/list/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(empty_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(empty_response.status(), StatusCode::OK);
+        let empty_json: Value = serde_json::from_slice(
+            &to_bytes(empty_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(empty_json, serde_json::json!({ "backups": [] }));
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_memory_rebuild_control_plane_response() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "job": {
+                "job_id": "00000000-0000-0000-0000-000000000099",
+                "status": "running",
+                "mode": "vectors",
+                "result": {
+                    "stage": "vectorizing",
+                    "processed": 3,
+                    "total": 10
+                },
+                "error_message": null,
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "job_id": "00000000-0000-0000-0000-000000000099",
+                "status": "running",
+                "mode": "vectors",
+                "progress": {
+                    "stage": "vectorizing",
+                    "processed": 3,
+                    "total": 10
+                },
+                "result": null,
+                "error": null,
+                "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_memory_rebuild_active_status() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/active")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["status"], "running");
+        assert_eq!(json["progress"]["stage"], "vectorizing");
+    }
+
+    #[tokio::test]
+    async fn router_active_lookup_returns_null_when_character_has_no_job() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000444"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/active")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json, Value::Null);
+    }
+
+    #[tokio::test]
+    async fn router_active_lookup_rejects_unknown_character() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000000"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/active")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({ "error": "Ai Character not found" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_memory_rebuild_status_or_404() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "job_id": "00000000-0000-0000-0000-000000000333"
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/status")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(ok_json["status"], "completed");
+        assert_eq!(ok_json["result"]["processed"], 10);
+
+        let missing_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "job_id": "00000000-0000-0000-0000-000000000000"
+        });
+        let missing_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/status")
+                    .header("content-type", "application/json")
+                    .body(Body::from(missing_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
+        let missing_json: Value = serde_json::from_slice(
+            &to_bytes(missing_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            missing_json,
+            serde_json::json!({ "error": "Job not found" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_memory_rebuild_estimate_or_character_404() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222"
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/estimate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            ok_json,
+            serde_json::json!({
+                "conversation_count": 10,
+                "message_count": 100,
+                "context_depth": 5,
+                "update_frequency": 2,
+                "table_fill_batches": 24
+            })
+        );
+
+        let empty_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000555"
+        });
+        let empty_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/estimate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(empty_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(empty_response.status(), StatusCode::OK);
+        let empty_json: Value = serde_json::from_slice(
+            &to_bytes(empty_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            empty_json,
+            serde_json::json!({
+                "conversation_count": 10,
+                "message_count": 0,
+                "context_depth": 5,
+                "update_frequency": 2,
+                "table_fill_batches": 0
+            })
+        );
+
+        let missing_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000000"
+        });
+        let missing_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/estimate")
+                    .header("content-type", "application/json")
+                    .body(Body::from(missing_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
+        let missing_json: Value = serde_json::from_slice(
+            &to_bytes(missing_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            missing_json,
+            serde_json::json!({ "error": "Ai Character not found" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_memory_rebuild_start_payload() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "character_id": "00000000-0000-0000-0000-000000000002",
+            "mode": "vectors",
+            "start_from": null
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/start-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "character_id": "00000000-0000-0000-0000-000000000002",
+                "mode": "vectors",
+                "start_from": 0
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_rejects_invalid_memory_rebuild_start_mode() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "character_id": "00000000-0000-0000-0000-000000000002",
+            "mode": "archive",
+            "start_from": 0
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/start-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "error": "String should match pattern"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_orchestrates_internal_memory_rebuild_start_payload_or_404() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "mode": "vectors",
+            "start_from": null
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/start-orchestration")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            ok_json,
+            serde_json::json!({
+                "character_id": "00000000-0000-0000-0000-000000000222",
+                "mode": "vectors",
+                "start_from": 0
+            })
+        );
+
+        let missing_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000000",
+            "mode": "vectors",
+            "start_from": null
+        });
+        let missing_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/start-orchestration")
+                    .header("content-type", "application/json")
+                    .body(Body::from(missing_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
+        let missing_json: Value = serde_json::from_slice(
+            &to_bytes(missing_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            missing_json,
+            serde_json::json!({ "error": "Ai Character not found" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_applies_internal_memory_rebuild_cancel_payload() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "payload": {
+                "character_id": "00000000-0000-0000-0000-000000000002",
+                "mode": "all",
+                "start_from": 0
+            },
+            "discard": true
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/cancel-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "character_id": "00000000-0000-0000-0000-000000000002",
+                "mode": "all",
+                "start_from": 0,
+                "cancel_discard": true
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_loads_internal_memory_rebuild_cancel_payload_or_404() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "job_id": "00000000-0000-0000-0000-000000000333"
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/cancel-lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            ok_json,
+            serde_json::json!({
+                "character_id": "00000000-0000-0000-0000-000000000222",
+                "mode": "all",
+                "start_from": 0
+            })
+        );
+
+        let missing_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000999",
+            "job_id": "00000000-0000-0000-0000-000000000333"
+        });
+        let missing_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/cancel-lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(missing_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
+        let missing_json: Value = serde_json::from_slice(
+            &to_bytes(missing_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            missing_json,
+            serde_json::json!({ "error": "Job not found or not cancellable" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_orchestrates_internal_memory_rebuild_cancel_payload_or_404() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let ok_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "job_id": "00000000-0000-0000-0000-000000000333",
+            "discard": true
+        });
+        let ok_response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/cancel-orchestration")
+                    .header("content-type", "application/json")
+                    .body(Body::from(ok_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(ok_response.status(), StatusCode::OK);
+        let ok_json: Value = serde_json::from_slice(
+            &to_bytes(ok_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            ok_json,
+            serde_json::json!({
+                "character_id": "00000000-0000-0000-0000-000000000222",
+                "mode": "all",
+                "start_from": 0,
+                "cancel_discard": true
+            })
+        );
+
+        let missing_body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000999",
+            "job_id": "00000000-0000-0000-0000-000000000333",
+            "discard": true
+        });
+        let missing_response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/cancel-orchestration")
+                    .header("content-type", "application/json")
+                    .body(Body::from(missing_body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(missing_response.status(), StatusCode::NOT_FOUND);
+        let missing_json: Value = serde_json::from_slice(
+            &to_bytes(missing_response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            missing_json,
+            serde_json::json!({ "error": "Job not found or not cancellable" })
+        );
     }
 
     #[tokio::test]
@@ -825,6 +3017,10 @@ mod tests {
         let app = build_router(AppState {
             ownership_mode: RuntimeMode::CandidateWrite,
             candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
         });
         let body = serde_json::json!({
             "conversation_id": "00000000-0000-0000-0000-000000000001",
@@ -850,6 +3046,10 @@ mod tests {
         let app = build_router(AppState {
             ownership_mode: RuntimeMode::CandidateWrite,
             candidate_write: Some(Arc::new(StubCandidateWritePort)),
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
         });
 
         let start_body = serde_json::json!({
@@ -1157,8 +3357,7 @@ mod tests {
                 Uuid::parse_str("00000000-0000-0000-0000-000000000888").expect("uuid should parse"),
             ],
             user_profile_id: Some(
-                Uuid::parse_str("00000000-0000-0000-0000-000000000666")
-                    .expect("uuid should parse"),
+                Uuid::parse_str("00000000-0000-0000-0000-000000000666").expect("uuid should parse"),
             ),
             max_chunk_chars: 2000,
         })
