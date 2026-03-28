@@ -60,7 +60,7 @@ services:
     expose:
       - "${BACKEND_PORT:-8000}"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${BACKEND_PORT:-8000}/health >/dev/null"]
+      test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${BACKEND_PORT:-8000}/health').status == 200 else 1)\""]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -171,7 +171,7 @@ services:
     expose:
       - "${RUST_API_PORT:-8080}"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${RUST_API_PORT:-8080}/health >/dev/null"]
+      test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:${RUST_API_PORT:-8080}/health').status == 200 else 1)\""]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -232,7 +232,7 @@ services:
       blackbox-rust-api:
         condition: service_started
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:3000/healthz >/dev/null"]
+      test: ["CMD-SHELL", "python -c \"import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:3000/healthz').status == 200 else 1)\""]
       interval: 15s
       timeout: 5s
       retries: 3
