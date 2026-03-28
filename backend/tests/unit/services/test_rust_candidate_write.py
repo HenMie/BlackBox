@@ -64,6 +64,10 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-execute")
             == "http://memory-switch.internal:38080"
         )
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-progress")
+            == "http://memory-switch.internal:38080"
+        )
 
 
 def test_non_switch_scaffold_internal_routes_fall_back_to_generic_base_url():

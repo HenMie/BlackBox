@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -16,6 +17,7 @@ from taskiq import TaskiqMessage
 from app.db import get_db
 from app.models.conversation import Message
 from app.models.vector import ChatMemoryVector
+from app.redis import redis_client
 from app.services.embedding import validate_and_lock_embedding_dim
 from app.services.rag.compressor import run_compression
 from app.services.rag.chunker import chunk_by_turns
@@ -155,6 +157,20 @@ class CandidateMemoryWritebackEmbedResponsePayload(BaseModel):
     completion_tokens: int
     total_tokens: int
     estimated_cost: float
+
+
+class CandidateMemoryWritebackProgressRequestPayload(BaseModel):
+    user_id: uuid.UUID
+    message_id: uuid.UUID
+    step: str
+    status: str
+    detail: dict[str, Any] | None = None
+
+
+class CandidateMemoryWritebackProgressResponsePayload(BaseModel):
+    message_id: uuid.UUID
+    step: str
+    status: str
 
 
 class CandidateMemoryWritebackExecuteRequestPayload(BaseModel):
@@ -521,6 +537,31 @@ async def candidate_write_memory_writeback_embed(
         completion_tokens=merged_usage.completion_tokens,
         total_tokens=merged_usage.total_tokens,
         estimated_cost=merged_usage.estimated_cost,
+    )
+
+
+@router.post(
+    "/_internal/candidate-write/memory-writeback-progress",
+    response_model=CandidateMemoryWritebackProgressResponsePayload,
+)
+async def candidate_write_memory_writeback_progress(
+    body: CandidateMemoryWritebackProgressRequestPayload,
+):
+    payload = json.dumps(
+        {
+            "step": body.step,
+            "status": body.status,
+            "detail": body.detail or {},
+        }
+    )
+    key = f"memory_writeback:{body.user_id}:{body.message_id}"
+    channel = f"writeback_progress:{body.user_id}:{body.message_id}"
+    await redis_client.setex(key, 120, payload)
+    await redis_client.publish(channel, payload)
+    return CandidateMemoryWritebackProgressResponsePayload(
+        message_id=body.message_id,
+        step=body.step,
+        status=body.status,
     )
 
 

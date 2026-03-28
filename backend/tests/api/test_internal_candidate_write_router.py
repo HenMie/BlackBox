@@ -479,6 +479,60 @@ async def test_internal_candidate_memory_writeback_embed_surfaces_configuration_
 
 
 @pytest.mark.asyncio
+async def test_internal_candidate_memory_writeback_progress_writes_snapshot_and_event(
+    client,
+):
+    user_id = uuid.uuid4()
+    message_id = uuid.uuid4()
+    setex = AsyncMock()
+    publish = AsyncMock()
+
+    with (
+        patch(
+            "app.routers.internal_candidate_write.redis_client.setex",
+            new=setex,
+        ),
+        patch(
+            "app.routers.internal_candidate_write.redis_client.publish",
+            new=publish,
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/memory-writeback-progress",
+            json={
+                "user_id": str(user_id),
+                "message_id": str(message_id),
+                "step": "embedding",
+                "status": "running",
+                "detail": {"vector_count": 2},
+            },
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "message_id": str(message_id),
+        "step": "embedding",
+        "status": "running",
+    }
+    payload = json.dumps(
+        {
+            "step": "embedding",
+            "status": "running",
+            "detail": {"vector_count": 2},
+        }
+    )
+    setex.assert_awaited_once_with(
+        f"memory_writeback:{user_id}:{message_id}",
+        120,
+        payload,
+    )
+    publish.assert_awaited_once_with(
+        f"writeback_progress:{user_id}:{message_id}",
+        payload,
+    )
+
+
+@pytest.mark.asyncio
 async def test_internal_candidate_memory_writeback_execute_short_circuits_on_rebuild(
     client,
 ):
