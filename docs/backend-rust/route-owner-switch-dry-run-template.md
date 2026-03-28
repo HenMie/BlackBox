@@ -13,6 +13,7 @@ Rollback drill bundle template: `docs/backend-rust/rollback-drill-dry-run-templa
 - public route still owned by Python: `/api/v1/conversations`
 - narrow switch surface: `CHAT_API_UPSTREAM` via `/_internal/candidate-write/message-start, /_internal/candidate-write/chat-finalize, /_internal/candidate-write/message-content`
 - reviewed Rust lane value: `blackbox-rust-api:${RUST_API_PORT:-8080}`
+- reviewed `.env.example` value: `blackbox-rust-api:8080`
 - reviewed Python rollback value: `blackbox-api:${BACKEND_PORT:-8000}`
 - stop line: this template does **not** approve broad `/api` cutover, storage/artifact ownership transfer, or Phase 5 Python retirement
 - current owner note: Public conversations SSE traffic still lands on Python; only the narrow write-producing internals are switchable.
@@ -39,6 +40,7 @@ rg -n 'CHAT_API_UPSTREAM|/_internal/candidate-write/message-start' nginx.conf
 
 - reviewed switch env: `CHAT_API_UPSTREAM`
 - reviewed Rust-owner value: `blackbox-rust-api:${RUST_API_PORT:-8080}`
+- `.env.example` currently seeds `CHAT_API_UPSTREAM=blackbox-rust-api:8080`
 - operator command placeholder: `<fill with reviewed command that sets CHAT_API_UPSTREAM=blackbox-rust-api:${RUST_API_PORT:-8080} without rebuilding images>`
 - before/after config proof reference: `<fill-me>`
 

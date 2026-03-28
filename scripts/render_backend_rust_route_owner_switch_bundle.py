@@ -13,10 +13,25 @@ if str(SCRIPT_DIR) not in sys.path:
 from render_backend_rust_rollback_drill_bundle import CANDIDATE_DOMAINS
 
 RUST_UPSTREAM_VALUE = "blackbox-rust-api:${RUST_API_PORT:-8080}"
+REPO_ROOT = SCRIPT_DIR.parent
+ENV_EXAMPLE_PATH = REPO_ROOT / ".env.example"
+
+
+def load_env_defaults() -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in ENV_EXAMPLE_PATH.read_text().splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        values[key] = value
+    return values
 
 
 def render_bundle(candidate_domain: str) -> str:
     domain = CANDIDATE_DOMAINS[candidate_domain]
+    env_defaults = load_env_defaults()
+    env_example_value = env_defaults[domain["switch_env"]]
     return dedent(
         f"""\
         # Backend-rust route-owner switch dry-run template
@@ -34,6 +49,7 @@ def render_bundle(candidate_domain: str) -> str:
         - public route still owned by Python: `{domain['public_route']}`
         - narrow switch surface: `{domain['switch_env']}` via `{domain['internal_routes']}`
         - reviewed Rust lane value: `{RUST_UPSTREAM_VALUE}`
+        - reviewed `.env.example` value: `{env_example_value}`
         - reviewed Python rollback value: `{domain['rollback_value']}`
         - stop line: this template does **not** approve broad `/api` cutover, storage/artifact ownership transfer, or Phase 5 Python retirement
         - current owner note: {domain['owner_note']}
@@ -60,6 +76,7 @@ def render_bundle(candidate_domain: str) -> str:
 
         - reviewed switch env: `{domain['switch_env']}`
         - reviewed Rust-owner value: `{RUST_UPSTREAM_VALUE}`
+        - `.env.example` currently seeds `{domain['switch_env']}={env_example_value}`
         - operator command placeholder: `<fill with reviewed command that sets {domain['switch_env']}={RUST_UPSTREAM_VALUE} without rebuilding images>`
         - before/after config proof reference: `<fill-me>`
 

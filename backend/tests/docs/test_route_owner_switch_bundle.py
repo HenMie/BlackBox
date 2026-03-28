@@ -15,6 +15,7 @@ TEMPLATE_PATH = REPO_ROOT / "docs/backend-rust/route-owner-switch-dry-run-templa
 ROUTE_OWNER_MANIFEST_PATH = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 NGINX_CONF_PATH = REPO_ROOT / "nginx.conf"
 DOCKER_COMPOSE_PATH = REPO_ROOT / "docker-compose.yml"
+ENV_EXAMPLE_PATH = REPO_ROOT / ".env.example"
 
 
 def _load_renderer_module():
@@ -52,16 +53,19 @@ def test_renderer_supports_all_current_candidate_domains():
             "Candidate domain: chat message stream write path",
             "`CHAT_API_UPSTREAM`",
             "`/api/v1/conversations`",
+            "reviewed `.env.example` value: `blackbox-rust-api:8080`",
         ),
         "token_usage_ledger": (
             "Candidate domain: token usage ledger write path",
             "`TOKEN_USAGE_API_UPSTREAM`",
             "`/api/v1/usage/tokens`",
+            "reviewed `.env.example` value: `blackbox-rust-api:8080`",
         ),
         "memory_writeback": (
             "Candidate domain: memory writeback producer / consumer primitives",
             "`MEMORY_WRITEBACK_API_UPSTREAM`",
             "`/api/v1/memory`",
+            "reviewed `.env.example` value: `blackbox-rust-api:8080`",
         ),
     }
 
@@ -86,11 +90,13 @@ def test_renderer_candidate_domains_stay_aligned_with_manifest_and_gateway_truth
     manifest = ROUTE_OWNER_MANIFEST_PATH.read_text()
     nginx_conf = NGINX_CONF_PATH.read_text()
     docker_compose = DOCKER_COMPOSE_PATH.read_text()
+    env_example = ENV_EXAMPLE_PATH.read_text()
 
     for domain in module.CANDIDATE_DOMAINS.values():
         assert domain["label"] in manifest
         assert domain["switch_env"] in nginx_conf
         assert domain["switch_env"] in docker_compose
+        assert f"{domain['switch_env']}=blackbox-rust-api:8080" in env_example
 
         for route in domain["internal_routes"].split(", "):
             if "*" in route:
