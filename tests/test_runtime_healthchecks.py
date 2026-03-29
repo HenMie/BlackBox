@@ -82,6 +82,12 @@ class RuntimeHealthcheckTests(unittest.TestCase):
             "blackbox-rust-memory-writeback-worker",
         )
 
+    def test_blackbox_gateway_exports_backup_read_upstream(self) -> None:
+        self.assertRegex(
+            self.text,
+            r"BACKUP_READ_API_UPSTREAM: \$\{BACKUP_READ_API_UPSTREAM:-blackbox-rust-api:\$\{RUST_API_PORT:-8080\}\}",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

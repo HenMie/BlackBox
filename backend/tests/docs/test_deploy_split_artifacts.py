@@ -144,6 +144,9 @@ def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
 
     assert "Shared runtime image plus split runtime roles" in content
     assert "blackbox-rust-memory-writeback-worker" in content
+    assert "BACKUP_READ_API_UPSTREAM" in content
+    assert "backup public-read shadow lookup traffic is a separate internal" in content
+    assert "without changing public `/api/v1/data`" in content
     assert "independently startable/selectable" in content
     assert "public route-owner split is still narrow" in content
 

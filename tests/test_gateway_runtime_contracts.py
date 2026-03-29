@@ -23,6 +23,13 @@ class GatewayRuntimeContractTests(unittest.TestCase):
         self.assertIn("exec nginx -g 'daemon off;'", self.entrypoint)
         self.assertIn("nginx -g 'daemon off;' &", self.entrypoint)
 
+    def test_gateway_render_path_exports_backup_shadow_upstream(self) -> None:
+        self.assertIn(
+            'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            self.entrypoint,
+        )
+        self.assertIn("${BACKUP_READ_API_UPSTREAM}", self.entrypoint)
+
 
 if __name__ == "__main__":
     unittest.main()

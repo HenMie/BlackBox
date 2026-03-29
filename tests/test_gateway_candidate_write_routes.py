@@ -55,6 +55,15 @@ class GatewayCandidateWriteRouteTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_location_uses_upstream(path, "MEMORY_WRITEBACK_API_UPSTREAM")
 
+    def test_backup_shadow_read_routes_use_backup_upstream(self) -> None:
+        for path in (
+            "/_internal/backup/job-status/lookup",
+            "/_internal/backup/export-history/lookup",
+            "/_internal/backup/list/lookup",
+        ):
+            with self.subTest(path=path):
+                self.assert_location_uses_upstream(path, "BACKUP_READ_API_UPSTREAM")
+
 
 if __name__ == "__main__":
     unittest.main()

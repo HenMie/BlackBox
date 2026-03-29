@@ -21,6 +21,11 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     candidate-write internals (`CHAT_API_UPSTREAM`,
     `TOKEN_USAGE_API_UPSTREAM`, `MEMORY_WRITEBACK_API_UPSTREAM`) while the
     public `/api/` surface still defaults to Python
+  - backup public-read shadow lookup traffic is a separate internal
+    control-plane lane: Python client code can steer
+    `/_internal/backup/job-status|export-history|list/lookup` through
+    `BACKUP_READ_API_UPSTREAM` without changing public `/api/v1/data`
+    ownership or the Python runtime/storage owner chain
 - `docker-compose.yml:38-238`
   - compose now exposes separate runtime services for `blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
@@ -68,6 +73,8 @@ Current remaining limitation:
 - these units are independently startable/selectable, but not yet independently
   versioned images
 - the public route-owner split is still narrow rather than `/api`-wide
+- `BACKUP_READ_API_UPSTREAM` is only a backup shadow-read control-plane switch,
+  not a public backup/export/restore route-owner handoff
 - storage/artifact ownership is still intentionally Python-owned
 
 Infra services are already separate:

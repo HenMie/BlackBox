@@ -225,6 +225,7 @@ services:
       CHAT_API_UPSTREAM: ${CHAT_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       TOKEN_USAGE_API_UPSTREAM: ${TOKEN_USAGE_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       MEMORY_WRITEBACK_API_UPSTREAM: ${MEMORY_WRITEBACK_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
+      BACKUP_READ_API_UPSTREAM: ${BACKUP_READ_API_UPSTREAM:-blackbox-rust-api:${RUST_API_PORT:-8080}}
       RUST_API_UPSTREAM: blackbox-rust-api:${RUST_API_PORT:-8080}
     depends_on:
       blackbox-api:
