@@ -177,6 +177,135 @@ async def test_backup_list_calls_backup_specific_upstream_when_present():
     )
 
 
+@pytest.mark.asyncio
+async def test_memory_rebuild_estimate_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"conversation_count": 10})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await get_candidate_memory_rebuild_estimate(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+        )
+
+    assert payload == {"conversation_count": 10}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/estimate",
+        json={"user_id": str(USER_ID), "character_id": str(CHAR_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_active_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"job_id": str(JOB_ID), "status": "running"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await get_candidate_memory_rebuild_active(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+        )
+
+    assert payload == {"job_id": str(JOB_ID), "status": "running"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/active",
+        json={"user_id": str(USER_ID), "character_id": str(CHAR_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_status_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"job_id": str(JOB_ID), "status": "completed"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await get_candidate_memory_rebuild_status(
+            user_id=USER_ID,
+            job_id=JOB_ID,
+        )
+
+    assert payload == {"job_id": str(JOB_ID), "status": "completed"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/status",
+        json={"user_id": str(USER_ID), "job_id": str(JOB_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"character_id": str(CHAR_ID), "mode": "vectors"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await orchestrate_candidate_memory_rebuild_start(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+            mode="vectors",
+            start_from=None,
+        )
+
+    assert payload == {"character_id": str(CHAR_ID), "mode": "vectors"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/start-orchestration",
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "mode": "vectors",
+            "start_from": None,
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_cancel_orchestration_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"character_id": str(CHAR_ID), "cancel_discard": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await orchestrate_candidate_memory_rebuild_cancel(
+            user_id=USER_ID,
+            character_id=CHAR_ID,
+            job_id=JOB_ID,
+            discard=True,
+        )
+
+    assert payload == {"character_id": str(CHAR_ID), "cancel_discard": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/cancel-orchestration",
+        json={
+            "user_id": str(USER_ID),
+            "character_id": str(CHAR_ID),
+            "job_id": str(JOB_ID),
+            "discard": True,
+        },
+    )
+
+
 def test_non_switch_scaffold_internal_routes_fall_back_to_generic_base_url():
     with patch(
         "app.services.rust_candidate_write.get_settings",
