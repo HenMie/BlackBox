@@ -317,6 +317,42 @@ async def test_get_rebuild_estimate_uses_rust_control_plane_when_candidate_write
 
 
 @pytest.mark.asyncio
+async def test_get_rebuild_estimate_skips_rust_control_plane_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    estimate = {
+        "conversation_count": 5,
+        "message_count": 120,
+        "context_depth": 3,
+        "update_frequency": 1,
+        "table_fill_batches": 56,
+    }
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch(
+            "app.routers.memory.get_candidate_memory_rebuild_estimate",
+            new_callable=AsyncMock,
+        ) as mock_rust_estimate,
+        patch(
+            "app.services.memory_rebuild.get_rebuild_estimate",
+            new_callable=AsyncMock,
+            return_value=estimate,
+        ) as mock_estimate,
+    ):
+        mock_get.return_value = MagicMock()
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/estimate")
+
+    assert resp.status_code == 200
+    assert resp.json() == estimate
+    mock_get.assert_awaited_once()
+    mock_estimate.assert_awaited_once_with(mock_db, USER_ID, CHAR_ID)
+    mock_rust_estimate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_active_rebuild_job_uses_rust_control_plane_when_candidate_write_enabled(
     client,
     mock_db,
@@ -348,6 +384,50 @@ async def test_get_active_rebuild_job_uses_rust_control_plane_when_candidate_wri
 
 
 @pytest.mark.asyncio
+async def test_get_active_rebuild_job_skips_rust_control_plane_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "running"
+    job.payload = {"mode": "vectors", "character_id": str(CHAR_ID)}
+    job.result = {"stage": "vectorizing", "processed": 3, "total": 10}
+    job.error_message = None
+    job.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = job
+    mock_db.execute = AsyncMock(return_value=result_mock)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch(
+            "app.routers.memory.get_candidate_memory_rebuild_active",
+            new_callable=AsyncMock,
+        ) as mock_rust_active,
+    ):
+        mock_get.return_value = MagicMock()
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/active")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "job_id": str(JOB_ID),
+        "status": "running",
+        "mode": "vectors",
+        "progress": {"stage": "vectorizing", "processed": 3, "total": 10},
+        "result": None,
+        "error": None,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+    }
+    mock_get.assert_awaited_once()
+    mock_rust_active.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_rebuild_status_uses_rust_control_plane_when_candidate_write_enabled(
     client,
     mock_db,
@@ -376,6 +456,47 @@ async def test_get_rebuild_status_uses_rust_control_plane_when_candidate_write_e
     assert resp.status_code == 200
     assert resp.json() == payload
     mock_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+
+
+@pytest.mark.asyncio
+async def test_get_rebuild_status_skips_rust_control_plane_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "running"
+    job.payload = {"mode": "vectors", "character_id": str(CHAR_ID)}
+    job.result = {"stage": "vectorizing", "processed": 3, "total": 10}
+    job.error_message = None
+    job.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = job
+    mock_db.execute = AsyncMock(return_value=result_mock)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.memory.get_candidate_memory_rebuild_status",
+            new_callable=AsyncMock,
+        ) as mock_rust_status,
+    ):
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/status/{JOB_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "job_id": str(JOB_ID),
+        "status": "running",
+        "mode": "vectors",
+        "progress": {"stage": "vectorizing", "processed": 3, "total": 10},
+        "result": None,
+        "error": None,
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:00Z",
+    }
+    mock_rust_status.assert_not_awaited()
 
 
 @pytest.mark.asyncio
