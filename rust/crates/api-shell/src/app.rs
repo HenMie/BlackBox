@@ -1351,13 +1351,20 @@ mod tests {
                 "memory_writeback",
             ]
         );
-        assert_eq!(payload.ownership_surfaces.len(), 5);
+        assert_eq!(payload.ownership_surfaces.len(), 6);
+        let backup_shadow = payload
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "backup_public_read_shadow_control_plane")
+            .expect("backup_public_read_shadow_control_plane ownership should exist");
+        let memory_rebuild_runtime = payload
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "memory_rebuild_runtime")
+            .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(payload.ownership_surfaces[0].owner, "python");
-        assert_eq!(
-            payload.ownership_surfaces[4].domain,
-            "memory_rebuild_runtime"
-        );
-        assert_eq!(payload.ownership_surfaces[4].owner, "python");
+        assert_eq!(backup_shadow.owner, "python");
+        assert_eq!(memory_rebuild_runtime.owner, "python");
     }
 
     #[tokio::test]
@@ -1466,6 +1473,12 @@ mod tests {
                         "surface": "internal_control_plane",
                         "owner": "python",
                         "notes": "candidate_write disabled; Python serves estimate, active, status, and start/cancel orchestration locally"
+                    },
+                    {
+                        "domain": "backup_public_read_shadow_control_plane",
+                        "surface": "internal_control_plane",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python keeps backup shadow-read lookup orchestration local because the Rust internal control-plane is not active"
                     },
                     {
                         "domain": "memory_rebuild_runtime",
@@ -1579,23 +1592,28 @@ mod tests {
                 .job_emitter_owner,
             "rust"
         );
-        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 5);
-        assert_eq!(
-            payload.runtime_domain_ownership.ownership_surfaces[3].domain,
-            "memory_rebuild_control_plane"
-        );
-        assert_eq!(
-            payload.runtime_domain_ownership.ownership_surfaces[3].owner,
-            "rust"
-        );
-        assert_eq!(
-            payload.runtime_domain_ownership.ownership_surfaces[4].domain,
-            "memory_rebuild_runtime"
-        );
-        assert_eq!(
-            payload.runtime_domain_ownership.ownership_surfaces[4].owner,
-            "python"
-        );
+        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 6);
+        let memory_rebuild_control_plane = payload
+            .runtime_domain_ownership
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "memory_rebuild_control_plane")
+            .expect("memory_rebuild_control_plane ownership should exist");
+        let backup_shadow = payload
+            .runtime_domain_ownership
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "backup_public_read_shadow_control_plane")
+            .expect("backup_public_read_shadow_control_plane ownership should exist");
+        let memory_rebuild_runtime = payload
+            .runtime_domain_ownership
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "memory_rebuild_runtime")
+            .expect("memory_rebuild_runtime ownership should exist");
+        assert_eq!(memory_rebuild_control_plane.owner, "rust");
+        assert_eq!(backup_shadow.owner, "rust");
+        assert_eq!(memory_rebuild_runtime.owner, "python");
         assert_eq!(
             payload
                 .backup_list_contracts
@@ -1793,22 +1811,24 @@ mod tests {
             json["hybrid_candidate_domain_owner_chain"]["candidate_domains"][2]["job_emitter_owner"],
             "rust"
         );
-        assert_eq!(
-            json["runtime_domain_ownership"]["ownership_surfaces"][3]["domain"],
-            "memory_rebuild_control_plane"
-        );
-        assert_eq!(
-            json["runtime_domain_ownership"]["ownership_surfaces"][3]["owner"],
-            "rust"
-        );
-        assert_eq!(
-            json["runtime_domain_ownership"]["ownership_surfaces"][4]["domain"],
-            "memory_rebuild_runtime"
-        );
-        assert_eq!(
-            json["runtime_domain_ownership"]["ownership_surfaces"][4]["owner"],
-            "python"
-        );
+        let runtime_ownership = json["runtime_domain_ownership"]["ownership_surfaces"]
+            .as_array()
+            .expect("runtime ownership surfaces should be an array");
+        let memory_rebuild_control_plane = runtime_ownership
+            .iter()
+            .find(|surface| surface["domain"] == "memory_rebuild_control_plane")
+            .expect("memory_rebuild_control_plane ownership should exist");
+        let backup_shadow = runtime_ownership
+            .iter()
+            .find(|surface| surface["domain"] == "backup_public_read_shadow_control_plane")
+            .expect("backup_public_read_shadow_control_plane ownership should exist");
+        let memory_rebuild_runtime = runtime_ownership
+            .iter()
+            .find(|surface| surface["domain"] == "memory_rebuild_runtime")
+            .expect("memory_rebuild_runtime ownership should exist");
+        assert_eq!(memory_rebuild_control_plane["owner"], "rust");
+        assert_eq!(backup_shadow["owner"], "rust");
+        assert_eq!(memory_rebuild_runtime["owner"], "python");
         assert_eq!(
             json["backup_list_contracts"]["response_contract"]["backups"][0]["filename"],
             "2026-02-09.tar.gz"

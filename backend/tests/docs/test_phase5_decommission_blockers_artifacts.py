@@ -50,11 +50,24 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         assert needle in content
 
 
+def test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_only():
+    content = _read(BLOCKERS_PATH)
+
+    assert "BACKUP_READ_API_UPSTREAM" in content
+    assert "backup public-read shadow lookup" in content
+    assert "not as public `/api/v1/data` owner transfer" in content
+
+
 def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
     readme = _read(README_PATH)
+    normalized_readme = " ".join(readme.split())
 
     assert "phase5-decommission-blockers-20260329.md" in readme
     assert "Phase 5 decommission is still blocked." in readme
     assert "future reviews name exact Python-owned files and open approval gates" in readme
     assert "narrow switch/drill evidence as rollback confidence for the" in readme
     assert "not as approval for broader route-owner" in readme
+    assert (
+        "backup public-read shadow compare remains a Rust **internal control-plane only** surface"
+        in normalized_readme
+    )

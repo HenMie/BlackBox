@@ -41,6 +41,12 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 notes: "estimate/active/status plus start/cancel orchestration helpers run through Rust internal endpoints in candidate_write mode".to_string(),
             },
             RuntimeDomainOwnershipSurface {
+                domain: "backup_public_read_shadow_control_plane".to_string(),
+                surface: "internal_control_plane".to_string(),
+                owner: "rust".to_string(),
+                notes: "backup job-status, export-history, and backup-list shadow lookup helpers run through Rust internal endpoints while Python keeps public /api/v1/data traffic, storage ownership, and rollback target".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_runtime".to_string(),
                 surface: "job_runtime".to_string(),
                 owner: "python".to_string(),
@@ -89,6 +95,12 @@ pub fn runtime_state_ownership_surfaces(
             surface: "internal_control_plane".to_string(),
             owner: "python".to_string(),
             notes: "candidate_write disabled; Python serves estimate, active, status, and start/cancel orchestration locally".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "backup_public_read_shadow_control_plane".to_string(),
+            surface: "internal_control_plane".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python keeps backup shadow-read lookup orchestration local because the Rust internal control-plane is not active".to_string(),
         },
         RuntimeDomainOwnershipSurface {
             domain: "memory_rebuild_runtime".to_string(),

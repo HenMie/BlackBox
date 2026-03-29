@@ -37,6 +37,11 @@ remaining stop-line into a vague “approval pending” summary.
 2. **Rust ownership is still explicitly hybrid, not global.**
    - `backend/app/services/rust_candidate_write.py` only routes selected
      `/_internal/candidate-write/*` paths through the domain-scoped switch envs.
+   - that same client now also routes the backup public-read shadow lookup
+     control-plane (`/_internal/backup/job-status/lookup`,
+     `/_internal/backup/export-history/lookup`, `/_internal/backup/list/lookup`)
+     through `BACKUP_READ_API_UPSTREAM`, but only as Rust internal shadow-read
+     control-plane, not as public `/api/v1/data` owner transfer.
    - `rust/crates/api-shell/src/runtime_domain_ownership.rs` still reports
      `runtime_state_write_owner(...) == "hybrid"` when candidate-write is enabled.
    - `docs/backend-rust/route-owner-manifest-v0.md` still keeps the rollback

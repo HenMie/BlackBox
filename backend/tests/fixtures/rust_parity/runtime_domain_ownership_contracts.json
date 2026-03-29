@@ -25,6 +25,12 @@
       "notes": "estimate/active/status plus start/cancel orchestration helpers run through Rust internal endpoints in candidate_write mode"
     },
     {
+      "domain": "backup_public_read_shadow_control_plane",
+      "surface": "internal_control_plane",
+      "owner": "rust",
+      "notes": "backup job-status, export-history, and backup-list shadow lookup helpers run through Rust internal endpoints while Python keeps public /api/v1/data traffic, storage ownership, and rollback target"
+    },
+    {
       "domain": "memory_rebuild_runtime",
       "surface": "job_runtime",
       "owner": "python",

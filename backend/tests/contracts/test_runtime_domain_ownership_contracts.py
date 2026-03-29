@@ -15,6 +15,7 @@ def test_runtime_domain_ownership_contract_has_expected_domains():
         "token_usage_ledger",
         "memory_writeback",
         "memory_rebuild_control_plane",
+        "backup_public_read_shadow_control_plane",
         "memory_rebuild_runtime",
     ]
 
@@ -37,3 +38,15 @@ def test_runtime_domain_ownership_contract_marks_memory_rebuild_control_plane_ru
     )
     assert control_plane_row["surface"] == "internal_control_plane"
     assert control_plane_row["owner"] == "rust"
+
+
+def test_runtime_domain_ownership_contract_marks_backup_shadow_control_plane_rust_owned():
+    control_plane_row = next(
+        item
+        for item in OWNERSHIP_FIXTURE["ownership_surfaces"]
+        if item["domain"] == "backup_public_read_shadow_control_plane"
+    )
+    assert control_plane_row["surface"] == "internal_control_plane"
+    assert control_plane_row["owner"] == "rust"
+    assert "public /api/v1/data traffic" in control_plane_row["notes"]
+    assert "rollback target" in control_plane_row["notes"]
