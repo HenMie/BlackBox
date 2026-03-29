@@ -27,6 +27,11 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback-compress",
     "/_internal/candidate-write/memory-writeback-execute",
 }
+_BACKUP_READ_SHADOW_PATHS = {
+    "/_internal/backup/job-status/lookup",
+    "/_internal/backup/export-history/lookup",
+    "/_internal/backup/list/lookup",
+}
 
 
 class CandidateWriteClientError(RuntimeError):
@@ -77,6 +82,8 @@ def _candidate_write_base_url_for_path(path: str) -> str:
         raw = settings.TOKEN_USAGE_API_UPSTREAM
     elif path in _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS:
         raw = settings.MEMORY_WRITEBACK_API_UPSTREAM
+    elif path in _BACKUP_READ_SHADOW_PATHS:
+        raw = settings.BACKUP_READ_API_UPSTREAM
 
     normalized = _normalize_candidate_write_base_url(raw)
     if normalized:

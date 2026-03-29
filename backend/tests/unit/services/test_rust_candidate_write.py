@@ -20,6 +20,11 @@ from app.services.rust_candidate_write import (
 from tests.conftest import CHAR_ID, USER_ID
 
 JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000010")
+BACKUP_SHADOW_LOOKUP_PATHS = (
+    "/_internal/backup/list/lookup",
+    "/_internal/backup/export-history/lookup",
+    "/_internal/backup/job-status/lookup",
+)
 
 
 def _settings(**overrides):
@@ -28,6 +33,7 @@ def _settings(**overrides):
         CHAT_API_UPSTREAM=None,
         TOKEN_USAGE_API_UPSTREAM=None,
         MEMORY_WRITEBACK_API_UPSTREAM=None,
+        BACKUP_READ_API_UPSTREAM=None,
     )
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
@@ -76,6 +82,24 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-compress")
             == "http://memory-switch.internal:38080"
         )
+
+
+def test_backup_shadow_read_routes_use_backup_upstream_when_present():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        for path in BACKUP_SHADOW_LOOKUP_PATHS:
+            assert _candidate_write_base_url_for_path(path) == "http://backup-shadow.internal:48080"
+
+
+def test_backup_shadow_read_routes_fall_back_to_generic_base_url_when_missing():
+    with patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="backup-fallback.internal:58080"),
+    ):
+        for path in BACKUP_SHADOW_LOOKUP_PATHS:
+            assert _candidate_write_base_url_for_path(path) == "http://backup-fallback.internal:58080"
 
 
 def test_non_switch_scaffold_internal_routes_fall_back_to_generic_base_url():

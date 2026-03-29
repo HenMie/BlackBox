@@ -173,8 +173,10 @@ work:
 10. Python candidate-write client now consumes the same domain-scoped switch
    envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
    `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
-   while `RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for
-   non-switch-scaffold internal control-plane lookups.
+   while `BACKUP_READ_API_UPSTREAM` now scopes backup public-read shadow
+   compare lookups separately and `RUST_CANDIDATE_WRITE_BASE_URL` remains the
+   generic fallback for the remaining non-switch-scaffold internal control-plane
+   lookups.
 11. `memory-writeback-rollback-drill-20260328.md` now records one live
    gateway-only rollback drill for the narrow `memory_writeback`
    candidate-write lane, including no-deps gateway flip/rollback evidence,

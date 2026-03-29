@@ -11,6 +11,8 @@ ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
 AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+ENV_EXAMPLE = REPO_ROOT / ".env.example"
+ENV_DEV_EXAMPLE = REPO_ROOT / ".env.dev.example"
 ROLLBACK_DRY_RUN_TEMPLATE = (
     REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
 )
@@ -93,13 +95,32 @@ def test_candidate_write_client_uses_same_domain_scoped_switch_envs_as_gateway()
     content = _read(BACKEND_RUST_README)
     deploy_review = _read(DEPLOY_REVIEW)
     normalized_content = " ".join(content.split())
+    normalized_deploy_review = " ".join(deploy_review.split())
 
     assert "Python candidate-write client now consumes the same domain-scoped" in content
     assert (
         "switch envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and "
         "`MEMORY_WRITEBACK_API_UPSTREAM`)" in normalized_content
     )
-    assert "route-owner switch surface is now executable end-to-end" in deploy_review
+    assert "BACKUP_READ_API_UPSTREAM" in deploy_review
+    assert "route-owner switch surface for the approved narrow candidate lanes is therefore executable end-to-end" in normalized_deploy_review
+
+
+def test_backup_public_read_shadow_switch_stays_separate_from_narrow_candidate_write_switches():
+    content = _read(BACKEND_RUST_README)
+    normalized_content = " ".join(content.split())
+
+    assert "BACKUP_READ_API_UPSTREAM" in content
+    assert "backup public-read shadow compare lookups separately" in normalized_content
+    assert (
+        "RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for the remaining "
+        "non-switch-scaffold internal control-plane lookups" in normalized_content
+    )
+
+
+def test_backup_public_read_shadow_switch_is_seeded_in_example_envs():
+    assert "BACKUP_READ_API_UPSTREAM=blackbox-rust-api:8080" in _read(ENV_EXAMPLE)
+    assert "BACKUP_READ_API_UPSTREAM=127.0.0.1:8080" in _read(ENV_DEV_EXAMPLE)
 
 
 def test_deploy_split_review_tracks_split_service_reality():

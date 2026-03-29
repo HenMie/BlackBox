@@ -32,6 +32,7 @@ class Settings(BaseSettings):
     CHAT_API_UPSTREAM: str | None = None
     TOKEN_USAGE_API_UPSTREAM: str | None = None
     MEMORY_WRITEBACK_API_UPSTREAM: str | None = None
+    BACKUP_READ_API_UPSTREAM: str | None = None
 
     @field_validator("ENCRYPTION_KEY")
     @classmethod
