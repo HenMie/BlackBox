@@ -1,3 +1,4 @@
+import re
 import unittest
 from pathlib import Path
 
@@ -5,6 +6,15 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NGINX_CONF = REPO_ROOT / "nginx.conf"
 DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+GATEWAY_DEFAULTS = {
+    "FRONTEND_UPSTREAM": "blackbox-frontend:3001",
+    "DEFAULT_API_UPSTREAM": "blackbox-api:8000",
+    "RUST_API_UPSTREAM": "blackbox-rust-api:8080",
+    "CHAT_API_UPSTREAM": "blackbox-rust-api:8080",
+    "TOKEN_USAGE_API_UPSTREAM": "blackbox-rust-api:8080",
+    "MEMORY_WRITEBACK_API_UPSTREAM": "blackbox-rust-api:8080",
+    "BACKUP_READ_API_UPSTREAM": "blackbox-rust-api:8080",
+}
 
 
 class GatewayRuntimeContractTests(unittest.TestCase):
@@ -12,6 +22,12 @@ class GatewayRuntimeContractTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.nginx_conf = NGINX_CONF.read_text()
         cls.entrypoint = DOCKER_ENTRYPOINT.read_text()
+        cls.rendered_gateway_conf = cls.nginx_conf
+        for name, value in GATEWAY_DEFAULTS.items():
+            cls.rendered_gateway_conf = cls.rendered_gateway_conf.replace(
+                f"${{{name}}}",
+                value,
+            )
 
     def test_gateway_template_does_not_embed_daemon_directive(self) -> None:
         self.assertNotIn("daemon off;", self.nginx_conf)
@@ -29,6 +45,33 @@ class GatewayRuntimeContractTests(unittest.TestCase):
             self.entrypoint,
         )
         self.assertIn("${BACKUP_READ_API_UPSTREAM}", self.entrypoint)
+
+    def test_gateway_rendered_config_routes_backup_shadow_lookups_to_backup_upstream(
+        self,
+    ) -> None:
+        for path in (
+            "/_internal/backup/job-status/lookup",
+            "/_internal/backup/export-history/lookup",
+            "/_internal/backup/list/lookup",
+        ):
+            with self.subTest(path=path):
+                pattern = re.compile(
+                    rf"location = {re.escape(path)} \{{(?P<body>.*?)\n\s*\}}",
+                    re.DOTALL,
+                )
+                match = pattern.search(self.rendered_gateway_conf)
+                self.assertIsNotNone(match, f"missing rendered location for {path}")
+                self.assertIn(
+                    "proxy_pass http://blackbox-rust-api:8080;",
+                    match.group("body"),
+                )
+
+    def test_gateway_rendered_config_keeps_public_api_on_python_upstream(self) -> None:
+        self.assertIn("location /api/ {", self.rendered_gateway_conf)
+        self.assertIn(
+            "proxy_pass http://blackbox-api:8000;",
+            self.rendered_gateway_conf,
+        )
 
 
 if __name__ == "__main__":
