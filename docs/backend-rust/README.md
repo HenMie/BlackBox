@@ -127,7 +127,10 @@ The remaining production-write / decommission hard gates are now:
    transfer beyond the currently narrow candidate-write lanes;
 4. keep public `/api/` route ownership, storage/artifact ownership, and Python
    retirement blocked until those approval and rehearsal gates are satisfied.
-5. keep `phase5-decommission-blockers-20260329.md` aligned with repo truth so
+5. treat the current narrow switch/drill evidence as rollback confidence for the
+   reviewed candidate lanes only, not as approval for broader route-owner
+   expansion or broad public `/api` cutover.
+6. keep `phase5-decommission-blockers-20260329.md` aligned with repo truth so
    future reviews name exact Python-owned files and open approval gates instead
    of overclaiming Phase 5 completion.
 

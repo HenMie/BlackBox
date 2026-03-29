@@ -76,6 +76,8 @@ remaining stop-line into a vague “approval pending” summary.
 - Python retirement is also still blocked by open approval/review gates for the
   route-owner artifact set, job semantics ADR, storage migration ADR, and first
   live shadow sample-set review.
+- The recorded narrow switch/drill evidence is still not approval for broader
+  route-owner expansion beyond the reviewed candidate-write lanes.
 
 No truthful repo-side statement can currently claim:
 

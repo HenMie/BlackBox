@@ -21,6 +21,7 @@ def test_phase5_blocker_matrix_stays_precutover_and_nonclaiming():
     assert "Job runtime and scheduler ownership still remain Python" in content
     assert "Storage / artifact ownership still remains Python" in content
     assert "Approval and shadow-review gates remain open" in content
+    assert "Broader expansion beyond the reviewed narrow lanes is still unapproved" in content
     assert "completed Phase 5 Python decommission" in content
 
 
@@ -41,6 +42,10 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
         "docs/backend-rust/shadow-mirror-policy.md",
         "docs/backend-rust/deploy-split-review.md",
+        "docs/backend-rust/route-owner-switch-live-exercise-20260328.md",
+        "docs/backend-rust/chat-message-stream-rollback-drill-20260328.md",
+        "docs/backend-rust/token-usage-rollback-drill-20260328.md",
+        "docs/backend-rust/memory-writeback-rollback-drill-20260328.md",
     ]:
         assert needle in content
 
@@ -51,3 +56,5 @@ def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
     assert "phase5-decommission-blockers-20260329.md" in readme
     assert "Phase 5 decommission is still blocked." in readme
     assert "future reviews name exact Python-owned files and open approval gates" in readme
+    assert "narrow switch/drill evidence as rollback confidence for the" in readme
+    assert "not as approval for broader route-owner" in readme
