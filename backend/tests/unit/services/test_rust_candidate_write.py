@@ -39,6 +39,18 @@ def _settings(**overrides):
     return SimpleNamespace(**defaults)
 
 
+def _successful_async_client(payload: dict[str, object]) -> AsyncMock:
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = payload
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+    return client
+
+
 def test_chat_candidate_write_routes_use_chat_upstream_when_present():
     with patch(
         "app.services.rust_candidate_write.get_settings",
@@ -100,6 +112,69 @@ def test_backup_shadow_read_routes_fall_back_to_generic_base_url_when_missing():
     ):
         for path in BACKUP_SHADOW_LOOKUP_PATHS:
             assert _candidate_write_base_url_for_path(path) == "http://backup-fallback.internal:58080"
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"id": str(JOB_ID)})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await get_candidate_backup_job_status(
+            user_id=USER_ID,
+            job_id=JOB_ID,
+        )
+
+    assert payload == {"id": str(JOB_ID)}
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/job-status/lookup",
+        json={"user_id": str(USER_ID), "job_id": str(JOB_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_export_history_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"exports": []})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await get_candidate_export_history(user_id=USER_ID)
+
+    assert payload == {"exports": []}
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/export-history/lookup",
+        json={"user_id": str(USER_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_backup_list_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"backups": []})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await get_candidate_backup_list(user_id=USER_ID)
+
+    assert payload == {"backups": []}
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/list/lookup",
+        json={"user_id": str(USER_ID)},
+    )
 
 
 def test_non_switch_scaffold_internal_routes_fall_back_to_generic_base_url():
