@@ -7,9 +7,13 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 HYBRID_OWNER_CHAIN_FIXTURE = (
     REPO_ROOT
     / "backend/tests/fixtures/rust_parity/hybrid_candidate_domain_owner_chain_contracts.json"
+)
+RUNTIME_DOMAIN_OWNERSHIP_FIXTURE = (
+    REPO_ROOT / "backend/tests/fixtures/rust_parity/runtime_domain_ownership_contracts.json"
 )
 
 DOMAIN_LABELS = {
@@ -212,3 +216,41 @@ def test_manifest_owner_chain_rules_keep_rollback_emitter_and_storage_guards_exp
         "If storage/artifact owner changes, the storage migration ADR must be "
         "linked in the evidence column." in normalized_manifest
     )
+
+
+def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    readme = _read(BACKEND_RUST_README)
+    blockers = _read(PHASE5_BLOCKERS)
+    runtime_fixture = json.loads(_read(RUNTIME_DOMAIN_OWNERSHIP_FIXTURE))
+    domain_rows = _table_rows(manifest, "## Domain manifest v0")
+
+    backup_public_row = next(
+        row
+        for row in domain_rows
+        if "/api/v1/data" in row["Route prefix / domain"]
+    )
+    assert backup_public_row["Traffic owner"] == "Python"
+    assert backup_public_row["DB write owner"] == "Python"
+    assert backup_public_row["Job emitter owner"] == "Python"
+    assert backup_public_row["Scheduler owner"] == "Python"
+    assert backup_public_row["Storage / artifact owner"] == "Python"
+    assert backup_public_row["Rollback target"] == "Python"
+
+    shadow_row = next(
+        item
+        for item in runtime_fixture["ownership_surfaces"]
+        if item["domain"] == "backup_public_read_shadow_control_plane"
+    )
+    assert shadow_row["surface"] == "internal_control_plane"
+    assert shadow_row["owner"] == "rust"
+    assert "public /api/v1/data traffic" in shadow_row["notes"]
+    assert "storage ownership" in shadow_row["notes"]
+    assert "rollback target" in shadow_row["notes"]
+
+    normalized_readme = " ".join(readme.split())
+    assert (
+        "backup public-read shadow compare remains a Rust **internal control-plane only** surface"
+        in normalized_readme
+    )
+    assert "not as public `/api/v1/data` owner transfer" in blockers
