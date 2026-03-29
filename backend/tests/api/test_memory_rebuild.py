@@ -597,6 +597,46 @@ async def test_start_rebuild_uses_rust_start_payload_when_candidate_write_enable
 
 
 @pytest.mark.asyncio
+async def test_start_rebuild_skips_rust_start_payload_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    select_result = MagicMock()
+    select_result.scalar_one_or_none.return_value = None
+    mock_db.execute = AsyncMock(return_value=select_result)
+
+    async def _set_id(obj):
+        obj.id = JOB_ID
+
+    mock_db.refresh = AsyncMock(side_effect=_set_id)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch(
+            "app.routers.memory.orchestrate_candidate_memory_rebuild_start",
+            new_callable=AsyncMock,
+        ) as mock_rust_start,
+        patch(
+            "app.services.memory_rebuild.memory_rebuild_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        mock_get.return_value = MagicMock()
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "vectors"},
+        )
+
+    assert resp.status_code == 201
+    assert resp.json()["job_id"] == str(JOB_ID)
+    assert resp.json()["mode"] == "vectors"
+    mock_get.assert_awaited_once()
+    mock_rust_start.assert_not_awaited()
+    mock_kiq.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_start_rebuild_surfaces_rust_start_payload_service_error_when_candidate_write_enabled(
     client,
     mock_db,
@@ -675,6 +715,37 @@ async def test_cancel_rebuild_uses_rust_cancel_payload_when_candidate_write_enab
         job_id=JOB_ID,
         discard=True,
     )
+
+
+@pytest.mark.asyncio
+async def test_cancel_rebuild_skips_rust_cancel_payload_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    job = MagicMock()
+    job.id = JOB_ID
+    job.status = "running"
+    job.payload = {"character_id": str(CHAR_ID), "mode": "vectors"}
+
+    select_result = MagicMock()
+    select_result.scalar_one_or_none.return_value = job
+    update_result = MagicMock()
+    update_result.rowcount = 1
+    mock_db.execute = AsyncMock(side_effect=[select_result, update_result])
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.memory.orchestrate_candidate_memory_rebuild_cancel",
+            new_callable=AsyncMock,
+        ) as mock_rust_cancel,
+    ):
+        resp = await client.post(f"/api/v1/memory/rebuild/{CHAR_ID}/cancel/{JOB_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "discard": False}
+    mock_rust_cancel.assert_not_awaited()
+    assert mock_db.execute.await_count == 2
 
 
 @pytest.mark.asyncio
