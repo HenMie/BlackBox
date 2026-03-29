@@ -83,6 +83,27 @@ async def test_get_backup_list_candidate_write_shadow_compare_returns_python_tru
 
 
 @pytest.mark.asyncio
+async def test_get_backup_list_skips_shadow_compare_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+        ) as mock_rust_backup_list,
+    ):
+        mock_list.return_value = BACKUP_LIST_FIXTURE["response_contract"]["backups"]
+        resp = await client.get("/api/v1/data/backups")
+
+    assert resp.status_code == 200
+    assert resp.json() == BACKUP_LIST_FIXTURE["response_contract"]
+    mock_rust_backup_list.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_backup_list_candidate_write_shadow_compare_surfaces_transport_error(
     client,
     mock_db,
@@ -546,6 +567,50 @@ async def test_get_export_history_candidate_write_shadow_compare_returns_python_
     assert resp.status_code == 200
     assert resp.json() == rust_payload
     mock_rust_export_history.assert_awaited_once_with(user_id=USER_ID)
+
+
+@pytest.mark.asyncio
+async def test_get_export_history_skips_shadow_compare_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    export_item = ExportHistoryItem(
+        job_id=JOB_ID,
+        status="completed",
+        filename=f"{JOB_ID}.tar.gz",
+        size_bytes=2048,
+        created_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        error_message=None,
+        download_ready=True,
+    )
+
+    with (
+        patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.backup.get_candidate_export_history",
+            new_callable=AsyncMock,
+        ) as mock_rust_export_history,
+    ):
+        resp = await client.get("/api/v1/data/exports")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "exports": [
+            {
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": 2048,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "error_message": None,
+                "download_ready": True,
+            }
+        ]
+    }
+    mock_rust_export_history.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1149,6 +1214,46 @@ async def test_get_job_status_candidate_write_shadow_compare_returns_python_trut
     assert resp.status_code == 200
     assert resp.json() == rust_payload
     mock_rust_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+
+
+@pytest.mark.asyncio
+async def test_get_job_status_skips_shadow_compare_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    job = _make_job(result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024})
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.services.backup_catalog.export_file_path") as mock_path,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+        ) as mock_rust_status,
+    ):
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = True
+        mock_path.return_value = mock_file
+        resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": True,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+    mock_rust_status.assert_not_awaited()
 
 
 @pytest.mark.asyncio
