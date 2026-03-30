@@ -61,10 +61,8 @@ async def test_memory_writeback_progress_uses_assistant_message_id(monkeypatch):
     monkeypatch.setattr(writeback_module, "embed_texts", AsyncMock(return_value=[[0.1, 0.2]]))
     monkeypatch.setattr(writeback_module, "run_compression", AsyncMock(return_value={"ok": True}))
 
-    async def _auto_fill(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", _auto_fill)
+    auto_fill = AsyncMock(return_value=None)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
 
     result_data = await writeback_module.memory_writeback_task(
         user_id=str(USER_ID),
@@ -78,6 +76,9 @@ async def test_memory_writeback_progress_uses_assistant_message_id(monkeypatch):
     assert progress_calls
     assert all(message_id == assistant_msg_id for message_id, _, _ in progress_calls)
     assert all(step != "summarizing" for _, step, _ in progress_calls)
+    auto_fill.assert_awaited_once_with(
+        db, USER_ID, CHAR_ID, CONV_ID, source_message_ids=[user_msg_id, assistant_msg_id]
+    )
 
 
 @pytest.mark.asyncio
@@ -332,10 +333,10 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
     )
     monkeypatch.setattr(writeback_module, "run_compression", python_compress)
 
-    async def _auto_fill(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", _auto_fill)
+    auto_fill = AsyncMock(
+        side_effect=AssertionError("auto_fill_if_due should not run in candidate_write mode")
+    )
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
 
     result_data = await writeback_module.memory_writeback_task(
         user_id=str(USER_ID),
@@ -367,6 +368,7 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
     build_labels.assert_not_awaited()
     embed_texts.assert_not_awaited()
     python_compress.assert_not_awaited()
+    auto_fill.assert_not_awaited()
     db.execute.assert_not_awaited()
     assert db.add.call_count == 0
 
