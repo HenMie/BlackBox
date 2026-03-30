@@ -33,6 +33,10 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- Python retirement / Phase 5 decommission" in content
     assert "- the narrow Phase 3 candidate-write slice is materially implemented" in content
     assert "- the narrow rollback and switch scaffold evidence is recorded" in content
+    assert (
+        "- the remaining blockers are now primarily **approval / review blockers**, not\n"
+        "  missing narrow-lane exercise evidence or missing reviewer-packet preparation"
+    ) in content
 
 
 def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
