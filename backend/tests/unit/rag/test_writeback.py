@@ -516,6 +516,86 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "compression", "error"),
+    [
+        ("partial_error", {"error": "compress_failed"}, "compress_failed"),
+        ("error", None, "writeback_failed"),
+    ],
+)
+async def test_memory_writeback_candidate_write_error_family_stays_out_of_python_path(
+    monkeypatch,
+    status: str,
+    compression,
+    error: str,
+):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    execute_writeback = AsyncMock(
+        return_value={
+            "progress_message_id": assistant_msg_id,
+            "user_profile_id": None,
+            "status": status,
+            "chunks_stored": 1,
+            "compression": compression,
+            "error": error,
+        }
+    )
+    rebuild_check = AsyncMock(
+        side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
+    )
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run in candidate_write mode"))
+    embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
+    python_compress = AsyncMock(side_effect=AssertionError("run_compression should not run in candidate_write mode"))
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "execute_candidate_memory_writeback",
+        execute_writeback,
+    )
+    monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
+    monkeypatch.setattr(writeback_module, "run_compression", python_compress)
+
+    result_data = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+    )
+
+    assert result_data == {
+        "status": status,
+        "chunks_stored": 1,
+        "compression": compression,
+        "auto_fill": None,
+        "error": error,
+    }
+    execute_writeback.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        conversation_id=CONV_ID,
+        message_ids=[uuid.UUID(assistant_msg_id)],
+        user_profile_id=None,
+    )
+    rebuild_check.assert_not_awaited()
+    set_progress.assert_not_awaited()
+    embed_texts.assert_not_awaited()
+    python_compress.assert_not_awaited()
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_memory_writeback_python_compression_error_preserves_partial_error_and_auto_fill(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
