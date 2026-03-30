@@ -29,6 +29,7 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- broad public `/api` route-owner cutover" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
+    assert "- storage/artifact ownership handoff" in content
     assert "- Python retirement / Phase 5 decommission" in content
 
 
