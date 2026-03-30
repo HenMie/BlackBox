@@ -3613,6 +3613,48 @@ async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped
 
 
 @pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped_with_dual_source_messages(
+    monkeypatch,
+):
+    from app.services.rag import writeback as writeback_module
+
+    first_msg_id = str(uuid.uuid4())
+    last_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
+    finish_progress = AsyncMock()
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
+
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "async_session", async_session)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[first_msg_id, last_msg_id],
+        execute_result={
+            "progress_message_id": progress_msg_id,
+            "status": "skipped_rebuild_in_progress",
+            "chunks_stored": 0,
+            "compression": None,
+            "error": None,
+        },
+    )
+
+    assert result == {"status": "skipped_rebuild_in_progress"}
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        progress_msg_id,
+        "skipped",
+        {"reason": "skipped_rebuild_in_progress"},
+    )
+    async_session.assert_not_called()
+    set_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_memory_writeback_finalize_task_skipped_status_falls_back_when_progress_id_invalid(
     monkeypatch,
 ):
