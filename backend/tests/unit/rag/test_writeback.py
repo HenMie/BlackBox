@@ -1403,10 +1403,12 @@ async def test_memory_writeback_finalize_task_embedding_error_skips_auto_fill(mo
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
     auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
+    async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
     monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+    monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
         user_id=str(USER_ID),
@@ -1435,6 +1437,7 @@ async def test_memory_writeback_finalize_task_embedding_error_skips_auto_fill(mo
         "error",
         {"chunks_stored": 0, "error": "boom"},
     )
+    async_session.assert_not_called()
     set_progress.assert_not_awaited()
 
 
@@ -1446,10 +1449,12 @@ async def test_memory_writeback_finalize_task_generic_error_skips_auto_fill(monk
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
     auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
+    async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
     monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+    monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
         user_id=str(USER_ID),
@@ -1478,4 +1483,5 @@ async def test_memory_writeback_finalize_task_generic_error_skips_auto_fill(monk
         "error",
         {"chunks_stored": 0, "error": "writeback_failed"},
     )
+    async_session.assert_not_called()
     set_progress.assert_not_awaited()
