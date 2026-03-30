@@ -1306,6 +1306,60 @@ async def test_memory_writeback_finalize_task_falls_back_when_progress_message_i
 
 
 @pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_uses_last_source_message_when_progress_id_missing(
+    monkeypatch,
+):
+    from app.services.rag import writeback as writeback_module
+
+    first_msg_id = str(uuid.uuid4())
+    last_msg_id = str(uuid.uuid4())
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    progress_calls: list[tuple[str, str, str, dict | None]] = []
+
+    async def _capture_progress(user_id: str, message_id: str, step: str, status: str, detail=None):
+        progress_calls.append((message_id, step, status, detail))
+
+    auto_fill = AsyncMock(return_value=None)
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_set_progress", _capture_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[first_msg_id, last_msg_id],
+        execute_result={
+            "status": "ok",
+            "chunks_stored": 1,
+            "compression": {"world_anchor_compressed": False, "character_dynamics_compressed": 0},
+            "error": None,
+        },
+    )
+
+    assert result == {
+        "status": "ok",
+        "chunks_stored": 1,
+        "compression": {"world_anchor_compressed": False, "character_dynamics_compressed": 0},
+        "auto_fill": None,
+    }
+    assert progress_calls
+    assert all(message_id == last_msg_id for message_id, _, _, _ in progress_calls)
+    auto_fill.assert_awaited_once_with(
+        db,
+        USER_ID,
+        CHAR_ID,
+        CONV_ID,
+        source_message_ids=[first_msg_id, last_msg_id],
+    )
+
+
+@pytest.mark.asyncio
 async def test_memory_writeback_finalize_task_marks_done_error_when_auto_fill_fails(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
