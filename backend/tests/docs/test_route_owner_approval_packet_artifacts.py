@@ -101,6 +101,10 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "auth/session compatibility stop-lines |"
     ) in content
     assert "auth-compat-gate-notes.md" in content
+    assert (
+        "| `route-owner-switch-dry-run-template.md` | dry-run template only | "
+        "operator scaffold for the narrow switch surface |"
+    ) in content
     assert "route-owner-switch-dry-run-template.md" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "route-owner-switch-live-exercise-20260328.md" in content
