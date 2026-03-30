@@ -81,6 +81,10 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "storage/artifact ownership rules |"
     ) in content
     assert "storage-migration-adr-template.md" in content
+    assert (
+        "| `shadow-mirror-policy.md` | approval-ready draft | constrains "
+        "read-only/shadow-safe parity capture |"
+    ) in content
     assert "shadow-mirror-policy.md" in content
     assert "rollback-drill-plan.md" in content
     assert "auth-compat-gate-notes.md" in content
