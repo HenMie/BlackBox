@@ -765,3 +765,46 @@ async def test_memory_writeback_finalize_task_embedding_error_skips_auto_fill(mo
         {"chunks_stored": 0, "error": "boom"},
     )
     set_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_generic_error_skips_auto_fill(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+    finish_progress = AsyncMock()
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
+
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+        execute_result={
+            "progress_message_id": assistant_msg_id,
+            "status": "error",
+            "chunks_stored": 0,
+            "compression": None,
+            "error": "writeback_failed",
+        },
+    )
+
+    assert result == {
+        "status": "error",
+        "chunks_stored": 0,
+        "compression": None,
+        "auto_fill": None,
+        "error": "writeback_failed",
+    }
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        assistant_msg_id,
+        "error",
+        {"chunks_stored": 0, "error": "writeback_failed"},
+    )
+    set_progress.assert_not_awaited()
