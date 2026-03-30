@@ -26,6 +26,7 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [ ] job semantics ADR approved" in content
     assert "- [ ] storage migration ADR approved" in content
     assert "- [ ] first live shadow sample set reviewed by approver" in content
+    assert "- Python retirement / Phase 5 decommission" in content
 
 
 def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
