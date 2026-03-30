@@ -61,6 +61,10 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
 def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     content = _read(PACKET_PATH)
 
+    assert (
+        "| `route-owner-manifest-v0.md` | draft v0 | freezes current ownership chain and "
+        "rollback targets |"
+    ) in content
     assert "route-owner-manifest-v0.md" in content
     assert "control-plane-rollback-runbook.md" in content
     assert "job-semantics-adr-template.md" in content
