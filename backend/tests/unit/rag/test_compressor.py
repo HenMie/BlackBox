@@ -1,6 +1,5 @@
 """Tests for app.services.rag.compressor – rolling memory compression."""
 
-import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -107,6 +106,40 @@ class TestCompressWorldAnchor:
         rust_generate.assert_awaited_once()
         resolve_model.assert_not_awaited()
         assert record.recent_life_track == "compressed-by-rust"
+        assert record.version == 2
+        db.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_disabled_uses_python_model_resolution_and_usage_recording(self, monkeypatch):
+        long_text = "A" * 600
+        record = MagicMock()
+        record.recent_life_track = long_text
+        record.version = 1
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        result_mock.scalar_one_or_none.return_value = record
+        db.execute = AsyncMock(return_value=result_mock)
+
+        rust_generate = AsyncMock(side_effect=AssertionError("generate_candidate_text should not run"))
+        adapter = MagicMock()
+        adapter.generate = AsyncMock(return_value=MagicMock(content="compressed-by-python", usage={"total_tokens": 12}))
+        resolve_model = AsyncMock(return_value=adapter)
+        record_usage = AsyncMock()
+
+        monkeypatch.setattr("app.services.rag.compressor.rust_candidate_write_enabled", lambda: False)
+        monkeypatch.setattr("app.services.rag.compressor.generate_candidate_text", rust_generate)
+        monkeypatch.setattr("app.services.rag.compressor.ModelPolicy.resolve", resolve_model)
+        monkeypatch.setattr("app.services.rag.compressor.safe_record_usage", record_usage)
+
+        compressed = await compress_world_anchor(db, USER_ID, CHAR_ID, max_life_track_chars=500)
+
+        assert compressed is True
+        rust_generate.assert_not_awaited()
+        resolve_model.assert_awaited_once_with(db, USER_ID, "main_chat")
+        adapter.generate.assert_awaited_once()
+        record_usage.assert_awaited_once_with(db, USER_ID, {"total_tokens": 12}, task_type="main_chat")
+        assert record.recent_life_track == "compressed-by-python"
         assert record.version == 2
         db.commit.assert_awaited_once()
 
