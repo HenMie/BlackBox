@@ -36,6 +36,10 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
         "1. approve the route-owner / rollback-owner operating artifact set for the\n"
         "   current narrow candidate-write domains"
     ) in content
+    assert (
+        "2. approve the job semantics ADR so broader job runtime ownership decisions can\n"
+        "   proceed safely"
+    ) in content
     assert "- broad public `/api` route-owner cutover" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
