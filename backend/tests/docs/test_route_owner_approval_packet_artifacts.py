@@ -22,6 +22,7 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [x] route-owner / rollback-owner operating rules exist as an approval-ready draft" in content
     assert "- [x] job semantics ADR exists as an approval-ready draft" in content
     assert "- [x] storage migration ADR exists as an approval-ready draft" in content
+    assert "- [x] auth compatibility gate is accepted" in content
     assert "- [x] the first live shadow sample-set review packet exists" in content
     assert "- [x] all three narrow candidate domains have recorded live rollback drills" in content
     assert "- [x] the current draft narrow route-owner switch scaffold has been exercised live" in content
