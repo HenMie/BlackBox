@@ -389,6 +389,90 @@ async def test_set_progress_uses_rust_progress_writer_in_candidate_write_mode(mo
 
 
 @pytest.mark.asyncio
+async def test_set_progress_uses_redis_snapshot_and_pubsub_when_candidate_write_disabled(
+    monkeypatch,
+):
+    from app.services.rag import writeback as writeback_module
+
+    rust_progress = AsyncMock(side_effect=AssertionError("rust progress writer should not run"))
+    publish = AsyncMock()
+    setex = AsyncMock()
+
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: False)
+    monkeypatch.setattr(
+        writeback_module,
+        "write_candidate_memory_writeback_progress",
+        rust_progress,
+    )
+    monkeypatch.setattr("app.redis.redis_client.publish", publish)
+    monkeypatch.setattr("app.redis.redis_client.setex", setex)
+
+    user_id = str(USER_ID)
+    message_id = str(uuid.uuid4())
+    detail = {"vector_count": 2}
+
+    await writeback_module._set_progress(
+        user_id,
+        message_id,
+        "embedding",
+        "running",
+        detail,
+    )
+
+    rust_progress.assert_not_awaited()
+    payload = '{"step": "embedding", "status": "running", "detail": {"vector_count": 2}}'
+    setex.assert_awaited_once_with(
+        f"memory_writeback:{user_id}:{message_id}",
+        120,
+        payload,
+    )
+    publish.assert_awaited_once_with(
+        f"writeback_progress:{user_id}:{message_id}",
+        payload,
+    )
+
+
+@pytest.mark.asyncio
+async def test_set_progress_falls_back_to_redis_when_candidate_write_ids_are_invalid(
+    monkeypatch,
+):
+    from app.services.rag import writeback as writeback_module
+
+    rust_progress = AsyncMock(side_effect=AssertionError("rust progress writer should not run"))
+    publish = AsyncMock()
+    setex = AsyncMock()
+
+    monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        writeback_module,
+        "write_candidate_memory_writeback_progress",
+        rust_progress,
+    )
+    monkeypatch.setattr("app.redis.redis_client.publish", publish)
+    monkeypatch.setattr("app.redis.redis_client.setex", setex)
+
+    await writeback_module._set_progress(
+        str(USER_ID),
+        "not-a-uuid",
+        "embedding",
+        "running",
+        {"vector_count": 2},
+    )
+
+    rust_progress.assert_not_awaited()
+    payload = '{"step": "embedding", "status": "running", "detail": {"vector_count": 2}}'
+    setex.assert_awaited_once_with(
+        f"memory_writeback:{USER_ID}:not-a-uuid",
+        120,
+        payload,
+    )
+    publish.assert_awaited_once_with(
+        f"writeback_progress:{USER_ID}:not-a-uuid",
+        payload,
+    )
+
+
+@pytest.mark.asyncio
 async def test_set_progress_keeps_best_effort_semantics_when_rust_progress_writer_fails(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
