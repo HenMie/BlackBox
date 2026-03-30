@@ -66,6 +66,10 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "rollback targets |"
     ) in content
     assert "route-owner-manifest-v0.md" in content
+    assert (
+        "| `control-plane-rollback-runbook.md` | approval-ready draft | documents "
+        "route-owner / rollback-owner operating rules |"
+    ) in content
     assert "control-plane-rollback-runbook.md" in content
     assert "job-semantics-adr-template.md" in content
     assert "storage-migration-adr-template.md" in content
