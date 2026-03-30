@@ -86,6 +86,11 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "read-only/shadow-safe parity capture |"
     ) in content
     assert "shadow-mirror-policy.md" in content
+    assert (
+        "| `first-live-shadow-sample-set-packet-20260328.md` | review packet draft | "
+        "collects the first reviewer packet for shadow-safe sample-set review |"
+    ) in content
+    assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "rollback-drill-plan.md" in content
     assert "auth-compat-gate-notes.md" in content
     assert "route-owner-switch-dry-run-template.md" in content
