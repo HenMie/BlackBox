@@ -517,6 +517,7 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
     python_compress = AsyncMock(
         side_effect=AssertionError("run_compression should not run in candidate_write mode")
     )
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run in candidate_write mode"))
     rebuild_check = AsyncMock(
         side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
     )
@@ -531,11 +532,7 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
         execute_writeback,
     )
     monkeypatch.setattr(writeback_module, "run_compression", python_compress)
-
-    async def _auto_fill(*args, **kwargs):
-        return None
-
-    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", _auto_fill)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
 
     result_data = await writeback_module.memory_writeback_task(
         user_id=str(USER_ID),
@@ -554,6 +551,7 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
     )
     rebuild_check.assert_not_awaited()
     python_compress.assert_not_awaited()
+    auto_fill.assert_not_awaited()
     db.execute.assert_not_awaited()
     assert result_data["compression"] == {
         "world_anchor_compressed": True,
