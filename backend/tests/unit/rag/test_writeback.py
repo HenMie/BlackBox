@@ -1644,7 +1644,8 @@ async def test_memory_writeback_finalize_task_other_skipped_statuses_bypass_auto
 ):
     from app.services.rag import writeback as writeback_module
 
-    assistant_msg_id = str(uuid.uuid4())
+    source_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
     auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
@@ -1659,9 +1660,9 @@ async def test_memory_writeback_finalize_task_other_skipped_statuses_bypass_auto
         user_id=str(USER_ID),
         character_id=str(CHAR_ID),
         conversation_id=str(CONV_ID),
-        message_ids=[assistant_msg_id],
+        message_ids=[source_msg_id],
         execute_result={
-            "progress_message_id": assistant_msg_id,
+            "progress_message_id": progress_msg_id,
             "status": skipped_status,
             "chunks_stored": 0,
             "compression": None,
@@ -1672,7 +1673,7 @@ async def test_memory_writeback_finalize_task_other_skipped_statuses_bypass_auto
     assert result == {"status": skipped_status}
     finish_progress.assert_awaited_once_with(
         str(USER_ID),
-        assistant_msg_id,
+        progress_msg_id,
         "skipped",
         {"reason": skipped_status},
     )
