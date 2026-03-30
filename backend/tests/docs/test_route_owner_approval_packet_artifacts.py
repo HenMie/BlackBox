@@ -76,6 +76,10 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "queue/runtime semantics required before broader job cutover |"
     ) in content
     assert "job-semantics-adr-template.md" in content
+    assert (
+        "| `storage-migration-adr-template.md` | approval-ready draft | freezes "
+        "storage/artifact ownership rules |"
+    ) in content
     assert "storage-migration-adr-template.md" in content
     assert "shadow-mirror-policy.md" in content
     assert "rollback-drill-plan.md" in content
