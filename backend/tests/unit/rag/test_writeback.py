@@ -4125,6 +4125,62 @@ async def test_memory_writeback_finalize_task_embedding_error_skips_auto_fill(mo
     ("status", "error_text"),
     [("embedding_error", "boom"), ("error", "writeback_failed")],
 )
+async def test_memory_writeback_finalize_task_error_status_uses_execute_progress_message_id_with_dual_source_messages(
+    monkeypatch,
+    status: str,
+    error_text: str,
+):
+    from app.services.rag import writeback as writeback_module
+
+    first_msg_id = str(uuid.uuid4())
+    last_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
+    finish_progress = AsyncMock()
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
+    async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
+
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+    monkeypatch.setattr(writeback_module, "async_session", async_session)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[first_msg_id, last_msg_id],
+        execute_result={
+            "progress_message_id": progress_msg_id,
+            "status": status,
+            "chunks_stored": 0,
+            "compression": None,
+            "error": error_text,
+        },
+    )
+
+    assert result == {
+        "status": status,
+        "chunks_stored": 0,
+        "compression": None,
+        "auto_fill": None,
+        "error": error_text,
+    }
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        progress_msg_id,
+        "error",
+        {"chunks_stored": 0, "error": error_text},
+    )
+    async_session.assert_not_called()
+    set_progress.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "error_text"),
+    [("embedding_error", "boom"), ("error", "writeback_failed")],
+)
 async def test_memory_writeback_finalize_task_error_status_uses_last_source_message_when_progress_id_invalid(
     monkeypatch,
     status: str,
