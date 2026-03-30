@@ -107,6 +107,10 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "route-owner-switch-dry-run-template.md" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
+    assert (
+        "| `route-owner-switch-live-exercise-20260328.md` | recorded live exercise | "
+        "proves the draft narrow switch scaffold is operator-exercisable |"
+    ) in content
     assert "route-owner-switch-live-exercise-20260328.md" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "token-usage-rollback-drill-20260328.md" in content
