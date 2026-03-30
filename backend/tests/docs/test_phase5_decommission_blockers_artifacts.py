@@ -41,6 +41,7 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "backend/app/services/media.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
         "docs/backend-rust/shadow-mirror-policy.md",
+        "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
         "docs/backend-rust/deploy-split-review.md",
         "docs/backend-rust/route-owner-switch-live-exercise-20260328.md",
         "docs/backend-rust/chat-message-stream-rollback-drill-20260328.md",
