@@ -125,6 +125,52 @@ async def test_memory_writeback_embedding_error_sets_done_error(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_memory_writeback_skips_loading_messages_when_rebuild_is_in_progress(monkeypatch):
+    from app.services.rag import writeback as writeback_module
+
+    assistant_msg_id = str(uuid.uuid4())
+
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock(side_effect=AssertionError("message query should not run"))
+
+    finish_progress = AsyncMock()
+    set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    chunker = MagicMock(side_effect=AssertionError("chunk_by_turns should not run"))
+    embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
+    run_compression = AsyncMock(side_effect=AssertionError("run_compression should not run"))
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", AsyncMock(return_value=True))
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
+    monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "chunk_by_turns", chunker)
+    monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
+    monkeypatch.setattr(writeback_module, "run_compression", run_compression)
+
+    result_data = await writeback_module.memory_writeback_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[assistant_msg_id],
+    )
+
+    assert result_data == {"status": "skipped_rebuild_in_progress"}
+    finish_progress.assert_awaited_once_with(
+        str(USER_ID),
+        assistant_msg_id,
+        "skipped",
+        {"reason": "rebuild_in_progress"},
+    )
+    set_progress.assert_not_awaited()
+    chunker.assert_not_called()
+    embed_texts.assert_not_awaited()
+    run_compression.assert_not_awaited()
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_memory_writeback_skips_without_chunking_when_no_messages(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
