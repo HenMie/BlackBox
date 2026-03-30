@@ -1601,7 +1601,8 @@ async def test_memory_writeback_finalize_task_preserves_partial_error_when_auto_
 async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
-    assistant_msg_id = str(uuid.uuid4())
+    source_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
     async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
@@ -1614,9 +1615,9 @@ async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped
         user_id=str(USER_ID),
         character_id=str(CHAR_ID),
         conversation_id=str(CONV_ID),
-        message_ids=[assistant_msg_id],
+        message_ids=[source_msg_id],
         execute_result={
-            "progress_message_id": assistant_msg_id,
+            "progress_message_id": progress_msg_id,
             "status": "skipped_rebuild_in_progress",
             "chunks_stored": 0,
             "compression": None,
@@ -1627,7 +1628,7 @@ async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped
     assert result == {"status": "skipped_rebuild_in_progress"}
     finish_progress.assert_awaited_once_with(
         str(USER_ID),
-        assistant_msg_id,
+        progress_msg_id,
         "skipped",
         {"reason": "skipped_rebuild_in_progress"},
     )
