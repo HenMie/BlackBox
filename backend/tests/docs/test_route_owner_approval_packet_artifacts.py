@@ -117,6 +117,10 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "proves narrow chat write-producing internals can roll back/restore |"
     ) in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
+    assert (
+        "| `token-usage-rollback-drill-20260328.md` | recorded live drill | "
+        "proves narrow token ledger writes can roll back/restore |"
+    ) in content
     assert "token-usage-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
 
