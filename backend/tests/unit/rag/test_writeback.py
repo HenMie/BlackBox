@@ -1320,9 +1320,11 @@ async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped
     assistant_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
         user_id=str(USER_ID),
@@ -1345,6 +1347,7 @@ async def test_memory_writeback_finalize_task_skipped_status_writes_done_skipped
         "skipped",
         {"reason": "skipped_rebuild_in_progress"},
     )
+    async_session.assert_not_called()
     set_progress.assert_not_awaited()
 
 
@@ -1360,10 +1363,12 @@ async def test_memory_writeback_finalize_task_other_skipped_statuses_bypass_auto
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
     auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
+    async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
     monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+    monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
         user_id=str(USER_ID),
@@ -1386,6 +1391,7 @@ async def test_memory_writeback_finalize_task_other_skipped_statuses_bypass_auto
         "skipped",
         {"reason": skipped_status},
     )
+    async_session.assert_not_called()
     set_progress.assert_not_awaited()
 
 
