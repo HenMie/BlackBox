@@ -32,6 +32,10 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [ ] job semantics ADR approved" in content
     assert "- [ ] storage migration ADR approved" in content
     assert "- [ ] first live shadow sample set reviewed by approver" in content
+    assert (
+        "1. approve the route-owner / rollback-owner operating artifact set for the\n"
+        "   current narrow candidate-write domains"
+    ) in content
     assert "- broad public `/api` route-owner cutover" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
