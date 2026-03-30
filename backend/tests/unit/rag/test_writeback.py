@@ -1070,7 +1070,8 @@ async def test_set_progress_keeps_best_effort_semantics_when_rust_progress_write
 async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_execute(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
-    assistant_msg_id = str(uuid.uuid4())
+    source_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
     db = AsyncMock()
     db.commit = AsyncMock()
     db.add = MagicMock()
@@ -1091,9 +1092,9 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
         user_id=str(USER_ID),
         character_id=str(CHAR_ID),
         conversation_id=str(CONV_ID),
-        message_ids=[assistant_msg_id],
+        message_ids=[source_msg_id],
         execute_result={
-            "progress_message_id": assistant_msg_id,
+            "progress_message_id": progress_msg_id,
             "status": "ok",
             "chunks_stored": 3,
             "compression": {
@@ -1109,7 +1110,7 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
         USER_ID,
         CHAR_ID,
         CONV_ID,
-        source_message_ids=[assistant_msg_id],
+        source_message_ids=[source_msg_id],
     )
     assert result == {
         "status": "ok",
@@ -1120,19 +1121,20 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
         },
         "auto_fill": {"thought": "done", "applied": 2},
     }
-    assert (assistant_msg_id, "auto_filling", "running", None) in progress_calls
+    assert (progress_msg_id, "auto_filling", "running", None) in progress_calls
     assert (
-        assistant_msg_id,
+        progress_msg_id,
         "auto_filling",
         "completed",
         {"updated": True},
     ) in progress_calls
     assert (
-        assistant_msg_id,
+        progress_msg_id,
         "done",
         "completed",
         {"chunks_stored": 3},
     ) in progress_calls
+    assert all(message_id == progress_msg_id for message_id, _, _, _ in progress_calls)
 
 
 @pytest.mark.asyncio
