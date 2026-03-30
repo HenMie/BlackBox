@@ -95,16 +95,19 @@ class TestCompressWorldAnchor:
 
         rust_generate = AsyncMock(return_value={"content": "compressed-by-rust"})
         resolve_model = AsyncMock(side_effect=AssertionError("ModelPolicy.resolve should not run"))
+        record_usage = AsyncMock(side_effect=AssertionError("safe_record_usage should not run"))
 
         monkeypatch.setattr("app.services.rag.compressor.rust_candidate_write_enabled", lambda: True)
         monkeypatch.setattr("app.services.rag.compressor.generate_candidate_text", rust_generate)
         monkeypatch.setattr("app.services.rag.compressor.ModelPolicy.resolve", resolve_model)
+        monkeypatch.setattr("app.services.rag.compressor.safe_record_usage", record_usage)
 
         compressed = await compress_world_anchor(db, USER_ID, CHAR_ID, max_life_track_chars=500)
 
         assert compressed is True
         rust_generate.assert_awaited_once()
         resolve_model.assert_not_awaited()
+        record_usage.assert_not_awaited()
         assert record.recent_life_track == "compressed-by-rust"
         assert record.version == 2
         db.commit.assert_awaited_once()
