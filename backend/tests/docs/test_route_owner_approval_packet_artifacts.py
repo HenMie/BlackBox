@@ -55,6 +55,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     assert "shadow-mirror-policy.md" in content
     assert "rollback-drill-plan.md" in content
     assert "auth-compat-gate-notes.md" in content
+    assert "route-owner-switch-dry-run-template.md" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "route-owner-switch-live-exercise-20260328.md" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
