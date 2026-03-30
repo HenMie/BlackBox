@@ -52,6 +52,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     assert "control-plane-rollback-runbook.md" in content
     assert "job-semantics-adr-template.md" in content
     assert "storage-migration-adr-template.md" in content
+    assert "shadow-mirror-policy.md" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "route-owner-switch-live-exercise-20260328.md" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
