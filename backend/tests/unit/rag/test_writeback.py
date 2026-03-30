@@ -1138,6 +1138,77 @@ async def test_memory_writeback_finalize_task_runs_python_auto_fill_after_rust_e
 
 
 @pytest.mark.asyncio
+async def test_memory_writeback_finalize_task_auto_fill_success_uses_source_message_when_progress_id_missing(
+    monkeypatch,
+):
+    from app.services.rag import writeback as writeback_module
+
+    source_msg_id = str(uuid.uuid4())
+    db = AsyncMock()
+    db.commit = AsyncMock()
+    db.add = MagicMock()
+    db.execute = AsyncMock()
+
+    progress_calls: list[tuple[str, str, str, dict | None]] = []
+
+    async def _capture_progress(user_id: str, message_id: str, step: str, status: str, detail=None):
+        progress_calls.append((message_id, step, status, detail))
+
+    auto_fill = AsyncMock(return_value={"thought": "done", "applied": 2})
+
+    monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
+    monkeypatch.setattr(writeback_module, "_set_progress", _capture_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
+
+    result = await writeback_module.memory_writeback_finalize_task(
+        user_id=str(USER_ID),
+        character_id=str(CHAR_ID),
+        conversation_id=str(CONV_ID),
+        message_ids=[source_msg_id],
+        execute_result={
+            "status": "ok",
+            "chunks_stored": 3,
+            "compression": {
+                "world_anchor_compressed": True,
+                "character_dynamics_compressed": 1,
+            },
+            "error": None,
+        },
+    )
+
+    auto_fill.assert_awaited_once_with(
+        db,
+        USER_ID,
+        CHAR_ID,
+        CONV_ID,
+        source_message_ids=[source_msg_id],
+    )
+    assert result == {
+        "status": "ok",
+        "chunks_stored": 3,
+        "compression": {
+            "world_anchor_compressed": True,
+            "character_dynamics_compressed": 1,
+        },
+        "auto_fill": {"thought": "done", "applied": 2},
+    }
+    assert (source_msg_id, "auto_filling", "running", None) in progress_calls
+    assert (
+        source_msg_id,
+        "auto_filling",
+        "completed",
+        {"updated": True},
+    ) in progress_calls
+    assert (
+        source_msg_id,
+        "done",
+        "completed",
+        {"chunks_stored": 3},
+    ) in progress_calls
+    assert all(message_id == source_msg_id for message_id, _, _, _ in progress_calls)
+
+
+@pytest.mark.asyncio
 async def test_memory_writeback_finalize_task_marks_auto_fill_skipped_when_none(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
