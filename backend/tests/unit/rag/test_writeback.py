@@ -1510,7 +1510,8 @@ async def test_memory_writeback_finalize_task_uses_last_source_message_when_prog
 async def test_memory_writeback_finalize_task_marks_done_error_when_auto_fill_fails(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
-    assistant_msg_id = str(uuid.uuid4())
+    source_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
     db = AsyncMock()
     db.commit = AsyncMock()
     db.add = MagicMock()
@@ -1531,9 +1532,9 @@ async def test_memory_writeback_finalize_task_marks_done_error_when_auto_fill_fa
         user_id=str(USER_ID),
         character_id=str(CHAR_ID),
         conversation_id=str(CONV_ID),
-        message_ids=[assistant_msg_id],
+        message_ids=[source_msg_id],
         execute_result={
-            "progress_message_id": assistant_msg_id,
+            "progress_message_id": progress_msg_id,
             "status": "ok",
             "chunks_stored": 1,
             "compression": None,
@@ -1544,17 +1545,18 @@ async def test_memory_writeback_finalize_task_marks_done_error_when_auto_fill_fa
     assert result["status"] == "partial_error"
     assert result["auto_fill"] is None
     assert (
-        assistant_msg_id,
+        progress_msg_id,
         "auto_filling",
         "error",
         {"updated": False, "error": "auto_fill_failed"},
     ) in progress_calls
     assert (
-        assistant_msg_id,
+        progress_msg_id,
         "done",
         "error",
         {"chunks_stored": 1},
     ) in progress_calls
+    assert all(message_id == progress_msg_id for message_id, _, _, _ in progress_calls)
 
 
 @pytest.mark.asyncio
