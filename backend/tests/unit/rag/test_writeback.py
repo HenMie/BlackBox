@@ -307,6 +307,7 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
     python_chunker = MagicMock(side_effect=AssertionError("Python chunker should not run"))
     resolve_profile = AsyncMock(side_effect=AssertionError("_resolve_profile_id should not run"))
     build_labels = AsyncMock(side_effect=AssertionError("_build_speaker_labels should not run"))
+    finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run in candidate_write mode"))
     rebuild_check = AsyncMock(
         side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
     )
@@ -314,6 +315,7 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
     monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
     monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
     monkeypatch.setattr(writeback_module, "_set_progress", AsyncMock())
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(
         writeback_module,
@@ -358,6 +360,7 @@ async def test_memory_writeback_candidate_write_uses_rust_chunk_plan(monkeypatch
     )
     python_chunker.assert_not_called()
     rebuild_check.assert_not_awaited()
+    finish_progress.assert_not_awaited()
     resolve_profile.assert_not_awaited()
     build_labels.assert_not_awaited()
     embed_texts.assert_not_awaited()
@@ -388,6 +391,7 @@ async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_
         }
     )
     embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
+    finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run in candidate_write mode"))
     rebuild_check = AsyncMock(
         side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
     )
@@ -395,6 +399,7 @@ async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_
     monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
     monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
     monkeypatch.setattr(writeback_module, "_set_progress", AsyncMock())
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(
         writeback_module,
@@ -419,6 +424,7 @@ async def test_memory_writeback_candidate_write_skips_when_rust_prepare_reports_
         user_profile_id=None,
     )
     rebuild_check.assert_not_awaited()
+    finish_progress.assert_not_awaited()
     embed_texts.assert_not_awaited()
     db.execute.assert_not_awaited()
 
@@ -454,10 +460,12 @@ async def test_memory_writeback_candidate_write_skipped_statuses_do_not_enter_py
         side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
     )
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run in candidate_write mode"))
+    finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run in candidate_write mode"))
 
     monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
     monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(
         writeback_module,
@@ -484,6 +492,7 @@ async def test_memory_writeback_candidate_write_skipped_statuses_do_not_enter_py
     )
     rebuild_check.assert_not_awaited()
     set_progress.assert_not_awaited()
+    finish_progress.assert_not_awaited()
     embed_texts.assert_not_awaited()
     python_compress.assert_not_awaited()
     db.execute.assert_not_awaited()
@@ -518,6 +527,7 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
         side_effect=AssertionError("run_compression should not run in candidate_write mode")
     )
     auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run in candidate_write mode"))
+    finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run in candidate_write mode"))
     rebuild_check = AsyncMock(
         side_effect=AssertionError("_is_rebuild_in_progress should not run in candidate_write mode")
     )
@@ -526,6 +536,7 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
     monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
     monkeypatch.setattr(writeback_module, "_set_progress", AsyncMock())
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(
         writeback_module,
         "execute_candidate_memory_writeback",
@@ -550,6 +561,7 @@ async def test_memory_writeback_candidate_write_uses_rust_compression(monkeypatc
         user_profile_id=None,
     )
     rebuild_check.assert_not_awaited()
+    finish_progress.assert_not_awaited()
     python_compress.assert_not_awaited()
     auto_fill.assert_not_awaited()
     db.execute.assert_not_awaited()
@@ -598,10 +610,12 @@ async def test_memory_writeback_candidate_write_error_family_stays_out_of_python
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run in candidate_write mode"))
     embed_texts = AsyncMock(side_effect=AssertionError("embed_texts should not run"))
     python_compress = AsyncMock(side_effect=AssertionError("run_compression should not run in candidate_write mode"))
+    finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run in candidate_write mode"))
 
     monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
     monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "rust_candidate_write_enabled", lambda: True)
     monkeypatch.setattr(
         writeback_module,
@@ -634,6 +648,7 @@ async def test_memory_writeback_candidate_write_error_family_stays_out_of_python
     )
     rebuild_check.assert_not_awaited()
     set_progress.assert_not_awaited()
+    finish_progress.assert_not_awaited()
     embed_texts.assert_not_awaited()
     python_compress.assert_not_awaited()
     db.execute.assert_not_awaited()
