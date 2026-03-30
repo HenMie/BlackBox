@@ -1948,7 +1948,8 @@ async def test_memory_writeback_finalize_task_partial_error_auto_fill_success_fa
 async def test_memory_writeback_finalize_task_preserves_partial_error_when_auto_fill_skips(monkeypatch):
     from app.services.rag import writeback as writeback_module
 
-    assistant_msg_id = str(uuid.uuid4())
+    source_msg_id = str(uuid.uuid4())
+    progress_msg_id = str(uuid.uuid4())
     db = AsyncMock()
     db.commit = AsyncMock()
     db.add = MagicMock()
@@ -1969,9 +1970,9 @@ async def test_memory_writeback_finalize_task_preserves_partial_error_when_auto_
         user_id=str(USER_ID),
         character_id=str(CHAR_ID),
         conversation_id=str(CONV_ID),
-        message_ids=[assistant_msg_id],
+        message_ids=[source_msg_id],
         execute_result={
-            "progress_message_id": assistant_msg_id,
+            "progress_message_id": progress_msg_id,
             "status": "partial_error",
             "chunks_stored": 2,
             "compression": {"world_anchor_compressed": False, "character_dynamics_compressed": 1},
@@ -1984,7 +1985,7 @@ async def test_memory_writeback_finalize_task_preserves_partial_error_when_auto_
         USER_ID,
         CHAR_ID,
         CONV_ID,
-        source_message_ids=[assistant_msg_id],
+        source_message_ids=[source_msg_id],
     )
     assert result == {
         "status": "partial_error",
@@ -1993,19 +1994,20 @@ async def test_memory_writeback_finalize_task_preserves_partial_error_when_auto_
         "auto_fill": None,
         "error": "compress_failed",
     }
-    assert (assistant_msg_id, "auto_filling", "running", None) in progress_calls
+    assert (progress_msg_id, "auto_filling", "running", None) in progress_calls
     assert (
-        assistant_msg_id,
+        progress_msg_id,
         "auto_filling",
         "skipped",
         {"updated": False},
     ) in progress_calls
     assert (
-        assistant_msg_id,
+        progress_msg_id,
         "done",
         "error",
         {"chunks_stored": 2, "error": "compress_failed"},
     ) in progress_calls
+    assert all(message_id == progress_msg_id for message_id, _, _, _ in progress_calls)
 
 
 @pytest.mark.asyncio
