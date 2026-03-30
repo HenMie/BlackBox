@@ -461,6 +461,7 @@ async def test_memory_writeback_candidate_write_skipped_statuses_do_not_enter_py
     )
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run in candidate_write mode"))
     finish_progress = AsyncMock(side_effect=AssertionError("_finish_progress should not run in candidate_write mode"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run in candidate_write mode"))
 
     monkeypatch.setattr(writeback_module, "async_session", lambda: _SessionCtx(db))
     monkeypatch.setattr(writeback_module, "_is_rebuild_in_progress", rebuild_check)
@@ -474,6 +475,7 @@ async def test_memory_writeback_candidate_write_skipped_statuses_do_not_enter_py
     )
     monkeypatch.setattr(writeback_module, "embed_texts", embed_texts)
     monkeypatch.setattr(writeback_module, "run_compression", python_compress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
 
     result_data = await writeback_module.memory_writeback_task(
         user_id=str(USER_ID),
@@ -495,6 +497,7 @@ async def test_memory_writeback_candidate_write_skipped_statuses_do_not_enter_py
     finish_progress.assert_not_awaited()
     embed_texts.assert_not_awaited()
     python_compress.assert_not_awaited()
+    auto_fill.assert_not_awaited()
     db.execute.assert_not_awaited()
 
 
