@@ -4192,10 +4192,12 @@ async def test_memory_writeback_finalize_task_error_status_uses_last_source_mess
     last_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
     async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
     monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
@@ -4226,6 +4228,7 @@ async def test_memory_writeback_finalize_task_error_status_uses_last_source_mess
         {"chunks_stored": 0, "error": error_text},
     )
     async_session.assert_not_called()
+    auto_fill.assert_not_awaited()
     set_progress.assert_not_awaited()
 
 
@@ -4244,10 +4247,12 @@ async def test_memory_writeback_finalize_task_error_status_falls_back_when_progr
     source_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
     async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
     monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
@@ -4278,6 +4283,7 @@ async def test_memory_writeback_finalize_task_error_status_falls_back_when_progr
         {"chunks_stored": 0, "error": error_text},
     )
     async_session.assert_not_called()
+    auto_fill.assert_not_awaited()
     set_progress.assert_not_awaited()
 
 
@@ -4296,10 +4302,12 @@ async def test_memory_writeback_finalize_task_error_status_uses_source_message_w
     source_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
     async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
     monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
@@ -4329,6 +4337,7 @@ async def test_memory_writeback_finalize_task_error_status_uses_source_message_w
         {"chunks_stored": 0, "error": error_text},
     )
     async_session.assert_not_called()
+    auto_fill.assert_not_awaited()
     set_progress.assert_not_awaited()
 
 
@@ -4348,10 +4357,12 @@ async def test_memory_writeback_finalize_task_error_status_uses_last_source_mess
     last_msg_id = str(uuid.uuid4())
     finish_progress = AsyncMock()
     set_progress = AsyncMock(side_effect=AssertionError("_set_progress should not run"))
+    auto_fill = AsyncMock(side_effect=AssertionError("auto_fill_if_due should not run"))
     async_session = MagicMock(side_effect=AssertionError("async_session should not run"))
 
     monkeypatch.setattr(writeback_module, "_finish_progress", finish_progress)
     monkeypatch.setattr(writeback_module, "_set_progress", set_progress)
+    monkeypatch.setattr("app.services.table_fill.auto_fill_if_due", auto_fill)
     monkeypatch.setattr(writeback_module, "async_session", async_session)
 
     result = await writeback_module.memory_writeback_finalize_task(
@@ -4381,6 +4392,7 @@ async def test_memory_writeback_finalize_task_error_status_uses_last_source_mess
         {"chunks_stored": 0, "error": error_text},
     )
     async_session.assert_not_called()
+    auto_fill.assert_not_awaited()
     set_progress.assert_not_awaited()
 
 
