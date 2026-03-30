@@ -41,6 +41,10 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
         "   proceed safely"
     ) in content
     assert "3. approve the storage migration ADR before any storage/artifact owner handoff" in content
+    assert (
+        "4. decide whether any route-owner expansion beyond the current narrow internal\n"
+        "   candidate-write lanes should be reviewed at all"
+    ) in content
     assert "- broad public `/api` route-owner cutover" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
