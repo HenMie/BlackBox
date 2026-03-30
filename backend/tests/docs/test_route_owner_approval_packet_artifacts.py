@@ -20,6 +20,7 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "### Evidence already in place" in content
     assert "- [x] the first live shadow sample-set review packet exists" in content
     assert "- [x] all three narrow candidate domains have recorded live rollback drills" in content
+    assert "- [x] the current draft narrow route-owner switch scaffold has been exercised live" in content
     assert "### Sign-offs still missing" in content
     assert "- [ ] route-owner / rollback-owner artifact approved" in content
     assert "- [ ] job semantics ADR approved" in content
