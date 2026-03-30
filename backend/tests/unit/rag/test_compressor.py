@@ -221,3 +221,40 @@ class TestCompressCharacterDynamics:
         # long_record compressed
         assert long_record.recent_dynamics == "compressed"
         assert long_record.version == 4
+
+    @pytest.mark.asyncio
+    async def test_candidate_write_disabled_keeps_character_dynamics_on_python_path(self, monkeypatch):
+        long_record = MagicMock()
+        long_record.recent_dynamics = "C" * 400
+        long_record.version = 3
+
+        db = AsyncMock()
+        result_mock = MagicMock()
+        scalars_mock = MagicMock()
+        scalars_mock.all.return_value = [long_record]
+        result_mock.scalars.return_value = scalars_mock
+        db.execute = AsyncMock(return_value=result_mock)
+
+        rust_generate = AsyncMock(side_effect=AssertionError("generate_candidate_text should not run"))
+        adapter = MagicMock()
+        adapter.generate = AsyncMock(
+            return_value=MagicMock(content="compressed-dynamics-by-python", usage={"total_tokens": 7})
+        )
+        resolve_model = AsyncMock(return_value=adapter)
+        record_usage = AsyncMock()
+
+        monkeypatch.setattr("app.services.rag.compressor.rust_candidate_write_enabled", lambda: False)
+        monkeypatch.setattr("app.services.rag.compressor.generate_candidate_text", rust_generate)
+        monkeypatch.setattr("app.services.rag.compressor.ModelPolicy.resolve", resolve_model)
+        monkeypatch.setattr("app.services.rag.compressor.safe_record_usage", record_usage)
+
+        count = await compress_character_dynamics(db, USER_ID, CHAR_ID, max_dynamics_chars=300)
+
+        assert count == 1
+        rust_generate.assert_not_awaited()
+        resolve_model.assert_awaited_once_with(db, USER_ID, "main_chat")
+        adapter.generate.assert_awaited_once()
+        record_usage.assert_awaited_once_with(db, USER_ID, {"total_tokens": 7}, task_type="main_chat")
+        assert long_record.recent_dynamics == "compressed-dynamics-by-python"
+        assert long_record.version == 4
+        db.commit.assert_awaited_once()
