@@ -54,6 +54,35 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
     assert "BLACKBOX_RUNTIME_ROLE: gateway" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-api" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker" in content
+    assert "target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}" in content
+    assert "target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}" in content
+    assert "target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}" in content
+    assert "target: ${BLACKBOX_FRONTEND_BUILD_TARGET:-frontend-runtime}" in content
+    assert "target: ${BLACKBOX_GATEWAY_BUILD_TARGET:-gateway-runtime}" in content
+    assert "target: ${BLACKBOX_RUST_API_BUILD_TARGET:-rust-api-runtime}" in content
+    assert (
+        "target: ${BLACKBOX_RUST_MEMORY_WRITEBACK_WORKER_BUILD_TARGET:-"
+        "rust-memory-writeback-worker-runtime}" in content
+    )
+
+
+    assert "image: ${BLACKBOX_API_IMAGE:-chouann/blackbox-api:${BLACKBOX_VERSION:-latest}}" in content
+    assert "image: ${BLACKBOX_GATEWAY_IMAGE:-chouann/blackbox-gateway:${BLACKBOX_VERSION:-latest}}" in content
+
+
+def test_dockerfile_exposes_independent_runtime_targets():
+    content = _read(REPO_ROOT / "Dockerfile")
+
+    assert "FROM python:3.12-slim AS runtime-base" in content
+    assert "FROM runtime-base AS api-runtime" in content
+    assert "FROM runtime-base AS worker-runtime" in content
+    assert "FROM runtime-base AS scheduler-runtime" in content
+    assert "FROM runtime-base AS frontend-runtime" in content
+    assert "FROM runtime-base AS gateway-runtime" in content
+    assert "FROM runtime-base AS rust-api-runtime" in content
+    assert "FROM runtime-base AS rust-memory-writeback-worker-runtime" in content
+    assert 'LABEL io.blackbox.runtime-unit="api"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-memory-writeback-worker"' in content
 
 
 def test_entrypoint_exposes_role_specific_launch_paths():
@@ -121,6 +150,10 @@ def test_backup_public_read_shadow_switch_stays_separate_from_narrow_candidate_w
 def test_backup_public_read_shadow_switch_is_seeded_in_example_envs():
     assert "BACKUP_READ_API_UPSTREAM=blackbox-rust-api:8080" in _read(ENV_EXAMPLE)
     assert "BACKUP_READ_API_UPSTREAM=127.0.0.1:8080" in _read(ENV_DEV_EXAMPLE)
+    assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_EXAMPLE)
+    assert "BLACKBOX_GATEWAY_BUILD_TARGET=gateway-runtime" in _read(ENV_EXAMPLE)
+    assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_DEV_EXAMPLE)
+    assert "BLACKBOX_GATEWAY_BUILD_TARGET=gateway-runtime" in _read(ENV_DEV_EXAMPLE)
 
 
 def test_deploy_split_review_tracks_split_service_reality():
@@ -128,7 +161,8 @@ def test_deploy_split_review_tracks_split_service_reality():
 
     assert "compose now defines separate runtime services" in content
     assert "each runtime service now has its own healthcheck" in content
-    assert "shared image" in content
+    assert "runtime-base-plus-per-unit-target topology" in content
+    assert "runtime units now have independent build targets and release tags" in content
     assert "default public `/api/` upstream still points to Python" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
@@ -139,16 +173,33 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "first live shadow sample-set packet" in content
 
 
-def test_deploy_unit_inventory_tracks_shared_image_plus_split_roles():
+def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     content = _read(DEPLOY_INVENTORY)
 
-    assert "Shared runtime image plus split runtime roles" in content
+    assert "Stage-targeted runtime base plus split runtime roles" in content
     assert "blackbox-rust-memory-writeback-worker" in content
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
     assert "without changing public `/api/v1/data`" in content
-    assert "independently startable/selectable" in content
+    assert "explicit Docker build target / release" in content
     assert "public route-owner split is still narrow" in content
+
+
+def test_ci_and_release_publish_each_runtime_unit_separately():
+    ci = _read(REPO_ROOT / ".github/workflows/ci.yml")
+    release = _read(REPO_ROOT / ".github/workflows/release.yml")
+
+    assert "matrix:" in ci
+    assert "- api-runtime" in ci
+    assert "- rust-memory-writeback-worker-runtime" in ci
+    assert "target: ${{ matrix.runtime_target }}" in ci
+
+    assert "runtime_target: api-runtime" in release
+    assert "image_suffix: api" in release
+    assert "runtime_target: rust-memory-writeback-worker-runtime" in release
+    assert "image_suffix: rust-memory-writeback-worker" in release
+    assert "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}" in release
+    assert "target: ${{ matrix.runtime_target }}" in release
 
 
 def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
@@ -255,7 +306,7 @@ def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
         in normalized_readme
     )
     assert (
-        "the split runtime still shares one built image, so deploy separation exists at the service/role layer but not yet as independently versioned images"
+        "no recorded rollback drill yet proving broad Rust/public traffic can be removed from traffic without image rebuild"
         in normalized_deploy_review
     )
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review

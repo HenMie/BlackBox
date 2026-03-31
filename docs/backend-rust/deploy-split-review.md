@@ -8,7 +8,9 @@ Scope: review/documentation lane for `.omx/plans/ralplan-backend-rust-rewrite-de
 
 The current plan is directionally correct and grounded in repo truth. The hard gate
 of **deploy split before any Rust production-write ownership** is justified by the
-current single-image, multi-process runtime topology.
+current runtime-base-plus-per-unit-target topology: the repo is no longer a
+single deployable image only, but broader owner expansion still lacks enough
+rollback proof.
 
 At the same time, `d918ec2` materially improved Phase 1 safety: the shared parity
 corpus now exists under `backend/tests/contracts/**` and
@@ -25,6 +27,9 @@ service” snapshot at the compose / entrypoint layer:
 - `docker-entrypoint.sh` now exposes matching role-specific launch paths
 - `nginx.conf` now carries env-driven upstream selection for the current narrow
   Rust candidate-write domains
+- `Dockerfile`, `docker-compose.yml`, CI, and release workflow now define
+  per-unit runtime targets and publication paths for API / worker / scheduler /
+  frontend / gateway / Rust API / Rust memory-writeback worker
 
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
@@ -35,9 +40,12 @@ any live shadow enablement beyond the current reviewed evidence set.
 
 ### Runtime bundling
 
-- `Dockerfile:24-65`
-  - one runtime image contains Python backend, TaskIQ worker, TaskIQ scheduler,
-    Next.js standalone output, and nginx
+- `Dockerfile:24-102`
+  - one shared `runtime-base` still contains Python backend, TaskIQ worker,
+    TaskIQ scheduler, Next.js standalone output, nginx, and the Rust API binary
+  - explicit runtime targets now exist for `api-runtime`, `worker-runtime`,
+    `scheduler-runtime`, `frontend-runtime`, `gateway-runtime`,
+    `rust-api-runtime`, and `rust-memory-writeback-worker-runtime`
 - `docker-entrypoint.sh:4-197`
   - one shell entrypoint still ships with the shared image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
@@ -55,12 +63,26 @@ any live shadow enablement beyond the current reviewed evidence set.
   `BACKUP_READ_API_UPSTREAM`; the current route-owner switch surface for the
   approved narrow candidate lanes is therefore executable end-to-end instead of
   being a gateway-only scaffold
-- `docker-compose.yml:38-238`
+- `docker-compose.yml:38-252`
   - compose now defines separate runtime services for API / worker /
     scheduler / frontend / gateway / Rust API / Rust memory-writeback worker
+  - each runtime service now builds from its matching Docker target
+    (`BLACKBOX_*_BUILD_TARGET`) and defaults to its own published image ref
+    (`BLACKBOX_*_IMAGE`)
   - each runtime service now has its own healthcheck
   - storage is still shared across Python-owned runtime services, so deploy
     split does not by itself imply storage/artifact owner transfer
+- `.github/workflows/ci.yml:67-92`
+  - CI now builds every runtime target separately instead of verifying only the
+    Dockerfile default target
+- `.github/workflows/release.yml:12-88`
+  - tag releases now publish per-unit runtime images (`blackbox-api`,
+    `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
+    `blackbox-gateway`, `blackbox-rust-api`,
+    `blackbox-rust-memory-writeback-worker`)
+  - stop line: this is deploy-unit versioning infrastructure only, not evidence
+    of broad route-owner transfer, storage/artifact handoff, or Python
+    retirement
 
 ## Why deploy split is a hard gate
 
@@ -117,6 +139,7 @@ That coupling is too wide for a safe first write-owner handoff.
   without rebuilding the whole stack
 - [x] health checks are per-unit, not single-container aggregate only
 - [x] ownership artifact names storage/artifact owner explicitly
+- [x] runtime units now have independent build targets and release tags
 
 ### Gate B — truth-source corpus complete
 
@@ -194,34 +217,31 @@ That coupling is too wide for a safe first write-owner handoff.
 
 ## Missing artifacts in current repo
 
-1. the split runtime still shares one built image, so deploy separation exists
-   at the service/role layer but not yet as independently versioned images
-
-2. the current route-owner switch artifact is still narrow: public `/api/`
+1. the current route-owner switch artifact is still narrow: public `/api/`
    traffic remains Python-owned, while only the reviewed internal
    candidate-write lanes are explicitly switchable today
 
-3. approval-ready draft job/storage/runbook docs now exist, and auth
+2. approval-ready draft job/storage/runbook docs now exist, and auth
    compatibility notes are already accepted as a pre-write gate, but there is
    still no approved ADR/runbook set for write-owner handoff
 
-4. no recorded rollback drill yet proving broad Rust/public traffic can be
+3. no recorded rollback drill yet proving broad Rust/public traffic can be
    removed from traffic without image rebuild; current live evidence covers
    only the current narrow chat_message_stream, memory_writeback, and
    token_usage_ledger candidate-write lanes
 
-5. the current draft narrow route-owner switch scaffold has now been exercised
+4. the current draft narrow route-owner switch scaffold has now been exercised
    live (`route-owner-switch-live-exercise-20260328.md`), but there is still
    no **approved** route-owner manifest / switch artifact for broader
    production cutover; the remaining gap is approval status, not scaffold
    exercisability
 
-6. `route-owner-approval-packet-20260328.md` now aggregates the current
+5. `route-owner-approval-packet-20260328.md` now aggregates the current
    approval-ready drafts, accepted auth gate, and recorded drills into one
    reviewer-facing packet, but the sign-off boxes inside that packet remain
    open
 
-7. `first-live-shadow-sample-set-packet-20260328.md` now exists as the first
+6. `first-live-shadow-sample-set-packet-20260328.md` now exists as the first
    reviewer packet for shadow-safe sample-set review, but the approver review
    box in `shadow-mirror-policy.md` remains open
 
@@ -230,7 +250,10 @@ That coupling is too wide for a safe first write-owner handoff.
 This repo is ready for continued design/verification work, and the parity corpus
 foundation is now materially stronger than the earlier review snapshot implied.
 The deploy split artifact set is also materially stronger than the older
-single-service snapshot: compose, entrypoint, gateway upstreams, and per-unit
-healthchecks now exist for the current runtime roles.
+single-service snapshot: compose, entrypoint, gateway upstreams, per-unit
+healthchecks, Docker targets, and per-unit release publication now exist for
+the current runtime roles.
 
-It is still not ready for broad Rust production-write ownership. The recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence for those candidate lanes only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, approver review of the first live shadow sample-set packet, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.
+It is still not ready for broad Rust production-write ownership.
+<!-- markdownlint-disable-next-line MD013 -->
+The recorded narrow chat_message_stream, memory_writeback, and token_usage_ledger drills improve rollback confidence for those candidate lanes only. The remaining blockers are still approval and expansion oriented: ADR approval, approved route-owner/runbook status, approver review of the first live shadow sample-set packet, and explicit route-owner expansion beyond the currently narrow candidate-write internal lanes.

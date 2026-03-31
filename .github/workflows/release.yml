@@ -10,6 +10,8 @@ permissions:
 
 env:
   IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/blackbox
+  RUNTIME_TARGETS: >-
+    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime"]
 
 jobs:
   # ──────────────────────────────────────────────
@@ -48,9 +50,27 @@ jobs:
   # Job 2: Build & Push Docker Image
   # ──────────────────────────────────────────────
   docker:
-    name: Publish Docker Image
+    name: Publish Runtime Image
     runs-on: ubuntu-latest
     needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runtime_target: api-runtime
+            image_suffix: api
+          - runtime_target: worker-runtime
+            image_suffix: worker
+          - runtime_target: scheduler-runtime
+            image_suffix: scheduler
+          - runtime_target: frontend-runtime
+            image_suffix: frontend
+          - runtime_target: gateway-runtime
+            image_suffix: gateway
+          - runtime_target: rust-api-runtime
+            image_suffix: rust-api
+          - runtime_target: rust-memory-writeback-worker-runtime
+            image_suffix: rust-memory-writeback-worker
     steps:
       - uses: actions/checkout@v5
 
@@ -58,7 +78,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -78,6 +98,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: ${{ matrix.runtime_target }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

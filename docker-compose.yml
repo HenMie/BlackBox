@@ -38,7 +38,8 @@ services:
   blackbox-api:
     build:
       context: .
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+      target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}
+    image: ${BLACKBOX_API_IMAGE:-chouann/blackbox-api:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
@@ -74,7 +75,10 @@ services:
         max-file: "5"
 
   blackbox-worker:
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    build:
+      context: .
+      target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}
+    image: ${BLACKBOX_WORKER_IMAGE:-chouann/blackbox-worker:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
@@ -103,7 +107,10 @@ services:
         max-file: "5"
 
   blackbox-scheduler:
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    build:
+      context: .
+      target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}
+    image: ${BLACKBOX_SCHEDULER_IMAGE:-chouann/blackbox-scheduler:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
@@ -132,7 +139,10 @@ services:
         max-file: "5"
 
   blackbox-frontend:
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    build:
+      context: .
+      target: ${BLACKBOX_FRONTEND_BUILD_TARGET:-frontend-runtime}
+    image: ${BLACKBOX_FRONTEND_IMAGE:-chouann/blackbox-frontend:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
@@ -158,7 +168,10 @@ services:
         max-file: "5"
 
   blackbox-rust-api:
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_API_BUILD_TARGET:-rust-api-runtime}
+    image: ${BLACKBOX_RUST_API_IMAGE:-chouann/blackbox-rust-api:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
@@ -185,7 +198,10 @@ services:
         max-file: "5"
 
   blackbox-rust-memory-writeback-worker:
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    build:
+      context: .
+      target: ${BLACKBOX_RUST_MEMORY_WRITEBACK_WORKER_BUILD_TARGET:-rust-memory-writeback-worker-runtime}
+    image: ${BLACKBOX_RUST_MEMORY_WRITEBACK_WORKER_IMAGE:-chouann/blackbox-rust-memory-writeback-worker:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     env_file:
       - ${BLACKBOX_ENV_FILE:-.env}
@@ -212,7 +228,10 @@ services:
         max-file: "5"
 
   blackbox-gateway:
-    image: chouann/blackbox:${BLACKBOX_VERSION:-latest}
+    build:
+      context: .
+      target: ${BLACKBOX_GATEWAY_BUILD_TARGET:-gateway-runtime}
+    image: ${BLACKBOX_GATEWAY_IMAGE:-chouann/blackbox-gateway:${BLACKBOX_VERSION:-latest}}
     restart: unless-stopped
     ports:
       - "${FRONTEND_PORT:-3000}:3000"

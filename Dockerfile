@@ -28,8 +28,8 @@ COPY rust/Cargo.toml rust/Cargo.lock ./
 COPY rust/crates ./crates
 RUN cargo build --release -p blackbox-api-shell
 
-# ───── Stage 5: Runtime ─────
-FROM python:3.12-slim
+# ───── Stage 5: Shared runtime base ─────
+FROM python:3.12-slim AS runtime-base
 
 ARG NODE_MAJOR=20
 
@@ -72,3 +72,36 @@ RUN chmod +x docker-entrypoint.sh
 EXPOSE 3000 8000 8080
 
 CMD ["./docker-entrypoint.sh"]
+
+# ───── Stage 6: Independently versionable runtime units ─────
+FROM runtime-base AS api-runtime
+LABEL io.blackbox.runtime-unit="api"
+ENV BLACKBOX_RUNTIME_ROLE=api
+
+FROM runtime-base AS worker-runtime
+LABEL io.blackbox.runtime-unit="worker"
+ENV BLACKBOX_RUNTIME_ROLE=worker
+
+FROM runtime-base AS scheduler-runtime
+LABEL io.blackbox.runtime-unit="scheduler"
+ENV BLACKBOX_RUNTIME_ROLE=scheduler
+
+FROM runtime-base AS frontend-runtime
+LABEL io.blackbox.runtime-unit="frontend"
+ENV BLACKBOX_RUNTIME_ROLE=frontend
+
+FROM runtime-base AS gateway-runtime
+LABEL io.blackbox.runtime-unit="gateway"
+ENV BLACKBOX_RUNTIME_ROLE=gateway
+
+FROM runtime-base AS rust-api-runtime
+LABEL io.blackbox.runtime-unit="rust-api"
+ENV BLACKBOX_RUNTIME_ROLE=rust-api
+
+FROM runtime-base AS rust-memory-writeback-worker-runtime
+LABEL io.blackbox.runtime-unit="rust-memory-writeback-worker"
+ENV BLACKBOX_RUNTIME_ROLE=rust-memory-writeback-worker
+
+FROM runtime-base AS all-in-one-runtime
+LABEL io.blackbox.runtime-unit="all"
+ENV BLACKBOX_RUNTIME_ROLE=all

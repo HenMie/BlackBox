@@ -86,16 +86,28 @@ jobs:
   docker-build:
     name: Docker Build Verification
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime_target:
+          - api-runtime
+          - worker-runtime
+          - scheduler-runtime
+          - frontend-runtime
+          - gateway-runtime
+          - rust-api-runtime
+          - rust-memory-writeback-worker-runtime
     steps:
       - uses: actions/checkout@v5
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
-      - name: Build
+      - name: Build ${{ matrix.runtime_target }}
         uses: docker/build-push-action@v7
         with:
           context: .
+          target: ${{ matrix.runtime_target }}
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max

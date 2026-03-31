@@ -6,11 +6,19 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 
 ## Current topology evidence
 
-### Shared runtime image plus split runtime roles
+### Stage-targeted runtime base plus split runtime roles
 
-- `Dockerfile:24-65`
-  - one runtime image contains Python backend, TaskIQ worker, TaskIQ scheduler,
-    Next.js standalone output, and nginx
+- `Dockerfile:24-102`
+  - one shared `runtime-base` still contains Python backend, TaskIQ worker,
+    TaskIQ scheduler, Next.js standalone output, nginx, and the Rust API binary
+  - the Dockerfile now also exposes explicit stage targets for `api-runtime`,
+    `worker-runtime`, `scheduler-runtime`, `frontend-runtime`,
+    `gateway-runtime`, `rust-api-runtime`, and
+    `rust-memory-writeback-worker-runtime`
+  - each runtime target stamps an `io.blackbox.runtime-unit` label and defaults
+    `BLACKBOX_RUNTIME_ROLE` to the matching unit, so the build graph can emit
+    independently taggable artifacts without changing the shared filesystem
+    payload yet
 - `docker-entrypoint.sh:4-197`
   - one shared entrypoint script still ships with the image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
@@ -26,13 +34,27 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `/_internal/backup/job-status|export-history|list/lookup` through
     `BACKUP_READ_API_UPSTREAM` without changing public `/api/v1/data`
     ownership or the Python runtime/storage owner chain
-- `docker-compose.yml:38-238`
+- `docker-compose.yml:38-252`
   - compose now exposes separate runtime services for `blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
     `blackbox-gateway`, `blackbox-rust-api`, and
     `blackbox-rust-memory-writeback-worker`
+  - each runtime service now points at its own Docker build target
+    (`BLACKBOX_*_BUILD_TARGET`) and its own default image ref
+    (`BLACKBOX_*_IMAGE`) instead of relying on one shared runtime tag
   - each runtime service now has its own healthcheck
   - storage remains shared for the Python-owned storage/artifact chain
+- `.github/workflows/ci.yml:67-92`
+  - CI now builds every runtime target separately, so broken unit-specific
+    images fail before release publication
+- `.github/workflows/release.yml:12-88`
+  - release now publishes per-unit tags (`blackbox-api`, `blackbox-worker`,
+    `blackbox-scheduler`, `blackbox-frontend`, `blackbox-gateway`,
+    `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`) from the
+    matching runtime targets
+  - stop line: this is image-versioning infrastructure only; it does **not** by
+    itself claim storage handoff, broad public `/api` ownership transfer, or
+    Python retirement
 
 ### Backend ownership surface
 
@@ -52,13 +74,16 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 
 Before any Rust production-write handoff, deploy ownership must be separable at
 the unit level. The repo is materially closer than the earlier single-unit
-snapshot, but rollback still shares one built image and the public route-owner
-split remains narrower than a full `/api` cutover.
+snapshot: runtime units now have distinct build targets and release paths. But
+rollback proof is still only recorded for the reviewed narrow gateway-driven
+candidate lanes, and the public route-owner split remains narrower than a full
+`/api` cutover.
 
 ## Current deploy units
 
 There are now multiple **runtime service units** at the compose / entrypoint
-layer, even though they still share one built image:
+layer, and each unit now also has an explicit Docker build target / release
+path:
 
 1. `blackbox-api`
 2. `blackbox-worker`
@@ -68,14 +93,13 @@ layer, even though they still share one built image:
 6. `blackbox-rust-api`
 7. `blackbox-rust-memory-writeback-worker`
 
-Current remaining limitation:
+Current remaining limitations:
 
-- these units are independently startable/selectable, but not yet independently
-  versioned images
 - the public route-owner split is still narrow rather than `/api`-wide
 - `BACKUP_READ_API_UPSTREAM` is only a backup shadow-read control-plane switch,
   not a public backup/export/restore route-owner handoff
 - storage/artifact ownership is still intentionally Python-owned
+- recorded rollback evidence beyond gateway-only narrow drills is still missing
 
 Infra services are already separate:
 
@@ -87,31 +111,37 @@ Infra services are already separate:
 ### 1. Edge / gateway
 
 Responsibilities:
+
 - external HTTP entry point
 - route-owner switch
 - shadow / mirror policy enforcement
 
 Minimum health signal:
+
 - config loads
 - upstream targets resolvable
 
 ### 2. Frontend
 
 Responsibilities:
+
 - Next.js app only
 
 Minimum health signal:
+
 - `/` responds successfully
 
 ### 3. Python API
 
 Responsibilities:
+
 - current `/api` owner until a domain is migrated
 - auth/session compatibility
 - non-migrated routers
 - broker client use for enqueue sites that still belong to Python
 
 Minimum health signal:
+
 - `/docs` or dedicated health endpoint responds
 - DB connectivity
 - Redis connectivity if enqueue paths remain active
@@ -119,47 +149,57 @@ Minimum health signal:
 ### 4. Python worker
 
 Responsibilities:
+
 - TaskIQ task execution for Python-owned domains
 
 Minimum health signal:
+
 - broker connectivity
 - can discover registered task modules
 
 ### 5. Python scheduler
 
 Responsibilities:
+
 - cron / labeled schedule source for Python-owned domains
 
 Minimum health signal:
+
 - broker connectivity
 - single-run semantics proof path
 
 ### 6. Rust API
 
 Responsibilities:
+
 - shadow or read-only parity first
 - later only explicitly migrated write domains
 
 Minimum health signal:
+
 - parity harness target health
 - route readiness under edge selection
 
 ### 7. Rust worker
 
 Responsibilities:
+
 - only after job semantics ADR approval
 - only for explicitly migrated job domains
 
 Minimum health signal:
+
 - queue backend connectivity
 - domain-specific idempotency evidence
 
 ### 8. Rust scheduler
 
 Responsibilities:
+
 - only after cron semantics are proven and approved
 
 Minimum health signal:
+
 - lease / uniqueness evidence
 
 ## Split-ready Python topology
@@ -175,8 +215,8 @@ It only requires Python runtime roles to become independently deployable:
   └── [python-scheduler]
 ```
 
-This topology is now partially implemented at the service/role layer and is the
-minimum viable operational baseline for later introducing:
+This topology is now partially implemented at the service/role/build-target
+layer and is the minimum viable operational baseline for later introducing:
 
 ```text
 [edge]
@@ -192,30 +232,38 @@ minimum viable operational baseline for later introducing:
 ## Per-unit rollback blast radius goal
 
 ### Edge
+
 - rollback should change routing without rebuilding API or worker images
 
 ### Frontend
+
 - rollback should not restart API / worker / scheduler
 
 ### Python API
+
 - rollback should not stop worker or scheduler if they are healthy
 
 ### Python worker
+
 - rollback should not change API route ownership
 
 ### Python scheduler
+
 - rollback should not require API restart
 
 ### Rust API
+
 - removal from the current narrow candidate-write lanes should be possible by
   edge switch alone
 
 ### Rust worker / scheduler
+
 - disablement should be domain-scoped and must not create double producers
 
 ## Acceptance criteria for this artifact
 
-- current shared-image plus split-role topology is evidenced
+- current stage-targeted runtime base plus split-role topology is evidenced
+- per-unit build/release paths are explicit
 - target independent units are explicit
 - split-ready Python topology is explicit
 - later Rust insertion points are explicit
