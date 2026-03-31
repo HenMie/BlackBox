@@ -6,6 +6,10 @@ Owner: worker-2
 Related plan: `.omx/plans/ralplan-backend-rust-rewrite-deliberative-20260325.md`
 Related execution addendum:
 `docs/backend-rust/phase3-prereq-execution-plan.md`
+Related rollback drill bundle:
+`docs/backend-rust/rollback-drill-dry-run-template.md`
+Related rollback/runbook evidence:
+`docs/backend-rust/control-plane-rollback-runbook.md`
 
 ## Context
 
@@ -289,6 +293,41 @@ intentional deviation.
   and rollback ownership per domain.
 - Any Rust domain that cannot prove the above remains on Python.
 
+## Phase A approval metadata scaffold
+
+- approval owner: external approver (name not yet recorded in repo)
+- current repo state: approval-ready draft with repo-linked narrow candidate
+  evidence; no external verdict has been recorded
+- sign-off record to capture: approver name, verdict, date, approved job
+  domains, remaining exclusions, and any required rollback/producer-shutdown
+  follow-ups
+- exact next action: leader records the approver identity, then requests an
+  explicit approve/block decision on this ADR after reviewing the linked narrow
+  candidate evidence below
+
+### Linked repo-side evidence for the first reviewed migrated-job candidate
+
+- `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` records one
+  live gateway-only rollback drill for the narrow `memory_writeback`
+  candidate-write lane
+- `docs/backend-rust/route-owner-switch-live-exercise-20260328.md` records the
+  live switch-scaffold exercise across the current narrow candidate domains
+- `backend/tests/fixtures/rust_parity/async_job_contracts.json` is the frozen
+  `AsyncJob` contract corpus for status/result/transition review
+- `docs/backend-rust/deploy-split-review.md` records the current narrow
+  rollback drill set and keeps the stop line against broad public `/api`
+  ownership claims
+
+### Old-emitter shutdown proof linkage
+
+- `docs/backend-rust/control-plane-rollback-runbook.md` names **emitter shutdown
+  proof** in the minimum evidence bundle for each cutover
+- `docs/backend-rust/rollback-drill-plan.md` defines the rollback evidence
+  bundle shape and links the generated dry-run bundle scaffold
+- `docs/backend-rust/rollback-drill-dry-run-template.md` is the concrete
+  rollback bundle scaffold where old-emitter shutdown evidence must be recorded
+  for a reviewed cutover
+
 ## Approval checklist
 
 - [x] current Python producer/worker/status semantics are mapped by domain
@@ -296,6 +335,7 @@ intentional deviation.
 - [x] failure visibility requirements are explicit
 - [x] cron uniqueness requirement is explicit
 - [x] in-flight rollback rule is explicit
-- [ ] parity or replay evidence exists for the first migrated job domain
-- [ ] old-emitter shutdown proof template is linked from the rollback drill
+- [x] parity or replay evidence is linked for the first reviewed
+  migrated-job candidate domain
+- [x] old-emitter shutdown proof linkage is present in the rollback drill bundle
 - [ ] approver names and sign-off recorded

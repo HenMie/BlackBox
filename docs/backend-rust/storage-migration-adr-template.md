@@ -6,6 +6,8 @@ Owner: worker-2
 Related plan: `.omx/plans/ralplan-backend-rust-rewrite-deliberative-20260325.md`
 Related execution addendum:
 `docs/backend-rust/phase3-prereq-execution-plan.md`
+Related storage grounding evidence:
+`docs/backend-rust/verification-evidence.md`
 
 ## Context
 
@@ -248,6 +250,38 @@ filesystem and metadata contract.
 - media/uploads remain read-only or shadow-only until a narrower ADR exists
 - cleanup ownership becomes a named cutover event with rollback evidence
 - mixed old/new artifact drills are mandatory before any artifact-class handoff
+
+## Phase A approval metadata scaffold
+
+- approval owner: external approver (name not yet recorded in repo)
+- current repo state: approval-ready draft for ownership mapping and
+  compatibility rules, but mixed old/new artifact drill evidence is still
+  missing from the repo
+- sign-off record to capture: approver name, verdict, date, approved artifact
+  classes, remaining preconditions, and cleanup-handoff constraints
+- exact next action: leader records the approver identity, then keeps this ADR
+  pending until a real mixed old/new artifact drill record is added
+
+### Pending mixed old/new artifact drill evidence
+
+No repo document currently records a mixed old/new artifact drill for the
+storage classes governed by this ADR. Before any artifact-class owner handoff,
+the evidence bundle still needs to prove all of the following with a real
+recorded drill:
+
+- Python-created and Rust-created artifacts remain listable under the same
+  backup/export/upload roots during the migration window
+- Python can still serve and validate Rust-written archives without format
+  translation after rollback
+- the old cleaner is disabled before the new cleaner becomes authoritative
+- rollback restores Python discoverability without duplicate deletion or
+  orphaned visibility metadata
+
+When that drill is executed, ground it against:
+
+- `docs/backend-rust/rollback-drill-plan.md`
+- `docs/backend-rust/verification-evidence.md`
+- `docs/backend-rust/route-owner-manifest-v0.md`
 
 ## Approval checklist
 

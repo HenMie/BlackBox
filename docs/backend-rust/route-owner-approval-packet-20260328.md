@@ -1,6 +1,8 @@
 # Route-owner approval packet — 2026-03-28
 
-Status: approval packet draft (sign-off pending)
+<!-- markdownlint-disable MD013 -->
+
+Status: approval-ready packet (external sign-off pending)
 Date: 2026-03-28
 Operator: `chouann`
 Observer: `chouann`
@@ -24,7 +26,7 @@ missing before any broader production cutover.
 | `job-semantics-adr-template.md` | approval-ready draft | freezes queue/runtime semantics required before broader job cutover |
 | `storage-migration-adr-template.md` | approval-ready draft | freezes storage/artifact ownership rules |
 | `shadow-mirror-policy.md` | approval-ready draft | constrains read-only/shadow-safe parity capture |
-| `first-live-shadow-sample-set-packet-20260328.md` | review packet draft | collects the first reviewer packet for shadow-safe sample-set review |
+| `first-live-shadow-sample-set-packet-20260328.md` | review-ready packet | collects the first reviewer packet for shadow-safe sample-set review |
 | `rollback-drill-plan.md` | approval-ready draft | defines rollback evidence requirements and pass/fail rules |
 | `auth-compat-gate-notes.md` | accepted pre-write gate | records auth/session compatibility stop-lines |
 | `route-owner-switch-dry-run-template.md` | dry-run template only | operator scaffold for the narrow switch surface |
@@ -54,6 +56,24 @@ missing before any broader production cutover.
 - [ ] storage migration ADR approved
 - [ ] first live shadow sample set reviewed by approver
 
+## Sign-off tracking scaffold
+
+No external approver name or verdict has been recorded in the repo yet. The
+rows below define the exact approval records that still need to be captured
+before any broader cutover discussion can advance beyond the current narrow
+candidate-write stop line.
+
+| Decision item | Repo-side evidence bundle | Approval owner | Current status | Sign-off record to capture | Exact next action |
+| --- | --- | --- | --- | --- | --- |
+| Route-owner / rollback-owner artifact set | `route-owner-manifest-v0.md`, `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, `route-owner-switch-live-exercise-20260328.md`, and the three recorded narrow rollback drills | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved scope, and any required stop-line amendments | leader records the approver identity in this packet, then requests an explicit approve/block decision on the current narrow candidate-write artifact set |
+| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, and `control-plane-rollback-runbook.md` | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved job domains, and any required runtime exclusions | leader records the approver identity, then requests an explicit approve/block decision on the current job-runtime contract draft |
+| Storage migration ADR | `storage-migration-adr-template.md`, `verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` | External approver (name not yet recorded in repo) | Approval-ready draft; mixed old/new artifact drill evidence still pending before final approval | approver name, verdict, date, approved artifact classes, and any required artifact compatibility preconditions | leader records the approver identity and keeps the ADR pending until mixed old/new artifact drill evidence is added |
+| First live shadow sample-set review | `first-live-shadow-sample-set-packet-20260328.md`, `shadow-mirror-policy.md`, and the fixture corpora listed in the packet | External approver (name not yet recorded in repo) | Review-ready packet; approver review pending | approver name, verdict, date, accepted sample sets, blocked sample sets, and any extra redaction or stop-line conditions | leader records the approver identity, then requests an explicit review verdict on the proposed sample-set table and shadow policy linkage |
+
+Until the sign-off fields above are filled with a real approver name, verdict,
+and date, this packet is only **approval-ready**. It must not be described as
+approved.
+
 ## Current reviewer ask
 
 The remaining reviewer decisions are now:
@@ -82,3 +102,5 @@ The truthful current state is:
 - the narrow rollback and switch scaffold evidence is recorded
 - the remaining blockers are now primarily **approval / review blockers**, not
   missing narrow-lane exercise evidence or missing reviewer-packet preparation
+
+<!-- markdownlint-enable MD013 -->

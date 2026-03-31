@@ -160,7 +160,21 @@ Stop shadow or mirror activity immediately if any of the following is true:
 - the operator cannot tell whether a mismatch came from read-only logic or a
   hidden side effect
 
-## Approval checklist
+## Approver review record scaffold
+
+- review owner: external approver (name not yet recorded in repo)
+- linked review packet:
+  `docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md`
+- current repo state: the policy and packet are review-ready, while live shadow
+  traffic remains disabled
+- review record to capture: approver name, date, verdict, accepted traffic
+  classes, rejected sample sets, and additional redaction or stop-line
+  conditions
+- exact next action: leader records the approver identity and captures the
+  review verdict in both this policy and the linked review packet before any
+  live shadow lane is enabled
+
+### Approval checklist
 
 - [x] allowed shadow classes are explicit
 - [x] excluded write-heavy domains are explicit

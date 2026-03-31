@@ -1,6 +1,8 @@
 # First live shadow sample-set review packet — 2026-03-28
 
-Status: review packet draft (approver review pending)
+<!-- markdownlint-disable MD013 -->
+
+Status: review-ready packet (approver review pending)
 Date: 2026-03-28
 Operator: `chouann`
 Observer: `chouann`
@@ -38,6 +40,18 @@ The governing policy checklist item remains open until an approver reviews this
 packet:
 
 - [ ] first live shadow sample set reviewed by approver
+
+## Approver review metadata scaffold
+
+The repo-side review packet is prepared, but no approver name or verdict has
+yet been written into the repo.
+
+| Review item | Review inputs | Review owner | Current status | Review record to capture | Exact next action |
+| --- | --- | --- | --- | --- | --- |
+| First live shadow sample-set review | this packet, `shadow-mirror-policy.md`, `route-owner-manifest-v0.md`, `control-plane-rollback-runbook.md`, and the fixture corpora named below | External approver (name not yet recorded in repo) | Review-ready; external review pending | approver name, review date, verdict, accepted sample sets, blocked sample sets, and required redaction or stop-line changes | leader records the approver identity, then requests an explicit approve/block decision on each proposed sample set in this packet |
+
+Until that record exists, this packet must be described as **review-ready**,
+not reviewed or approved.
 
 ## Review packet scope
 
@@ -104,3 +118,5 @@ It still cannot truthfully claim:
 - that a live shadow lane has already been approved
 - that a live shadow lane has already been executed
 - that broader public route ownership may now move to Rust
+
+<!-- markdownlint-enable MD013 -->
