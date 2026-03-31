@@ -309,10 +309,11 @@ intentional deviation.
 
 - current reviewed job-domain scope: the narrow `memory_writeback` candidate
   lane only
-- keep `memory_rebuild_runtime` excluded from any current sign-off record; see
-  `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` for
-  the repo-backed proof that advisory lock, `AsyncJob` creation, TaskIQ enqueue,
-  worker execution, and final status writes are still Python-owned
+- keep broader `memory_rebuild_runtime` scope excluded from the current sign-off
+  record; `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`
+  now proves the vectors-only lane is Rust-owned, but `table_fill` / `all`,
+  broad public memory traffic, and broader Phase 5 implications are still not
+  approved
 - keep `backup` / `export` / `restore` worker domains excluded until the storage
   ADR has a real mixed old/new artifact drill record and the reviewed runtime
   cutover scope is widened deliberately
@@ -322,37 +323,31 @@ intentional deviation.
 
 ### Memory rebuild runtime cutover prerequisites (not yet satisfied)
 
-`memory_rebuild_runtime` is the first planned Phase C runtime-replacement
-domain, but it still lacks the minimum single-owner cutover bundle. Before any
-sign-off can include that domain, the repo must be able to point at one coupled
-implementation slice with all of the following truths:
+`memory_rebuild_runtime` was the first planned Phase C runtime-replacement
+domain. The repo now has one coupled vectors-only cutover bundle, but any
+broader sign-off must still point at explicit scope boundaries and remaining
+proof requirements:
 
 1. **Rust runtime lane exists in shipped topology.**
-   - compose / entrypoint / binary role must expose a dedicated Rust
-     memory-rebuild runtime service rather than reusing only the current
-     Python TaskIQ worker path
-   - minimum grounding files:
-     `docker-compose.yml`, `docker-entrypoint.sh`,
+   - compose / entrypoint / binary role now expose a dedicated Rust
+     memory-rebuild runtime service for the vectors-only lane
+   - grounding files: `docker-compose.yml`, `docker-entrypoint.sh`,
      `rust/crates/api-shell/src/main.rs`
-2. **Python old-emitter shutdown is explicit.**
-   - the Python router may not keep calling `memory_rebuild_task.kiq(...)`
-     once the Rust runtime lane owns the domain
-   - the Python broker import surface may not keep discovering the old
-     `memory_rebuild_task` as an active production consumer for that domain
-   - minimum grounding files:
-     `backend/app/routers/memory.py`, `backend/app/taskiq_broker.py`,
+2. **Python old-emitter shutdown is explicit for vectors mode.**
+   - the Python router no longer creates/enqueues vectors-mode rebuild jobs
+   - the Python broker still discovers `memory_rebuild_task`, but only the
+     remaining `table_fill` / `all` modes continue to use that consumer path
+   - grounding files: `backend/app/routers/memory.py`, `backend/app/taskiq_broker.py`,
      `backend/app/services/memory_rebuild.py`
-3. **Rust worker owns terminal runtime semantics.**
-   - the migrated lane must update `AsyncJob.status`, `attempts`,
-     progress/result payloads, cancellation checks, and discard-cancel cleanup
-     from one Rust runtime path rather than splitting those writes between
-     Python and Rust
-   - minimum grounding files:
-     `rust/crates/api-shell/src/**` plus the shared `AsyncJob` contract fixtures
-4. **Rollback proof is domain-specific and operator-rehearsable.**
+3. **Rust worker owns vectors-mode terminal runtime semantics.**
+   - the migrated lane updates `AsyncJob.status`, `attempts`, progress/result
+     payloads, cancellation checks, and discard-cancel cleanup from one Rust
+     runtime path
+   - grounding files: `rust/crates/api-shell/src/**` plus the shared `AsyncJob` contract fixtures
+4. **Remaining proof is now scope-specific rather than existence proof.**
    - queue inspection, old-emitter shutdown evidence, rollback target, and
-     reactivation steps must be recorded for `memory_rebuild_runtime`
-   - approval remains blocked until that proof exists
+     reactivation steps must still be recorded if approval is widened beyond the
+     current vectors-only lane
 
 #### Exact minimal coupled file set for a real `memory_rebuild_runtime` owner flip
 

@@ -39,7 +39,7 @@ Until a domain is explicitly approved for migration:
 | `/api/v1/auth` auth/session | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:62`, `backend/app/routers/auth.py` |
 | `/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:76`, `backend/app/routers/providers.py` |
 | `/api/v1/conversations` chat + import + SSE | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:70-71`, `backend/app/services/chat.py:222-231`, `backend/app/services/chat.py:318-434` |
-| `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python | Python for rebuild-related cron remains global Python lane | Python | Python | `backend/app/main.py:74`, `backend/app/routers/memory.py:615-689`, `backend/app/services/rag/writeback.py:116-177`, `backend/app/services/memory_rebuild.py:610-700` |
+| `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python for public ingress; Rust for vectors-mode internal rebuild start | Python for rebuild-related cron remains global Python lane | Python | Python | `backend/app/main.py:74`, `backend/app/routers/memory.py`, `backend/app/services/rag/writeback.py:116-177`, `backend/app/services/memory_rebuild.py:610-700`, `rust/crates/api-shell/src/candidate_write.rs` |
 | `/api/v1/usage/tokens` token usage ledger/read API | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:82`, `backend/app/routers/token_usage.py`, `backend/app/models/token_usage.py:12-54` |
 | `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python | `backend/app/main.py:67`, `backend/app/routers/backup.py:63-160`, `backend/app/services/backup.py:55-170` |
 | `/api/v1/media` media/image pipeline | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:73`, `backend/app/routers/media.py`, `backend/app/services/image_gen.py` |
@@ -69,7 +69,7 @@ route has already been globally approved for production ownership transfer.
 | --- | --- | --- | --- | --- | --- | --- |
 | chat message stream write path | Python conversations SSE route | Rust in `candidate_write` mode for assistant message start/finalize/content internals | n/a | n/a | Python | user-facing `/api/v1/conversations` traffic still lands on Python; only the write-producing internals delegate to Rust |
 | token usage ledger write path | Python chat flow | Rust in `candidate_write` mode | n/a | n/a | Python | token ledger write is delegated through `/_internal/candidate-write/token-usage`; read API remains Python |
-| memory writeback producer / consumer primitives | Python chat-triggered flow and Python writeback-status SSE | Rust in `candidate_write` mode for enqueue + dedicated dequeue/execute core | Rust for dedicated writeback queue emission; Python only for out-of-scope finalize follow-up | n/a | Python | table-fill application / auto-fill orchestration remain Python-owned outside current approved Phase 3 scope |
+| memory writeback producer / consumer primitives | Python chat-triggered flow and Python writeback-status SSE | Rust in `candidate_write` mode for enqueue + dedicated dequeue/execute core | Rust for dedicated writeback queue emission; Python only for out-of-scope finalize follow-up | n/a | Python | table-fill application / auto-fill orchestration remain Python-owned outside current approved Phase 3 scope; vectors-only memory rebuild runtime is now a separate landed narrow runtime lane beneath Python public memory ingress |
 
 ## Explicitly excluded from Phase 3
 
@@ -81,7 +81,7 @@ route has already been globally approved for production ownership transfer.
 | long-tail CRUD | not part of first write-owner proof |
 | full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |
 | moments / diary cron domains | cron and auto-post semantics still Python-owned |
-| memory rebuild | job semantics + cancellation + artifact/AsyncJob semantics are wider than first cutover |
+| memory rebuild beyond vectors-only runtime | `table_fill` / `all`, broad public route ownership, and broader approval scope remain wider than the landed vectors-only cutover |
 | table-fill application / auto-fill orchestration | not part of post-chat memory-writeback producer / consumer primitives; remains Python-owned outside current Phase 3 allowed-domain scope |
 
 ## Owner chain rules for future edits

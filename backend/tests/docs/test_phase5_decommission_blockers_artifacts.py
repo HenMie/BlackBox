@@ -18,7 +18,7 @@ def test_phase5_blocker_matrix_stays_precutover_and_nonclaiming():
     assert "This artifact does **not** approve Phase 5 decommission." in content
     assert "Public `/api` route ownership still lands on Python" in content
     assert "Candidate-write routing is still narrow and hybrid" in content
-    assert "Job runtime and scheduler ownership still remain Python" in content
+    assert "Job runtime and scheduler ownership still remain partly Python" in content
     assert "Storage / artifact ownership still remains Python" in content
     assert "Approval and shadow-review gates remain open" in content
     assert "Broader expansion beyond the reviewed narrow lanes is still unapproved" in content

@@ -33,8 +33,8 @@
     {
       "domain": "memory_rebuild_runtime",
       "surface": "job_runtime",
-      "owner": "python",
-      "notes": "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned"
+      "owner": "rust",
+      "notes": "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned"
     }
   ]
 }

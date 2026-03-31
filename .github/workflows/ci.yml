@@ -97,6 +97,7 @@ jobs:
           - gateway-runtime
           - rust-api-runtime
           - rust-memory-writeback-worker-runtime
+          - rust-memory-rebuild-worker-runtime
     steps:
       - uses: actions/checkout@v5
 

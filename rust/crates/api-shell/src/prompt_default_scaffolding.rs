@@ -87,8 +87,7 @@ pub fn prompt_default_scaffolding_contracts() -> PromptDefaultScaffoldingContrac
                 template_scope: "chat".to_string(),
                 template_name: "默认对话模板".to_string(),
                 template_blocks_hash:
-                    "b81b04877e6f4291535a01c7689059bd8c8541d9479a075f3ac65bf63020c9de"
-                        .to_string(),
+                    "b81b04877e6f4291535a01c7689059bd8c8541d9479a075f3ac65bf63020c9de".to_string(),
             },
             PromptDefaultSchemeContract {
                 scope: "diary".to_string(),
@@ -96,8 +95,7 @@ pub fn prompt_default_scaffolding_contracts() -> PromptDefaultScaffoldingContrac
                 template_scope: "diary".to_string(),
                 template_name: "默认日记模板".to_string(),
                 template_blocks_hash:
-                    "54c7a9cf93da11a4798b0b0aac4f022c0359417956973b13b9c75d47a3d3d03d"
-                        .to_string(),
+                    "54c7a9cf93da11a4798b0b0aac4f022c0359417956973b13b9c75d47a3d3d03d".to_string(),
             },
             PromptDefaultSchemeContract {
                 scope: "moment".to_string(),
@@ -105,8 +103,7 @@ pub fn prompt_default_scaffolding_contracts() -> PromptDefaultScaffoldingContrac
                 template_scope: "moment".to_string(),
                 template_name: "默认动态模板".to_string(),
                 template_blocks_hash:
-                    "aecd57a5032361093a0caf804935ac6b9c31e23c0ff282702ee3838329994e43"
-                        .to_string(),
+                    "aecd57a5032361093a0caf804935ac6b9c31e23c0ff282702ee3838329994e43".to_string(),
             },
         ],
     }

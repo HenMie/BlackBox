@@ -11,7 +11,7 @@ permissions:
 env:
   IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/blackbox
   RUNTIME_TARGETS: >-
-    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime"]
+    ["api-runtime","worker-runtime","scheduler-runtime","frontend-runtime","gateway-runtime","rust-api-runtime","rust-memory-writeback-worker-runtime","rust-memory-rebuild-worker-runtime"]
 
 jobs:
   # ──────────────────────────────────────────────
@@ -71,6 +71,8 @@ jobs:
             image_suffix: rust-api
           - runtime_target: rust-memory-writeback-worker-runtime
             image_suffix: rust-memory-writeback-worker
+          - runtime_target: rust-memory-rebuild-worker-runtime
+            image_suffix: rust-memory-rebuild-worker
     steps:
       - uses: actions/checkout@v5
 

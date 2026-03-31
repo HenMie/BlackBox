@@ -76,10 +76,22 @@ class RuntimeHealthcheckTests(unittest.TestCase):
             "blackbox-rust-memory-writeback-worker",
         )
 
+    def test_blackbox_api_waits_for_rust_memory_rebuild_worker(self) -> None:
+        self.assert_depends_on_service_started(
+            "blackbox-api",
+            "blackbox-rust-memory-rebuild-worker",
+        )
+
     def test_blackbox_gateway_waits_for_rust_memory_writeback_worker(self) -> None:
         self.assert_depends_on_service_started(
             "blackbox-gateway",
             "blackbox-rust-memory-writeback-worker",
+        )
+
+    def test_blackbox_gateway_waits_for_rust_memory_rebuild_worker(self) -> None:
+        self.assert_depends_on_service_started(
+            "blackbox-gateway",
+            "blackbox-rust-memory-rebuild-worker",
         )
 
     def test_blackbox_gateway_exports_backup_read_upstream(self) -> None:

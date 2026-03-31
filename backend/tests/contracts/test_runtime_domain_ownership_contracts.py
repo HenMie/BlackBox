@@ -27,7 +27,9 @@ def test_runtime_domain_ownership_contract_keeps_memory_rebuild_runtime_python_o
         if item["domain"] == "memory_rebuild_runtime"
     )
     assert runtime_row["surface"] == "job_runtime"
-    assert runtime_row["owner"] == "python"
+    assert runtime_row["owner"] == "rust"
+    assert "vectors-mode memory rebuild enqueue" in runtime_row["notes"]
+    assert "table_fill/all" in runtime_row["notes"]
 
 
 def test_runtime_domain_ownership_contract_marks_memory_rebuild_control_plane_rust_owned():

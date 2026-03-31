@@ -95,7 +95,7 @@ without claiming any approved live shadow enablement:
 | `docs/backend-rust/shadow-mirror-policy.md` | defines allowed traffic classes, redaction rules, verdict fields, and blocked write behavior |
 | `docs/backend-rust/route-owner-manifest-v0.md` | keeps Python as the production write owner and names the rollback target chain |
 | `docs/backend-rust/route-owner-switch-live-exercise-20260328.md` | proves the current narrow switch scaffold is operator-exercisable for the reviewed candidate domains |
-| `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` | proves `memory_rebuild_runtime` remains a Python-owned runtime domain and therefore outside this read-only review packet |
+| `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` | proves only the vectors-only `memory_rebuild_runtime` lane moved to Rust, while broader memory runtime/public ownership still stays outside this read-only review packet |
 | `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md` | proves the narrow chat candidate lane has recorded rollback/restore evidence; used here only as stop-line/control-plane evidence |
 | `docs/backend-rust/token-usage-rollback-drill-20260328.md` | proves the narrow token ledger candidate lane has recorded rollback/restore evidence; used here only as stop-line/control-plane evidence |
 | `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` | proves the narrow memory writeback candidate lane has recorded rollback evidence; used here only as stop-line/control-plane evidence |

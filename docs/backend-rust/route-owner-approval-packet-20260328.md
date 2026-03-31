@@ -28,7 +28,7 @@ missing before any broader production cutover.
 | `storage-mixed-old-new-artifact-drill-20260331.md` | recorded repo-backed compatibility drill | proves Python discoverability/restore still work against Rust-compatible artifact layout without implying owner transfer |
 | `shadow-mirror-policy.md` | approval-ready draft | constrains read-only/shadow-safe parity capture |
 | `first-live-shadow-sample-set-packet-20260328.md` | review-ready packet | collects the first reviewer packet for shadow-safe sample-set review |
-| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed blocker grounding | proves `memory_rebuild_runtime` still remains outside the current narrow approval scope |
+| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed Phase C cutover record | proves only the vectors-only runtime lane moved to Rust while `table_fill` / `all` and broader public memory ownership remain outside the current narrow approval scope |
 | `rollback-drill-plan.md` | approval-ready draft | defines rollback evidence requirements and pass/fail rules |
 | `auth-compat-gate-notes.md` | accepted pre-write gate | records auth/session compatibility stop-lines |
 | `route-owner-switch-dry-run-template.md` | dry-run template only | operator scaffold for the narrow switch surface |
@@ -63,7 +63,7 @@ missing before any broader production cutover.
 | Decision area | Structurally ready now? | Remaining repo-side blocker | Why this still matters in Phase A |
 | --- | --- | --- | --- |
 | Route-owner / rollback-owner artifact set | yes | external approver identity and verdict are still missing | leader can request sign-off on the current narrow candidate-write evidence set, but must not mark it approved yet |
-| Job semantics ADR | yes, for the current narrow reviewed scope only | external verdict is still missing; broader job domains such as `memory_rebuild_runtime` remain excluded pending separate shutdown/runtime proof | Phase C proved the next runtime cutover domain is still blocked, so Phase A must keep the reviewed job scope narrow and explicit |
+| Job semantics ADR | yes, for the current narrow reviewed scope only | external verdict is still missing; broader job domains still need separate shutdown/runtime proof, and `memory_rebuild_runtime` is only partially migrated (vectors-only) | Phase C moved the vectors-only runtime lane, but Phase A must still keep the reviewed job scope narrow and explicit |
 | Storage migration ADR | still not finally sign-offable | mixed old/new artifact compatibility drill is now recorded, but cleaner-handoff proof and external verdict are still missing | compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof |
 | First live shadow sample-set review | yes | approver review is still missing while live shadow remains disabled | the packet is ready for review, but not for live shadow enablement |
 
@@ -77,7 +77,7 @@ candidate-write stop line.
 | Decision item | Repo-side evidence bundle | Approval owner | Current status | Sign-off record to capture | Exact next action |
 | --- | --- | --- | --- | --- | --- |
 | Route-owner / rollback-owner artifact set | `route-owner-manifest-v0.md`, `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, `route-owner-switch-live-exercise-20260328.md`, and the three recorded narrow rollback drills | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved scope, and any required stop-line amendments | leader records the approver identity in this packet, then requests an explicit approve/block decision on the current narrow candidate-write artifact set |
-| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, `control-plane-rollback-runbook.md`, and `memory-rebuild-runtime-phase-c-blockers-20260331.md` | External approver (name not yet recorded in repo) | Approval-ready for the current narrow reviewed job-domain scope; external verdict pending while broader domains such as `memory_rebuild_runtime` remain excluded | approver name, verdict, date, approved job domains, remaining exclusions, and any required runtime shutdown follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current narrow job-runtime contract draft without widening scope to blocked domains |
+| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, `control-plane-rollback-runbook.md`, and `memory-rebuild-runtime-phase-c-blockers-20260331.md` | External approver (name not yet recorded in repo) | Approval-ready for the current narrow reviewed job-domain scope; external verdict pending while broader domains beyond vectors-only `memory_rebuild_runtime` remain excluded | approver name, verdict, date, approved job domains, remaining exclusions, and any required runtime shutdown follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current narrow job-runtime contract draft without widening scope beyond reviewed domains |
 | Storage migration ADR | `storage-migration-adr-template.md`, `storage-mixed-old-new-artifact-drill-20260331.md`, `verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` | External approver (name not yet recorded in repo) | Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending | approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, and any extra artifact compatibility requirements | leader records the approver identity, includes the new compatibility drill in the packet, and keeps the ADR pending until cleaner-handoff proof exists |
 | First live shadow sample-set review | `first-live-shadow-sample-set-packet-20260328.md`, `shadow-mirror-policy.md`, and the fixture corpora listed in the packet | External approver (name not yet recorded in repo) | Review-ready packet; approver review pending | approver name, verdict, date, accepted sample sets, blocked sample sets, and any extra redaction or stop-line conditions | leader records the approver identity, then requests an explicit review verdict on the proposed sample-set table and shadow policy linkage |
 
@@ -90,10 +90,12 @@ approved.
 The current Phase C grounding now makes one additional constraint explicit for
 reviewers:
 
-- `memory_rebuild_runtime` still has **no safe partial owner-flip slice**
-- the next truthful implementation path is a **coupled runtime cutover**, not a
-  narrow one-file or one-service tweak
-- the minimum coupled file set for that future cutover is:
+- `memory_rebuild_runtime` no longer has a truthful full-domain blocker story;
+  the **vectors-only runtime lane is migrated to Rust**
+- the remaining stop-line is now narrower: `table_fill` / `all`, broader public
+  `/api/v1/memory` ownership, and final Phase 5 retirement still stay outside
+  the current reviewed scope
+- the minimal coupled file set for the landed vectors-only cutover was:
   - `backend/app/routers/memory.py`
   - `backend/app/services/memory_rebuild.py`
   - `backend/app/taskiq_broker.py`
@@ -102,8 +104,9 @@ reviewers:
   - `rust/crates/api-shell/src/main.rs`
   - Rust runtime implementation files under `rust/crates/api-shell/src/**`
 
-Until that coupled slice exists with shutdown and rollback proof, reviewers must
-keep `memory_rebuild_runtime` outside the current sign-off scope.
+Reviewers must therefore keep any **broader** `memory_rebuild_runtime` approval
+scope narrow: vectors-only runtime is repo-backed, but `table_fill` / `all` and
+broad memory route ownership are still excluded pending separate proof.
 
 ## Current reviewer ask
 
@@ -129,15 +132,15 @@ This packet does **not** prove or approve:
 - public `/api/v1/conversations` SSE ownership transfer
 - public `/api/v1/usage/tokens` ownership transfer
 - storage/artifact ownership handoff
-- Rust runtime ownership for `memory_rebuild_runtime`
+- Rust runtime ownership for the full `memory_rebuild_runtime` domain
 - Python retirement / Phase 5 decommission
 
 The truthful current state is:
 
 - the narrow Phase 3 candidate-write slice is materially implemented
 - the narrow rollback and switch scaffold evidence is recorded
-- `memory_rebuild_runtime` remains blocked and outside the current narrow
-  approval scope
+- only the vectors-only `memory_rebuild_runtime` lane is repo-backed today;
+  broader memory rebuild modes remain outside the current narrow approval scope
 - the remaining blockers are now primarily **approval / review blockers**, not
   missing narrow-lane exercise evidence or missing reviewer-packet preparation
 

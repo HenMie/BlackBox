@@ -17,7 +17,9 @@ use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
     CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
-    CandidateMemoryCompressionResponse, CandidateMemoryVectorStoreRequest,
+    CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
+    CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
+    CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
     CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
     CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
     CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
@@ -237,6 +239,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-writeback",
             post(candidate_write_memory_writeback),
+        )
+        .route(
+            "/_internal/candidate-write/memory-rebuild-runtime/start",
+            post(candidate_write_memory_rebuild_runtime_start),
+        )
+        .route(
+            "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+            post(candidate_write_memory_rebuild_runtime_cancel),
         )
         .route(
             "/_internal/candidate-write/memory-writeback-prepare",
@@ -499,6 +509,36 @@ async fn candidate_write_memory_writeback(
         .ok_or_else(|| internal_error("candidate write service is not configured"))?;
     service
         .enqueue_memory_writeback(&request.command, request.message_id)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_rebuild_runtime_start(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateMemoryRebuildRuntimeStartRequest>,
+) -> Result<Json<CandidateMemoryRebuildRuntimeStartResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .start_memory_rebuild_runtime(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_memory_rebuild_runtime_cancel(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateMemoryRebuildRuntimeCancelRequest>,
+) -> Result<Json<CandidateMemoryRebuildRuntimeCancelResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .cancel_memory_rebuild_runtime(&request)
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
@@ -1063,6 +1103,8 @@ mod tests {
     use crate::candidate_write::{
         CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
         CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
+        CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
+        CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
         CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
         CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
         CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
@@ -1278,6 +1320,27 @@ mod tests {
                     character_dynamics_compressed: 1,
                 }),
                 error: None,
+            })
+        }
+
+        async fn start_memory_rebuild_runtime(
+            &self,
+            request: &CandidateMemoryRebuildRuntimeStartRequest,
+        ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+            Ok(CandidateMemoryRebuildRuntimeStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000010".to_string(),
+                status: "pending".to_string(),
+                mode: request.mode.clone(),
+            })
+        }
+
+        async fn cancel_memory_rebuild_runtime(
+            &self,
+            request: &CandidateMemoryRebuildRuntimeCancelRequest,
+        ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+            Ok(CandidateMemoryRebuildRuntimeCancelResponse {
+                ok: true,
+                discard: request.discard,
             })
         }
     }
@@ -1594,7 +1657,7 @@ mod tests {
             .iter()
             .find(|surface| surface.domain == "chat_message_stream")
             .expect("chat_message_stream ownership should exist");
-        assert_eq!(memory_rebuild_runtime.owner, "python");
+        assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(chat_write.owner, "rust");
     }
 
@@ -1824,7 +1887,7 @@ mod tests {
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(memory_rebuild_control_plane.owner, "rust");
         assert_eq!(backup_shadow.owner, "rust");
-        assert_eq!(memory_rebuild_runtime.owner, "python");
+        assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(
             payload
                 .backup_list_contracts
@@ -2087,7 +2150,7 @@ mod tests {
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(memory_rebuild_control_plane["owner"], "rust");
         assert_eq!(backup_shadow["owner"], "rust");
-        assert_eq!(memory_rebuild_runtime["owner"], "python");
+        assert_eq!(memory_rebuild_runtime["owner"], "rust");
         assert_eq!(
             json["backup_list_contracts"]["response_contract"]["backups"][0]["filename"],
             "2026-02-09.tar.gz"
@@ -3907,6 +3970,93 @@ mod tests {
         assert_eq!(
             missing_json,
             serde_json::json!({ "error": "Job not found or not cancellable" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_starts_candidate_memory_rebuild_runtime() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::CandidateWrite,
+            candidate_write: Some(Arc::new(StubCandidateWritePort)),
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "mode": "vectors",
+            "start_from": null
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-rebuild-runtime/start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "job_id": "00000000-0000-0000-0000-000000000010",
+                "status": "pending",
+                "mode": "vectors"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_cancels_candidate_memory_rebuild_runtime() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::CandidateWrite,
+            candidate_write: Some(Arc::new(StubCandidateWritePort)),
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_id": "00000000-0000-0000-0000-000000000222",
+            "job_id": "00000000-0000-0000-0000-000000000333",
+            "discard": true
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/memory-rebuild-runtime/cancel")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "ok": true,
+                "discard": true
+            })
         );
     }
 

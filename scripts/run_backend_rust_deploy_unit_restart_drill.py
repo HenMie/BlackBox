@@ -24,6 +24,7 @@ RUNTIME_SERVICES = [
     "blackbox-frontend",
     "blackbox-rust-api",
     "blackbox-rust-memory-writeback-worker",
+    "blackbox-rust-memory-rebuild-worker",
     "blackbox-gateway",
 ]
 ALL_SERVICES = DEPENDENCY_SERVICES + RUNTIME_SERVICES

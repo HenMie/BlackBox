@@ -34,11 +34,8 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [ ] storage migration ADR approved" in content
     assert "- [ ] first live shadow sample set reviewed by approver" in content
     assert "## Memory rebuild runtime stop-line clarification" in content
-    assert "- `memory_rebuild_runtime` still has **no safe partial owner-flip slice**" in content
-    assert (
-        "the next truthful implementation path is a **coupled runtime cutover**"
-        in content
-    )
+    assert "- `memory_rebuild_runtime` no longer has a truthful full-domain blocker story;" in content
+    assert "the **vectors-only runtime lane is migrated to Rust**" in content
     assert "`backend/app/routers/memory.py`" in content
     assert "`backend/app/services/memory_rebuild.py`" in content
     assert "`backend/app/taskiq_broker.py`" in content
@@ -65,11 +62,11 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
     assert "- storage/artifact ownership handoff" in content
-    assert "- Rust runtime ownership for `memory_rebuild_runtime`" in content
+    assert "- Rust runtime ownership for the full `memory_rebuild_runtime` domain" in content
     assert "- Python retirement / Phase 5 decommission" in content
     assert "- the narrow Phase 3 candidate-write slice is materially implemented" in content
     assert "- the narrow rollback and switch scaffold evidence is recorded" in content
-    assert "- `memory_rebuild_runtime` remains blocked and outside the current narrow" in content
+    assert "- only the vectors-only `memory_rebuild_runtime` lane is repo-backed today;" in content
     assert (
         "- the remaining blockers are now primarily **approval / review blockers**, not\n"
         "  missing narrow-lane exercise evidence or missing reviewer-packet preparation"
@@ -115,8 +112,8 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert (
-        "| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed blocker grounding | "
-        "proves `memory_rebuild_runtime` still remains outside the current narrow approval scope |"
+        "| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed Phase C cutover record | "
+        "proves only the vectors-only runtime lane moved to Rust while `table_fill` / `all` and broader public memory ownership remain outside the current narrow approval scope |"
     ) in content
     assert "memory-rebuild-runtime-phase-c-blockers-20260331.md" in content
     assert (

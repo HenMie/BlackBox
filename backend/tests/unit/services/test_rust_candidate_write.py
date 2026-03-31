@@ -94,6 +94,14 @@ def test_memory_writeback_candidate_write_routes_use_memory_upstream_when_presen
             _candidate_write_base_url_for_path("/_internal/candidate-write/memory-writeback-compress")
             == "http://memory-switch.internal:38080"
         )
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/start")
+            == "http://memory-switch.internal:38080"
+        )
+        assert (
+            _candidate_write_base_url_for_path("/_internal/candidate-write/memory-rebuild-runtime/cancel")
+            == "http://memory-switch.internal:38080"
+        )
 
 
 def test_backup_shadow_read_routes_use_backup_upstream_when_present():
@@ -248,7 +256,7 @@ async def test_memory_rebuild_status_calls_generic_control_plane_upstream():
 
 @pytest.mark.asyncio
 async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"character_id": str(CHAR_ID), "mode": "vectors"})
+    client = _successful_async_client({"job_id": str(JOB_ID), "status": "pending", "mode": "vectors"})
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -264,9 +272,9 @@ async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_up
             start_from=None,
         )
 
-    assert payload == {"character_id": str(CHAR_ID), "mode": "vectors"}
+    assert payload == {"job_id": str(JOB_ID), "status": "pending", "mode": "vectors"}
     client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/start-orchestration",
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/start",
         json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),
@@ -278,7 +286,7 @@ async def test_memory_rebuild_start_orchestration_calls_generic_control_plane_up
 
 @pytest.mark.asyncio
 async def test_memory_rebuild_cancel_orchestration_calls_generic_control_plane_upstream():
-    client = _successful_async_client({"character_id": str(CHAR_ID), "cancel_discard": True})
+    client = _successful_async_client({"ok": True, "discard": True})
 
     with patch(
         "app.services.rust_candidate_write.httpx.AsyncClient",
@@ -294,9 +302,9 @@ async def test_memory_rebuild_cancel_orchestration_calls_generic_control_plane_u
             discard=True,
         )
 
-    assert payload == {"character_id": str(CHAR_ID), "cancel_discard": True}
+    assert payload == {"ok": True, "discard": True}
     client.post.assert_awaited_once_with(
-        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/cancel-orchestration",
+        "http://rust-control-plane.internal:58080/_internal/candidate-write/memory-rebuild-runtime/cancel",
         json={
             "user_id": str(USER_ID),
             "character_id": str(CHAR_ID),

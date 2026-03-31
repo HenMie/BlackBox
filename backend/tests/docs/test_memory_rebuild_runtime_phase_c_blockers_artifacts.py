@@ -13,58 +13,56 @@ def _read(path: Path) -> str:
     return path.read_text()
 
 
-def test_memory_rebuild_phase_c_blocker_artifact_stays_precutover_and_nonclaiming():
+def test_memory_rebuild_phase_c_blocker_artifact_stays_vectors_only_and_nonclaiming():
     content = _read(BLOCKER_PATH)
     normalized = " ".join(content.split())
 
-    assert "Status: repo-backed blocker grounding" in content
-    assert "does **not** claim Rust runtime ownership for memory rebuild" in content
-    assert "Full `memory_rebuild_runtime` owner flip is **blocked**" in content
-    assert "No safe code-only micro-slice exists" in content
-    assert "single Rust producer/consumer lane plus rollback proof exists" in normalized
+    assert "Status: repo-backed vectors-only cutover record" in content
+    assert "This artifact **does** claim Rust runtime ownership for the **vectors-only**" in content
+    assert "It does **not** claim full memory-domain migration" in content
+    assert "The `vectors` mode of `memory_rebuild_runtime` is now Rust-owned." in content
+    assert "public `/api/v1/memory` cutover" in normalized
+    assert "Phase 5 Python retirement" in normalized
 
 
-def test_memory_rebuild_phase_c_blocker_artifact_names_current_python_owner_chain():
+def test_memory_rebuild_phase_c_blocker_artifact_names_current_vectors_only_owner_chain():
     content = _read(BLOCKER_PATH)
 
     for needle in [
-        "backend/app/routers/memory.py:644-730",
-        "backend/app/routers/memory.py:734-927",
-        "backend/app/taskiq_broker.py:1-20",
-        "backend/app/services/memory_rebuild.py:610-700",
-        "rust/crates/api-shell/src/runtime_domain_ownership.rs:37-54",
+        "`backend/app/routers/memory.py`",
+        "`backend/app/taskiq_broker.py`",
+        "`backend/app/services/memory_rebuild.py`",
+        "`rust/crates/api-shell/src/runtime_domain_ownership.rs`",
         "backend/tests/fixtures/rust_parity/runtime_domain_ownership_contracts.json",
-        "docker-compose.yml:170-228",
-        "docker-entrypoint.sh:93-103",
+        "`docker-compose.yml`",
+        "`docker-entrypoint.sh`",
+        "`rust/crates/api-shell/src/candidate_write.rs`",
+        "`rust/crates/api-shell/src/main.rs`",
     ]:
         assert needle in content
 
-    assert "advisory lock acquisition" in content
-    assert "`AsyncJob` creation" in content
-    assert "TaskIQ enqueue" in content
-    assert "final `completed` / `cancelled` / `failed` status" in content
-    assert "There is no dedicated Rust `memory_rebuild` worker service" in content
+    assert "direct Rust start orchestration return" in content
+    assert "Rust queue emission to `rust-memory-rebuild`" in content
+    assert "Rust-owned `running` transition and `attempts` increment" in content
+    assert "Rust-owned `completed` / `failed` terminal writes" in content
+    assert "Deploy topology now ships a dedicated Rust memory rebuild worker lane" in content
+    assert "`table_fill` / `all` still rely on Python TaskIQ discovery and execution" in content
 
 
-def test_memory_rebuild_phase_c_blocker_artifact_freezes_minimal_coupled_flip_scope():
+def test_memory_rebuild_phase_c_blocker_artifact_freezes_next_truthful_scope():
     content = _read(BLOCKER_PATH)
     normalized = " ".join(content.split())
 
-    assert "minimum code-bearing target set must be treated as one coupled runtime slice" in normalized
+    assert "highest-value repo targets are now" in normalized
     for needle in [
-        "- `docker-compose.yml`",
-        "- `docker-entrypoint.sh`",
-        "- Rust worker/runtime files under `rust/crates/api-shell/**` or a new Rust job",
-        "- `backend/app/routers/memory.py`",
-        "- `backend/app/services/memory_rebuild.py`",
-        "- `backend/app/taskiq_broker.py`",
+        "1. `docs/backend-rust/route-owner-manifest-v0.md`",
+        "2. `docs/backend-rust/phase5-decommission-blockers-20260329.md`",
+        "3. `docs/backend-rust/job-semantics-adr-template.md`",
     ]:
         assert needle in content
 
-    assert (
-        "must remove Python runtime ownership for the domain rather than adding a second producer/consumer path"
-        in normalized
-    )
+    assert "vectors-only runtime truth explicit" in normalized
+    assert "without overclaiming that `memory_rebuild_runtime` as a whole is finished" in normalized
 
 
 def test_memory_rebuild_phase_c_blocker_artifact_is_linked_from_summary_docs():

@@ -1,8 +1,8 @@
-# Memory rebuild runtime Phase C blocker burn-down — 2026-03-31
+# Memory rebuild runtime Phase C cutover record — 2026-03-31 / 2026-04-01
 
-Status: repo-backed blocker grounding
-Date: 2026-03-31
-Owner: worker-1
+Status: repo-backed vectors-only cutover record
+Date: 2026-04-01
+Owner: leader
 Related plan:
 `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`
 Related context:
@@ -10,164 +10,160 @@ Related context:
 
 ## Purpose
 
-Freeze the exact repo-backed reason why `memory_rebuild_runtime` cannot yet make
-an honest Phase C owner flip claim after Gate B.5.
+Freeze the exact repo-backed truth for the current `memory_rebuild_runtime`
+state after the first real Phase C runtime-owner transfer.
 
-This artifact does **not** claim Rust runtime ownership for memory rebuild. It
-exists to keep the next step truthful: either land a real single-owner runtime
-replacement, or stay on blocker-burn-down and approval work.
+This artifact **does** claim Rust runtime ownership for the **vectors-only**
+memory rebuild lane. It does **not** claim full memory-domain migration,
+`table_fill` / `all` migration, broad public `/api/v1/memory` cutover, or
+Phase 5 Python retirement.
 
 ## Current verdict
 
-- Full `memory_rebuild_runtime` owner flip is **blocked** in the current repo.
-- The narrowest truthful next slice is **not** a partial router/service split.
-- The strongest repo-backed next step is to keep the current Python runtime
-  owner chain explicit and only queue a runtime cutover when a single Rust
-  producer/consumer lane plus rollback proof exists.
+- The `vectors` mode of `memory_rebuild_runtime` is now Rust-owned.
+- The cutover is still intentionally narrow: `table_fill` / `all` remain
+  Python-owned, and public `/api/v1/memory` traffic still lands on Python.
+- The remaining truthful next step is **not** to reopen a fake “full blocker”
+  story; it is to keep scope boundaries explicit while planning the next job
+  runtime or public-route handoff.
 
 ## Current owner chain in repo
 
-### 1. Python router still owns start-time serialization and job creation
+### 1. Python router now delegates vectors-mode start directly to Rust
 
-`backend/app/routers/memory.py:644-730` still performs all of the following in
-Python:
+`backend/app/routers/memory.py` now splits the start path by mode:
 
-- candidate-write control-plane orchestration payload lookup
-- Postgres advisory lock acquisition
-- active rebuild conflict check against `AsyncJob`
-- `AsyncJob` creation with `job_type="memory_rebuild"`
-- TaskIQ enqueue via `memory_rebuild_task.kiq(...)`
-- enqueue failure handling that marks the Python-owned `AsyncJob` failed
+- `vectors` → direct Rust start orchestration return, with no Python advisory
+  lock, active-job check, `AsyncJob` create, or TaskIQ enqueue in the router
+- `table_fill` / `all` → existing Python advisory-lock + `AsyncJob` + TaskIQ
+  ownership remains intact
 
-### 2. Python router still owns active/status/cancel job semantics
+This is the key owner-boundary change that removed Python start-time ownership
+for the migrated vectors lane.
 
-`backend/app/routers/memory.py:734-927` still reads and mutates the live
-`AsyncJob` rows for:
+### 2. Python cancel path no longer overwrites vectors-mode terminal semantics
 
-- latest active job lookup
-- status materialization
-- cancel payload updates
-- cancellable state transition to `cancelled`
+`backend/app/routers/memory.py` now returns the Rust vectors cancel response
+(`{"ok": true, "discard": ...}`) directly when that lane owns the request.
 
-Rust candidate-write only helps with control-plane lookup/orchestration payloads
-here; it does not take over runtime completion or cancellation ownership.
+That removes the old Python-side `AsyncJob.status/payload` overwrite for the
+vectors lane while preserving the Python fallback path for non-vectors modes.
 
-### 3. Python broker still owns task discovery for memory rebuild runtime
+### 3. Python broker still discovers memory rebuild tasks, but only the
+remaining Python-owned modes need them
 
-`backend/app/taskiq_broker.py:1-20` still defines the production
-`ListQueueBroker` and imports `app.services.memory_rebuild`, which means the
-live `memory_rebuild_task` runtime is still registered through Python TaskIQ
-worker discovery.
+`backend/app/taskiq_broker.py` still imports `app.services.memory_rebuild`.
+That is now intentional and truthful:
 
-### 4. Python worker still owns execution and final status writes
+- `table_fill` / `all` still rely on Python TaskIQ discovery and execution
+- `vectors` no longer depends on Python producer ownership
 
-`backend/app/services/memory_rebuild.py:610-700` still defines
-`@broker.task async def memory_rebuild_task(...)` and performs all runtime-side
-ownership steps in Python:
+The broker therefore remains Python-owned for the non-migrated modes without
+re-introducing dual-producer semantics for vectors.
 
-- mark `AsyncJob` as `running`
-- increment `attempts`
-- execute vectors / table-fill / full rebuild branches
-- honour discard-cancel cleanup
-- write final `completed` / `cancelled` / `failed` status and result payloads
+### 4. Rust now owns vectors runtime execution and terminal `AsyncJob` writes
 
-### 5. Rust still documents memory rebuild runtime as Python-owned
+The vectors runtime lane is now grounded by the coupled Rust implementation in:
 
-`rust/crates/api-shell/src/runtime_domain_ownership.rs:37-54` and
+- `rust/crates/api-shell/src/candidate_write.rs`
+- `rust/crates/api-shell/src/app.rs`
+- `rust/crates/api-shell/src/main.rs`
+
+The landed runtime owner chain now includes:
+
+- vectors-mode `AsyncJob` creation in Rust start orchestration
+- Rust queue emission to `rust-memory-rebuild`
+- dedicated Rust worker role / queue consumer
+- Rust-owned `running` transition and `attempts` increment
+- Rust-owned progress/result writes
+- Rust-owned cancel checks and discard-cancel cleanup
+- Rust-owned `completed` / `failed` terminal writes for the migrated vectors lane
+
+### 5. Deploy topology now ships a dedicated Rust memory rebuild worker lane
+
+`docker-compose.yml` and `docker-entrypoint.sh` now expose:
+
+- `blackbox-rust-memory-rebuild-worker`
+- `BLACKBOX_RUST_ROLE=memory-rebuild-worker`
+- dedicated role startup inside `all`
+
+This means the migrated vectors lane is no longer a docs-only or API-only
+claim; it has a real runtime topology lane.
+
+### 6. Runtime truth sources now describe the vectors-only boundary explicitly
+
+`rust/crates/api-shell/src/runtime_domain_ownership.rs` and
 `backend/tests/fixtures/rust_parity/runtime_domain_ownership_contracts.json`
-keep two separate truths explicit:
+now say:
 
-- `memory_rebuild_control_plane` → Rust-owned internal control-plane only
-- `memory_rebuild_runtime` → Python-owned `job_runtime`
+- `memory_rebuild_control_plane` → Rust-owned internal control-plane
+- `memory_rebuild_runtime` → Rust-owned `job_runtime`, but only for
+  vectors-mode enqueue / worker / terminal semantics
+- `table_fill` / `all` and public `/api` traffic remain Python-owned
 
-The runtime ownership notes still name Python as the owner for advisory lock,
-active-conflict check, `AsyncJob` create, TaskIQ enqueue, final status write,
-and worker execution.
+## What is still **not** migrated
 
-### 6. Deploy topology still lacks a Rust memory rebuild worker lane
+The following remain explicitly outside this cutover:
 
-`docker-compose.yml:170-228` and `docker-entrypoint.sh:93-103` expose only:
+1. `table_fill` runtime ownership
+2. `all` runtime ownership
+3. broad public `/api/v1/memory` route ownership
+4. broader scheduler/runtime retirement claims
+5. storage/artifact owner transfer
+6. Phase 5 Python retirement
 
-- `blackbox-rust-api`
-- `blackbox-rust-memory-writeback-worker`
+## Why the repo is still only partially migrated
 
-There is no dedicated Rust `memory_rebuild` worker service, queue consumer, or
-runtime role in the shipped topology.
+### Remaining public route owner is still Python
 
-## Why a full owner flip is blocked
+`docs/backend-rust/route-owner-manifest-v0.md` still keeps `/api/v1/memory`
+traffic owner and rollback target on Python.
 
-### Missing runtime implementation boundary
+### Remaining non-vectors rebuild modes still use Python runtime
 
-The repo has Rust control-plane helpers for memory rebuild, but it does not yet
-have a Rust runtime owner for enqueue plus execution. Flipping only part of the
-current chain would create an untruthful mixed owner story.
+`backend/app/services/memory_rebuild.py` remains the production TaskIQ consumer
+for `table_fill` / `all`.
 
-### Missing single-owner cutover proof
+### Approval scope is still narrower than Phase 5
 
-`docs/backend-rust/job-semantics-adr-template.md` is still marked
-`approval-ready draft`. The repo does not yet record the domain-specific
-old-emitter shutdown proof, rollback drill, or queue uniqueness proof needed to
-move `memory_rebuild` off Python without dual producer / dual consumer risk.
+`docs/backend-rust/route-owner-approval-packet-20260328.md` and
+`docs/backend-rust/job-semantics-adr-template.md` still stop short of approving
+broad public route transfer, storage handoff, or Python retirement.
 
-### Manifest truth still points at Python
+## Narrowest truthful next slice after this vectors-only cutover
 
-`docs/backend-rust/route-owner-manifest-v0.md:42-44,84` still keeps
-`/api/v1/memory` traffic owner, DB write owner, job emitter owner, scheduler
-owner, storage owner, and rollback target on Python, and it explicitly excludes
-memory rebuild from the current Phase 3 candidate domains.
+No rollback to the old “everything is blocked” narrative is needed. The repo is
+past that point.
 
-### Phase 5 stop-lines still apply
+The narrowest truthful next slice is now one of:
 
-`docs/backend-rust/phase5-decommission-blockers-20260329.md` already says job
-runtime and scheduler ownership still remain Python. `memory_rebuild_runtime` is
-one of the concrete reasons that statement is still true.
-
-## Narrowest truthful next slice after Gate B.5
-
-No safe code-only micro-slice exists inside the current
-`router -> AsyncJob -> TaskIQ -> worker runtime` chain.
-
-A partial move of only one of these steps would either:
-
-- split enqueue from execution across Python and Rust without a shutdown proof,
-- leave two runtimes able to claim the same domain, or
-- overclaim a Rust runtime owner that does not exist in deploy topology.
-
-The narrowest truthful next slice is therefore:
-
-1. keep `memory_rebuild_runtime` explicitly Python-owned in truth-source docs
-   and fixtures;
-2. record this blocker artifact so Phase C does not overclaim code progress;
-3. only start implementation when one bounded cutover can land together:
-   - Rust memory rebuild runtime service/role exists,
-   - Python emitter/consumer shutdown path is explicit,
-   - rollback proof is defined before activation.
+1. keep this vectors-only runtime truth explicit while preparing approval/
+   rollback evidence for widening job semantics scope; or
+2. pick the next bounded runtime/public-route domain without overclaiming that
+   `memory_rebuild_runtime` as a whole is finished.
 
 ## Exact next artifact and file targets
 
-If the leader keeps this on the blocker-burn-down path, the next highest-value
-repo targets are:
+If the leader keeps scope on truthful closeout, the highest-value repo targets
+are now:
 
-1. `docs/backend-rust/job-semantics-adr-template.md`
-   - add `memory_rebuild`-specific old-emitter shutdown, rollback, and
-     single-owner acceptance wording.
-2. `docs/backend-rust/route-owner-manifest-v0.md`
-   - keep the `memory` row explicitly Python-owned until a real Rust runtime
-     lane exists; do not narrow the wording to imply a runtime flip.
-3. `docs/backend-rust/phase5-decommission-blockers-20260329.md`
-   - cite this artifact as concrete evidence that Python still owns a live job
-     runtime domain.
+1. `docs/backend-rust/route-owner-manifest-v0.md`
+   - keep the `/api/v1/memory` row Python-owned while adding explicit wording
+     that vectors-only runtime is migrated beneath the public ingress boundary.
+2. `docs/backend-rust/phase5-decommission-blockers-20260329.md`
+   - stop claiming the entire memory rebuild runtime is still fully Python-owned;
+     narrow the blocker wording to the remaining Python-owned modes and broader
+     route/scheduler/public ownership.
+3. `docs/backend-rust/job-semantics-adr-template.md`
+   - update the memory rebuild section from “missing existence proof” to
+     “vectors-only landed, broader scope still unapproved”.
 
-If the leader later chooses implementation instead of blocker-burn-down, the
-minimum code-bearing target set must be treated as one coupled runtime slice:
+## Verification hooks linked to this artifact
 
-- `docker-compose.yml`
-- `docker-entrypoint.sh`
-- Rust worker/runtime files under `rust/crates/api-shell/**` or a new Rust job
-  runtime crate
-- `backend/app/routers/memory.py`
-- `backend/app/services/memory_rebuild.py`
-- `backend/app/taskiq_broker.py`
+The vectors-only cutover is repo-backed by targeted verification over:
 
-That cutover must remove Python runtime ownership for the domain rather than
-adding a second producer/consumer path beside it.
+- Rust: `cargo check`, `cargo test`, `cargo clippy -D warnings`
+- Python: focused `pytest` for memory rebuild API / candidate-write bridge /
+  runtime ownership contracts
+- deploy guards: `tests.test_runtime_healthchecks`, `bash -n docker-entrypoint.sh`,
+  `git diff --check`

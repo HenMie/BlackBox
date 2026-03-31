@@ -30,10 +30,10 @@ pub mod character_memory_toggles;
 pub mod config;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod model_preset_contracts;
-pub mod provider_model_policy;
-pub mod provider_validation;
 pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
+pub mod provider_model_policy;
+pub mod provider_validation;
 pub mod runtime_domain_ownership;
 pub mod settings_model_policy;
 
@@ -138,7 +138,9 @@ pub use backup_list_lookup::{
 };
 pub use candidate_write::{
     CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
-    CandidateMemoryCompressionResponse, CandidateMemoryUpdateEvent,
+    CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
+    CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
+    CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
     CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
     CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
     CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
@@ -151,7 +153,7 @@ pub use candidate_write::{
     CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError,
     CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
-    build_live_candidate_write_service, run_memory_writeback_worker,
+    build_live_candidate_write_service, run_memory_rebuild_worker, run_memory_writeback_worker,
 };
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use hybrid_candidate_domain_owner_chain::{
@@ -159,13 +161,20 @@ pub use hybrid_candidate_domain_owner_chain::{
     hybrid_candidate_domain_owner_chain_contracts,
 };
 pub use model_preset_contracts::{
-    ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract,
-    ModelPresetContracts, ModelPresetInvalidRequestFilterContract,
-    ModelPresetRequestFilterCase, ModelPresetRequestFilterRequest,
-    ModelPresetRequestFilterResponseContract, ModelPresetStoredTypeCase,
-    canonicalize_model_preset_type, materialize_model_preset_canonical_type,
-    materialize_model_preset_request_filter, model_preset_contracts,
-    resolve_model_preset_request_filter,
+    ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,
+    ModelPresetInvalidRequestFilterContract, ModelPresetRequestFilterCase,
+    ModelPresetRequestFilterRequest, ModelPresetRequestFilterResponseContract,
+    ModelPresetStoredTypeCase, canonicalize_model_preset_type,
+    materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
+    model_preset_contracts, resolve_model_preset_request_filter,
+};
+pub use prompt_default_scaffolding::{
+    PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract, PromptDefaultTemplateContract,
+    prompt_default_scaffolding_contracts,
+};
+pub use prompt_variable_catalog::{
+    PromptVariableCatalogContracts, PromptVariableContract, PromptVariableNamespaceContract,
+    PromptVariableParameterContract, prompt_variable_catalog_contracts,
 };
 pub use provider_model_policy::{
     ProviderModelPolicyAdapterCase, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
@@ -179,14 +188,6 @@ pub use provider_validation::{
     materialize_provider_validation_plan, materialize_provider_validation_result,
     provider_validation_contracts,
 };
-pub use prompt_default_scaffolding::{
-    PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract,
-    PromptDefaultTemplateContract, prompt_default_scaffolding_contracts,
-};
-pub use prompt_variable_catalog::{
-    PromptVariableCatalogContracts, PromptVariableContract, PromptVariableNamespaceContract,
-    PromptVariableParameterContract, prompt_variable_catalog_contracts,
-};
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
@@ -194,10 +195,9 @@ pub use runtime_domain_ownership::{
 };
 pub use settings_model_policy::{
     SettingsModelPresetValidationCase, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationInvalidTaskContract,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    expected_preset_type_for_task, materialize_settings_model_preset_validation,
-    settings_model_preset_validation_contracts,
+    SettingsModelPresetValidationInvalidTaskContract, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, expected_preset_type_for_task,
+    materialize_settings_model_preset_validation, settings_model_preset_validation_contracts,
 };
 
 pub use character_memory_recall::{

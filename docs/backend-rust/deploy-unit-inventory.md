@@ -13,8 +13,9 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     TaskIQ scheduler, Next.js standalone output, nginx, and the Rust API binary
   - the Dockerfile now also exposes explicit stage targets for `api-runtime`,
     `worker-runtime`, `scheduler-runtime`, `frontend-runtime`,
-    `gateway-runtime`, `rust-api-runtime`, and
-    `rust-memory-writeback-worker-runtime`
+    `gateway-runtime`, `rust-api-runtime`,
+    `rust-memory-writeback-worker-runtime`, and
+    `rust-memory-rebuild-worker-runtime`
   - each runtime target stamps an `io.blackbox.runtime-unit` label and defaults
     `BLACKBOX_RUNTIME_ROLE` to the matching unit, so the build graph can emit
     independently taggable artifacts without changing the shared filesystem
@@ -22,8 +23,8 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 - `docker-entrypoint.sh:4-197`
   - one shared entrypoint script still ships with the image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
-    `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`, and
-    `all`
+    `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
+    `rust-memory-rebuild-worker`, and `all`
 - `nginx.conf:5-225`
   - env-driven upstream selection now exists for the current narrow
     candidate-write internals (`CHAT_API_UPSTREAM`,
@@ -38,7 +39,8 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
   - compose now exposes separate runtime services for `blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
     `blackbox-gateway`, `blackbox-rust-api`, and
-    `blackbox-rust-memory-writeback-worker`
+    `blackbox-rust-memory-writeback-worker`, and
+    `blackbox-rust-memory-rebuild-worker`
   - each runtime service now points at its own Docker build target
     (`BLACKBOX_*_BUILD_TARGET`) and its own default image ref
     (`BLACKBOX_*_IMAGE`) instead of relying on one shared runtime tag
@@ -50,7 +52,8 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 - `.github/workflows/release.yml:12-88`
   - release now publishes per-unit tags (`blackbox-api`, `blackbox-worker`,
     `blackbox-scheduler`, `blackbox-frontend`, `blackbox-gateway`,
-    `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`) from the
+    `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`, and
+    `blackbox-rust-memory-rebuild-worker`) from the
     matching runtime targets
   - stop line: this is image-versioning infrastructure only; it does **not** by
     itself claim storage handoff, broad public `/api` ownership transfer, or
@@ -99,6 +102,7 @@ path:
 5. `blackbox-gateway`
 6. `blackbox-rust-api`
 7. `blackbox-rust-memory-writeback-worker`
+8. `blackbox-rust-memory-rebuild-worker`
 
 Current remaining limitations:
 

@@ -19,7 +19,7 @@ use pgvector::Vector;
 use redis::AsyncCommands;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use thiserror::Error;
@@ -85,6 +85,35 @@ pub struct CandidateMemoryWritebackStatus {
 pub struct CandidateMemoryWritebackEnqueueRequest {
     pub message_id: Uuid,
     pub command: blackbox_runtime_kernel::MemoryWritebackCommand,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateMemoryRebuildRuntimeStartRequest {
+    pub user_id: Uuid,
+    pub character_id: Uuid,
+    pub mode: String,
+    pub start_from: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateMemoryRebuildRuntimeStartResponse {
+    pub job_id: String,
+    pub status: String,
+    pub mode: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateMemoryRebuildRuntimeCancelRequest {
+    pub user_id: Uuid,
+    pub character_id: Uuid,
+    pub job_id: Uuid,
+    pub discard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateMemoryRebuildRuntimeCancelResponse {
+    pub ok: bool,
+    pub discard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -237,6 +266,7 @@ struct CandidateMemoryVectorPipelineRequest {
     progress_message_id: Option<Uuid>,
     user_profile_id: Option<Uuid>,
     record_plans: Vec<WritebackVectorRecordPlan>,
+    skip_compression: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -314,6 +344,7 @@ pub struct CandidateWriteConfig {
     pub runtime_mode: RuntimeMode,
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
+    pub memory_rebuild_queue_name: String,
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
@@ -323,6 +354,8 @@ const MEMORY_WRITEBACK_EXECUTE_TASK_NAME: &str = "rust.memory_writeback.execute"
 const MEMORY_WRITEBACK_FINALIZE_TASK_NAME: &str =
     "app.services.rag.writeback:memory_writeback_finalize_task";
 const DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback";
+const MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute";
+const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";
 
 impl CandidateWriteConfig {
     pub fn from_env(runtime_mode: RuntimeMode) -> Result<Self, CandidateWriteError> {
@@ -330,9 +363,12 @@ impl CandidateWriteConfig {
             .map_err(|_| CandidateWriteError::MissingConfig("DATABASE_URL"))?;
         let storage_path =
             std::env::var("STORAGE_PATH").unwrap_or_else(|_| "/app/storage".to_string());
+        let rust_role = std::env::var("BLACKBOX_RUST_ROLE").ok();
         let candidate_runtime_assets_required = matches!(runtime_mode, RuntimeMode::CandidateWrite)
-            || std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref()
-                == Some("memory-writeback-worker");
+            || matches!(
+                rust_role.as_deref(),
+                Some("memory-writeback-worker" | "memory-rebuild-worker")
+            );
         let redis_url = if candidate_runtime_assets_required {
             std::env::var("REDIS_URL")
                 .map_err(|_| CandidateWriteError::MissingConfig("REDIS_URL"))?
@@ -349,6 +385,8 @@ impl CandidateWriteConfig {
             std::env::var("TASKIQ_QUEUE_NAME").unwrap_or_else(|_| "taskiq".to_string());
         let memory_writeback_queue_name = std::env::var("RUST_MEMORY_WRITEBACK_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string());
+        let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
             .map(|raw| {
                 matches!(
@@ -363,6 +401,7 @@ impl CandidateWriteConfig {
             runtime_mode,
             task_queue_name,
             memory_writeback_queue_name,
+            memory_rebuild_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
@@ -390,6 +429,22 @@ fn build_memory_writeback_execute_payload(command: &MemoryWritebackCommand) -> s
             "conversation_id": command.conversation_id.to_string(),
             "user_profile_id": command.user_profile_id.map(|id| id.to_string()),
             "message_ids": command.message_ids.iter().map(Uuid::to_string).collect::<Vec<_>>(),
+        }),
+    )
+}
+
+fn build_memory_rebuild_execute_payload(
+    request: &CandidateMemoryRebuildRuntimeStartRequest,
+    job_id: Uuid,
+) -> serde_json::Value {
+    build_queue_payload(
+        MEMORY_REBUILD_EXECUTE_TASK_NAME,
+        json!({
+            "user_id": request.user_id.to_string(),
+            "character_id": request.character_id.to_string(),
+            "job_id": job_id.to_string(),
+            "mode": request.mode,
+            "start_from": request.start_from.unwrap_or(0),
         }),
     )
 }
@@ -764,6 +819,32 @@ pub trait CandidateWriteRepository: Send + Sync {
     ) -> Result<(), CandidateWriteError> {
         Ok(())
     }
+
+    async fn begin_memory_rebuild_runtime(
+        &self,
+        _request: &CandidateMemoryRebuildRuntimeStartRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "memory rebuild runtime start is not configured".to_string(),
+        ))
+    }
+
+    async fn cancel_memory_rebuild_runtime(
+        &self,
+        _request: &CandidateMemoryRebuildRuntimeCancelRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "memory rebuild runtime cancel is not configured".to_string(),
+        ))
+    }
+
+    async fn mark_memory_rebuild_runtime_failed(
+        &self,
+        _job_id: Uuid,
+        _error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        Ok(())
+    }
 }
 
 pub struct SqlxCandidateWriteRepository {
@@ -773,6 +854,259 @@ pub struct SqlxCandidateWriteRepository {
 impl SqlxCandidateWriteRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    async fn clear_character_vectors_for_rebuild(
+        &self,
+        user_id: Uuid,
+        character_id: Uuid,
+    ) -> Result<u64, CandidateWriteError> {
+        let deleted = sqlx::query(
+            "DELETE FROM chat_memory_vectors
+             WHERE user_id = $1
+               AND character_id = $2",
+        )
+        .bind(user_id)
+        .bind(character_id)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+
+        sqlx::query(
+            "UPDATE ai_characters
+             SET embedding_model = NULL,
+                 embedding_dim = 4096
+             WHERE id = $1
+               AND user_id = $2",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(deleted)
+    }
+
+    async fn load_rebuild_conversation_messages(
+        &self,
+        user_id: Uuid,
+        character_id: Uuid,
+        start_from: u64,
+    ) -> Result<Vec<(Uuid, Vec<WritebackMessageInput>)>, CandidateWriteError> {
+        let rows = sqlx::query(
+            "SELECT messages.id,
+                    messages.conversation_id,
+                    messages.role,
+                    messages.content,
+                    messages.created_at
+             FROM messages
+             JOIN conversations ON messages.conversation_id = conversations.id
+             WHERE conversations.user_id = $1
+               AND conversations.character_id = $2
+               AND conversations.status = 'active'
+               AND messages.is_active = TRUE
+               AND messages.is_deleted = FALSE
+             ORDER BY conversations.created_at, messages.created_at",
+        )
+        .bind(user_id)
+        .bind(character_id)
+        .fetch_all(&self.pool)
+        .await?;
+
+        let start_idx = usize::try_from(start_from).unwrap_or(usize::MAX);
+        let mut grouped: Vec<(Uuid, Vec<WritebackMessageInput>)> = Vec::new();
+        for (idx, row) in rows.into_iter().enumerate() {
+            if idx < start_idx {
+                continue;
+            }
+            let conversation_id: Uuid = row.get("conversation_id");
+            let message = WritebackMessageInput {
+                id: row.get("id"),
+                role: row.get("role"),
+                content: row.get("content"),
+                created_at: row.get("created_at"),
+            };
+            if let Some((last_conversation_id, messages)) = grouped.last_mut()
+                && *last_conversation_id == conversation_id
+            {
+                messages.push(message);
+                continue;
+            }
+            grouped.push((conversation_id, vec![message]));
+        }
+        Ok(grouped)
+    }
+
+    async fn persist_memory_rebuild_runtime_failure(
+        &self,
+        job_id: Uuid,
+        error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'failed',
+                 error_message = $2,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(job_id)
+        .bind(error_message.chars().take(500).collect::<String>())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn ensure_memory_rebuild_character_exists(
+        &self,
+        user_id: Uuid,
+        character_id: Uuid,
+    ) -> Result<(), CandidateWriteError> {
+        let exists = sqlx::query(
+            "SELECT id
+             FROM ai_characters
+             WHERE id = $1
+               AND user_id = $2
+             LIMIT 1",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        if exists.is_none() {
+            return Err(CandidateWriteError::NotFound(
+                "Character not found".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn load_rebuild_conversation_profile_map(
+        &self,
+        conversation_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, Uuid>, CandidateWriteError> {
+        if conversation_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT id, user_profile_id
+             FROM conversations
+             WHERE id = ANY($1)",
+        )
+        .bind(conversation_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut map = HashMap::new();
+        for row in rows {
+            let profile_id: Option<Uuid> = row.get("user_profile_id");
+            if let Some(profile_id) = profile_id {
+                map.insert(row.get("id"), profile_id);
+            }
+        }
+        Ok(map)
+    }
+
+    async fn load_profile_username_map(
+        &self,
+        user_id: Uuid,
+        profile_ids: &[Uuid],
+    ) -> Result<HashMap<Uuid, String>, CandidateWriteError> {
+        if profile_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows = sqlx::query(
+            "SELECT id, username
+             FROM user_profiles
+             WHERE user_id = $1
+               AND id = ANY($2)",
+        )
+        .bind(user_id)
+        .bind(profile_ids)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut map = HashMap::new();
+        for row in rows {
+            let username: Option<String> = row.get("username");
+            if let Some(username) = Self::normalize_label(username) {
+                map.insert(row.get("id"), username);
+            }
+        }
+        Ok(map)
+    }
+
+    async fn load_character_name_for_rebuild(
+        &self,
+        user_id: Uuid,
+        character_id: Uuid,
+    ) -> Result<String, CandidateWriteError> {
+        let row = sqlx::query(
+            "SELECT name
+             FROM ai_characters
+             WHERE id = $1
+               AND user_id = $2
+             LIMIT 1",
+        )
+        .bind(character_id)
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row
+            .and_then(|value| value.get::<Option<String>, _>("name"))
+            .and_then(|value| Self::normalize_label(Some(value)))
+            .unwrap_or_default())
+    }
+
+    fn speaker_labels_for_rebuild(
+        username: Option<&String>,
+        character_name: &str,
+    ) -> HashMap<String, String> {
+        let mut labels = HashMap::new();
+        if let Some(username) = username {
+            labels.insert("user".to_string(), username.clone());
+        }
+        if !character_name.is_empty() {
+            labels.insert("assistant".to_string(), character_name.to_string());
+        }
+        labels
+    }
+
+    async fn update_memory_rebuild_job_stage(
+        &self,
+        job_id: Uuid,
+        stage: &str,
+        processed: u64,
+        total: u64,
+    ) -> Result<(), CandidateWriteError> {
+        sqlx::query(
+            "UPDATE async_jobs
+             SET result = $2::jsonb,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(job_id)
+        .bind(json!({
+            "stage": stage,
+            "processed": processed,
+            "total": total,
+        }))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    async fn is_memory_rebuild_cancelled(&self, job_id: Uuid) -> Result<bool, CandidateWriteError> {
+        let row = sqlx::query(
+            "SELECT status
+             FROM async_jobs
+             WHERE id = $1
+             LIMIT 1",
+        )
+        .bind(job_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row
+            .and_then(|value| value.get::<Option<String>, _>("status"))
+            .as_deref()
+            == Some("cancelled"))
     }
 
     async fn insert_token_usage_row(
@@ -1322,6 +1656,149 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         .await?;
         Ok(())
     }
+
+    async fn begin_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeStartRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+        if request.mode != "vectors" {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "memory rebuild runtime mode {mode} is not migrated to Rust yet",
+                mode = request.mode
+            )));
+        }
+
+        self.ensure_memory_rebuild_character_exists(request.user_id, request.character_id)
+            .await?;
+
+        let mut tx = self.pool.begin().await?;
+        let lock_key = i64::from_be_bytes(
+            format!("{}{}", request.user_id, request.character_id).as_bytes()[..8]
+                .try_into()
+                .unwrap_or([0; 8]),
+        ) & 0x7FFF_FFFF_FFFF_FFFF;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(lock_key)
+            .execute(tx.as_mut())
+            .await?;
+
+        let active = sqlx::query(
+            "SELECT id
+             FROM async_jobs
+             WHERE job_type = 'memory_rebuild'
+               AND status = ANY($1)
+               AND user_id = $2
+               AND payload->>'character_id' = $3
+             LIMIT 1",
+        )
+        .bind(vec!["pending", "running"])
+        .bind(request.user_id)
+        .bind(request.character_id.to_string())
+        .fetch_optional(tx.as_mut())
+        .await?;
+        if active.is_some() {
+            return Err(CandidateWriteError::OwnershipGate(
+                "A rebuild job is already active for this character".to_string(),
+            ));
+        }
+
+        let job_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO async_jobs
+             (id, user_id, job_type, status, payload, result, attempts, max_attempts, error_message)
+             VALUES ($1, $2, 'memory_rebuild', 'pending', $3::jsonb, NULL, 0, 3, NULL)",
+        )
+        .bind(job_id)
+        .bind(request.user_id)
+        .bind(json!({
+            "character_id": request.character_id.to_string(),
+            "mode": request.mode,
+            "start_from": request.start_from.unwrap_or(0),
+        }))
+        .execute(tx.as_mut())
+        .await?;
+
+        tx.commit().await?;
+
+        Ok(CandidateMemoryRebuildRuntimeStartResponse {
+            job_id: job_id.to_string(),
+            status: "pending".to_string(),
+            mode: request.mode.clone(),
+        })
+    }
+
+    async fn cancel_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeCancelRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+        let row = sqlx::query(
+            "SELECT payload
+             FROM async_jobs
+             WHERE id = $1
+               AND user_id = $2
+               AND job_type = 'memory_rebuild'
+               AND status = ANY($3)
+             LIMIT 1",
+        )
+        .bind(request.job_id)
+        .bind(request.user_id)
+        .bind(vec!["pending", "running"])
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or_else(|| {
+            CandidateWriteError::NotFound("Job not found or not cancellable".to_string())
+        })?;
+
+        let mut payload = row
+            .get::<Option<Value>, _>("payload")
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        if payload.get("character_id").and_then(Value::as_str)
+            != Some(&request.character_id.to_string())
+        {
+            return Err(CandidateWriteError::NotFound(
+                "Job not found or not cancellable".to_string(),
+            ));
+        }
+        if request.discard {
+            payload.insert("cancel_discard".to_string(), Value::Bool(true));
+        }
+
+        let updated = sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'cancelled',
+                 payload = $4::jsonb,
+                 updated_at = NOW()
+             WHERE id = $1
+               AND user_id = $2
+               AND job_type = 'memory_rebuild'
+               AND status = ANY($3)",
+        )
+        .bind(request.job_id)
+        .bind(request.user_id)
+        .bind(vec!["pending", "running"])
+        .bind(Value::Object(payload))
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(CandidateWriteError::NotFound(
+                "Job not found or not cancellable".to_string(),
+            ));
+        }
+
+        Ok(CandidateMemoryRebuildRuntimeCancelResponse {
+            ok: true,
+            discard: request.discard,
+        })
+    }
+
+    async fn mark_memory_rebuild_runtime_failed(
+        &self,
+        job_id: Uuid,
+        error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        Self::persist_memory_rebuild_runtime_failure(self, job_id, error_message).await
+    }
 }
 
 #[async_trait]
@@ -1329,6 +1806,12 @@ pub trait CandidateWriteQueue: Send + Sync {
     async fn enqueue_memory_writeback(
         &self,
         command: &blackbox_runtime_kernel::MemoryWritebackCommand,
+    ) -> Result<(), CandidateWriteError>;
+
+    async fn enqueue_memory_rebuild(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeStartRequest,
+        job_id: Uuid,
     ) -> Result<(), CandidateWriteError>;
 
     async fn write_memory_writeback_progress(
@@ -1339,18 +1822,21 @@ pub trait CandidateWriteQueue: Send + Sync {
 
 pub struct RedisCandidateWriteQueue {
     client: redis::Client,
-    queue_name: String,
+    memory_writeback_queue_name: String,
+    memory_rebuild_queue_name: String,
 }
 
 impl RedisCandidateWriteQueue {
     pub fn new(
         redis_url: &str,
-        queue_name: impl Into<String>,
+        memory_writeback_queue_name: impl Into<String>,
+        memory_rebuild_queue_name: impl Into<String>,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
             client,
-            queue_name: queue_name.into(),
+            memory_writeback_queue_name: memory_writeback_queue_name.into(),
+            memory_rebuild_queue_name: memory_rebuild_queue_name.into(),
         })
     }
 }
@@ -1364,7 +1850,21 @@ impl CandidateWriteQueue for RedisCandidateWriteQueue {
         let payload = build_memory_writeback_execute_payload(command);
         let encoded = serde_json::to_string(&payload)?;
         let mut conn = self.client.get_multiplexed_async_connection().await?;
-        let _: i64 = conn.lpush(&self.queue_name, encoded).await?;
+        let _: i64 = conn
+            .lpush(&self.memory_writeback_queue_name, encoded)
+            .await?;
+        Ok(())
+    }
+
+    async fn enqueue_memory_rebuild(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeStartRequest,
+        job_id: Uuid,
+    ) -> Result<(), CandidateWriteError> {
+        let payload = build_memory_rebuild_execute_payload(request, job_id);
+        let encoded = serde_json::to_string(&payload)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let _: i64 = conn.lpush(&self.memory_rebuild_queue_name, encoded).await?;
         Ok(())
     }
 
@@ -1410,10 +1910,54 @@ struct MemoryWritebackFinalizeTask {
     execute_result: CandidateMemoryWritebackExecuteResponse,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct MemoryRebuildExecuteTask {
+    user_id: Uuid,
+    character_id: Uuid,
+    job_id: Uuid,
+    mode: String,
+    start_from: u64,
+}
+
 struct RedisMemoryWritebackWorkerQueue {
     client: redis::Client,
     memory_writeback_queue_name: String,
     python_task_queue_name: String,
+}
+
+struct RedisMemoryRebuildWorkerQueue {
+    client: redis::Client,
+    queue_name: String,
+}
+
+impl RedisMemoryRebuildWorkerQueue {
+    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
+        let client = redis::Client::open(redis_url)?;
+        Ok(Self {
+            client,
+            queue_name: queue_name.into(),
+        })
+    }
+
+    async fn dequeue_memory_rebuild(
+        &self,
+    ) -> Result<MemoryRebuildExecuteTask, CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
+            .arg(&self.queue_name)
+            .arg(0)
+            .query_async(&mut conn)
+            .await?;
+        let envelope: QueuedTaskEnvelope<MemoryRebuildExecuteTask> =
+            serde_json::from_str(&payload)?;
+        if envelope.task_name != MEMORY_REBUILD_EXECUTE_TASK_NAME {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "unexpected memory rebuild task name: {}",
+                envelope.task_name
+            )));
+        }
+        Ok(envelope.kwargs)
+    }
 }
 
 impl RedisMemoryWritebackWorkerQueue {
@@ -1549,6 +2093,16 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &CandidateMemoryWritebackExecuteRequest,
     ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError>;
+
+    async fn start_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeStartRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError>;
+
+    async fn cancel_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeCancelRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -2035,6 +2589,17 @@ where
             .await?;
         }
 
+        if request.skip_compression {
+            return Ok(CandidateMemoryWritebackExecuteResponse {
+                progress_message_id: request.progress_message_id,
+                user_profile_id: request.user_profile_id,
+                status: "ok".to_string(),
+                chunks_stored: store_response.stored_count,
+                compression: None,
+                error: None,
+            });
+        }
+
         let compression = match self
             .compress_memory_tables(&CandidateMemoryCompressionRequest {
                 user_id: request.user_id,
@@ -2143,8 +2708,42 @@ where
             progress_message_id,
             user_profile_id: prepared.user_profile_id,
             record_plans: prepared.record_plans,
+            skip_compression: false,
         })
         .await
+    }
+
+    pub async fn start_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeStartRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("memory rebuild runtime producer")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let response = self.repo.begin_memory_rebuild_runtime(request).await?;
+        let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
+            CandidateWriteError::InvalidInput(
+                "memory rebuild runtime returned invalid job id".to_string(),
+            )
+        })?;
+        if let Err(err) = self.queue.enqueue_memory_rebuild(request, job_id).await {
+            let _ = self
+                .repo
+                .mark_memory_rebuild_runtime_failed(job_id, &format!("Failed to enqueue: {err}"))
+                .await;
+            return Err(err);
+        }
+        Ok(response)
+    }
+
+    pub async fn cancel_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeCancelRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("memory rebuild runtime cancel path")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        self.repo.cancel_memory_rebuild_runtime(request).await
     }
 }
 
@@ -2238,6 +2837,265 @@ where
     ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
         CandidateWriteService::execute_memory_writeback(self, request).await
     }
+
+    async fn start_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeStartRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+        CandidateWriteService::start_memory_rebuild_runtime(self, request).await
+    }
+
+    async fn cancel_memory_rebuild_runtime(
+        &self,
+        request: &CandidateMemoryRebuildRuntimeCancelRequest,
+    ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+        CandidateWriteService::cancel_memory_rebuild_runtime(self, request).await
+    }
+}
+
+impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueue> {
+    async fn execute_memory_rebuild_vectors(
+        &self,
+        task: &MemoryRebuildExecuteTask,
+    ) -> Result<Value, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("memory rebuild runtime consumer execution")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'running',
+                 attempts = attempts + 1,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(task.job_id)
+        .execute(&self.repo.pool)
+        .await?;
+
+        let deleted_vectors = if task.start_from == 0 {
+            self.repo
+                .clear_character_vectors_for_rebuild(task.user_id, task.character_id)
+                .await?
+        } else {
+            0
+        };
+
+        let conversations = self
+            .repo
+            .load_rebuild_conversation_messages(task.user_id, task.character_id, task.start_from)
+            .await?;
+        if conversations.is_empty() {
+            let result = json!({
+                "vectors_deleted": deleted_vectors,
+                "conversations_processed": 0,
+                "chunks_stored": 0,
+            });
+            sqlx::query(
+                "UPDATE async_jobs
+                 SET status = 'completed',
+                     result = $2::jsonb,
+                     updated_at = NOW()
+                 WHERE id = $1",
+            )
+            .bind(task.job_id)
+            .bind(result.clone())
+            .execute(&self.repo.pool)
+            .await?;
+            return Ok(result);
+        }
+
+        let conversation_ids = conversations.iter().map(|(id, _)| *id).collect::<Vec<_>>();
+        let conversation_profiles = self
+            .repo
+            .load_rebuild_conversation_profile_map(&conversation_ids)
+            .await?;
+        let profile_ids = conversation_profiles.values().copied().collect::<Vec<_>>();
+        let usernames = self
+            .repo
+            .load_profile_username_map(task.user_id, &profile_ids)
+            .await?;
+        let character_name = self
+            .repo
+            .load_character_name_for_rebuild(task.user_id, task.character_id)
+            .await?;
+
+        let total_conversations = conversations.len() as u64;
+        let mut processed_conversations = 0_u64;
+        let mut chunks_stored = 0_u64;
+
+        for (conversation_id, messages) in conversations {
+            if self.repo.is_memory_rebuild_cancelled(task.job_id).await? {
+                let cancelled = sqlx::query(
+                    "SELECT payload
+                     FROM async_jobs
+                     WHERE id = $1
+                     LIMIT 1",
+                )
+                .bind(task.job_id)
+                .fetch_optional(&self.repo.pool)
+                .await?;
+                let discard = cancelled
+                    .and_then(|row| row.get::<Option<Value>, _>("payload"))
+                    .and_then(|value| value.as_object().cloned())
+                    .and_then(|payload| payload.get("cancel_discard").and_then(Value::as_bool))
+                    .unwrap_or(false);
+                if discard {
+                    for table in [
+                        "memory_world_anchor",
+                        "memory_mental_state",
+                        "memory_characters",
+                        "memory_tasks",
+                        "memory_chat_summaries",
+                        "memory_events",
+                        "memory_generic",
+                    ] {
+                        let statement =
+                            format!("DELETE FROM {table} WHERE user_id = $1 AND character_id = $2");
+                        sqlx::query(&statement)
+                            .bind(task.user_id)
+                            .bind(task.character_id)
+                            .execute(&self.repo.pool)
+                            .await?;
+                    }
+                }
+                let result = json!({
+                    "vectors_deleted": deleted_vectors,
+                    "conversations_processed": processed_conversations,
+                    "chunks_stored": chunks_stored,
+                    "cancelled": true,
+                    "discarded": discard,
+                });
+                sqlx::query(
+                    "UPDATE async_jobs
+                     SET result = $2::jsonb,
+                         updated_at = NOW()
+                     WHERE id = $1",
+                )
+                .bind(task.job_id)
+                .bind(result.clone())
+                .execute(&self.repo.pool)
+                .await?;
+                return Ok(result);
+            }
+
+            let profile_id = conversation_profiles.get(&conversation_id).copied();
+            let labels = SqlxCandidateWriteRepository::speaker_labels_for_rebuild(
+                profile_id.and_then(|id| usernames.get(&id)),
+                &character_name,
+            );
+            let chunk_plans = build_writeback_vector_record_plans(
+                &chunk_messages_by_turns(&messages, 2000, Some(&labels)),
+                profile_id,
+            )?;
+            if chunk_plans.is_empty() {
+                processed_conversations += 1;
+                self.repo
+                    .update_memory_rebuild_job_stage(
+                        task.job_id,
+                        "vectorizing",
+                        processed_conversations,
+                        total_conversations,
+                    )
+                    .await?;
+                continue;
+            }
+
+            let execution = self
+                .execute_memory_vector_pipeline(CandidateMemoryVectorPipelineRequest {
+                    user_id: task.user_id,
+                    character_id: task.character_id,
+                    conversation_id,
+                    progress_message_id: None,
+                    user_profile_id: profile_id,
+                    record_plans: chunk_plans,
+                    skip_compression: true,
+                })
+                .await?;
+
+            if let Some(error) = execution.error.clone() {
+                sqlx::query(
+                    "UPDATE async_jobs
+                     SET status = 'failed',
+                         result = $2::jsonb,
+                         error_message = $3,
+                         updated_at = NOW()
+                     WHERE id = $1",
+                )
+                .bind(task.job_id)
+                .bind(json!({
+                    "vectors_deleted": deleted_vectors,
+                    "conversations_processed": processed_conversations,
+                    "chunks_stored": chunks_stored,
+                    "error": error,
+                }))
+                .bind(error)
+                .execute(&self.repo.pool)
+                .await?;
+                return Ok(json!({
+                    "vectors_deleted": deleted_vectors,
+                    "conversations_processed": processed_conversations,
+                    "chunks_stored": chunks_stored,
+                    "error": execution.error,
+                }));
+            }
+
+            processed_conversations += 1;
+            chunks_stored += execution.chunks_stored as u64;
+            self.repo
+                .update_memory_rebuild_job_stage(
+                    task.job_id,
+                    "vectorizing",
+                    processed_conversations,
+                    total_conversations,
+                )
+                .await?;
+        }
+
+        self.repo
+            .update_memory_rebuild_job_stage(
+                task.job_id,
+                "compressing",
+                total_conversations,
+                total_conversations,
+            )
+            .await?;
+
+        let compression = match self
+            .compress_memory_tables(&CandidateMemoryCompressionRequest {
+                user_id: task.user_id,
+                character_id: task.character_id,
+            })
+            .await
+        {
+            Ok(response) => json!({
+                "world_anchor_compressed": response.world_anchor_compressed,
+                "character_dynamics_compressed": response.character_dynamics_compressed,
+            }),
+            Err(err) => json!({
+                "error": err.to_string(),
+            }),
+        };
+
+        let result = json!({
+            "vectors_deleted": deleted_vectors,
+            "conversations_processed": processed_conversations,
+            "chunks_stored": chunks_stored,
+            "compression": compression,
+        });
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'completed',
+                 result = $2::jsonb,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(task.job_id)
+        .bind(result.clone())
+        .execute(&self.repo.pool)
+        .await?;
+        Ok(result)
+    }
 }
 
 pub fn build_live_candidate_write_service(
@@ -2250,6 +3108,7 @@ pub fn build_live_candidate_write_service(
     let queue = RedisCandidateWriteQueue::new(
         &config.redis_url,
         config.memory_writeback_queue_name.clone(),
+        config.memory_rebuild_queue_name.clone(),
     )?;
     let embedding_gateway = Arc::new(LiveCandidateEmbeddingGateway::new(
         Arc::new(SqlxEmbeddingRuntimeResolver::new(pool.clone())),
@@ -2326,6 +3185,33 @@ pub async fn run_memory_writeback_worker(
                     .await;
             }
             return Err(err);
+        }
+    }
+}
+
+pub async fn run_memory_rebuild_worker(
+    config: &CandidateWriteConfig,
+) -> Result<(), CandidateWriteError> {
+    let service = build_live_candidate_write_service(config)?;
+    let queue = RedisMemoryRebuildWorkerQueue::new(
+        &config.redis_url,
+        config.memory_rebuild_queue_name.clone(),
+    )?;
+
+    loop {
+        let task = queue.dequeue_memory_rebuild().await?;
+        let result = match service.execute_memory_rebuild_vectors(&task).await {
+            Ok(result) => result,
+            Err(err) => {
+                let _ = service
+                    .repo
+                    .mark_memory_rebuild_runtime_failed(task.job_id, &err.to_string())
+                    .await;
+                continue;
+            }
+        };
+        if result.get("cancelled").and_then(Value::as_bool) == Some(true) {
+            continue;
         }
     }
 }
@@ -2514,6 +3400,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct StubQueue {
         entries: Arc<Mutex<Vec<MemoryWritebackCommand>>>,
+        memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
     }
 
@@ -2524,6 +3411,18 @@ mod tests {
             command: &MemoryWritebackCommand,
         ) -> Result<(), CandidateWriteError> {
             self.entries.lock().unwrap().push(command.clone());
+            Ok(())
+        }
+
+        async fn enqueue_memory_rebuild(
+            &self,
+            request: &CandidateMemoryRebuildRuntimeStartRequest,
+            job_id: Uuid,
+        ) -> Result<(), CandidateWriteError> {
+            self.memory_rebuild_entries
+                .lock()
+                .unwrap()
+                .push((job_id, request.mode.clone()));
             Ok(())
         }
 

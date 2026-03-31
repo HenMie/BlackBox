@@ -167,8 +167,10 @@ mod tests {
 
     #[test]
     fn settings_model_validation_contracts_match_shared_truth_source() {
-        let raw = fs::read_to_string(fixture_path("settings_model_preset_validation_contracts.json"))
-            .expect("fixture should exist");
+        let raw = fs::read_to_string(fixture_path(
+            "settings_model_preset_validation_contracts.json",
+        ))
+        .expect("fixture should exist");
         let contracts: SettingsModelPresetValidationContracts =
             serde_json::from_str(&raw).expect("fixture should be valid json");
 
@@ -177,15 +179,14 @@ mod tests {
 
     #[test]
     fn validation_materialization_reports_mismatch() {
-        let response = materialize_settings_model_preset_validation(
-            &SettingsModelPresetValidationRequest {
+        let response =
+            materialize_settings_model_preset_validation(&SettingsModelPresetValidationRequest {
                 task_type: "image_generation".to_string(),
                 preset_type: Some("text".to_string()),
                 provider: "openai".to_string(),
                 model_name: "gpt-4o-mini".to_string(),
-            },
-        )
-        .expect("task type should be supported");
+            })
+            .expect("task type should be supported");
 
         assert!(!response.compatible);
         assert_eq!(

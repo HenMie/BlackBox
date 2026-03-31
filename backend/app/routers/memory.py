@@ -648,6 +648,22 @@ async def start_rebuild(
     db: AsyncSession = Depends(get_db),
 ):
     """Start a memory rebuild job with atomic concurrency guard."""
+    if rust_candidate_write_enabled() and body.mode == "vectors":
+        try:
+            payload = await orchestrate_candidate_memory_rebuild_start(
+                user_id=user.id,
+                character_id=character_id,
+                mode=body.mode,
+                start_from=body.start_from,
+            )
+        except CandidateWriteClientError as err:
+            _raise_memory_rebuild_control_plane_error(err)
+        return MemoryRebuildJobResponse(
+            job_id=payload["job_id"],
+            status=payload["status"],
+            mode=payload.get("mode", body.mode),
+        )
+
     if rust_candidate_write_enabled():
         try:
             payload = await orchestrate_candidate_memory_rebuild_start(
@@ -885,6 +901,16 @@ async def cancel_rebuild(
             )
         except CandidateWriteClientError as err:
             _raise_memory_rebuild_control_plane_error(err)
+
+        if (
+            isinstance(updated_payload, dict)
+            and updated_payload.get("ok") is True
+            and set(updated_payload.keys()).issubset({"ok", "discard"})
+        ):
+            return {
+                "ok": True,
+                "discard": bool(updated_payload.get("discard", discard)),
+            }
     else:
         job = (
             await db.execute(

@@ -19,6 +19,8 @@ _TOKEN_USAGE_CANDIDATE_WRITE_PATHS = {
 }
 _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback",
+    "/_internal/candidate-write/memory-rebuild-runtime/start",
+    "/_internal/candidate-write/memory-rebuild-runtime/cancel",
     "/_internal/candidate-write/memory-writeback-prepare",
     "/_internal/candidate-write/memory-writeback-store",
     "/_internal/candidate-write/memory-writeback-embed",
@@ -256,6 +258,17 @@ async def orchestrate_candidate_memory_rebuild_start(
     mode: str,
     start_from: int | None,
 ) -> dict[str, Any]:
+    if mode == "vectors":
+        return await _post_internal_object_response(
+            "/_internal/candidate-write/memory-rebuild-runtime/start",
+            {
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "mode": mode,
+                "start_from": start_from,
+            },
+            "Rust memory rebuild runtime start endpoint returned non-object JSON",
+        )
     return await _post_internal_object_response(
         "/_internal/memory-rebuild/control-plane/start-orchestration",
         {
@@ -275,6 +288,20 @@ async def orchestrate_candidate_memory_rebuild_cancel(
     job_id: uuid.UUID,
     discard: bool,
 ) -> dict[str, Any]:
+    try:
+        return await _post_internal_object_response(
+            "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+            {
+                "user_id": str(user_id),
+                "character_id": str(character_id),
+                "job_id": str(job_id),
+                "discard": discard,
+            },
+            "Rust memory rebuild runtime cancel endpoint returned non-object JSON",
+        )
+    except CandidateWriteClientError as err:
+        if err.status_code not in (404, 422):
+            raise
     return await _post_internal_object_response(
         "/_internal/memory-rebuild/control-plane/cancel-orchestration",
         {

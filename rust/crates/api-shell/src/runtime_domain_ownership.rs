@@ -49,8 +49,8 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
             RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_runtime".to_string(),
                 surface: "job_runtime".to_string(),
-                owner: "python".to_string(),
-                notes: "advisory lock, active-conflict check, AsyncJob create, TaskIQ enqueue, final status write, and worker execution remain Python-owned".to_string(),
+                owner: "rust".to_string(),
+                notes: "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned".to_string(),
             },
         ],
     }

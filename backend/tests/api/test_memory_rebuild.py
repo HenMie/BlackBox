@@ -265,6 +265,58 @@ async def test_cancel_rebuild_with_discard(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_start_vectors_rebuild_candidate_write_returns_rust_job_without_python_enqueue(
+    client,
+    mock_db,
+):
+    select_result = MagicMock()
+    select_result.scalar_one_or_none.return_value = None
+    mock_db.execute = AsyncMock(return_value=select_result)
+
+    rust_job_id = uuid.UUID("00000000-0000-0000-0000-000000000099")
+
+    async def _set_id(obj):
+        obj.id = rust_job_id
+
+    mock_db.refresh = AsyncMock(side_effect=_set_id)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.orchestrate_candidate_memory_rebuild_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(rust_job_id),
+                "status": "pending",
+                "mode": "vectors",
+            },
+        ) as mock_start,
+        patch(
+            "app.services.memory_rebuild.memory_rebuild_task.kiq",
+            new_callable=AsyncMock,
+        ) as mock_kiq,
+    ):
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "vectors"},
+        )
+
+    assert resp.status_code == 201
+    assert resp.json() == {
+        "job_id": str(rust_job_id),
+        "status": "pending",
+        "mode": "vectors",
+    }
+    mock_start.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        mode="vectors",
+        start_from=None,
+    )
+    mock_kiq.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_cancel_rebuild_returns_404_when_job_stops_being_cancellable_before_update(
     client,
     mock_db,
@@ -560,9 +612,9 @@ async def test_start_rebuild_uses_rust_start_payload_when_candidate_write_enable
     mock_db.refresh = AsyncMock(side_effect=_set_id)
 
     payload = {
-        "character_id": str(CHAR_ID),
+        "job_id": str(JOB_ID),
+        "status": "pending",
         "mode": "vectors",
-        "start_from": 0,
     }
 
     with (
@@ -585,6 +637,8 @@ async def test_start_rebuild_uses_rust_start_payload_when_candidate_write_enable
         )
 
     assert resp.status_code == 201
+    assert resp.json()["job_id"] == str(JOB_ID)
+    assert resp.json()["status"] == "pending"
     assert resp.json()["mode"] == "vectors"
     mock_get.assert_not_awaited()
     mock_payload.assert_awaited_once_with(
@@ -593,7 +647,7 @@ async def test_start_rebuild_uses_rust_start_payload_when_candidate_write_enable
         mode="vectors",
         start_from=None,
     )
-    mock_kiq.assert_awaited_once()
+    mock_kiq.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -685,16 +739,9 @@ async def test_cancel_rebuild_uses_rust_cancel_payload_when_candidate_write_enab
     client,
     mock_db,
 ):
-    update_result = MagicMock()
-    update_result.rowcount = 1
-    mock_db.execute = AsyncMock(return_value=update_result)
+    mock_db.execute = AsyncMock()
 
-    updated_payload = {
-        "character_id": str(CHAR_ID),
-        "mode": "all",
-        "start_from": 0,
-        "cancel_discard": True,
-    }
+    updated_payload = {"ok": True, "discard": True}
 
     with (
         patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
@@ -708,7 +755,7 @@ async def test_cancel_rebuild_uses_rust_cancel_payload_when_candidate_write_enab
 
     assert resp.status_code == 200
     assert resp.json() == {"ok": True, "discard": True}
-    mock_db.execute.assert_awaited_once()
+    mock_db.execute.assert_not_awaited()
     mock_cancel.assert_awaited_once_with(
         user_id=USER_ID,
         character_id=CHAR_ID,
@@ -813,7 +860,7 @@ async def test_cancel_rebuild_surfaces_rust_cancel_orchestration_error_when_cand
 
 
 @pytest.mark.asyncio
-async def test_cancel_rebuild_candidate_write_returns_404_when_atomic_status_update_loses_race(
+async def test_cancel_rebuild_candidate_write_falls_back_to_python_cancel_update_for_non_vectors(
     client,
     mock_db,
 ):

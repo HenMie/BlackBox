@@ -28,7 +28,7 @@ This drill does **not** prove:
 - live drill script:
   - `scripts/run_backend_rust_deploy_unit_restart_drill.py`
 - raw artifact bundle:
-  - `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/`
+  - `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/`
 
 ## Environment blocker surfaced and resolved during the drill
 
@@ -72,6 +72,7 @@ python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
    - `blackbox-frontend`
    - `blackbox-rust-api`
    - `blackbox-rust-memory-writeback-worker`
+   - `blackbox-rust-memory-rebuild-worker`
    - `blackbox-gateway`
 4. after each step, captured a fresh `docker compose ps --format json` snapshot
 5. verified that:
@@ -84,17 +85,18 @@ python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
 
 | Target service | Changed runtime container ids | Dependency container ids changed? | Snapshot |
 | --- | --- | --- | --- |
-| `blackbox-api` | `blackbox-api` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-01-blackbox-api-ps.json` |
-| `blackbox-worker` | `blackbox-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-02-blackbox-worker-ps.json` |
-| `blackbox-scheduler` | `blackbox-scheduler` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-03-blackbox-scheduler-ps.json` |
-| `blackbox-frontend` | `blackbox-frontend` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-04-blackbox-frontend-ps.json` |
-| `blackbox-rust-api` | `blackbox-rust-api` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-05-blackbox-rust-api-ps.json` |
-| `blackbox-rust-memory-writeback-worker` | `blackbox-rust-memory-writeback-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-06-blackbox-rust-memory-writeback-worker-ps.json` |
-| `blackbox-gateway` | `blackbox-gateway` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-07-blackbox-gateway-ps.json` |
+| `blackbox-api` | `blackbox-api` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-01-blackbox-api-ps.json` |
+| `blackbox-worker` | `blackbox-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-02-blackbox-worker-ps.json` |
+| `blackbox-scheduler` | `blackbox-scheduler` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-03-blackbox-scheduler-ps.json` |
+| `blackbox-frontend` | `blackbox-frontend` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-04-blackbox-frontend-ps.json` |
+| `blackbox-rust-api` | `blackbox-rust-api` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-05-blackbox-rust-api-ps.json` |
+| `blackbox-rust-memory-writeback-worker` | `blackbox-rust-memory-writeback-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-06-blackbox-rust-memory-writeback-worker-ps.json` |
+| `blackbox-rust-memory-rebuild-worker` | `blackbox-rust-memory-rebuild-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-07-blackbox-rust-memory-rebuild-worker-ps.json` |
+| `blackbox-gateway` | `blackbox-gateway` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/step-08-blackbox-gateway-ps.json` |
 
 The aggregate summary is stored at:
 
-- `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/summary.json`
+- `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/summary.json`
 
 ## Truthful conclusion
 

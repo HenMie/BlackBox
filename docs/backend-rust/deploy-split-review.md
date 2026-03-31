@@ -22,14 +22,16 @@ service” snapshot at the compose / entrypoint layer:
 
 - `docker-compose.yml` now defines separate runtime services for
   `blackbox-api`, `blackbox-worker`, `blackbox-scheduler`,
-  `blackbox-frontend`, `blackbox-gateway`, `blackbox-rust-api`, and
-  `blackbox-rust-memory-writeback-worker`
+  `blackbox-frontend`, `blackbox-gateway`, `blackbox-rust-api`,
+  `blackbox-rust-memory-writeback-worker`, and
+  `blackbox-rust-memory-rebuild-worker`
 - `docker-entrypoint.sh` now exposes matching role-specific launch paths
 - `nginx.conf` now carries env-driven upstream selection for the current narrow
   Rust candidate-write domains
 - `Dockerfile`, `docker-compose.yml`, CI, and release workflow now define
   per-unit runtime targets and publication paths for API / worker / scheduler /
-  frontend / gateway / Rust API / Rust memory-writeback worker
+  frontend / gateway / Rust API / Rust memory-writeback worker /
+  Rust memory-rebuild worker
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md` now proves that
   each of those runtime services can be force-recreated with a `--no-deps`
   service-scoped compose action while the other runtime services and
@@ -49,12 +51,13 @@ any live shadow enablement beyond the current reviewed evidence set.
     TaskIQ scheduler, Next.js standalone output, nginx, and the Rust API binary
   - explicit runtime targets now exist for `api-runtime`, `worker-runtime`,
     `scheduler-runtime`, `frontend-runtime`, `gateway-runtime`,
-    `rust-api-runtime`, and `rust-memory-writeback-worker-runtime`
+    `rust-api-runtime`, `rust-memory-writeback-worker-runtime`, and
+    `rust-memory-rebuild-worker-runtime`
 - `docker-entrypoint.sh:4-197`
   - one shell entrypoint still ships with the shared image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
-    `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`, and
-    `all`
+    `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
+    `rust-memory-rebuild-worker`, and `all`
 - `nginx.conf:5-225`
   - env-driven upstream selection now exists for `DEFAULT_API_UPSTREAM`,
     `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
@@ -83,7 +86,8 @@ any live shadow enablement beyond the current reviewed evidence set.
   - tag releases now publish per-unit runtime images (`blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
     `blackbox-gateway`, `blackbox-rust-api`,
-    `blackbox-rust-memory-writeback-worker`)
+    `blackbox-rust-memory-writeback-worker`, and
+    `blackbox-rust-memory-rebuild-worker`)
   - stop line: this is deploy-unit versioning infrastructure only, not evidence
     of broad route-owner transfer, storage/artifact handoff, or Python
     retirement

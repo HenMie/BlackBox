@@ -46,6 +46,7 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "blackbox-gateway:",
         "blackbox-rust-api:",
         "blackbox-rust-memory-writeback-worker:",
+        "blackbox-rust-memory-rebuild-worker:",
     ]
     for service in required_services:
         assert service in content
@@ -57,6 +58,7 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
     assert "BLACKBOX_RUNTIME_ROLE: gateway" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-api" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-memory-rebuild-worker" in content
     assert "target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}" in content
     assert "target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}" in content
     assert "target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}" in content
@@ -66,6 +68,10 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
     assert (
         "target: ${BLACKBOX_RUST_MEMORY_WRITEBACK_WORKER_BUILD_TARGET:-"
         "rust-memory-writeback-worker-runtime}" in content
+    )
+    assert (
+        "target: ${BLACKBOX_RUST_MEMORY_REBUILD_WORKER_BUILD_TARGET:-"
+        "rust-memory-rebuild-worker-runtime}" in content
     )
 
 
@@ -84,8 +90,10 @@ def test_dockerfile_exposes_independent_runtime_targets():
     assert "FROM runtime-base AS gateway-runtime" in content
     assert "FROM runtime-base AS rust-api-runtime" in content
     assert "FROM runtime-base AS rust-memory-writeback-worker-runtime" in content
+    assert "FROM runtime-base AS rust-memory-rebuild-worker-runtime" in content
     assert 'LABEL io.blackbox.runtime-unit="api"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-memory-writeback-worker"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-memory-rebuild-worker"' in content
 
 
 def test_entrypoint_exposes_role_specific_launch_paths():
@@ -99,13 +107,16 @@ def test_entrypoint_exposes_role_specific_launch_paths():
         "gateway)",
         "rust-api)",
         "rust-memory-writeback-worker)",
+        "rust-memory-rebuild-worker)",
     ]
     for case in required_cases:
         assert case in content
 
     assert 'ROLE="${BLACKBOX_RUNTIME_ROLE:-all}"' in content
     assert "run_rust_memory_writeback_worker()" in content
+    assert "run_rust_memory_rebuild_worker()" in content
     assert 'BLACKBOX_RUST_ROLE="memory-writeback-worker"' in content
+    assert 'BLACKBOX_RUST_ROLE="memory-rebuild-worker"' in content
 
 
 def test_gateway_config_exposes_narrow_candidate_write_switches():
@@ -184,6 +195,7 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
 
     assert "Stage-targeted runtime base plus split runtime roles" in content
     assert "blackbox-rust-memory-writeback-worker" in content
+    assert "blackbox-rust-memory-rebuild-worker" in content
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
@@ -207,6 +219,7 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "blackbox-frontend" in content
     assert "blackbox-rust-api" in content
     assert "blackbox-rust-memory-writeback-worker" in content
+    assert "blackbox-rust-memory-rebuild-worker" in content
     assert "blackbox-gateway" in content
     assert "postgres" in content
     assert "redis" in content
@@ -224,12 +237,15 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "matrix:" in ci
     assert "- api-runtime" in ci
     assert "- rust-memory-writeback-worker-runtime" in ci
+    assert "- rust-memory-rebuild-worker-runtime" in ci
     assert "target: ${{ matrix.runtime_target }}" in ci
 
     assert "runtime_target: api-runtime" in release
     assert "image_suffix: api" in release
     assert "runtime_target: rust-memory-writeback-worker-runtime" in release
     assert "image_suffix: rust-memory-writeback-worker" in release
+    assert "runtime_target: rust-memory-rebuild-worker-runtime" in release
+    assert "image_suffix: rust-memory-rebuild-worker" in release
     assert "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}" in release
     assert "target: ${{ matrix.runtime_target }}" in release
 
