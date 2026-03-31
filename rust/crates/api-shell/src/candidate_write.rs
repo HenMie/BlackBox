@@ -229,6 +229,16 @@ pub struct CandidateMemoryWritebackPreparedContext {
     speaker_labels: HashMap<String, String>,
 }
 
+#[derive(Debug, Clone)]
+struct CandidateMemoryVectorPipelineRequest {
+    user_id: Uuid,
+    character_id: Uuid,
+    conversation_id: Uuid,
+    progress_message_id: Option<Uuid>,
+    user_profile_id: Option<Uuid>,
+    record_plans: Vec<WritebackVectorRecordPlan>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CandidateTokenUsageEvent {
     pub provider: String,
@@ -1877,6 +1887,206 @@ where
         })
     }
 
+    async fn execute_memory_vector_pipeline(
+        &self,
+        request: CandidateMemoryVectorPipelineRequest,
+    ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
+        if request.record_plans.is_empty() {
+            if let Some(message_id) = request.progress_message_id {
+                self.write_progress_detail(
+                    request.user_id,
+                    message_id,
+                    "chunking",
+                    "skipped",
+                    json!({"reason": "no_chunks"}),
+                )
+                .await?;
+            }
+            return Ok(CandidateMemoryWritebackExecuteResponse {
+                progress_message_id: request.progress_message_id,
+                user_profile_id: request.user_profile_id,
+                status: "no_chunks".to_string(),
+                chunks_stored: 0,
+                compression: None,
+                error: None,
+            });
+        }
+
+        if let Some(message_id) = request.progress_message_id {
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "chunking",
+                "running",
+                json!({}),
+            )
+            .await?;
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "chunking",
+                "completed",
+                json!({"chunk_count": request.record_plans.len()}),
+            )
+            .await?;
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "embedding",
+                "running",
+                json!({}),
+            )
+            .await?;
+        }
+
+        let texts = request
+            .record_plans
+            .iter()
+            .map(|plan| plan.content.clone())
+            .collect::<Vec<_>>();
+
+        let embed_response = match self
+            .embed_memory_writeback_texts(&CandidateMemoryWritebackEmbedRequest {
+                user_id: request.user_id,
+                character_id: request.character_id,
+                conversation_id: request.conversation_id,
+                texts,
+            })
+            .await
+        {
+            Ok(response) => response,
+            Err(err) => {
+                if let Some(message_id) = request.progress_message_id {
+                    self.write_progress_detail(
+                        request.user_id,
+                        message_id,
+                        "embedding",
+                        "error",
+                        json!({"error": "embedding_error"}),
+                    )
+                    .await?;
+                }
+                return Ok(CandidateMemoryWritebackExecuteResponse {
+                    progress_message_id: request.progress_message_id,
+                    user_profile_id: request.user_profile_id,
+                    status: "embedding_error".to_string(),
+                    chunks_stored: 0,
+                    compression: None,
+                    error: Some(err.to_string()),
+                });
+            }
+        };
+
+        if let Some(message_id) = request.progress_message_id {
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "embedding",
+                "completed",
+                json!({"vector_count": embed_response.vectors.len()}),
+            )
+            .await?;
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "storing",
+                "running",
+                json!({}),
+            )
+            .await?;
+        }
+
+        let store_response = self
+            .store_memory_vector_records(&CandidateMemoryVectorStoreRequest {
+                records: request
+                    .record_plans
+                    .iter()
+                    .zip(embed_response.vectors.iter())
+                    .map(|(plan, vector)| CandidateMemoryVectorRecordRequest {
+                        user_id: request.user_id,
+                        character_id: request.character_id,
+                        user_profile_id: request.user_profile_id,
+                        content: plan.content.clone(),
+                        embedding: vector.clone(),
+                        source_type: "chat".to_string(),
+                        chunk_metadata_json: Some(plan.chunk_metadata_json.clone()),
+                        source_message_ids: Some(plan.source_message_ids.clone()),
+                    })
+                    .collect(),
+            })
+            .await?;
+
+        if let Some(message_id) = request.progress_message_id {
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "storing",
+                "completed",
+                json!({"stored_count": store_response.stored_count}),
+            )
+            .await?;
+            self.write_progress_detail(
+                request.user_id,
+                message_id,
+                "compressing",
+                "running",
+                json!({}),
+            )
+            .await?;
+        }
+
+        let compression = match self
+            .compress_memory_tables(&CandidateMemoryCompressionRequest {
+                user_id: request.user_id,
+                character_id: request.character_id,
+            })
+            .await
+        {
+            Ok(response) => {
+                if let Some(message_id) = request.progress_message_id {
+                    self.write_progress_detail(
+                        request.user_id,
+                        message_id,
+                        "compressing",
+                        "completed",
+                        json!({}),
+                    )
+                    .await?;
+                }
+                Some(response)
+            }
+            Err(err) => {
+                if let Some(message_id) = request.progress_message_id {
+                    self.write_progress_detail(
+                        request.user_id,
+                        message_id,
+                        "compressing",
+                        "error",
+                        json!({"error": "compression_error"}),
+                    )
+                    .await?;
+                }
+                return Ok(CandidateMemoryWritebackExecuteResponse {
+                    progress_message_id: request.progress_message_id,
+                    user_profile_id: request.user_profile_id,
+                    status: "partial_error".to_string(),
+                    chunks_stored: store_response.stored_count,
+                    compression: None,
+                    error: Some(err.to_string()),
+                });
+            }
+        };
+
+        Ok(CandidateMemoryWritebackExecuteResponse {
+            progress_message_id: request.progress_message_id,
+            user_profile_id: request.user_profile_id,
+            status: "ok".to_string(),
+            chunks_stored: store_response.stored_count,
+            compression,
+            error: None,
+        })
+    }
+
     pub async fn execute_memory_writeback(
         &self,
         request: &CandidateMemoryWritebackExecuteRequest,
@@ -1926,200 +2136,15 @@ where
             });
         }
 
-        if prepared.record_plans.is_empty() {
-            if let Some(message_id) = progress_message_id {
-                self.write_progress_detail(
-                    request.user_id,
-                    message_id,
-                    "chunking",
-                    "skipped",
-                    json!({"reason": "no_chunks"}),
-                )
-                .await?;
-            }
-            return Ok(CandidateMemoryWritebackExecuteResponse {
-                progress_message_id,
-                user_profile_id: prepared.user_profile_id,
-                status: "no_chunks".to_string(),
-                chunks_stored: 0,
-                compression: None,
-                error: None,
-            });
-        }
-
-        if let Some(message_id) = progress_message_id {
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "chunking",
-                "running",
-                json!({}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "chunking",
-                "completed",
-                json!({"chunk_count": prepared.record_plans.len()}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "embedding",
-                "running",
-                json!({}),
-            )
-            .await?;
-        }
-
-        let texts = prepared
-            .record_plans
-            .iter()
-            .map(|plan| plan.content.clone())
-            .collect::<Vec<_>>();
-
-        let embed_response = match self
-            .embed_memory_writeback_texts(&CandidateMemoryWritebackEmbedRequest {
-                user_id: request.user_id,
-                character_id: request.character_id,
-                conversation_id: request.conversation_id,
-                texts,
-            })
-            .await
-        {
-            Ok(response) => response,
-            Err(err) => {
-                if let Some(message_id) = progress_message_id {
-                    self.write_progress_detail(
-                        request.user_id,
-                        message_id,
-                        "embedding",
-                        "error",
-                        json!({"error": "embedding_error"}),
-                    )
-                    .await?;
-                }
-                return Ok(CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id,
-                    user_profile_id: prepared.user_profile_id,
-                    status: "embedding_error".to_string(),
-                    chunks_stored: 0,
-                    compression: None,
-                    error: Some(err.to_string()),
-                });
-            }
-        };
-
-        if let Some(message_id) = progress_message_id {
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "embedding",
-                "completed",
-                json!({"vector_count": embed_response.vectors.len()}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "storing",
-                "running",
-                json!({}),
-            )
-            .await?;
-        }
-
-        let store_response = self
-            .store_memory_vector_records(&CandidateMemoryVectorStoreRequest {
-                records: prepared
-                    .record_plans
-                    .iter()
-                    .zip(embed_response.vectors.iter())
-                    .map(|(plan, vector)| CandidateMemoryVectorRecordRequest {
-                        user_id: request.user_id,
-                        character_id: request.character_id,
-                        user_profile_id: prepared.user_profile_id,
-                        content: plan.content.clone(),
-                        embedding: vector.clone(),
-                        source_type: "chat".to_string(),
-                        chunk_metadata_json: Some(plan.chunk_metadata_json.clone()),
-                        source_message_ids: Some(plan.source_message_ids.clone()),
-                    })
-                    .collect(),
-            })
-            .await?;
-
-        if let Some(message_id) = progress_message_id {
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "storing",
-                "completed",
-                json!({"stored_count": store_response.stored_count}),
-            )
-            .await?;
-            self.write_progress_detail(
-                request.user_id,
-                message_id,
-                "compressing",
-                "running",
-                json!({}),
-            )
-            .await?;
-        }
-
-        let compression = match self
-            .compress_memory_tables(&CandidateMemoryCompressionRequest {
-                user_id: request.user_id,
-                character_id: request.character_id,
-            })
-            .await
-        {
-            Ok(response) => {
-                if let Some(message_id) = progress_message_id {
-                    self.write_progress_detail(
-                        request.user_id,
-                        message_id,
-                        "compressing",
-                        "completed",
-                        json!({}),
-                    )
-                    .await?;
-                }
-                Some(response)
-            }
-            Err(err) => {
-                if let Some(message_id) = progress_message_id {
-                    self.write_progress_detail(
-                        request.user_id,
-                        message_id,
-                        "compressing",
-                        "error",
-                        json!({"error": "compression_error"}),
-                    )
-                    .await?;
-                }
-                return Ok(CandidateMemoryWritebackExecuteResponse {
-                    progress_message_id,
-                    user_profile_id: prepared.user_profile_id,
-                    status: "partial_error".to_string(),
-                    chunks_stored: store_response.stored_count,
-                    compression: None,
-                    error: Some(err.to_string()),
-                });
-            }
-        };
-
-        Ok(CandidateMemoryWritebackExecuteResponse {
+        self.execute_memory_vector_pipeline(CandidateMemoryVectorPipelineRequest {
+            user_id: request.user_id,
+            character_id: request.character_id,
+            conversation_id: request.conversation_id,
             progress_message_id,
             user_profile_id: prepared.user_profile_id,
-            status: "ok".to_string(),
-            chunks_stored: store_response.stored_count,
-            compression,
-            error: None,
+            record_plans: prepared.record_plans,
         })
+        .await
     }
 }
 
@@ -2489,6 +2514,7 @@ mod tests {
     #[derive(Clone, Default)]
     struct StubQueue {
         entries: Arc<Mutex<Vec<MemoryWritebackCommand>>>,
+        progress_entries: Arc<Mutex<Vec<String>>>,
     }
 
     #[async_trait]
@@ -2503,8 +2529,12 @@ mod tests {
 
         async fn write_memory_writeback_progress(
             &self,
-            _request: &CandidateMemoryWritebackProgressRequest,
+            request: &CandidateMemoryWritebackProgressRequest,
         ) -> Result<(), CandidateWriteError> {
+            self.progress_entries
+                .lock()
+                .unwrap()
+                .push(format!("{}:{}", request.step, request.status));
             Ok(())
         }
     }
@@ -3010,6 +3040,120 @@ mod tests {
                 step: "embedding".to_string(),
                 status: "running".to_string(),
             }
+        );
+    }
+
+    #[tokio::test]
+    async fn execute_memory_writeback_reuses_vector_pipeline_and_reports_progress() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let execution = CandidateMemoryWritebackEmbedExecution {
+            response: CandidateMemoryWritebackEmbedResponse {
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                vectors: vec![vec![0.1, 0.2]],
+                prompt_tokens: 8,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 1,
+                completion_tokens: 0,
+                total_tokens: 8,
+                estimated_cost: 0.0008,
+            },
+            token_usage: TokenUsageLedgerWrite {
+                user_id: Uuid::new_v4(),
+                conversation_id: Some(Uuid::new_v4()),
+                model_preset_id: None,
+                provider: "openai".to_string(),
+                model: "text-embedding-3-small".to_string(),
+                task_type: "embedding".to_string(),
+                prompt_tokens: 8,
+                cache_write_prompt_tokens: 0,
+                cache_read_prompt_tokens: 1,
+                completion_tokens: 0,
+                total_tokens: 8,
+                estimated_cost: 0.0008,
+            },
+        };
+        let service = CandidateWriteService::new_with_gateways(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            queue.clone(),
+            Arc::new(StubEmbeddingGateway { execution }),
+            Arc::new(StubTextGateway {
+                execution: CandidateTextGenerateExecution {
+                    response: CandidateTextGenerateResponse {
+                        provider: "openai".to_string(),
+                        model: "gpt-4o-mini".to_string(),
+                        content: "generated".to_string(),
+                        prompt_tokens: 1,
+                        cache_write_prompt_tokens: 0,
+                        cache_read_prompt_tokens: 0,
+                        completion_tokens: 1,
+                        total_tokens: 2,
+                        estimated_cost: 0.0,
+                    },
+                    token_usage: TokenUsageLedgerWrite {
+                        user_id: Uuid::new_v4(),
+                        conversation_id: Some(Uuid::new_v4()),
+                        model_preset_id: None,
+                        provider: "openai".to_string(),
+                        model: "gpt-4o-mini".to_string(),
+                        task_type: "main_chat".to_string(),
+                        prompt_tokens: 1,
+                        cache_write_prompt_tokens: 0,
+                        cache_read_prompt_tokens: 0,
+                        completion_tokens: 1,
+                        total_tokens: 2,
+                        estimated_cost: 0.0,
+                    },
+                },
+            }),
+        );
+
+        let response = service
+            .execute_memory_writeback(&CandidateMemoryWritebackExecuteRequest {
+                user_id: Uuid::new_v4(),
+                character_id: Uuid::new_v4(),
+                conversation_id: Uuid::new_v4(),
+                message_ids: vec![Uuid::new_v4(), Uuid::new_v4()],
+                user_profile_id: Some(Uuid::new_v4()),
+                max_chunk_chars: 2000,
+            })
+            .await
+            .expect("execute should succeed");
+
+        assert_eq!(response.status, "ok");
+        assert_eq!(response.chunks_stored, 1);
+        assert_eq!(
+            response.compression,
+            Some(CandidateMemoryCompressionResponse {
+                world_anchor_compressed: false,
+                character_dynamics_compressed: 0,
+            })
+        );
+
+        let records = repo.records.lock().unwrap().clone();
+        assert!(records.iter().any(|item| item == "token_write:embedding"));
+        assert!(records.iter().any(|item| item == "memory_vectors:1"));
+        assert!(
+            records
+                .iter()
+                .any(|item| item == "embedding_lock:text-embedding-3-small:2")
+        );
+
+        let progress = queue.progress_entries.lock().unwrap().clone();
+        assert_eq!(
+            progress,
+            vec![
+                "chunking:running".to_string(),
+                "chunking:completed".to_string(),
+                "embedding:running".to_string(),
+                "embedding:completed".to_string(),
+                "storing:running".to_string(),
+                "storing:completed".to_string(),
+                "compressing:running".to_string(),
+                "compressing:completed".to_string(),
+            ]
         );
     }
 }
