@@ -44,19 +44,25 @@ use crate::{
     MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
     MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
     MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
-    MemoryRebuildStatusLookupRequest, RestoreErrorContracts, RestoreStartContracts,
-    RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
-    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, build_async_job_backup_status_lookup_service,
-    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
-    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    MemoryRebuildStatusLookupRequest, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
+    ProviderValidationPlanResponseContract, ProviderValidationResultContract,
+    RestoreErrorContracts, RestoreStartContracts, RuntimeDomainOwnershipContracts,
+    RuntimeDomainOwnershipSurface, apply_memory_rebuild_cancel_payload,
+    async_job_backup_job_status_contracts, backup_list_contracts,
+    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
+    build_backup_list_lookup_service, build_memory_rebuild_lookup_service,
+    build_memory_rebuild_start_payload, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
     materialize_export_history_response, materialize_memory_rebuild_control_plane_response,
-    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts, restore_error_contracts,
-    restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
+    materialize_provider_validation_result, memory_rebuild_contract_catalog,
+    memory_rebuild_http_error_contracts, provider_model_policy_contracts,
+    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
+    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, validate_memory_rebuild_start_mode,
 };
 
@@ -110,6 +116,8 @@ pub struct ParityContractsPayload {
     pub restore_error_contracts: RestoreErrorContracts,
     pub restore_start_contracts: RestoreStartContracts,
     pub memory_rebuild_contract_catalog: MemoryRebuildContractCatalog,
+    pub provider_validation_contracts: ProviderValidationContracts,
+    pub provider_model_policy_contracts: ProviderModelPolicyContracts,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -157,6 +165,8 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         restore_error_contracts: restore_error_contracts(),
         restore_start_contracts: restore_start_contracts(),
         memory_rebuild_contract_catalog: memory_rebuild_contract_catalog(),
+        provider_validation_contracts: provider_validation_contracts(),
+        provider_model_policy_contracts: provider_model_policy_contracts(),
     }
 }
 
@@ -269,6 +279,18 @@ pub fn build_router(state: AppState) -> Router {
             post(backup_list_materialize),
         )
         .route("/_internal/backup/list/lookup", post(backup_list_lookup))
+        .route(
+            "/_internal/provider-validation/plan",
+            post(provider_validation_plan),
+        )
+        .route(
+            "/_internal/provider-validation/result",
+            post(provider_validation_result),
+        )
+        .route(
+            "/_internal/provider-model-policy/lookup",
+            post(provider_model_policy_lookup),
+        )
         .route(
             "/_internal/parity-contracts",
             get(|| async move { Json(parity_contracts_payload()) }),
@@ -714,6 +736,24 @@ async fn backup_list_lookup(
     Ok(Json(crate::materialize_backup_list_response(&backups)))
 }
 
+async fn provider_validation_plan(
+    Json(request): Json<ProviderValidationPlanRequest>,
+) -> Json<ProviderValidationPlanResponseContract> {
+    Json(materialize_provider_validation_plan(&request))
+}
+
+async fn provider_validation_result(
+    Json(status_code): Json<u16>,
+) -> Json<ProviderValidationResultContract> {
+    Json(materialize_provider_validation_result(status_code))
+}
+
+async fn provider_model_policy_lookup(
+    Json(request): Json<ProviderModelPolicyLookupRequest>,
+) -> Json<ProviderModelPolicyLookupResponseContract> {
+    Json(materialize_provider_model_policy_lookup(&request))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct ErrorPayload {
     error: String,
@@ -875,7 +915,8 @@ mod tests {
         MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
         MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
         MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-        MemoryRebuildStatusLookupRequest,
+        MemoryRebuildStatusLookupRequest, ProviderModelPolicyLookupRequest,
+        ProviderValidationPlanRequest,
     };
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
@@ -1742,6 +1783,26 @@ mod tests {
             payload.memory_rebuild_contract_catalog.start.accepted_modes,
             vec!["vectors", "table_fill", "all"]
         );
+        assert_eq!(
+            payload.provider_validation_contracts.cases[0].name,
+            "block_private_host"
+        );
+        assert_eq!(
+            payload.provider_validation_contracts.cases[5]
+                .message_equals
+                .as_deref(),
+            Some("API key is valid")
+        );
+        assert_eq!(
+            payload.provider_model_policy_contracts.normalize_cases[1]
+                .expected
+                .as_deref(),
+            Some("https://api.openai.com/v1")
+        );
+        assert_eq!(
+            payload.provider_model_policy_contracts.adapter_cases[3].expected,
+            "openai_compat_litellm"
+        );
     }
 
     #[tokio::test]
@@ -1923,6 +1984,143 @@ mod tests {
             json["memory_rebuild_contract_catalog"]["estimate"]["table_fill_batches"],
             24
         );
+        assert_eq!(
+            json["provider_validation_contracts"]["cases"][0]["name"],
+            "block_private_host"
+        );
+        assert_eq!(
+            json["provider_validation_contracts"]["cases"][5]["message_equals"],
+            "API key is valid"
+        );
+        assert_eq!(
+            json["provider_model_policy_contracts"]["normalize_cases"][1]["expected"],
+            "https://api.openai.com/v1"
+        );
+        assert_eq!(
+            json["provider_model_policy_contracts"]["adapter_cases"][3]["expected"],
+            "openai_compat_litellm"
+        );
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_provider_validation_plan() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&ProviderValidationPlanRequest {
+            provider: "claude".to_string(),
+            base_url: Some("https://api.anthropic-proxy.example/v1".to_string()),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/provider-validation/plan")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["provider"], "claude");
+        assert_eq!(json["custom_base_url_allowed"], true);
+        assert_eq!(json["probe_candidates"][0]["header"], "x-api-key");
+        assert_eq!(
+            json["probe_candidates"][0]["extra_headers"][0]["name"],
+            "anthropic-version"
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_provider_validation_result() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/provider-validation/result")
+                    .header("content-type", "application/json")
+                    .body(Body::from("401"))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "ok": false,
+                "message": "API key is invalid: HTTP 401"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_provider_model_policy_lookup() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&ProviderModelPolicyLookupRequest {
+            provider: "openai".to_string(),
+            base_url: Some("https://api.deepseek.com".to_string()),
+            openai_compat_litellm_enabled: true,
+            task_type: Some("main_chat".to_string()),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/provider-model-policy/lookup")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["provider"], "openai");
+        assert_eq!(json["normalized_base_url"], "https://api.deepseek.com/v1");
+        assert_eq!(json["adapter_kind"], "openai_compat_litellm");
+        assert_eq!(json["capability_allowed"], true);
+        assert_eq!(json["capability_error"], Value::Null);
     }
 
     #[tokio::test]

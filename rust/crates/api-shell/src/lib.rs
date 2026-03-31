@@ -29,6 +29,8 @@ pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod config;
 pub mod hybrid_candidate_domain_owner_chain;
+pub mod provider_model_policy;
+pub mod provider_validation;
 pub mod runtime_domain_ownership;
 
 pub use app::{
@@ -151,6 +153,18 @@ pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
     hybrid_candidate_domain_owner_chain_contracts,
+};
+pub use provider_model_policy::{
+    ProviderModelPolicyAdapterCase, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
+    ProviderModelPolicyLookupResponseContract, ProviderModelPolicyNormalizeCase,
+    materialize_provider_model_policy_lookup, provider_model_policy_contracts,
+};
+pub use provider_validation::{
+    ProviderValidationContractCase, ProviderValidationContracts, ProviderValidationPlanRequest,
+    ProviderValidationPlanResponseContract, ProviderValidationProbeContract,
+    ProviderValidationProbeHeader, ProviderValidationResultContract,
+    materialize_provider_validation_plan, materialize_provider_validation_result,
+    provider_validation_contracts,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
