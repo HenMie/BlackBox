@@ -46,12 +46,14 @@ use crate::{
     MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
     MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
     MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
-    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState, ProviderModelPolicyContracts,
-    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
-    ProviderValidationContracts, ProviderValidationPlanRequest,
-    ProviderValidationPlanResponseContract, ProviderValidationResultContract,
-    RestoreErrorContracts, RestoreStartContracts, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, apply_character_memory_toggle_patch,
+    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
+    PromptDefaultScaffoldingContracts, PromptVariableCatalogContracts,
+    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
+    ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
+    ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
+    ProviderValidationResultContract, RestoreErrorContracts, RestoreStartContracts,
+    RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
     backup_list_contracts, build_async_job_backup_status_lookup_service,
     build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
@@ -65,7 +67,8 @@ use crate::{
     materialize_export_history_response, materialize_memory_rebuild_control_plane_response,
     materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
     materialize_provider_validation_result, memory_rebuild_contract_catalog,
-    memory_rebuild_http_error_contracts, provider_model_policy_contracts,
+    memory_rebuild_http_error_contracts, prompt_default_scaffolding_contracts,
+    prompt_variable_catalog_contracts, provider_model_policy_contracts,
     provider_validation_contracts, restore_error_contracts, restore_start_contracts,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, validate_memory_rebuild_start_mode,
@@ -147,6 +150,8 @@ pub struct ParityContractsPayload {
     pub memory_rebuild_contract_catalog: MemoryRebuildContractCatalog,
     pub provider_validation_contracts: ProviderValidationContracts,
     pub provider_model_policy_contracts: ProviderModelPolicyContracts,
+    pub prompt_variable_catalog_contracts: PromptVariableCatalogContracts,
+    pub prompt_default_scaffolding_contracts: PromptDefaultScaffoldingContracts,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -196,6 +201,8 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         memory_rebuild_contract_catalog: memory_rebuild_contract_catalog(),
         provider_validation_contracts: provider_validation_contracts(),
         provider_model_policy_contracts: provider_model_policy_contracts(),
+        prompt_variable_catalog_contracts: prompt_variable_catalog_contracts(),
+        prompt_default_scaffolding_contracts: prompt_default_scaffolding_contracts(),
     }
 }
 
@@ -319,6 +326,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/provider-model-policy/lookup",
             post(provider_model_policy_lookup),
+        )
+        .route(
+            "/_internal/prompts/variable-catalog",
+            get(|| async move { Json(prompt_variable_catalog_contracts()) }),
+        )
+        .route(
+            "/_internal/prompts/default-scaffolding",
+            get(|| async move { Json(prompt_default_scaffolding_contracts()) }),
         )
         .route(
             "/_internal/character-memory/recall/create-payload",
@@ -1911,6 +1926,22 @@ mod tests {
             payload.provider_model_policy_contracts.adapter_cases[3].expected,
             "openai_compat_litellm"
         );
+        assert_eq!(
+            payload.prompt_variable_catalog_contracts.namespaces[0].namespace,
+            "system"
+        );
+        assert_eq!(
+            payload.prompt_variable_catalog_contracts.namespaces[4].variables[0].full_key,
+            "chat.recent_messages"
+        );
+        assert_eq!(
+            payload.prompt_default_scaffolding_contracts.templates[0].name,
+            "默认对话模板"
+        );
+        assert_eq!(
+            payload.prompt_default_scaffolding_contracts.schemes[0].name,
+            "默认对话方案"
+        );
     }
 
     #[tokio::test]
@@ -2108,6 +2139,82 @@ mod tests {
             json["provider_model_policy_contracts"]["adapter_cases"][3]["expected"],
             "openai_compat_litellm"
         );
+        assert_eq!(
+            json["prompt_variable_catalog_contracts"]["namespaces"][4]["variables"][0]["full_key"],
+            "chat.recent_messages"
+        );
+        assert_eq!(
+            json["prompt_default_scaffolding_contracts"]["templates"][0]["block_count"],
+            5
+        );
+        assert_eq!(
+            json["prompt_default_scaffolding_contracts"]["schemes"][1]["name"],
+            "默认日记方案"
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_prompt_variable_catalog() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/prompts/variable-catalog")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["namespaces"][0]["namespace"], "system");
+        assert_eq!(
+            json["namespaces"][4]["variables"][0]["parameters"][0]["name"],
+            "count"
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_prompt_default_scaffolding() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/prompts/default-scaffolding")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["templates"][0]["scope"], "chat");
+        assert_eq!(json["templates"][2]["block_count"], 4);
+        assert_eq!(json["schemes"][2]["name"], "默认动态方案");
     }
 
     #[tokio::test]

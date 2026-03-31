@@ -1,0 +1,148 @@
+{
+  "namespaces": [
+    {
+      "namespace": "system",
+      "description_key": "variables.ns.system",
+      "variables": [
+        {
+          "key": "date",
+          "full_key": "system.date",
+          "description_key": "variables.system.date",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "time",
+          "full_key": "system.time",
+          "description_key": "variables.system.time",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "timezone",
+          "full_key": "system.timezone",
+          "description_key": "variables.system.timezone",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "character_name",
+          "full_key": "system.character_name",
+          "description_key": "variables.system.characterName",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        }
+      ]
+    },
+    {
+      "namespace": "user",
+      "description_key": "variables.ns.user",
+      "variables": [
+        {
+          "key": "username",
+          "full_key": "user.username",
+          "description_key": "variables.user.username",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "persona",
+          "full_key": "user.persona",
+          "description_key": "variables.user.persona",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "signature",
+          "full_key": "user.signature",
+          "description_key": "variables.user.signature",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "birthday",
+          "full_key": "user.birthday",
+          "description_key": "variables.user.birthday",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        }
+      ]
+    },
+    {
+      "namespace": "api",
+      "description_key": "variables.ns.api",
+      "variables": [
+        {
+          "key": "model",
+          "full_key": "api.model",
+          "description_key": "variables.api.model",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "provider",
+          "full_key": "api.provider",
+          "description_key": "variables.api.provider",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        }
+      ]
+    },
+    {
+      "namespace": "memory",
+      "description_key": "variables.ns.memory",
+      "variables": [
+        {
+          "key": "structured_hits",
+          "full_key": "memory.structured_hits",
+          "description_key": "variables.memory.structuredHits",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "chat_hits",
+          "full_key": "memory.chat_hits",
+          "description_key": "variables.memory.chatHits",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        }
+      ]
+    },
+    {
+      "namespace": "chat",
+      "description_key": "variables.ns.chat",
+      "variables": [
+        {
+          "key": "recent_messages",
+          "full_key": "chat.recent_messages",
+          "description_key": "variables.chat.recentMessages",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": [
+            {
+              "name": "count",
+              "type": "int",
+              "default": "10",
+              "description_key": "variables.params.count",
+              "min_value": 1,
+              "max_value": 100
+            }
+          ]
+        },
+        {
+          "key": "current_input",
+          "full_key": "chat.current_input",
+          "description_key": "variables.chat.currentInput",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        },
+        {
+          "key": "recent_summary",
+          "full_key": "chat.recent_summary",
+          "description_key": "variables.chat.recentSummary",
+          "scopes": ["chat", "diary", "moment"],
+          "parameters": null
+        }
+      ]
+    }
+  ]
+}

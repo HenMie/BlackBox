@@ -31,6 +31,8 @@ pub mod config;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod provider_model_policy;
 pub mod provider_validation;
+pub mod prompt_default_scaffolding;
+pub mod prompt_variable_catalog;
 pub mod runtime_domain_ownership;
 
 pub use app::{
@@ -165,6 +167,14 @@ pub use provider_validation::{
     ProviderValidationProbeHeader, ProviderValidationResultContract,
     materialize_provider_validation_plan, materialize_provider_validation_result,
     provider_validation_contracts,
+};
+pub use prompt_default_scaffolding::{
+    PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract,
+    PromptDefaultTemplateContract, prompt_default_scaffolding_contracts,
+};
+pub use prompt_variable_catalog::{
+    PromptVariableCatalogContracts, PromptVariableContract, PromptVariableNamespaceContract,
+    PromptVariableParameterContract, prompt_variable_catalog_contracts,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
