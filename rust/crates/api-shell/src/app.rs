@@ -12,7 +12,7 @@ use blackbox_runtime_kernel::{
     AsyncJobStatus, CandidateWriteDomain, ChatSseEventName, MEMORY_RETRIEVE_CONTRACT,
     MemoryRecallStep, OwnershipGate, RuntimeMode,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::candidate_write::{
@@ -34,7 +34,9 @@ use crate::{
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
     AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
-    BackupListMaterializeRequest, BackupListResponseContract, ExportDownloadMissingFileContracts,
+    BackupListMaterializeRequest, BackupListResponseContract, CharacterMemoryRecallConfigPayload,
+    CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
+    CharacterMemoryToggleState, ExportDownloadMissingFileContracts,
     ExportDownloadNotReadyContracts, ExportHistoryContracts, ExportHistoryLookupError,
     ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
     ExportStartContracts, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
@@ -44,17 +46,20 @@ use crate::{
     MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
     MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
     MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
-    MemoryRebuildStatusLookupRequest, ProviderModelPolicyContracts,
+    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState, ProviderModelPolicyContracts,
     ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
     ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
     RestoreErrorContracts, RestoreStartContracts, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    RuntimeDomainOwnershipSurface, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
     materialize_export_history_response, materialize_memory_rebuild_control_plane_response,
@@ -88,6 +93,30 @@ pub struct RuntimeStatePayload {
     pub production_write_allowed: bool,
     pub candidate_domains: Vec<&'static str>,
     pub ownership_surfaces: Vec<RuntimeDomainOwnershipSurface>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CharacterMemoryRecallCreateRequest {
+    #[serde(default)]
+    memory_recall_config: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CharacterMemoryRecallUpdateRequest {
+    #[serde(default)]
+    memory_recall_config: Option<Option<Value>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CharacterMemoryRecallResponseRequest {
+    #[serde(default)]
+    stored_memory_recall_config: Option<Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct CharacterMemoryToggleApplyRequest {
+    current_state: CharacterMemoryToggleState,
+    patch: Value,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -290,6 +319,22 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/provider-model-policy/lookup",
             post(provider_model_policy_lookup),
+        )
+        .route(
+            "/_internal/character-memory/recall/create-payload",
+            post(character_memory_recall_create_payload),
+        )
+        .route(
+            "/_internal/character-memory/recall/update-payload",
+            post(character_memory_recall_update_payload),
+        )
+        .route(
+            "/_internal/character-memory/recall/response-payload",
+            post(character_memory_recall_response_payload),
+        )
+        .route(
+            "/_internal/character-memory/toggles/apply",
+            post(character_memory_toggle_apply),
         )
         .route(
             "/_internal/parity-contracts",
@@ -754,6 +799,47 @@ async fn provider_model_policy_lookup(
     Json(materialize_provider_model_policy_lookup(&request))
 }
 
+async fn character_memory_recall_create_payload(
+    Json(request): Json<CharacterMemoryRecallCreateRequest>,
+) -> Result<Json<CharacterMemoryRecallConfigPayload>, (StatusCode, Json<ErrorPayload>)> {
+    build_character_create_memory_recall_payload(request.memory_recall_config.as_ref())
+        .map(Json)
+        .map_err(map_character_memory_recall_contract_error)
+}
+
+async fn character_memory_recall_update_payload(
+    Json(request): Json<CharacterMemoryRecallUpdateRequest>,
+) -> Result<Json<Option<Value>>, (StatusCode, Json<ErrorPayload>)> {
+    let field_state = match request.memory_recall_config.as_ref() {
+        None => MemoryRecallFieldState::Omitted,
+        Some(None) => MemoryRecallFieldState::Null,
+        Some(Some(value)) => MemoryRecallFieldState::Value(value),
+    };
+
+    build_character_update_memory_recall_payload(field_state)
+        .map(Json)
+        .map_err(map_character_memory_recall_contract_error)
+}
+
+async fn character_memory_recall_response_payload(
+    Json(request): Json<CharacterMemoryRecallResponseRequest>,
+) -> Result<Json<CharacterMemoryRecallConfigPayload>, (StatusCode, Json<ErrorPayload>)> {
+    build_character_response_memory_recall_payload(request.stored_memory_recall_config.as_ref())
+        .map(Json)
+        .map_err(map_character_memory_recall_contract_error)
+}
+
+async fn character_memory_toggle_apply(
+    Json(request): Json<CharacterMemoryToggleApplyRequest>,
+) -> Result<Json<CharacterMemoryToggleState>, (StatusCode, Json<ErrorPayload>)> {
+    let patch = build_character_memory_toggle_patch(&request.patch)
+        .map_err(map_character_memory_toggle_contract_error)?;
+    Ok(Json(apply_character_memory_toggle_patch(
+        request.current_state,
+        patch,
+    )))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 struct ErrorPayload {
     error: String,
@@ -855,6 +941,28 @@ fn map_backup_list_lookup_error(err: BackupListLookupError) -> (StatusCode, Json
             }),
         ),
     }
+}
+
+fn map_character_memory_recall_contract_error(
+    err: CharacterMemoryRecallContractError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorPayload {
+            error: err.to_string(),
+        }),
+    )
+}
+
+fn map_character_memory_toggle_contract_error(
+    err: CharacterMemoryToggleContractError,
+) -> (StatusCode, Json<ErrorPayload>) {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(ErrorPayload {
+            error: err.to_string(),
+        }),
+    )
 }
 
 fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<ErrorPayload>) {
@@ -2121,6 +2229,212 @@ mod tests {
         assert_eq!(json["adapter_kind"], "openai_compat_litellm");
         assert_eq!(json["capability_allowed"], true);
         assert_eq!(json["capability_error"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_character_memory_recall_create_payload() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "memory_recall_config": {
+                "vector_top_k": 6,
+                "structured_top_k": 11,
+                "summary_skip_turns": 8,
+                "summary_load_turns": 14
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/character-memory/recall/create-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "vector_max_distance": 0.85,
+                "characters_recall_k": 11,
+                "events_recall_k": 11,
+                "tasks_recall_k": 11,
+                "characters_keep_k": 4,
+                "events_keep_k": 7,
+                "tasks_keep_k": 4,
+                "chat_recall_k": 6,
+                "chat_keep_k": 5,
+                "chunk_context_enabled": true,
+                "chunk_context_keep_k": 4,
+                "recent_summary_skip_turns": 8,
+                "recent_summary_load_turns": 14,
+                "recent_summary_keep_k": 6
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_character_memory_recall_update_payload() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "memory_recall_config": {
+                "chat_recall_k": 7,
+                "recent_summary_load_turns": 14
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/character-memory/recall/update-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "chat_recall_k": 7,
+                "recent_summary_load_turns": 14
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_builds_internal_character_memory_recall_response_payload() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "stored_memory_recall_config": {
+                "chat_recall_k": 7,
+                "recent_summary_load_turns": 14
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/character-memory/recall/response-payload")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "vector_max_distance": 0.85,
+                "characters_recall_k": 8,
+                "events_recall_k": 12,
+                "tasks_recall_k": 8,
+                "characters_keep_k": 4,
+                "events_keep_k": 7,
+                "tasks_keep_k": 4,
+                "chat_recall_k": 7,
+                "chat_keep_k": 5,
+                "chunk_context_enabled": true,
+                "chunk_context_keep_k": 4,
+                "recent_summary_skip_turns": 10,
+                "recent_summary_load_turns": 14,
+                "recent_summary_keep_k": 6
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_applies_internal_character_memory_toggle_patch() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::json!({
+            "current_state": {
+                "memory_recall_enabled": true,
+                "memory_write_enabled": true,
+                "memory_recall_visible_in_chat": true,
+                "memory_write_visible_in_chat": true
+            },
+            "patch": {
+                "memory_recall_visible_in_chat": false,
+                "memory_write_visible_in_chat": false
+            }
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/character-memory/toggles/apply")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "memory_recall_enabled": true,
+                "memory_write_enabled": true,
+                "memory_recall_visible_in_chat": false,
+                "memory_write_visible_in_chat": false
+            })
+        );
     }
 
     #[tokio::test]
