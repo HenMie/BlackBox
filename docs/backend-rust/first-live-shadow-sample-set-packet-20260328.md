@@ -53,6 +53,14 @@ yet been written into the repo.
 Until that record exists, this packet must be described as **review-ready**,
 not reviewed or approved.
 
+## Current repo-side readiness summary
+
+| Review area | Structurally ready now? | Remaining blocker | Why it still matters in Phase A |
+| --- | --- | --- | --- |
+| Shadow policy + sample-set packet | yes | external approver identity and review verdict are still missing | leader can request review on the current packet, but must not describe it as reviewed or approved |
+| Proposed sample-set table | yes | live shadow remains disabled until approver review is recorded | the packet is ready for review, not for enablement |
+| Job-runtime / storage-heavy domains | no | those domains remain outside the review-safe scope because they still carry production-write or artifact side effects | the first review packet must stay read-only / replay-only and must not drift into runtime-owner review |
+
 ## Review packet scope
 
 The first review packet stays inside the already-approved shadow-safe classes
@@ -87,6 +95,7 @@ without claiming any approved live shadow enablement:
 | `docs/backend-rust/shadow-mirror-policy.md` | defines allowed traffic classes, redaction rules, verdict fields, and blocked write behavior |
 | `docs/backend-rust/route-owner-manifest-v0.md` | keeps Python as the production write owner and names the rollback target chain |
 | `docs/backend-rust/route-owner-switch-live-exercise-20260328.md` | proves the current narrow switch scaffold is operator-exercisable for the reviewed candidate domains |
+| `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` | proves `memory_rebuild_runtime` remains a Python-owned runtime domain and therefore outside this read-only review packet |
 | `docs/backend-rust/chat-message-stream-rollback-drill-20260328.md` | proves the narrow chat candidate lane has recorded rollback/restore evidence; used here only as stop-line/control-plane evidence |
 | `docs/backend-rust/token-usage-rollback-drill-20260328.md` | proves the narrow token ledger candidate lane has recorded rollback/restore evidence; used here only as stop-line/control-plane evidence |
 | `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` | proves the narrow memory writeback candidate lane has recorded rollback evidence; used here only as stop-line/control-plane evidence |
@@ -117,6 +126,7 @@ It still cannot truthfully claim:
 
 - that a live shadow lane has already been approved
 - that a live shadow lane has already been executed
+- that job-runtime or storage-heavy domains are now under live shadow review
 - that broader public route ownership may now move to Rust
 
 <!-- markdownlint-enable MD013 -->

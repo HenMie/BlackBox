@@ -84,6 +84,10 @@ The following classes are blocked until later ADR approval because they touch
 production writes, filesystem ownership, or privacy-heavy payloads.
 
 - backup/export/restore job execution
+- `memory_rebuild_runtime` job execution, cancellation, or status mutation
+  while advisory lock, `AsyncJob`, TaskIQ, and worker ownership remain on
+  Python; see
+  `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`
 - uploads/media binary writes or deletes
 - image generation job creation or output persistence
 - admin cleanup jobs that delete rows or files
@@ -167,6 +171,9 @@ Stop shadow or mirror activity immediately if any of the following is true:
   `docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md`
 - current repo state: the policy and packet are review-ready, while live shadow
   traffic remains disabled
+- current review-safe scope: only the packet's read-only or replay-only sample
+  sets; no job-runtime, storage/artifact, or public write-owner transfer is
+  under review here
 - review record to capture: approver name, date, verdict, accepted traffic
   classes, rejected sample sets, and additional redaction or stop-line
   conditions

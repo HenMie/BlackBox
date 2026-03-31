@@ -262,6 +262,16 @@ filesystem and metadata contract.
 - exact next action: leader records the approver identity, then keeps this ADR
   pending until a real mixed old/new artifact drill record is added
 
+### Current review scope and explicit exclusions
+
+- current reviewed scope: storage ownership mapping and compatibility rules
+  only; no artifact-class owner handoff is currently ready for sign-off
+- keep backup/export/restore artifact classes excluded from any current sign-off
+  while the mixed old/new artifact drill record is still missing
+- keep uploads/media excluded until a narrower media/storage cutover ADR exists
+- keep cleanup authority excluded from any current sign-off until old-cleaner
+  disablement and rollback discoverability proof are both recorded
+
 ### Pending mixed old/new artifact drill evidence
 
 No repo document currently records a mixed old/new artifact drill for the
@@ -289,5 +299,6 @@ When that drill is executed, ground it against:
 - [x] current path and archive contracts are explicit
 - [x] rollback discoverability requirements are explicit
 - [x] cleanup handoff rule is explicit
+- [x] current exclusions for blocked artifact classes are explicit
 - [ ] mixed old/new artifact drill evidence recorded
 - [ ] approver names and sign-off recorded
