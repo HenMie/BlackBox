@@ -118,7 +118,11 @@ pub fn model_preset_contracts() -> ModelPresetContracts {
 }
 
 fn canonicalize_type_label(raw: Option<&str>) -> Option<String> {
-    let normalized = raw.unwrap_or_default().trim().to_lowercase().replace('-', "_");
+    let normalized = raw
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase()
+        .replace('-', "_");
     match normalized.as_str() {
         "embedding" | "image_generation" | "rerank" | "text" => Some(normalized),
         "embed" | "embeddings" => Some("embedding".to_string()),
@@ -141,20 +145,22 @@ fn infer_type_from_provider_model(provider: &str, model_name: &str) -> &'static 
     if model_key.contains("embedding") || model_key.starts_with("text-embedding") {
         return "embedding";
     }
-    if IMAGE_MODEL_HINTS.iter().any(|hint| model_key.contains(hint)) {
+    if IMAGE_MODEL_HINTS
+        .iter()
+        .any(|hint| model_key.contains(hint))
+    {
         return "image_generation";
     }
     "text"
 }
 
 pub fn resolve_model_preset_request_filter(raw: &str) -> Result<String, String> {
-    canonicalize_type_label(Some(raw))
-        .ok_or_else(|| {
-            format!(
-                "Invalid preset_type. Must be one of: {:?}",
-                VALID_PRESET_TYPES
-            )
-        })
+    canonicalize_type_label(Some(raw)).ok_or_else(|| {
+        format!(
+            "Invalid preset_type. Must be one of: {:?}",
+            VALID_PRESET_TYPES
+        )
+    })
 }
 
 pub fn canonicalize_model_preset_type(
@@ -162,12 +168,16 @@ pub fn canonicalize_model_preset_type(
     provider: &str,
     model_name: &str,
 ) -> String {
-    let normalized = raw.unwrap_or_default().trim().to_lowercase().replace('-', "_");
+    let normalized = raw
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase()
+        .replace('-', "_");
     let canonical = canonicalize_type_label(raw);
-    if let Some(canonical) = canonical {
-        if normalized != "text" {
-            return canonical;
-        }
+    if let Some(canonical) = canonical
+        && normalized != "text"
+    {
+        return canonical;
     }
     infer_type_from_provider_model(provider, model_name).to_string()
 }

@@ -7,6 +7,9 @@ NGINX_CONF = REPO_ROOT / "nginx.conf"
 DEPLOY_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
 DEPLOY_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+DEPLOY_UNIT_RESTART_DRILL = (
+    REPO_ROOT / "docs/backend-rust/deploy-unit-restart-drill-20260331.md"
+)
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
@@ -163,6 +166,8 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "each runtime service now has its own healthcheck" in content
     assert "runtime-base-plus-per-unit-target topology" in content
     assert "runtime units now have independent build targets and release tags" in content
+    assert "deploy-unit-restart-drill-20260331.md" in content
+    assert "service-scoped `docker compose ..." in content
     assert "default public `/api/` upstream still points to Python" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
@@ -175,14 +180,41 @@ def test_deploy_split_review_tracks_split_service_reality():
 
 def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     content = _read(DEPLOY_INVENTORY)
+    normalized_content = " ".join(content.split())
 
     assert "Stage-targeted runtime base plus split runtime roles" in content
     assert "blackbox-rust-memory-writeback-worker" in content
     assert "BACKUP_READ_API_UPSTREAM" in content
+    assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
     assert "without changing public `/api/v1/data`" in content
     assert "explicit Docker build target / release" in content
     assert "public route-owner split is still narrow" in content
+    assert "service-scoped runtime-unit restartability" in normalized_content
+
+
+def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
+    content = _read(DEPLOY_UNIT_RESTART_DRILL)
+
+    assert "Status: recorded live deploy-split restart drill" in content
+    assert "scripts/run_backend_rust_deploy_unit_restart_drill.py" in content
+    assert "compose-effective.env" in content
+    assert "DATABASE_URL" in content
+    assert "REDIS_URL" in content
+    assert "blackbox-api" in content
+    assert "blackbox-worker" in content
+    assert "blackbox-scheduler" in content
+    assert "blackbox-frontend" in content
+    assert "blackbox-rust-api" in content
+    assert "blackbox-rust-memory-writeback-worker" in content
+    assert "blackbox-gateway" in content
+    assert "postgres" in content
+    assert "redis" in content
+    assert "changed container id" in content
+    assert "does **not** prove" in content
+    assert "broad public `/api` cutover" in content
+    assert "storage/artifact ownership transfer" in content
+    assert "Python retirement" in content
 
 
 def test_ci_and_release_publish_each_runtime_unit_separately():
@@ -208,6 +240,7 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
     assert "## Current truthful boundary" in content
     assert "Phase 4 owner-boundary planning is complete." in content
     assert "Phase 5 decommission is still blocked." in content
+    assert "deploy-unit-restart-drill-20260331.md" in content
     assert "record a rollback drill with real operator evidence" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "The older “next planned increment is Phase 2a — Chat SSE shadow” boundary" in content

@@ -30,6 +30,10 @@ service” snapshot at the compose / entrypoint layer:
 - `Dockerfile`, `docker-compose.yml`, CI, and release workflow now define
   per-unit runtime targets and publication paths for API / worker / scheduler /
   frontend / gateway / Rust API / Rust memory-writeback worker
+- `docs/backend-rust/deploy-unit-restart-drill-20260331.md` now proves that
+  each of those runtime services can be force-recreated with a `--no-deps`
+  service-scoped compose action while the other runtime services and
+  dependency services keep their container ids
 
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
@@ -83,6 +87,15 @@ any live shadow enablement beyond the current reviewed evidence set.
   - stop line: this is deploy-unit versioning infrastructure only, not evidence
     of broad route-owner transfer, storage/artifact handoff, or Python
     retirement
+- `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
+  - one live repo-local drill now proves service-scoped `docker compose ...
+    up -d --no-deps --force-recreate <service>` works for every runtime unit
+    in the split topology, and that `postgres` / `redis` remain untouched
+  - the same drill also surfaced a real environment blocker first: `.env.dev`
+    is host-oriented (`localhost` DB/Redis) and must be rewritten to
+    compose-safe service hosts for multi-container proof; the drill captures
+    that rewrite in a temporary `compose-effective.env` instead of mutating the
+    user's local dev env file
 
 ## Why deploy split is a hard gate
 
@@ -140,6 +153,8 @@ That coupling is too wide for a safe first write-owner handoff.
 - [x] health checks are per-unit, not single-container aggregate only
 - [x] ownership artifact names storage/artifact owner explicitly
 - [x] runtime units now have independent build targets and release tags
+- [x] each current runtime unit has repo-backed `--no-deps --force-recreate`
+  restart evidence without changing sibling runtime unit container ids
 
 ### Gate B — truth-source corpus complete
 
@@ -226,9 +241,11 @@ That coupling is too wide for a safe first write-owner handoff.
    still no approved ADR/runbook set for write-owner handoff
 
 3. no recorded rollback drill yet proving broad Rust/public traffic can be
-   removed from traffic without image rebuild; current live evidence covers
-   only the current narrow chat_message_stream, memory_writeback, and
-   token_usage_ledger candidate-write lanes
+   removed from traffic without image rebuild; current live evidence now covers
+   both (a) service-scoped runtime-unit restarts across the split topology and
+   (b) the current narrow chat_message_stream, memory_writeback, and
+   token_usage_ledger candidate-write lanes, but still not broad public route
+   families
 
 4. the current draft narrow route-owner switch scaffold has now been exercised
    live (`route-owner-switch-live-exercise-20260328.md`), but there is still
@@ -251,8 +268,8 @@ This repo is ready for continued design/verification work, and the parity corpus
 foundation is now materially stronger than the earlier review snapshot implied.
 The deploy split artifact set is also materially stronger than the older
 single-service snapshot: compose, entrypoint, gateway upstreams, per-unit
-healthchecks, Docker targets, and per-unit release publication now exist for
-the current runtime roles.
+healthchecks, Docker targets, per-unit release publication, and service-scoped
+runtime restart evidence now exist for the current runtime roles.
 
 It is still not ready for broad Rust production-write ownership.
 <!-- markdownlint-disable-next-line MD013 -->

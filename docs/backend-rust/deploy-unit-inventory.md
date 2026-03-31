@@ -55,6 +55,13 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
   - stop line: this is image-versioning infrastructure only; it does **not** by
     itself claim storage handoff, broad public `/api` ownership transfer, or
     Python retirement
+- `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
+  - repo-backed summary of one live drill proving each runtime service can be
+    force-recreated with `docker compose --env-file <effective-env> up -d
+    --no-deps --force-recreate <service>` while the other runtime services and
+    dependency services keep their container ids
+  - the linked `.omx/artifacts/.../compose-effective.env` captures the
+    compose-safe env rewrite needed because `.env.dev` is host-oriented
 
 ### Backend ownership surface
 
@@ -100,6 +107,9 @@ Current remaining limitations:
   not a public backup/export/restore route-owner handoff
 - storage/artifact ownership is still intentionally Python-owned
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
+- the new restart drill proves **service-scoped force-recreate / no-deps
+  restartability**, but it does **not** yet prove image-tag rollback across
+  two different release versions
 
 Infra services are already separate:
 
@@ -259,6 +269,53 @@ layer and is the minimum viable operational baseline for later introducing:
 ### Rust worker / scheduler
 
 - disablement should be domain-scoped and must not create double producers
+
+## Live restart drill evidence
+
+The repo now carries one repo-backed live summary under:
+
+- `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
+
+This adds repo-backed evidence for **service-scoped runtime-unit
+restartability** across the current split topology.
+
+What this drill did:
+
+1. materialized a compose-safe env file from `.env.dev`
+2. rewrote container-internal `DATABASE_URL` / `REDIS_URL` from
+   `localhost`-style hosts to `postgres` / `redis`
+3. brought up the full split topology with that effective env
+4. force-recreated each runtime service one at a time with:
+   `docker compose --env-file <effective-env> up -d --no-deps --force-recreate <service>`
+5. captured `docker compose ps --format json` after every step
+
+What it proved:
+
+- `blackbox-api` can be restarted independently without changing
+  `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
+  `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`, or
+  `blackbox-gateway`
+- `blackbox-worker` can be restarted independently without changing the API,
+  scheduler, frontend, gateway, or Rust lanes
+- `blackbox-scheduler` can be restarted independently without changing the API,
+  worker, frontend, gateway, or Rust lanes
+- `blackbox-frontend` can be restarted independently without changing the API,
+  worker, scheduler, gateway, or Rust lanes
+- `blackbox-rust-api` can be restarted independently without changing the
+  Python runtime services or gateway
+- `blackbox-rust-memory-writeback-worker` can be restarted independently
+  without changing the Python runtime services or gateway
+- `blackbox-gateway` can be restarted independently without changing any API or
+  worker lane
+- dependency services `postgres` and `redis` kept the same container ids across
+  every runtime-only restart step
+
+What it does **not** prove:
+
+- broad public `/api` route-owner cutover
+- storage/artifact ownership transfer
+- Python retirement
+- image-tag rollback from one published version to another published version
 
 ## Acceptance criteria for this artifact
 

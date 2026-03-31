@@ -1,0 +1,117 @@
+# Deploy unit restart drill — 2026-03-31
+
+Status: recorded live deploy-split restart drill
+Date: 2026-03-31
+Operator: `codex`
+Scope: deploy-unit restartability evidence only; **not** a broad route-owner,
+storage/artifact, or Phase 5 approval
+
+## Purpose
+
+Record one live Gate B.5 drill that proves the current split runtime services
+can be force-recreated one at a time with a `docker compose ... up -d --no-deps
+--force-recreate <service>` action, while sibling runtime services and
+dependency services keep their container ids.
+
+This drill does **not** prove:
+
+- broad public `/api` cutover
+- storage/artifact ownership transfer
+- Python retirement
+- rollback across two different published image tags
+
+## Grounding
+
+- deploy split truth sources:
+  - `docs/backend-rust/deploy-unit-inventory.md`
+  - `docs/backend-rust/deploy-split-review.md`
+- live drill script:
+  - `scripts/run_backend_rust_deploy_unit_restart_drill.py`
+- raw artifact bundle:
+  - `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/`
+
+## Environment blocker surfaced and resolved during the drill
+
+The first live compose attempt revealed a real repo/runtime blocker:
+
+- `.env.dev` is intentionally host-oriented (`localhost` / `127.0.0.1`) for
+  local non-container dev
+- that env file is **not** compose-safe for the full multi-service runtime,
+  because containerized `blackbox-api` / Rust worker lanes cannot reach
+  Postgres/Redis on `localhost`
+
+The drill script now resolves this truthfully by:
+
+1. reading the requested env file (`.env.dev` in this run)
+2. writing a temporary compose-only effective env file under the artifact dir
+   (`compose-effective.env`)
+3. rewriting:
+   - `DATABASE_URL` host → `postgres`
+   - `REDIS_URL` host → `redis`
+4. leaving the user’s local `.env.dev` untouched
+
+This is evidence of a deploy-proofing requirement, not a claim that `.env.dev`
+itself should stop being host-oriented.
+
+## Command run
+
+```bash
+python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
+  --env-file .env.dev \
+  --timeout-seconds 600
+```
+
+## What the drill did
+
+1. brought up the full split topology with the compose-safe effective env
+2. captured an initial `docker compose ps --format json` snapshot
+3. restarted each runtime service independently:
+   - `blackbox-api`
+   - `blackbox-worker`
+   - `blackbox-scheduler`
+   - `blackbox-frontend`
+   - `blackbox-rust-api`
+   - `blackbox-rust-memory-writeback-worker`
+   - `blackbox-gateway`
+4. after each step, captured a fresh `docker compose ps --format json` snapshot
+5. verified that:
+   - only the targeted runtime service changed container id
+   - sibling runtime services kept their container ids
+   - `postgres` and `redis` kept their container ids
+   - all services returned to healthy state before the next step
+
+## Result summary
+
+| Target service | Changed runtime container ids | Dependency container ids changed? | Snapshot |
+| --- | --- | --- | --- |
+| `blackbox-api` | `blackbox-api` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-01-blackbox-api-ps.json` |
+| `blackbox-worker` | `blackbox-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-02-blackbox-worker-ps.json` |
+| `blackbox-scheduler` | `blackbox-scheduler` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-03-blackbox-scheduler-ps.json` |
+| `blackbox-frontend` | `blackbox-frontend` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-04-blackbox-frontend-ps.json` |
+| `blackbox-rust-api` | `blackbox-rust-api` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-05-blackbox-rust-api-ps.json` |
+| `blackbox-rust-memory-writeback-worker` | `blackbox-rust-memory-writeback-worker` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-06-blackbox-rust-memory-writeback-worker-ps.json` |
+| `blackbox-gateway` | `blackbox-gateway` only | no | `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/step-07-blackbox-gateway-ps.json` |
+
+The aggregate summary is stored at:
+
+- `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T141216Z/summary.json`
+
+## Truthful conclusion
+
+Gate B.5 now has repo-backed live evidence for **service-scoped runtime-unit
+restartability** across the current split topology.
+
+That is stronger than the earlier state of “split runtime roles exist on paper”
+because the repo now proves each runtime unit can be force-recreated without
+dragging sibling runtime services or dependency services through the same
+restart.
+
+## Remaining stop lines after this drill
+
+Even after this drill:
+
+- the public `/api` ingress owner is still Python
+- rollback evidence for broad public route families is still missing
+- storage/artifact ownership is still Python-owned
+- job semantics / storage / route-owner approvals are still open
+- image-tag rollback across two distinct published versions is still unproven

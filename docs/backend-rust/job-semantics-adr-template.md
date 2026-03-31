@@ -320,6 +320,57 @@ intentional deviation.
   admin cleanup excluded until domain-specific uniqueness and old-emitter
   shutdown proof are recorded
 
+### Memory rebuild runtime cutover prerequisites (not yet satisfied)
+
+`memory_rebuild_runtime` is the first planned Phase C runtime-replacement
+domain, but it still lacks the minimum single-owner cutover bundle. Before any
+sign-off can include that domain, the repo must be able to point at one coupled
+implementation slice with all of the following truths:
+
+1. **Rust runtime lane exists in shipped topology.**
+   - compose / entrypoint / binary role must expose a dedicated Rust
+     memory-rebuild runtime service rather than reusing only the current
+     Python TaskIQ worker path
+   - minimum grounding files:
+     `docker-compose.yml`, `docker-entrypoint.sh`,
+     `rust/crates/api-shell/src/main.rs`
+2. **Python old-emitter shutdown is explicit.**
+   - the Python router may not keep calling `memory_rebuild_task.kiq(...)`
+     once the Rust runtime lane owns the domain
+   - the Python broker import surface may not keep discovering the old
+     `memory_rebuild_task` as an active production consumer for that domain
+   - minimum grounding files:
+     `backend/app/routers/memory.py`, `backend/app/taskiq_broker.py`,
+     `backend/app/services/memory_rebuild.py`
+3. **Rust worker owns terminal runtime semantics.**
+   - the migrated lane must update `AsyncJob.status`, `attempts`,
+     progress/result payloads, cancellation checks, and discard-cancel cleanup
+     from one Rust runtime path rather than splitting those writes between
+     Python and Rust
+   - minimum grounding files:
+     `rust/crates/api-shell/src/**` plus the shared `AsyncJob` contract fixtures
+4. **Rollback proof is domain-specific and operator-rehearsable.**
+   - queue inspection, old-emitter shutdown evidence, rollback target, and
+     reactivation steps must be recorded for `memory_rebuild_runtime`
+   - approval remains blocked until that proof exists
+
+#### Exact minimal coupled file set for a real `memory_rebuild_runtime` owner flip
+
+If the repo chooses implementation over blocker-burn-down, the smallest
+truthful coupled slice is still:
+
+- `backend/app/routers/memory.py`
+- `backend/app/services/memory_rebuild.py`
+- `backend/app/taskiq_broker.py`
+- `docker-compose.yml`
+- `docker-entrypoint.sh`
+- `rust/crates/api-shell/src/main.rs`
+- Rust runtime implementation files under `rust/crates/api-shell/src/**`
+
+Any attempt that changes only one subset of the files above risks leaving dual
+producer / dual consumer ambiguity and therefore must not be described as a
+runtime owner flip.
+
 ### Linked repo-side evidence for the first reviewed migrated-job candidate
 
 - `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` records one

@@ -17,13 +17,30 @@ def test_job_semantics_adr_stays_approval_ready_until_signoff_exists():
     deploy_review = _read(DEPLOY_REVIEW)
     readme = _read(README_PATH)
     execution_plan = _read(EXECUTION_PLAN)
+    normalized_job_adr = " ".join(job_adr.split())
 
     assert "Status: approval-ready draft" in job_adr
     assert "Adopt **Option A as the Phase 3 gate**" in job_adr
     assert "## Approval checklist" in job_adr
-    assert "- [ ] parity or replay evidence exists for the first migrated job domain" in job_adr
-    assert "- [ ] old-emitter shutdown proof template is linked from the rollback drill" in job_adr
+    assert "- [x] parity or replay evidence is linked for the first reviewed" in job_adr
+    assert "migrated-job candidate domain" in job_adr
+    assert (
+        "- [x] old-emitter shutdown proof linkage is present in the rollback drill bundle"
+        in job_adr
+    )
     assert "- [ ] approver names and sign-off recorded" in job_adr
+    assert "### Memory rebuild runtime cutover prerequisites (not yet satisfied)" in job_adr
+    assert "Rust runtime lane exists in shipped topology." in job_adr
+    assert "Python old-emitter shutdown is explicit." in job_adr
+    assert "Rust worker owns terminal runtime semantics." in job_adr
+    assert "Rollback proof is domain-specific and operator-rehearsable." in job_adr
+    assert (
+        "the smallest truthful coupled slice is still: - `backend/app/routers/memory.py` - "
+        "`backend/app/services/memory_rebuild.py` - `backend/app/taskiq_broker.py` - "
+        "`docker-compose.yml` - `docker-entrypoint.sh` - "
+        "`rust/crates/api-shell/src/main.rs` - Rust runtime implementation files under "
+        "`rust/crates/api-shell/src/**`" in normalized_job_adr
+    )
     assert "- `job-semantics-adr-template.md` — approval-ready draft ADR" in readme
     assert "- [ ] job semantics ADR approved" in deploy_review
     assert "job semantics ADR is approval-ready" in execution_plan
@@ -39,7 +56,8 @@ def test_storage_migration_adr_stays_approval_ready_until_signoff_exists():
     assert "Status: approval-ready draft" in storage_adr
     assert "Adopt **Option A** for Phase 3 prerequisites." in storage_adr
     assert "## Approval checklist" in storage_adr
-    assert "- [ ] mixed old/new artifact drill evidence recorded" in storage_adr
+    assert "- [x] mixed old/new artifact drill evidence recorded" in storage_adr
+    assert "storage-mixed-old-new-artifact-drill-20260331.md" in storage_adr
     assert "- [ ] approver names and sign-off recorded" in storage_adr
     assert "- `storage-migration-adr-template.md` — approval-ready draft ADR" in readme
     assert "- [ ] storage migration ADR approved" in deploy_review

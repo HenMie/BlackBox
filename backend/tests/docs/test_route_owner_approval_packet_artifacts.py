@@ -14,8 +14,9 @@ def _read(path: Path) -> str:
 
 def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     content = _read(PACKET_PATH)
+    normalized = " ".join(content.split())
 
-    assert "Status: approval packet draft (sign-off pending)" in content
+    assert "Status: approval-ready packet (external sign-off pending)" in content
     assert "This packet is **not** the approval itself." in content
     assert "### Evidence already in place" in content
     assert "- [x] route-owner manifest exists for current Phase 3 candidate and non-candidate domains" in content
@@ -32,26 +33,43 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [ ] job semantics ADR approved" in content
     assert "- [ ] storage migration ADR approved" in content
     assert "- [ ] first live shadow sample set reviewed by approver" in content
+    assert "## Memory rebuild runtime stop-line clarification" in content
+    assert "- `memory_rebuild_runtime` still has **no safe partial owner-flip slice**" in content
     assert (
-        "1. approve the route-owner / rollback-owner operating artifact set for the\n"
-        "   current narrow candidate-write domains"
-    ) in content
+        "the next truthful implementation path is a **coupled runtime cutover**"
+        in content
+    )
+    assert "`backend/app/routers/memory.py`" in content
+    assert "`backend/app/services/memory_rebuild.py`" in content
+    assert "`backend/app/taskiq_broker.py`" in content
+    assert "`docker-compose.yml`" in content
+    assert "`docker-entrypoint.sh`" in content
+    assert "`rust/crates/api-shell/src/main.rs`" in content
     assert (
-        "2. approve the job semantics ADR so broader job runtime ownership decisions can\n"
-        "   proceed safely"
-    ) in content
-    assert "3. approve the storage migration ADR before any storage/artifact owner handoff" in content
+        "1. approve the route-owner / rollback-owner operating artifact set for the current narrow candidate-write domains"
+        in normalized
+    )
     assert (
-        "4. decide whether any route-owner expansion beyond the current narrow internal\n"
-        "   candidate-write lanes should be reviewed at all"
-    ) in content
+        "2. approve the job semantics ADR for the current narrow reviewed job-domain scope only"
+        in normalized
+    )
+    assert (
+        "3. confirm that the storage migration ADR remains pending until cleaner-handoff proof exists"
+        in normalized
+    )
+    assert (
+        "4. review the first live shadow sample-set packet under the current shadow-safe policy without enabling any live shadow lane"
+        in normalized
+    )
     assert "- broad public `/api` route-owner cutover" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
     assert "- storage/artifact ownership handoff" in content
+    assert "- Rust runtime ownership for `memory_rebuild_runtime`" in content
     assert "- Python retirement / Phase 5 decommission" in content
     assert "- the narrow Phase 3 candidate-write slice is materially implemented" in content
     assert "- the narrow rollback and switch scaffold evidence is recorded" in content
+    assert "- `memory_rebuild_runtime` remains blocked and outside the current narrow" in content
     assert (
         "- the remaining blockers are now primarily **approval / review blockers**, not\n"
         "  missing narrow-lane exercise evidence or missing reviewer-packet preparation"
@@ -82,15 +100,25 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "storage-migration-adr-template.md" in content
     assert (
+        "| `storage-mixed-old-new-artifact-drill-20260331.md` | recorded repo-backed compatibility drill | "
+        "proves Python discoverability/restore still work against Rust-compatible artifact layout without implying owner transfer |"
+    ) in content
+    assert "storage-mixed-old-new-artifact-drill-20260331.md" in content
+    assert (
         "| `shadow-mirror-policy.md` | approval-ready draft | constrains "
         "read-only/shadow-safe parity capture |"
     ) in content
     assert "shadow-mirror-policy.md" in content
     assert (
-        "| `first-live-shadow-sample-set-packet-20260328.md` | review packet draft | "
+        "| `first-live-shadow-sample-set-packet-20260328.md` | review-ready packet | "
         "collects the first reviewer packet for shadow-safe sample-set review |"
     ) in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
+    assert (
+        "| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed blocker grounding | "
+        "proves `memory_rebuild_runtime` still remains outside the current narrow approval scope |"
+    ) in content
+    assert "memory-rebuild-runtime-phase-c-blockers-20260331.md" in content
     assert (
         "| `rollback-drill-plan.md` | approval-ready draft | defines rollback "
         "evidence requirements and pass/fail rules |"

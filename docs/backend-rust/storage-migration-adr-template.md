@@ -250,48 +250,60 @@ filesystem and metadata contract.
 - media/uploads remain read-only or shadow-only until a narrower ADR exists
 - cleanup ownership becomes a named cutover event with rollback evidence
 - mixed old/new artifact drills are mandatory before any artifact-class handoff
+- the compatibility portion of that drill is now repo-backed in
+  `storage-mixed-old-new-artifact-drill-20260331.md`, while cleaner-handoff
+  proof still remains pending
 
 ## Phase A approval metadata scaffold
 
 - approval owner: external approver (name not yet recorded in repo)
 - current repo state: approval-ready draft for ownership mapping and
-  compatibility rules, but mixed old/new artifact drill evidence is still
-  missing from the repo
+  compatibility rules, and a repo-backed mixed old/new artifact compatibility
+  drill now exists; cleaner-handoff / approver sign-off evidence still remain
+  pending
 - sign-off record to capture: approver name, verdict, date, approved artifact
   classes, remaining preconditions, and cleanup-handoff constraints
-- exact next action: leader records the approver identity, then keeps this ADR
-  pending until a real mixed old/new artifact drill record is added
+- exact next action: leader records the approver identity, keeps artifact-class
+  handoff blocked until cleaner-handoff proof exists, and presents the new
+  compatibility drill as supporting evidence rather than as an ownership claim
 
 ### Current review scope and explicit exclusions
 
-- current reviewed scope: storage ownership mapping and compatibility rules
-  only; no artifact-class owner handoff is currently ready for sign-off
+- current reviewed scope: storage ownership mapping, compatibility rules, and
+  mixed old/new compatibility evidence only; no artifact-class owner handoff is
+  currently ready for sign-off
 - keep backup/export/restore artifact classes excluded from any current sign-off
-  while the mixed old/new artifact drill record is still missing
+  while cleaner-handoff proof and approver verdict are still missing
 - keep uploads/media excluded until a narrower media/storage cutover ADR exists
 - keep cleanup authority excluded from any current sign-off until old-cleaner
   disablement and rollback discoverability proof are both recorded
 
-### Pending mixed old/new artifact drill evidence
+### Recorded mixed old/new artifact compatibility evidence
 
-No repo document currently records a mixed old/new artifact drill for the
-storage classes governed by this ADR. Before any artifact-class owner handoff,
-the evidence bundle still needs to prove all of the following with a real
-recorded drill:
+`docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md` now
+records a repo-backed compatibility drill for the storage classes governed by
+this ADR. That drill proves:
 
 - Python-created and Rust-created artifacts remain listable under the same
   backup/export/upload roots during the migration window
 - Python can still serve and validate Rust-written archives without format
-  translation after rollback
+  translation after rollback / compatibility replay
+- Python restore/upload extraction can consume Rust-compatible archives without
+  layout translation
+
+What the drill intentionally does **not** prove yet:
+
 - the old cleaner is disabled before the new cleaner becomes authoritative
-- rollback restores Python discoverability without duplicate deletion or
-  orphaned visibility metadata
+- rollback restores Python discoverability after a real cleaner handoff without
+  duplicate deletion or orphaned visibility metadata
+- any storage/artifact owner transfer approval
 
 When that drill is executed, ground it against:
 
 - `docs/backend-rust/rollback-drill-plan.md`
 - `docs/backend-rust/verification-evidence.md`
 - `docs/backend-rust/route-owner-manifest-v0.md`
+- `docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md`
 
 ## Approval checklist
 
@@ -300,5 +312,5 @@ When that drill is executed, ground it against:
 - [x] rollback discoverability requirements are explicit
 - [x] cleanup handoff rule is explicit
 - [x] current exclusions for blocked artifact classes are explicit
-- [ ] mixed old/new artifact drill evidence recorded
+- [x] mixed old/new artifact drill evidence recorded
 - [ ] approver names and sign-off recorded

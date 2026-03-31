@@ -256,8 +256,8 @@ mod tests {
             },
         ]);
 
-        assert_eq!(response.exports[0].download_ready, false);
-        assert_eq!(response.exports[1].download_ready, false);
+        assert!(!response.exports[0].download_ready);
+        assert!(!response.exports[1].download_ready);
         assert_eq!(
             response.exports[2].error_message,
             Some(EXPORT_FAILURE_MESSAGE.to_string())

@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from sqlalchemy.sql import Select
 
+from app.config import get_settings
 from app.models.conversation import MessageMedia
 from app.models.token_usage import AsyncJob
 from app.services.backup import (
@@ -35,6 +36,8 @@ from app.services.backup import (
     public_job_result,
 )
 from tests.conftest import USER_ID
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
 
 
 class _FakePath:
@@ -62,6 +65,7 @@ class _FakePath:
 
 
 JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000070")
+RUST_PROBE_EXPORT_JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000071")
 
 
 def _make_job(**overrides) -> AsyncJob:
@@ -570,6 +574,93 @@ class TestImportUserData:
         assert response["warnings"] == ["warn"]
         assert user.username == "Recovered"
         assert user.timezone == "Asia/Shanghai"
+
+    def test_python_restore_and_discoverability_accepts_rust_compatible_artifacts(self):
+        settings = get_settings()
+        storage_root = Path(settings.STORAGE_PATH)
+        user_storage_root = storage_root / "backups" / str(USER_ID)
+        export_storage_root = storage_root / "exports" / str(USER_ID)
+        uploads_storage_root = storage_root / "uploads" / str(USER_ID)
+        tmp_storage_root = storage_root / "tmp"
+
+        created_paths = [
+            user_storage_root,
+            export_storage_root,
+            uploads_storage_root,
+            tmp_storage_root,
+        ]
+        for path in created_paths:
+            path.mkdir(parents=True, exist_ok=True)
+
+        probe_cmd = [
+            "cargo",
+            "run",
+            "--manifest-path",
+            str(REPO_ROOT / "rust/Cargo.toml"),
+            "-p",
+            "blackbox-api-shell",
+            "--bin",
+            "storage_mixed_artifact_probe",
+            "--quiet",
+            "--",
+            "write-compatible-artifacts",
+            "--storage-root",
+            str(storage_root),
+            "--user-id",
+            str(USER_ID),
+            "--backup-filename",
+            "rust-mixed-2026-03-31.tar.gz",
+            "--export-job-id",
+            str(RUST_PROBE_EXPORT_JOB_ID),
+            "--label",
+            "rust-proof",
+        ]
+
+        import subprocess
+
+        completed = subprocess.run(
+            probe_cmd,
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=REPO_ROOT,
+        )
+        created = json.loads(completed.stdout)
+
+        try:
+            backup_list = list_backups(USER_ID)
+            assert any(item["filename"] == "rust-mixed-2026-03-31.tar.gz" for item in backup_list)
+
+            rust_export_job = _make_job(
+                id=RUST_PROBE_EXPORT_JOB_ID,
+                result={
+                    "filename": f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz",
+                    "size_bytes": Path(created["export_path"]).stat().st_size,
+                },
+            )
+            public_export = public_job_result(rust_export_job)
+            assert public_export == {
+                "filename": f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz",
+                "size_bytes": Path(created["export_path"]).stat().st_size,
+                "download_ready": True,
+            }
+
+            legacy_upload = uploads_storage_root / "legacy.txt"
+            legacy_upload.write_text("python-owned legacy upload")
+
+            with tarfile.open(created["backup_path"], "r:gz") as tar:
+                _extract_upload_files(tar, uploads_storage_root)
+
+            restored_upload = uploads_storage_root / "rust-proof-backup-upload.txt"
+            assert restored_upload.exists()
+            assert restored_upload.read_text() == "upload payload from rust-proof-backup\n"
+            assert not legacy_upload.exists()
+        finally:
+            for path in reversed(created_paths):
+                if path.exists():
+                    import shutil
+
+                    shutil.rmtree(path, ignore_errors=True)
 
 
 # ---------------------------------------------------------------------------

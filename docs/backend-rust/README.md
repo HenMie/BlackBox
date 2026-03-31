@@ -21,6 +21,9 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   queue/runtime semantics before any Rust job ownership
 - `storage-migration-adr-template.md` — approval-ready draft ADR for
   storage/artifact ownership handoff
+- `storage-mixed-old-new-artifact-drill-20260331.md` — recorded repo-backed
+  mixed old/new artifact compatibility drill for backup/export/restore storage
+  paths; does not approve owner transfer
 - `shadow-mirror-policy.md` — approval-ready shadow / mirror
   policy, exclusions, redaction rules, and verdict storage
 - `rollback-drill-plan.md` — approval-ready dry-run rollback
@@ -50,6 +53,11 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `auth-compat-gate-notes.md` — accepted auth compatibility pre-write gate
   notes and required parity evidence
 - `verification-evidence.md` — exact commands run in this lane and what they proved
+- `deploy-unit-restart-drill-20260331.md` — repo-backed live Gate B.5 drill
+  proving each current runtime unit can be restarted with a
+  `--no-deps --force-recreate` compose action without changing sibling runtime
+  unit container ids; also records the compose-safe env rewrite needed because
+  `.env.dev` is host-oriented
 
 ## Current execution status
 
@@ -184,21 +192,37 @@ work:
    public-read shadow compare remains a Rust **internal control-plane only**
    surface, while Python still owns public `/api/v1/data` traffic, storage,
    and rollback.
-12. `memory-writeback-rollback-drill-20260328.md` now records one live
-   gateway-only rollback drill for the narrow `memory_writeback`
-   candidate-write lane, including no-deps gateway flip/rollback evidence,
-   probe parity, and queue-emitter proof, while still stopping short of any
-   broad public `/api`, storage/artifact, or Phase 5 claim.
-13. `chat-message-stream-rollback-drill-20260328.md` now records one live
-   gateway-only rollback drill for the narrow `chat_message_stream`
-   candidate-write lane, including no-deps gateway rollback/restore evidence
-   plus assistant-message persistence proof, while still stopping short of any
-   public `/api/v1/conversations` cutover or broader SSE-ownership claim.
-14. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
-   rollback drill for the narrow `token_usage_ledger` candidate-write lane,
-   including no-deps gateway flip/rollback evidence plus Python/Rust ledger
-   write proof, while still stopping short of any broad public `/api`,
+12. `storage-mixed-old-new-artifact-drill-20260331.md` now records that Python
+    backup discovery, export visibility, and upload extraction still work
+    against Rust-compatible artifact layout under the current Python-owned
+    storage contract, while still stopping short of any storage/artifact owner
+    transfer claim.
+13. `memory-writeback-rollback-drill-20260328.md` now records one live
+  gateway-only rollback drill for the narrow `memory_writeback`
+  candidate-write lane, including no-deps gateway flip/rollback evidence,
+  probe parity, and queue-emitter proof, while still stopping short of any
+  broad public `/api`, storage/artifact, or Phase 5 claim.
+14. `chat-message-stream-rollback-drill-20260328.md` now records one live
+  gateway-only rollback drill for the narrow `chat_message_stream`
+  candidate-write lane, including no-deps gateway rollback/restore evidence
+  plus assistant-message persistence proof, while still stopping short of any
+  public `/api/v1/conversations` cutover or broader SSE-ownership claim.
+15. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
+  rollback drill for the narrow `token_usage_ledger` candidate-write lane,
+  including no-deps gateway flip/rollback evidence plus Python/Rust ledger
+  write proof, while still stopping short of any broad public `/api`,
    storage/artifact, or Phase 5 claim.
+16. `deploy-unit-restart-drill-20260331.md`
+  now records one repo-local live deploy-split drill showing every current
+  runtime unit (`blackbox-api`, `blackbox-worker`, `blackbox-scheduler`,
+  `blackbox-frontend`, `blackbox-rust-api`,
+  `blackbox-rust-memory-writeback-worker`, `blackbox-gateway`) can be
+  force-recreated with `docker compose --env-file <effective-env> up -d
+  --no-deps --force-recreate <service>` while sibling runtime services and
+  dependency services keep their container ids. The same artifact also records
+  that `.env.dev` had to be rewritten to compose-safe service hosts for
+  containerized DB/Redis connectivity, without mutating the user’s local
+  working env file.
 
 ## Recorded rollback drill evidence
 

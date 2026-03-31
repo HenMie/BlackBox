@@ -98,7 +98,7 @@ mod tests {
             vec!["vectors", "table_fill", "all"]
         );
         assert_eq!(catalog.status_shapes.len(), 4);
-        assert_eq!(catalog.cancelled.cancel_response.discard, true);
+        assert!(catalog.cancelled.cancel_response.discard);
         assert_eq!(catalog.http_errors.start_conflict.status_code, 409);
         assert_eq!(
             catalog.payload_contracts.cancel_payload.expected["cancel_discard"],

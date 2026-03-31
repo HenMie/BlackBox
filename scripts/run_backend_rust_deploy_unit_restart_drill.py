@@ -1,0 +1,466 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ENV_FILE = ".env.dev"
+DEPENDENCY_SERVICES = ["postgres", "redis"]
+RUNTIME_SERVICES = [
+    "blackbox-api",
+    "blackbox-worker",
+    "blackbox-scheduler",
+    "blackbox-frontend",
+    "blackbox-rust-api",
+    "blackbox-rust-memory-writeback-worker",
+    "blackbox-gateway",
+]
+ALL_SERVICES = DEPENDENCY_SERVICES + RUNTIME_SERVICES
+UPSTREAM_REWRITE_KEYS = [
+    "CHAT_API_UPSTREAM",
+    "TOKEN_USAGE_API_UPSTREAM",
+    "MEMORY_WRITEBACK_API_UPSTREAM",
+    "BACKUP_READ_API_UPSTREAM",
+]
+
+
+@dataclass
+class ServiceSnapshot:
+    service: str
+    container_id: str
+    image: str
+    state: str
+    health: str
+
+
+@dataclass
+class EffectiveEnv:
+    path: Path
+    source_env_file: str
+    rewrites: dict[str, str]
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-deploy-unit-restart-drill-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def parse_env_file(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    for raw_line in path.read_text().splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        values[key] = value
+    return values
+
+
+def rewrite_url_host(url: str, new_host: str) -> str:
+    return re.sub(r"@([^:/]+)", f"@{new_host}", url, count=1)
+
+
+def needs_compose_safe_rewrite(values: dict[str, str]) -> bool:
+    watched = [
+        values.get("DATABASE_URL", ""),
+        values.get("REDIS_URL", ""),
+        values.get("RUST_CANDIDATE_WRITE_BASE_URL", ""),
+        *(values.get(key, "") for key in UPSTREAM_REWRITE_KEYS),
+    ]
+    return any(
+        "localhost" in value or "127.0.0.1" in value
+        for value in watched
+        if value
+    )
+
+
+def materialize_effective_env(
+    source_env_file: str,
+    *,
+    artifact_dir: Path,
+) -> EffectiveEnv:
+    source_path = (REPO_ROOT / source_env_file).resolve()
+    if not source_path.exists():
+        raise FileNotFoundError(f"env file does not exist: {source_path}")
+    values = parse_env_file(source_path)
+    rewrites: dict[str, str] = {}
+    if needs_compose_safe_rewrite(values):
+        database_url = values.get("DATABASE_URL")
+        if database_url:
+            rewritten = rewrite_url_host(database_url, "postgres")
+            if rewritten != database_url:
+                values["DATABASE_URL"] = rewritten
+                rewrites["DATABASE_URL"] = rewritten
+        redis_url = values.get("REDIS_URL")
+        if redis_url:
+            rewritten = redis_url.replace("localhost", "redis").replace("127.0.0.1", "redis")
+            if rewritten != redis_url:
+                values["REDIS_URL"] = rewritten
+                rewrites["REDIS_URL"] = rewritten
+        rust_base = values.get("RUST_CANDIDATE_WRITE_BASE_URL")
+        if rust_base:
+            rewritten = (
+                rust_base.replace("127.0.0.1", "blackbox-rust-api")
+                .replace("localhost", "blackbox-rust-api")
+            )
+            if rewritten != rust_base:
+                values["RUST_CANDIDATE_WRITE_BASE_URL"] = rewritten
+                rewrites["RUST_CANDIDATE_WRITE_BASE_URL"] = rewritten
+        for key in UPSTREAM_REWRITE_KEYS:
+            current = values.get(key)
+            if not current:
+                continue
+            rewritten = (
+                current.replace("127.0.0.1", "blackbox-rust-api")
+                .replace("localhost", "blackbox-rust-api")
+            )
+            if rewritten != current:
+                values[key] = rewritten
+                rewrites[key] = rewritten
+    effective_path = artifact_dir / "compose-effective.env"
+    lines = [f"{key}={value}" for key, value in values.items()]
+    effective_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return EffectiveEnv(
+        path=effective_path,
+        source_env_file=source_env_file,
+        rewrites=rewrites,
+    )
+
+
+def append_log(log_path: Path, title: str, payload: str) -> None:
+    with log_path.open("a", encoding="utf-8") as fh:
+        fh.write(f"\n## {title}\n")
+        fh.write(payload)
+        if not payload.endswith("\n"):
+            fh.write("\n")
+
+
+def run_command(
+    cmd: list[str],
+    *,
+    env_file: str,
+    log_path: Path,
+    capture: bool = True,
+    check: bool = True,
+) -> subprocess.CompletedProcess[str]:
+    env = os.environ.copy()
+    env["BLACKBOX_ENV_FILE"] = env_file
+    pretty = " ".join(shlex.quote(part) for part in cmd)
+    append_log(log_path, "command", pretty)
+    completed = subprocess.run(
+        cmd,
+        cwd=REPO_ROOT,
+        env=env,
+        text=True,
+        capture_output=capture,
+        check=False,
+    )
+    append_log(
+        log_path,
+        "stdout",
+        completed.stdout if completed.stdout else "<empty>\n",
+    )
+    append_log(
+        log_path,
+        "stderr",
+        completed.stderr if completed.stderr else "<empty>\n",
+    )
+    append_log(log_path, "exit-code", f"{completed.returncode}\n")
+    if check and completed.returncode != 0:
+        raise subprocess.CalledProcessError(
+            completed.returncode,
+            completed.args,
+            output=completed.stdout,
+            stderr=completed.stderr,
+        )
+    return completed
+
+
+def parse_compose_ps_json(stdout: str) -> list[dict[str, Any]]:
+    stripped = stdout.strip()
+    if not stripped:
+        return []
+    if stripped.startswith("["):
+        parsed = json.loads(stripped)
+        if not isinstance(parsed, list):
+            raise ValueError("expected docker compose ps JSON array")
+        return parsed
+    rows = []
+    for line in stripped.splitlines():
+        rows.append(json.loads(line))
+    return rows
+
+
+def snapshot_services(env_file: str, log_path: Path) -> dict[str, ServiceSnapshot]:
+    completed = run_command(
+        ["docker", "compose", "--env-file", env_file, "ps", "--format", "json"],
+        env_file=env_file,
+        log_path=log_path,
+    )
+    rows = parse_compose_ps_json(completed.stdout)
+    result: dict[str, ServiceSnapshot] = {}
+    for row in rows:
+        service = row["Service"]
+        result[service] = ServiceSnapshot(
+            service=service,
+            container_id=row.get("ID", ""),
+            image=row.get("Image", ""),
+            state=row.get("State", ""),
+            health=row.get("Health", ""),
+        )
+    return result
+
+
+def wait_for_services_healthy(
+    services: list[str],
+    *,
+    env_file: str,
+    log_path: Path,
+    timeout_seconds: int,
+) -> dict[str, ServiceSnapshot]:
+    deadline = time.time() + timeout_seconds
+    last_snapshot: dict[str, ServiceSnapshot] = {}
+    while time.time() < deadline:
+        last_snapshot = snapshot_services(env_file, log_path)
+        ready = True
+        for service in services:
+            snap = last_snapshot.get(service)
+            if snap is None:
+                ready = False
+                break
+            if snap.state != "running":
+                ready = False
+                break
+            if snap.health and snap.health != "healthy":
+                ready = False
+                break
+        if ready:
+            return last_snapshot
+        time.sleep(2)
+    missing = [service for service in services if service not in last_snapshot]
+    unhealthy = {
+        service: asdict(last_snapshot[service])
+        for service in services
+        if service in last_snapshot
+        and (
+            last_snapshot[service].state != "running"
+            or (
+                last_snapshot[service].health
+                and last_snapshot[service].health != "healthy"
+            )
+        )
+    }
+    raise RuntimeError(
+        "timed out waiting for services to become healthy: "
+        f"missing={missing}, unhealthy={json.dumps(unhealthy, ensure_ascii=False)}"
+    )
+
+
+def build_compose_up_command(
+    env_file: str,
+    *,
+    services: list[str],
+    build: bool = False,
+    no_deps: bool = False,
+    force_recreate: bool = False,
+) -> list[str]:
+    cmd = ["docker", "compose", "--env-file", env_file, "up", "-d"]
+    if build:
+        cmd.append("--build")
+    if no_deps:
+        cmd.append("--no-deps")
+    if force_recreate:
+        cmd.append("--force-recreate")
+    cmd.extend(services)
+    return cmd
+
+
+def summarize_changed_services(
+    before: dict[str, ServiceSnapshot],
+    after: dict[str, ServiceSnapshot],
+    services: list[str],
+) -> list[str]:
+    changed: list[str] = []
+    for service in services:
+        before_id = before.get(service, ServiceSnapshot(service, "", "", "", "")).container_id
+        after_id = after.get(service, ServiceSnapshot(service, "", "", "", "")).container_id
+        if before_id != after_id:
+            changed.append(service)
+    return changed
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Run a live deploy-unit no-deps force-recreate drill for the "
+            "BlackBox backend-rust split runtime services."
+        ),
+    )
+    parser.add_argument(
+        "--env-file",
+        default=DEFAULT_ENV_FILE,
+        help="Compose env file to use (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        help="Optional artifact directory. Defaults under .omx/artifacts/.",
+    )
+    parser.add_argument(
+        "--timeout-seconds",
+        type=int,
+        default=300,
+        help="Health wait timeout per step (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--build",
+        action="store_true",
+        help="Build images on the initial compose up.",
+    )
+    parser.add_argument(
+        "--keep-running",
+        action="store_true",
+        help="Keep compose services running after the drill completes.",
+    )
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    log_path = artifact_dir / "commands.log"
+    summary_path = artifact_dir / "summary.json"
+    effective_env = materialize_effective_env(args.env_file, artifact_dir=artifact_dir)
+
+    initial_up_cmd = build_compose_up_command(
+        str(effective_env.path),
+        services=ALL_SERVICES,
+        build=args.build,
+    )
+    run_command(
+        ["docker", "compose", "--env-file", str(effective_env.path), "down", "--remove-orphans"],
+        env_file=str(effective_env.path),
+        log_path=log_path,
+        check=False,
+    )
+    run_command(initial_up_cmd, env_file=str(effective_env.path), log_path=log_path)
+    current = wait_for_services_healthy(
+        ALL_SERVICES,
+        env_file=str(effective_env.path),
+        log_path=log_path,
+        timeout_seconds=args.timeout_seconds,
+    )
+
+    step_results: list[dict[str, Any]] = []
+    (artifact_dir / "initial-ps.json").write_text(
+        json.dumps({k: asdict(v) for k, v in current.items()}, indent=2, ensure_ascii=False)
+    )
+
+    for index, service in enumerate(RUNTIME_SERVICES, start=1):
+        before = current
+        step_cmd = build_compose_up_command(
+            str(effective_env.path),
+            services=[service],
+            no_deps=True,
+            force_recreate=True,
+        )
+        run_command(step_cmd, env_file=str(effective_env.path), log_path=log_path)
+        current = wait_for_services_healthy(
+            ALL_SERVICES,
+            env_file=str(effective_env.path),
+            log_path=log_path,
+            timeout_seconds=args.timeout_seconds,
+        )
+        changed_runtime_services = summarize_changed_services(before, current, RUNTIME_SERVICES)
+        changed_dependency_services = summarize_changed_services(
+            before, current, DEPENDENCY_SERVICES
+        )
+        if changed_runtime_services != [service]:
+            raise RuntimeError(
+                f"expected only {service} runtime container id to change, "
+                f"got {changed_runtime_services}"
+            )
+        if changed_dependency_services:
+            raise RuntimeError(
+                "expected dependency services to remain unchanged, got "
+                f"{changed_dependency_services}"
+            )
+        step_snapshot_path = artifact_dir / f"step-{index:02d}-{service}-ps.json"
+        step_snapshot_path.write_text(
+            json.dumps({k: asdict(v) for k, v in current.items()}, indent=2, ensure_ascii=False)
+        )
+        step_results.append(
+            {
+                "service": service,
+                "before_container_id": before[service].container_id,
+                "after_container_id": current[service].container_id,
+                "changed_runtime_services": changed_runtime_services,
+                "changed_dependency_services": changed_dependency_services,
+                "unchanged_runtime_services": [
+                    candidate for candidate in RUNTIME_SERVICES if candidate != service
+                ],
+                "snapshot_path": str(step_snapshot_path.relative_to(REPO_ROOT)),
+            }
+        )
+
+    summary = {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "env_file": args.env_file,
+        "effective_env_file": str(effective_env.path.relative_to(REPO_ROOT)),
+        "effective_env_rewrites": effective_env.rewrites,
+        "build": args.build,
+        "artifact_dir": str(artifact_dir.relative_to(REPO_ROOT)),
+        "services": RUNTIME_SERVICES,
+        "dependency_services": DEPENDENCY_SERVICES,
+        "initial_snapshot_path": str((artifact_dir / "initial-ps.json").relative_to(REPO_ROOT)),
+        "step_results": step_results,
+        "stop_line": {
+            "broad_public_api_cutover": False,
+            "storage_artifact_handoff": False,
+            "python_retirement": False,
+            "image_tag_rollback_proof": False,
+        },
+        "keep_running": args.keep_running,
+    }
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
+    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if not args.keep_running:
+        run_command(
+            [
+                "docker",
+                "compose",
+                "--env-file",
+                str(effective_env.path),
+                "down",
+                "--remove-orphans",
+            ],
+            env_file=str(effective_env.path),
+            log_path=log_path,
+            check=False,
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
