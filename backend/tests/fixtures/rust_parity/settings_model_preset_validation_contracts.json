@@ -1,0 +1,64 @@
+{
+  "cases": [
+    {
+      "name": "embedding_accepts_embedding_alias",
+      "task_type": "embedding",
+      "preset_type": "embed",
+      "provider": "openai",
+      "model_name": "text-embedding-3-large",
+      "expected": {
+        "task_type": "embedding",
+        "required_preset_type": "embedding",
+        "actual_preset_type": "embedding",
+        "compatible": true,
+        "error": null
+      }
+    },
+    {
+      "name": "memory_rerank_requires_rerank",
+      "task_type": "memory_rerank",
+      "preset_type": "reranker",
+      "provider": "openai",
+      "model_name": "rerank-1",
+      "expected": {
+        "task_type": "memory_rerank",
+        "required_preset_type": "rerank",
+        "actual_preset_type": "rerank",
+        "compatible": true,
+        "error": null
+      }
+    },
+    {
+      "name": "image_generation_rejects_text_chat_preset",
+      "task_type": "image_generation",
+      "preset_type": "text",
+      "provider": "openai",
+      "model_name": "gpt-4o-mini",
+      "expected": {
+        "task_type": "image_generation",
+        "required_preset_type": "image_generation",
+        "actual_preset_type": "text",
+        "compatible": false,
+        "error": "Task image_generation requires a image_generation preset, got text"
+      }
+    },
+    {
+      "name": "vision_accepts_text_models",
+      "task_type": "vision",
+      "preset_type": "text",
+      "provider": "openai",
+      "model_name": "gpt-4o-mini",
+      "expected": {
+        "task_type": "vision",
+        "required_preset_type": "text",
+        "actual_preset_type": "text",
+        "compatible": true,
+        "error": null
+      }
+    }
+  ],
+  "invalid_task": {
+    "task_type": "bogus",
+    "message_equals": "Unsupported task_type: bogus"
+  }
+}

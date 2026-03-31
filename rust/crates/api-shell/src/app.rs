@@ -13,7 +13,7 @@ use blackbox_runtime_kernel::{
     MemoryRecallStep, OwnershipGate, RuntimeMode,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
     CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
@@ -46,14 +46,16 @@ use crate::{
     MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
     MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
     MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
-    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    PromptDefaultScaffoldingContracts, PromptVariableCatalogContracts,
-    ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
-    ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
-    ProviderValidationResultContract, RestoreErrorContracts, RestoreStartContracts,
-    RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
-    apply_character_memory_toggle_patch,
+    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState, ModelPresetCanonicalizeRequest,
+    ModelPresetContracts, ModelPresetRequestFilterRequest,
+    ModelPresetRequestFilterResponseContract, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
+    ProviderValidationPlanResponseContract, ProviderValidationResultContract,
+    RestoreErrorContracts, RestoreStartContracts, RuntimeDomainOwnershipContracts,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract,
+    RuntimeDomainOwnershipSurface, apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
     backup_list_contracts, build_async_job_backup_status_lookup_service,
     build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
@@ -65,13 +67,15 @@ use crate::{
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
     materialize_export_history_response, materialize_memory_rebuild_control_plane_response,
+    materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
     materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, memory_rebuild_contract_catalog,
-    memory_rebuild_http_error_contracts, prompt_default_scaffolding_contracts,
-    prompt_variable_catalog_contracts, provider_model_policy_contracts,
-    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
+    materialize_provider_validation_result, materialize_settings_model_preset_validation,
+    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
+    model_preset_contracts, provider_model_policy_contracts, provider_validation_contracts,
+    restore_error_contracts, restore_start_contracts,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
-    runtime_state_write_owner, validate_memory_rebuild_start_mode,
+    runtime_state_write_owner, settings_model_preset_validation_contracts,
+    validate_memory_rebuild_start_mode,
 };
 
 #[derive(Clone)]
@@ -150,8 +154,8 @@ pub struct ParityContractsPayload {
     pub memory_rebuild_contract_catalog: MemoryRebuildContractCatalog,
     pub provider_validation_contracts: ProviderValidationContracts,
     pub provider_model_policy_contracts: ProviderModelPolicyContracts,
-    pub prompt_variable_catalog_contracts: PromptVariableCatalogContracts,
-    pub prompt_default_scaffolding_contracts: PromptDefaultScaffoldingContracts,
+    pub model_preset_contracts: ModelPresetContracts,
+    pub settings_model_preset_validation_contracts: SettingsModelPresetValidationContracts,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -201,8 +205,8 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         memory_rebuild_contract_catalog: memory_rebuild_contract_catalog(),
         provider_validation_contracts: provider_validation_contracts(),
         provider_model_policy_contracts: provider_model_policy_contracts(),
-        prompt_variable_catalog_contracts: prompt_variable_catalog_contracts(),
-        prompt_default_scaffolding_contracts: prompt_default_scaffolding_contracts(),
+        model_preset_contracts: model_preset_contracts(),
+        settings_model_preset_validation_contracts: settings_model_preset_validation_contracts(),
     }
 }
 
@@ -328,12 +332,16 @@ pub fn build_router(state: AppState) -> Router {
             post(provider_model_policy_lookup),
         )
         .route(
-            "/_internal/prompts/variable-catalog",
-            get(|| async move { Json(prompt_variable_catalog_contracts()) }),
+            "/_internal/model-presets/request-filter",
+            post(model_preset_request_filter),
         )
         .route(
-            "/_internal/prompts/default-scaffolding",
-            get(|| async move { Json(prompt_default_scaffolding_contracts()) }),
+            "/_internal/model-presets/canonical-type",
+            post(model_preset_canonical_type),
+        )
+        .route(
+            "/_internal/settings-models/validate-preset",
+            post(settings_model_preset_validation),
         )
         .route(
             "/_internal/character-memory/recall/create-payload",
@@ -814,6 +822,28 @@ async fn provider_model_policy_lookup(
     Json(materialize_provider_model_policy_lookup(&request))
 }
 
+async fn model_preset_request_filter(
+    Json(request): Json<ModelPresetRequestFilterRequest>,
+) -> Result<Json<ModelPresetRequestFilterResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    materialize_model_preset_request_filter(&request)
+        .map(Json)
+        .map_err(|message| validation_error_owned(&message))
+}
+
+async fn model_preset_canonical_type(
+    Json(request): Json<ModelPresetCanonicalizeRequest>,
+) -> Json<Value> {
+    Json(json!(materialize_model_preset_canonical_type(&request)))
+}
+
+async fn settings_model_preset_validation(
+    Json(request): Json<SettingsModelPresetValidationRequest>,
+) -> Result<Json<SettingsModelPresetValidationResponseContract>, (StatusCode, Json<ErrorPayload>)> {
+    materialize_settings_model_preset_validation(&request)
+        .map(Json)
+        .map_err(|message| validation_error_owned(&message))
+}
+
 async fn character_memory_recall_create_payload(
     Json(request): Json<CharacterMemoryRecallCreateRequest>,
 ) -> Result<Json<CharacterMemoryRecallConfigPayload>, (StatusCode, Json<ErrorPayload>)> {
@@ -870,6 +900,10 @@ fn internal_error(message: &str) -> (StatusCode, Json<ErrorPayload>) {
 }
 
 fn validation_error(message: &'static str) -> (StatusCode, Json<ErrorPayload>) {
+    validation_error_owned(message)
+}
+
+fn validation_error_owned(message: &str) -> (StatusCode, Json<ErrorPayload>) {
     (
         StatusCode::UNPROCESSABLE_ENTITY,
         Json(ErrorPayload {
@@ -1038,8 +1072,9 @@ mod tests {
         MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
         MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
         MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-        MemoryRebuildStatusLookupRequest, ProviderModelPolicyLookupRequest,
-        ProviderValidationPlanRequest,
+        MemoryRebuildStatusLookupRequest, ModelPresetCanonicalizeRequest,
+        ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
+        ProviderValidationPlanRequest, SettingsModelPresetValidationRequest,
     };
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
@@ -1927,20 +1962,19 @@ mod tests {
             "openai_compat_litellm"
         );
         assert_eq!(
-            payload.prompt_variable_catalog_contracts.namespaces[0].namespace,
-            "system"
+            payload.model_preset_contracts.request_filter_cases[0].expected,
+            "image_generation"
         );
         assert_eq!(
-            payload.prompt_variable_catalog_contracts.namespaces[4].variables[0].full_key,
-            "chat.recent_messages"
+            payload.model_preset_contracts.stored_type_cases[1].expected,
+            "embedding"
         );
         assert_eq!(
-            payload.prompt_default_scaffolding_contracts.templates[0].name,
-            "默认对话模板"
-        );
-        assert_eq!(
-            payload.prompt_default_scaffolding_contracts.schemes[0].name,
-            "默认对话方案"
+            payload.settings_model_preset_validation_contracts.cases[2]
+                .expected
+                .error
+                .as_deref(),
+            Some("Task image_generation requires a image_generation preset, got text")
         );
     }
 
@@ -2140,81 +2174,17 @@ mod tests {
             "openai_compat_litellm"
         );
         assert_eq!(
-            json["prompt_variable_catalog_contracts"]["namespaces"][4]["variables"][0]["full_key"],
-            "chat.recent_messages"
+            json["model_preset_contracts"]["request_filter_cases"][0]["expected"],
+            "image_generation"
         );
         assert_eq!(
-            json["prompt_default_scaffolding_contracts"]["templates"][0]["block_count"],
-            5
+            json["model_preset_contracts"]["stored_type_cases"][1]["expected"],
+            "embedding"
         );
         assert_eq!(
-            json["prompt_default_scaffolding_contracts"]["schemes"][1]["name"],
-            "默认日记方案"
+            json["settings_model_preset_validation_contracts"]["cases"][2]["expected"]["error"],
+            "Task image_generation requires a image_generation preset, got text"
         );
-    }
-
-    #[tokio::test]
-    async fn router_serves_internal_prompt_variable_catalog() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/_internal/prompts/variable-catalog")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["namespaces"][0]["namespace"], "system");
-        assert_eq!(
-            json["namespaces"][4]["variables"][0]["parameters"][0]["name"],
-            "count"
-        );
-    }
-
-    #[tokio::test]
-    async fn router_serves_internal_prompt_default_scaffolding() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
-        let response = app
-            .oneshot(
-                axum::http::Request::builder()
-                    .uri("/_internal/prompts/default-scaffolding")
-                    .body(Body::empty())
-                    .expect("request"),
-            )
-            .await
-            .expect("response");
-        assert_eq!(response.status(), StatusCode::OK);
-        let json: Value = serde_json::from_slice(
-            &to_bytes(response.into_body(), usize::MAX)
-                .await
-                .expect("body bytes"),
-        )
-        .expect("json");
-        assert_eq!(json["templates"][0]["scope"], "chat");
-        assert_eq!(json["templates"][2]["block_count"], 4);
-        assert_eq!(json["schemes"][2]["name"], "默认动态方案");
     }
 
     #[tokio::test]
@@ -2294,6 +2264,194 @@ mod tests {
                 "message": "API key is invalid: HTTP 401"
             })
         );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_model_preset_request_filter() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&ModelPresetRequestFilterRequest {
+            preset_type: "image".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/model-presets/request-filter")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["preset_type"], "image_generation");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_invalid_internal_model_preset_request_filter() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&ModelPresetRequestFilterRequest {
+            preset_type: "bogus".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/model-presets/request-filter")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["error"],
+            "Invalid preset_type. Must be one of: [\"embedding\", \"image_generation\", \"rerank\", \"text\"]"
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_model_preset_canonical_type() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&ModelPresetCanonicalizeRequest {
+            preset_type: Some("text".to_string()),
+            provider: "novelai".to_string(),
+            model_name: "nai-diffusion-4-5-full".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/model-presets/canonical-type")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["canonical_preset_type"], "image_generation");
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_settings_model_preset_validation() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&SettingsModelPresetValidationRequest {
+            task_type: "image_generation".to_string(),
+            preset_type: Some("text".to_string()),
+            provider: "openai".to_string(),
+            model_name: "gpt-4o-mini".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/settings-models/validate-preset")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["compatible"], false);
+        assert_eq!(json["required_preset_type"], "image_generation");
+        assert_eq!(json["actual_preset_type"], "text");
+    }
+
+    #[tokio::test]
+    async fn router_rejects_invalid_internal_settings_model_task_type() {
+        let app = build_router(AppState {
+            ownership_mode: RuntimeMode::ReadOnlyParity,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+        });
+        let body = serde_json::to_string(&SettingsModelPresetValidationRequest {
+            task_type: "bogus".to_string(),
+            preset_type: Some("text".to_string()),
+            provider: "openai".to_string(),
+            model_name: "gpt-4o-mini".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/settings-models/validate-preset")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["error"], "Unsupported task_type: bogus");
     }
 
     #[tokio::test]

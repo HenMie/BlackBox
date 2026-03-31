@@ -29,11 +29,13 @@ pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod config;
 pub mod hybrid_candidate_domain_owner_chain;
+pub mod model_preset_contracts;
 pub mod provider_model_policy;
 pub mod provider_validation;
 pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
 pub mod runtime_domain_ownership;
+pub mod settings_model_policy;
 
 pub use app::{
     AppState, ParityContractsPayload, build_app_state_from_config, build_router, health_payload,
@@ -156,6 +158,15 @@ pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
     hybrid_candidate_domain_owner_chain_contracts,
 };
+pub use model_preset_contracts::{
+    ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract,
+    ModelPresetContracts, ModelPresetInvalidRequestFilterContract,
+    ModelPresetRequestFilterCase, ModelPresetRequestFilterRequest,
+    ModelPresetRequestFilterResponseContract, ModelPresetStoredTypeCase,
+    canonicalize_model_preset_type, materialize_model_preset_canonical_type,
+    materialize_model_preset_request_filter, model_preset_contracts,
+    resolve_model_preset_request_filter,
+};
 pub use provider_model_policy::{
     ProviderModelPolicyAdapterCase, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderModelPolicyNormalizeCase,
@@ -180,6 +191,13 @@ pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner,
+};
+pub use settings_model_policy::{
+    SettingsModelPresetValidationCase, SettingsModelPresetValidationContracts,
+    SettingsModelPresetValidationInvalidTaskContract,
+    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
+    expected_preset_type_for_task, materialize_settings_model_preset_validation,
+    settings_model_preset_validation_contracts,
 };
 
 pub use character_memory_recall::{
