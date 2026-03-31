@@ -41,6 +41,9 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   for the first shadow-safe sample-set review; approver review still pending
 - `phase5-decommission-blockers-20260329.md` — exact repo-side blocker matrix
   for truthful Phase 5 stop-lines and Python-retirement non-claims
+- `memory-rebuild-runtime-phase-c-blockers-20260331.md` — exact repo-backed
+  blocker grounding for why `memory_rebuild_runtime` still cannot make a
+  truthful Phase C runtime-owner flip claim
 - `route-owner-approval-packet-20260328.md` — reviewer-facing packet that
   aggregates current approval-ready artifacts, recorded drills, and remaining
   sign-off blockers
