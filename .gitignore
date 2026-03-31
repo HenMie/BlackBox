@@ -54,3 +54,5 @@ nul
 reports/
 full-flow-e2e-report.md
 playwright-full-e2e-test.md
+# Local runtime data
+data/
