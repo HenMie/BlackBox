@@ -27,6 +27,7 @@ missing before any broader production cutover.
 | `storage-migration-adr-template.md` | approval-ready draft | freezes storage/artifact ownership rules |
 | `shadow-mirror-policy.md` | approval-ready draft | constrains read-only/shadow-safe parity capture |
 | `first-live-shadow-sample-set-packet-20260328.md` | review-ready packet | collects the first reviewer packet for shadow-safe sample-set review |
+| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed blocker grounding | proves `memory_rebuild_runtime` still remains outside the current narrow approval scope |
 | `rollback-drill-plan.md` | approval-ready draft | defines rollback evidence requirements and pass/fail rules |
 | `auth-compat-gate-notes.md` | accepted pre-write gate | records auth/session compatibility stop-lines |
 | `route-owner-switch-dry-run-template.md` | dry-run template only | operator scaffold for the narrow switch surface |
@@ -56,6 +57,15 @@ missing before any broader production cutover.
 - [ ] storage migration ADR approved
 - [ ] first live shadow sample set reviewed by approver
 
+## Current repo-side readiness summary
+
+| Decision area | Structurally ready now? | Remaining repo-side blocker | Why this still matters in Phase A |
+| --- | --- | --- | --- |
+| Route-owner / rollback-owner artifact set | yes | external approver identity and verdict are still missing | leader can request sign-off on the current narrow candidate-write evidence set, but must not mark it approved yet |
+| Job semantics ADR | yes, for the current narrow reviewed scope only | external verdict is still missing; broader job domains such as `memory_rebuild_runtime` remain excluded pending separate shutdown/runtime proof | Phase C proved the next runtime cutover domain is still blocked, so Phase A must keep the reviewed job scope narrow and explicit |
+| Storage migration ADR | not yet finally sign-offable | mixed old/new artifact drill evidence is still missing from the repo | external sign-off alone cannot unblock storage/artifact handoff without the missing drill record |
+| First live shadow sample-set review | yes | approver review is still missing while live shadow remains disabled | the packet is ready for review, but not for live shadow enablement |
+
 ## Sign-off tracking scaffold
 
 No external approver name or verdict has been recorded in the repo yet. The
@@ -66,7 +76,7 @@ candidate-write stop line.
 | Decision item | Repo-side evidence bundle | Approval owner | Current status | Sign-off record to capture | Exact next action |
 | --- | --- | --- | --- | --- | --- |
 | Route-owner / rollback-owner artifact set | `route-owner-manifest-v0.md`, `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, `route-owner-switch-live-exercise-20260328.md`, and the three recorded narrow rollback drills | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved scope, and any required stop-line amendments | leader records the approver identity in this packet, then requests an explicit approve/block decision on the current narrow candidate-write artifact set |
-| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, and `control-plane-rollback-runbook.md` | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved job domains, and any required runtime exclusions | leader records the approver identity, then requests an explicit approve/block decision on the current job-runtime contract draft |
+| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, `control-plane-rollback-runbook.md`, and `memory-rebuild-runtime-phase-c-blockers-20260331.md` | External approver (name not yet recorded in repo) | Approval-ready for the current narrow reviewed job-domain scope; external verdict pending while broader domains such as `memory_rebuild_runtime` remain excluded | approver name, verdict, date, approved job domains, remaining exclusions, and any required runtime shutdown follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current narrow job-runtime contract draft without widening scope to blocked domains |
 | Storage migration ADR | `storage-migration-adr-template.md`, `verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` | External approver (name not yet recorded in repo) | Approval-ready draft; mixed old/new artifact drill evidence still pending before final approval | approver name, verdict, date, approved artifact classes, and any required artifact compatibility preconditions | leader records the approver identity and keeps the ADR pending until mixed old/new artifact drill evidence is added |
 | First live shadow sample-set review | `first-live-shadow-sample-set-packet-20260328.md`, `shadow-mirror-policy.md`, and the fixture corpora listed in the packet | External approver (name not yet recorded in repo) | Review-ready packet; approver review pending | approver name, verdict, date, accepted sample sets, blocked sample sets, and any extra redaction or stop-line conditions | leader records the approver identity, then requests an explicit review verdict on the proposed sample-set table and shadow policy linkage |
 
@@ -80,11 +90,14 @@ The remaining reviewer decisions are now:
 
 1. approve the route-owner / rollback-owner operating artifact set for the
    current narrow candidate-write domains
-2. approve the job semantics ADR so broader job runtime ownership decisions can
-   proceed safely
-3. approve the storage migration ADR before any storage/artifact owner handoff
-4. decide whether any route-owner expansion beyond the current narrow internal
-   candidate-write lanes should be reviewed at all
+2. approve the job semantics ADR for the current narrow reviewed job-domain
+   scope only, while keeping `memory_rebuild_runtime`, storage-heavy domains,
+   and cron-heavy domains excluded until separate shutdown/runtime proof exists
+3. confirm that the storage migration ADR remains pending until mixed old/new
+   artifact drill evidence is recorded, and note any extra artifact-compatibility
+   preconditions the approver requires
+4. review the first live shadow sample-set packet under the current shadow-safe
+   policy without enabling any live shadow lane
 
 ## Hard stop line
 
@@ -94,12 +107,15 @@ This packet does **not** prove or approve:
 - public `/api/v1/conversations` SSE ownership transfer
 - public `/api/v1/usage/tokens` ownership transfer
 - storage/artifact ownership handoff
+- Rust runtime ownership for `memory_rebuild_runtime`
 - Python retirement / Phase 5 decommission
 
 The truthful current state is:
 
 - the narrow Phase 3 candidate-write slice is materially implemented
 - the narrow rollback and switch scaffold evidence is recorded
+- `memory_rebuild_runtime` remains blocked and outside the current narrow
+  approval scope
 - the remaining blockers are now primarily **approval / review blockers**, not
   missing narrow-lane exercise evidence or missing reviewer-packet preparation
 

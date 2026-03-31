@@ -305,6 +305,21 @@ intentional deviation.
   explicit approve/block decision on this ADR after reviewing the linked narrow
   candidate evidence below
 
+### Current review scope and explicit exclusions
+
+- current reviewed job-domain scope: the narrow `memory_writeback` candidate
+  lane only
+- keep `memory_rebuild_runtime` excluded from any current sign-off record; see
+  `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` for
+  the repo-backed proof that advisory lock, `AsyncJob` creation, TaskIQ enqueue,
+  worker execution, and final status writes are still Python-owned
+- keep `backup` / `export` / `restore` worker domains excluded until the storage
+  ADR has a real mixed old/new artifact drill record and the reviewed runtime
+  cutover scope is widened deliberately
+- keep cron-heavy domains (`moments`, `diary`, scheduler-owned backup cron) and
+  admin cleanup excluded until domain-specific uniqueness and old-emitter
+  shutdown proof are recorded
+
 ### Linked repo-side evidence for the first reviewed migrated-job candidate
 
 - `docs/backend-rust/memory-writeback-rollback-drill-20260328.md` records one
@@ -317,6 +332,9 @@ intentional deviation.
 - `docs/backend-rust/deploy-split-review.md` records the current narrow
   rollback drill set and keeps the stop line against broad public `/api`
   ownership claims
+- `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`
+  freezes the repo-backed reason `memory_rebuild_runtime` is still excluded from
+  the current review scope
 
 ### Old-emitter shutdown proof linkage
 
@@ -338,4 +356,5 @@ intentional deviation.
 - [x] parity or replay evidence is linked for the first reviewed
   migrated-job candidate domain
 - [x] old-emitter shutdown proof linkage is present in the rollback drill bundle
+- [x] current exclusions for blocked job domains are explicit
 - [ ] approver names and sign-off recorded
