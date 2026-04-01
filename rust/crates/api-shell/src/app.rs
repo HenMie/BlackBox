@@ -88,6 +88,11 @@ pub struct AppState {
     pub backup_job_status_lookup: Option<Arc<dyn AsyncJobBackupStatusLookupPort>>,
     pub export_history_lookup: Option<Arc<dyn AsyncJobExportHistoryLookupPort>>,
     pub backup_list_lookup: Option<Arc<dyn BackupListLookupPort>>,
+    pub db_pool: Option<sqlx::PgPool>,
+    pub redis_client: Option<redis::Client>,
+    pub auth_settings: Option<blackbox_auth::AuthTokenSettings>,
+    pub bcrypt_cost: u32,
+    pub cors_origins: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -218,7 +223,33 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
 
 pub fn build_router(state: AppState) -> Router {
     let _gate = OwnershipGate::new(state.ownership_mode);
+
+    let cors = {
+        use axum::http::{HeaderValue, Method, header};
+        use tower_http::cors::{AllowOrigin, CorsLayer};
+        let origins: Vec<HeaderValue> = state
+            .cors_origins
+            .iter()
+            .filter_map(|o| o.parse().ok())
+            .collect();
+        CorsLayer::new()
+            .allow_origin(AllowOrigin::list(origins))
+            .allow_methods([
+                Method::GET,
+                Method::POST,
+                Method::PUT,
+                Method::PATCH,
+                Method::DELETE,
+                Method::OPTIONS,
+            ])
+            .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION])
+            .allow_credentials(true)
+    };
+
+    let public_api = crate::public_api::build_public_api_router();
+
     Router::new()
+        .merge(public_api)
         .route("/health", get(|| async move { Json(health_payload()) }))
         .route(
             "/_internal/candidate-write/message-start",
@@ -390,6 +421,7 @@ pub fn build_router(state: AppState) -> Router {
             get(move || async move { Json(runtime_state_payload(state.ownership_mode)) }),
         )
         .with_state(state)
+        .layer(cors)
 }
 
 pub fn build_app_state_from_config(
@@ -429,6 +461,37 @@ pub fn build_app_state_from_config(
                 CandidateWriteError::NotFound("memory rebuild lookup service missing".to_string())
             }
         })?;
+    let db_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(10)
+        .connect_lazy(&config.database_url)
+        .map_err(CandidateWriteError::Database)?;
+
+    let redis_client =
+        redis::Client::open(config.redis_url.as_str()).map_err(CandidateWriteError::Redis)?;
+
+    let secret_key =
+        std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
+    let access_ttl: i64 = std::env::var("JWT_ACCESS_TTL_MINUTES")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(15);
+    let refresh_ttl: i64 = std::env::var("JWT_REFRESH_TTL_DAYS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(7);
+    let bcrypt_cost: u32 = std::env::var("BCRYPT_COST")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(12);
+    let cors_origins: Vec<String> = std::env::var("CORS_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:3000".to_string())
+        .split(',')
+        .map(|s| s.trim().to_owned())
+        .collect();
+
+    let auth_settings =
+        blackbox_auth::AuthTokenSettings::hs256(secret_key, access_ttl, refresh_ttl);
+
     Ok(AppState {
         ownership_mode: config.runtime_mode,
         candidate_write,
@@ -436,6 +499,11 @@ pub fn build_app_state_from_config(
         backup_job_status_lookup: Some(backup_job_status_lookup),
         export_history_lookup: Some(export_history_lookup),
         backup_list_lookup: Some(backup_list_lookup),
+        db_pool: Some(db_pool),
+        redis_client: Some(redis_client),
+        auth_settings: Some(auth_settings),
+        bcrypt_cost,
+        cors_origins,
     })
 }
 
@@ -1086,6 +1154,25 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
     )
 }
 
+impl AppState {
+    #[cfg(test)]
+    pub fn test_stub(ownership_mode: RuntimeMode) -> Self {
+        Self {
+            ownership_mode,
+            candidate_write: None,
+            memory_rebuild_lookup: None,
+            backup_job_status_lookup: None,
+            export_history_lookup: None,
+            backup_list_lookup: None,
+            db_pool: None,
+            redis_client: None,
+            auth_settings: None,
+            bcrypt_cost: 12,
+            cors_origins: vec![],
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -1663,14 +1750,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_serves_health() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -1690,14 +1770,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_serves_internal_runtime_state() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -1767,14 +1840,7 @@ mod tests {
 
     #[tokio::test]
     async fn health_rejects_non_get_methods() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::Shadow,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::Shadow));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -2068,14 +2134,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_serves_internal_parity_contracts() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -2289,14 +2348,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_builds_internal_provider_validation_plan() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ProviderValidationPlanRequest {
             provider: "claude".to_string(),
             base_url: Some("https://api.anthropic-proxy.example/v1".to_string()),
@@ -2331,14 +2383,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_provider_validation_result() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -2368,14 +2413,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_serves_internal_prompt_variable_catalog() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -2401,14 +2439,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_serves_internal_prompt_default_scaffolding() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
             .oneshot(
                 axum::http::Request::builder()
@@ -2432,14 +2463,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_model_preset_request_filter() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ModelPresetRequestFilterRequest {
             preset_type: "image".to_string(),
         })
@@ -2467,14 +2491,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_rejects_invalid_internal_model_preset_request_filter() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ModelPresetRequestFilterRequest {
             preset_type: "bogus".to_string(),
         })
@@ -2505,14 +2522,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_model_preset_canonical_type() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ModelPresetCanonicalizeRequest {
             preset_type: Some("text".to_string()),
             provider: "novelai".to_string(),
@@ -2542,14 +2552,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_settings_model_preset_validation() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&SettingsModelPresetValidationRequest {
             task_type: "image_generation".to_string(),
             preset_type: Some("text".to_string()),
@@ -2582,14 +2585,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_rejects_invalid_internal_settings_model_task_type() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&SettingsModelPresetValidationRequest {
             task_type: "bogus".to_string(),
             preset_type: Some("text".to_string()),
@@ -2620,14 +2616,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_provider_model_policy_lookup() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ProviderModelPolicyLookupRequest {
             provider: "openai".to_string(),
             base_url: Some("https://api.deepseek.com".to_string()),
@@ -2662,14 +2651,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_builds_internal_character_memory_recall_create_payload() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "memory_recall_config": {
                 "vector_top_k": 6,
@@ -2719,14 +2701,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_builds_internal_character_memory_recall_update_payload() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "memory_recall_config": {
                 "chat_recall_k": 7,
@@ -2762,14 +2737,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_builds_internal_character_memory_recall_response_payload() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "stored_memory_recall_config": {
                 "chat_recall_k": 7,
@@ -2817,14 +2785,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_applies_internal_character_memory_toggle_patch() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "current_state": {
                 "memory_recall_enabled": true,
@@ -2868,14 +2829,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_backup_job_status_response() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&AsyncJobBackupStatusMaterializeRequest {
             job: crate::async_job_backup_job_status_contracts()
                 .cases
@@ -2926,13 +2880,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_backup_job_status_or_404() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: Some(Arc::new(StubBackupJobStatusLookupPort)),
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.backup_job_status_lookup = Some(Arc::new(StubBackupJobStatusLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -2990,14 +2941,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_export_history_response() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&ExportHistoryMaterializeRequest {
             exports: vec![
                 ExportHistoryJobContract {
@@ -3094,13 +3038,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_export_history_or_empty_list() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: Some(Arc::new(StubExportHistoryLookupPort)),
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.export_history_lookup = Some(Arc::new(StubExportHistoryLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111"
@@ -3159,14 +3100,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_backup_list_response() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::to_string(&BackupListMaterializeRequest {
             backups: vec![
                 crate::BackupListFileContract {
@@ -3221,13 +3155,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_backup_list_or_empty_list() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: Some(Arc::new(StubBackupListLookupPort)),
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.backup_list_lookup = Some(Arc::new(StubBackupListLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111"
@@ -3282,13 +3213,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_materializes_internal_memory_rebuild_control_plane_response() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let body = serde_json::json!({
             "job": {
@@ -3344,13 +3272,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_memory_rebuild_active_status() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3380,13 +3305,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_active_lookup_returns_null_when_character_has_no_job() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3415,13 +3337,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_active_lookup_rejects_unknown_character() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3453,13 +3372,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_memory_rebuild_status_or_404() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3517,13 +3433,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_memory_rebuild_estimate_or_character_404() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3623,14 +3536,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_builds_internal_memory_rebuild_start_payload() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "character_id": "00000000-0000-0000-0000-000000000002",
             "mode": "vectors",
@@ -3666,14 +3572,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_rejects_invalid_memory_rebuild_start_mode() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "character_id": "00000000-0000-0000-0000-000000000002",
             "mode": "archive",
@@ -3707,13 +3606,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_orchestrates_internal_memory_rebuild_start_payload_or_404() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3781,14 +3677,7 @@ mod tests {
 
     #[tokio::test]
     async fn router_applies_internal_memory_rebuild_cancel_payload() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let body = serde_json::json!({
             "payload": {
                 "character_id": "00000000-0000-0000-0000-000000000002",
@@ -3828,13 +3717,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_loads_internal_memory_rebuild_cancel_payload_or_404() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3900,13 +3786,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_orchestrates_internal_memory_rebuild_cancel_payload_or_404() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::ReadOnlyParity,
-            candidate_write: None,
-            memory_rebuild_lookup: Some(Arc::new(StubMemoryRebuildLookupPort)),
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::ReadOnlyParity);
+            s.memory_rebuild_lookup = Some(Arc::new(StubMemoryRebuildLookupPort));
+            s
         });
         let ok_body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -3975,13 +3858,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_starts_candidate_memory_rebuild_runtime() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::CandidateWrite,
-            candidate_write: Some(Arc::new(StubCandidateWritePort)),
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
         });
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -4019,13 +3899,10 @@ mod tests {
 
     #[tokio::test]
     async fn router_cancels_candidate_memory_rebuild_runtime() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::CandidateWrite,
-            candidate_write: Some(Arc::new(StubCandidateWritePort)),
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
         });
         let body = serde_json::json!({
             "user_id": "00000000-0000-0000-0000-000000000111",
@@ -4062,14 +3939,7 @@ mod tests {
 
     #[tokio::test]
     async fn candidate_write_message_start_requires_configured_service() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::CandidateWrite,
-            candidate_write: None,
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
-        });
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
         let body = serde_json::json!({
             "conversation_id": "00000000-0000-0000-0000-000000000001",
             "parent_id": "00000000-0000-0000-0000-000000000002",
@@ -4091,13 +3961,10 @@ mod tests {
 
     #[tokio::test]
     async fn candidate_write_routes_serialize_stubbed_service_payloads() {
-        let app = build_router(AppState {
-            ownership_mode: RuntimeMode::CandidateWrite,
-            candidate_write: Some(Arc::new(StubCandidateWritePort)),
-            memory_rebuild_lookup: None,
-            backup_job_status_lookup: None,
-            export_history_lookup: None,
-            backup_list_lookup: None,
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
         });
 
         let start_body = serde_json::json!({

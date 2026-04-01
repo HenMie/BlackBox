@@ -34,6 +34,7 @@ pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
 pub mod provider_model_policy;
 pub mod provider_validation;
+pub mod public_api;
 pub mod runtime_domain_ownership;
 pub mod settings_model_policy;
 

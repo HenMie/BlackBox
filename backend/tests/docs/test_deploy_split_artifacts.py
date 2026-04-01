@@ -117,6 +117,8 @@ def test_entrypoint_exposes_role_specific_launch_paths():
     assert "run_rust_memory_rebuild_worker()" in content
     assert 'BLACKBOX_RUST_ROLE="memory-writeback-worker"' in content
     assert 'BLACKBOX_RUST_ROLE="memory-rebuild-worker"' in content
+    assert 'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"' in content
+    assert "${AUTH_API_UPSTREAM}" in content
 
 
 def test_gateway_config_exposes_narrow_candidate_write_switches():
@@ -126,6 +128,9 @@ def test_gateway_config_exposes_narrow_candidate_write_switches():
     assert "env CHAT_API_UPSTREAM;" in content
     assert "env TOKEN_USAGE_API_UPSTREAM;" in content
     assert "env MEMORY_WRITEBACK_API_UPSTREAM;" in content
+    assert "env AUTH_API_UPSTREAM;" in content
+    assert "location /api/v1/auth/ {" in content
+    assert "proxy_pass http://${AUTH_API_UPSTREAM};" in content
     assert "location /api/ {" in content
     assert "proxy_pass http://${DEFAULT_API_UPSTREAM};" in content
     assert "location = /_internal/candidate-write/message-start {" in content
@@ -164,6 +169,8 @@ def test_backup_public_read_shadow_switch_stays_separate_from_narrow_candidate_w
 def test_backup_public_read_shadow_switch_is_seeded_in_example_envs():
     assert "BACKUP_READ_API_UPSTREAM=blackbox-rust-api:8080" in _read(ENV_EXAMPLE)
     assert "BACKUP_READ_API_UPSTREAM=127.0.0.1:8080" in _read(ENV_DEV_EXAMPLE)
+    assert "AUTH_API_UPSTREAM=blackbox-rust-api:8080" in _read(ENV_EXAMPLE)
+    assert "AUTH_API_UPSTREAM=127.0.0.1:8080" in _read(ENV_DEV_EXAMPLE)
     assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_EXAMPLE)
     assert "BLACKBOX_GATEWAY_BUILD_TARGET=gateway-runtime" in _read(ENV_EXAMPLE)
     assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_DEV_EXAMPLE)

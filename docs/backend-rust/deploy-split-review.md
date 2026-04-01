@@ -58,12 +58,16 @@ any live shadow enablement beyond the current reviewed evidence set.
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
     `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
     `rust-memory-rebuild-worker`, and `all`
-- `nginx.conf:5-225`
+- `nginx.conf:5-280`
   - env-driven upstream selection now exists for `DEFAULT_API_UPSTREAM`,
-    `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
-    `MEMORY_WRITEBACK_API_UPSTREAM`
-  - the default public `/api/` upstream still points to Python, while the
-    current narrow candidate-write internals can be routed independently
+    `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`,
+    `MEMORY_WRITEBACK_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, and
+    `AUTH_API_UPSTREAM`
+  - the default public `/api/` upstream still points to Python; public
+    `/api/v1/auth/*` is routed via the more specific `location /api/v1/auth/`
+    block to `AUTH_API_UPSTREAM` (defaults to the Rust API in
+    `docker-entrypoint.sh`), while the current narrow candidate-write internals
+    can still be routed independently
 - Python candidate-write client now consumes the same domain-scoped switch
   envs for chat/token-usage/memory-writeback candidate lanes, while backup
   public-read shadow compare lookups can now be steered separately through
