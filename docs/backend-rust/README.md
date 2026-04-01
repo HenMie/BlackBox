@@ -60,6 +60,11 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   `--no-deps --force-recreate` compose action without changing sibling runtime
   unit container ids; also records the compose-safe env rewrite needed because
   `.env.dev` is host-oriented
+- `published-release-image-audit-20260401.md` — repo-backed Gate B.5 preflight
+  audit showing that recent GitHub release tags/workflows exist for the
+  audited set, while the required per-unit published Docker manifests for the
+  auth-lane services are still missing; this explains why published-tag
+  rollback remains unproven
 
 ## Current execution status
 

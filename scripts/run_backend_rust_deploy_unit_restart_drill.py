@@ -16,6 +16,7 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_ENV_FILE = ".env.dev"
+DEFAULT_IMAGE_NAMESPACE = "chouann"
 DEPENDENCY_SERVICES = ["postgres", "redis"]
 RUNTIME_SERVICES = [
     "blackbox-api",
@@ -45,6 +46,63 @@ UPSTREAM_REWRITE_KEYS = [
     "BACKUP_READ_API_UPSTREAM",
     "AUTH_API_UPSTREAM",
 ]
+
+
+def docker_tag_from_git_tag(tag: str) -> str:
+    return tag[1:] if tag.startswith("v") else tag
+
+
+def service_image_overrides_for_git_tag(
+    services: list[str],
+    *,
+    git_tag: str,
+    image_namespace: str,
+) -> dict[str, str]:
+    docker_tag = docker_tag_from_git_tag(git_tag)
+    return {
+        service: f"{image_namespace}/{service}:{docker_tag}"
+        for service in services
+    }
+
+
+def audit_published_tag_rollout_readiness(
+    *,
+    baseline_tag: str,
+    rollback_tag: str,
+    runtime_services: list[str],
+    image_namespace: str,
+    artifact_dir: Path,
+    env_file: str,
+    log_path: Path,
+) -> tuple[dict[str, Any], str]:
+    audit_dir = artifact_dir / "published-release-audit"
+    audit_cmd = [
+        sys.executable,
+        str(REPO_ROOT / "scripts" / "audit_backend_rust_published_release_images.py"),
+        "--release-tag",
+        baseline_tag,
+        "--release-tag",
+        rollback_tag,
+        "--runtime-services",
+        ",".join(runtime_services),
+        "--image-namespace",
+        image_namespace,
+        "--artifacts-dir",
+        str(audit_dir),
+    ]
+    run_command(
+        audit_cmd,
+        env_file=env_file,
+        log_path=log_path,
+        check=False,
+    )
+    summary_path = audit_dir / "summary.json"
+    if not summary_path.exists():
+        raise RuntimeError(
+            "published-release audit did not write summary.json: "
+            f"{display_path(summary_path)}"
+        )
+    return json.loads(summary_path.read_text()), display_path(audit_dir)
 
 
 @dataclass
@@ -83,6 +141,13 @@ def ensure_artifact_dir(path: Path | None) -> Path:
     )
     artifact_dir.mkdir(parents=True, exist_ok=True)
     return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
 
 
 def parse_env_file(path: Path) -> dict[str, str]:
@@ -542,6 +607,28 @@ def main() -> int:
         ),
     )
     parser.add_argument(
+        "--baseline-tag",
+        help=(
+            "Git release tag to derive baseline per-service published image refs "
+            "for the selected runtime services (for example v0.2.7)."
+        ),
+    )
+    parser.add_argument(
+        "--rollback-tag",
+        help=(
+            "Git release tag to derive rollback-step per-service published image "
+            "refs for the selected runtime services (for example v0.2.8)."
+        ),
+    )
+    parser.add_argument(
+        "--image-namespace",
+        default=DEFAULT_IMAGE_NAMESPACE,
+        help=(
+            "Container registry namespace/user used when deriving published image "
+            "refs from --baseline-tag/--rollback-tag (default: %(default)s)."
+        ),
+    )
+    parser.add_argument(
         "--keep-running",
         action="store_true",
         help="Keep compose services running after the drill completes.",
@@ -552,12 +639,65 @@ def main() -> int:
     log_path = artifact_dir / "commands.log"
     summary_path = artifact_dir / "summary.json"
     runtime_services = parse_runtime_services(args.runtime_services)
-    baseline_service_image_overrides = parse_service_image_overrides(
+    explicit_baseline_service_image_overrides = parse_service_image_overrides(
         args.baseline_service_image
     )
-    rollback_service_image_overrides = parse_service_image_overrides(
+    explicit_rollback_service_image_overrides = parse_service_image_overrides(
         [*args.rollback_service_image, *args.service_image]
     )
+    published_tag_mode = bool(args.baseline_tag or args.rollback_tag)
+    if published_tag_mode and not (args.baseline_tag and args.rollback_tag):
+        parser.error("--baseline-tag and --rollback-tag must be provided together")
+    if published_tag_mode and (
+        explicit_baseline_service_image_overrides
+        or explicit_rollback_service_image_overrides
+    ):
+        parser.error(
+            "published-tag mode cannot be combined with explicit per-service image "
+            "overrides; use either --baseline-tag/--rollback-tag or "
+            "--baseline-service-image/--rollback-service-image"
+        )
+
+    published_tag_preflight_summary: dict[str, Any] | None = None
+    published_tag_preflight_artifact_dir: str | None = None
+    if published_tag_mode:
+        (
+            published_tag_preflight_summary,
+            published_tag_preflight_artifact_dir,
+        ) = audit_published_tag_rollout_readiness(
+            baseline_tag=args.baseline_tag,
+            rollback_tag=args.rollback_tag,
+            runtime_services=runtime_services,
+            image_namespace=args.image_namespace,
+            artifact_dir=artifact_dir,
+            env_file=args.env_file,
+            log_path=log_path,
+        )
+        if not published_tag_preflight_summary.get("stop_line", {}).get(
+            "published_tag_rollback_ready",
+            False,
+        ):
+            raise RuntimeError(
+                "published-tag rollback preflight failed: "
+                + published_tag_preflight_summary.get(
+                    "conclusion",
+                    "unknown published-release audit failure",
+                )
+                + f" (artifact: {published_tag_preflight_artifact_dir})"
+            )
+        baseline_service_image_overrides = service_image_overrides_for_git_tag(
+            runtime_services,
+            git_tag=args.baseline_tag,
+            image_namespace=args.image_namespace,
+        )
+        rollback_service_image_overrides = service_image_overrides_for_git_tag(
+            runtime_services,
+            git_tag=args.rollback_tag,
+            image_namespace=args.image_namespace,
+        )
+    else:
+        baseline_service_image_overrides = explicit_baseline_service_image_overrides
+        rollback_service_image_overrides = explicit_rollback_service_image_overrides
     baseline_env_overrides = {
         SERVICE_IMAGE_ENV[service]: image_ref
         for service, image_ref in baseline_service_image_overrides.items()
@@ -675,11 +815,11 @@ def main() -> int:
                 "image_changed": image_changed,
                 "changed_runtime_services": changed_runtime_services,
                 "changed_dependency_services": changed_dependency_services,
-                "step_env_file": str(Path(step_env_path).relative_to(REPO_ROOT)),
+                "step_env_file": display_path(Path(step_env_path)),
                 "unchanged_runtime_services": [
                     candidate for candidate in runtime_services if candidate != service
                 ],
-                "snapshot_path": str(step_snapshot_path.relative_to(REPO_ROOT)),
+                "snapshot_path": display_path(step_snapshot_path),
             }
         )
 
@@ -695,13 +835,13 @@ def main() -> int:
     summary = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "env_file": args.env_file,
-        "baseline_effective_env_file": str(baseline_env.path.relative_to(REPO_ROOT)),
-        "rollback_effective_env_file": str(rollback_env.path.relative_to(REPO_ROOT)),
+        "baseline_effective_env_file": display_path(baseline_env.path),
+        "rollback_effective_env_file": display_path(rollback_env.path),
         "effective_env_rewrites": baseline_env.rewrites,
         "baseline_effective_env_overrides": baseline_env.overrides,
         "rollback_effective_env_overrides": rollback_env.overrides,
         "build": args.build,
-        "artifact_dir": str(artifact_dir.relative_to(REPO_ROOT)),
+        "artifact_dir": display_path(artifact_dir),
         "services": runtime_services,
         "dependency_services": DEPENDENCY_SERVICES,
         "initial_service_images": initial_service_images,
@@ -711,7 +851,9 @@ def main() -> int:
         "verified_baseline_service_images": verified_baseline_service_images,
         "verified_rollback_service_images": verified_rollback_service_images,
         "changed_image_services": sorted(changed_image_services),
-        "initial_snapshot_path": str((artifact_dir / "initial-ps.json").relative_to(REPO_ROOT)),
+        "initial_snapshot_path": display_path(artifact_dir / "initial-ps.json"),
+        "published_tag_preflight_artifact_dir": published_tag_preflight_artifact_dir,
+        "published_tag_preflight_summary": published_tag_preflight_summary,
         "step_results": step_results,
         "stop_line": {
             "broad_public_api_cutover": False,

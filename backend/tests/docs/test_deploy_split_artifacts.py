@@ -10,6 +10,9 @@ BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 DEPLOY_UNIT_RESTART_DRILL = (
     REPO_ROOT / "docs/backend-rust/deploy-unit-restart-drill-20260331.md"
 )
+PUBLISHED_RELEASE_IMAGE_AUDIT = (
+    REPO_ROOT / "docs/backend-rust/published-release-image-audit-20260401.md"
+)
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
@@ -245,6 +248,12 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "baseline image selection" in content
     assert "before_image` / `after_image`" in content
     assert "image_tag_rollback_proof" in content
+    assert "--baseline-tag v0.2.7" in content
+    assert "--rollback-tag v0.2.8" in content
+    assert "published-release-audit/" in content
+    assert "audit_backend_rust_published_release_images.py" in content
+    assert "published_tag_preflight_artifact_dir" in content
+    assert "published_tag_preflight_summary" in content
     assert "2026-04-01 follow-up: recorded local distinct-image rollback proof" in content
     assert "backend-rust-deploy-unit-restart-drill-20260401T155925Z-auth-image-swap-v2" in content
     assert "gate-b5-base-b2698aa" in content
@@ -259,6 +268,9 @@ def test_deploy_split_review_keeps_image_tag_rollback_as_remaining_stop_line():
 
     assert "local distinct-image" in normalized
     assert "executed local distinct-image" in normalized
+    assert "published-release-image-audit-20260401.md" in content
+    assert "recent GitHub release tags/workflows exist for the audited set" in normalized
+    assert "required per-unit published Docker manifests are not currently inspectable" in normalized
     assert "published image-tag rollback" in normalized
     assert (
         "still lacks an executed artifact bundle across two distinct published versions"
@@ -294,11 +306,30 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
     assert "Phase 4 owner-boundary planning is complete." in content
     assert "Phase 5 decommission is still blocked." in content
     assert "deploy-unit-restart-drill-20260331.md" in content
+    assert "published-release-image-audit-20260401.md" in content
     assert "public-auth-gateway-verification.md" in content
     assert "record a rollback drill with real operator evidence" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "The older “next planned increment is Phase 2a — Chat SSE shadow” boundary" in content
     assert "## Next phase boundary" not in content
+
+
+def test_published_release_image_audit_doc_keeps_gate_b5_claim_truthful():
+    content = _read(PUBLISHED_RELEASE_IMAGE_AUDIT)
+
+    assert "Status: recorded Gate B.5 release-proof blocker audit" in content
+    assert "does **not** prove" in content
+    assert "published-tag rollback rehearsal" in content
+    assert "v0.2.7" in content
+    assert "v0.2.8" in content
+    assert "Release & Publish Docker" in content
+    assert "chouann/blackbox-api:0.2.7" in content
+    assert "chouann/blackbox-rust-api:0.2.8" in content
+    assert "chouann/blackbox-gateway:0.2.8" in content
+    assert "published_release_evidence_present = true" in content
+    assert "published_image_manifests_present = false" in content
+    assert "published_tag_rollback_ready = false" in content
+    assert "published-tag rollback remains unproven" in content
 
 
 def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():

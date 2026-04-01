@@ -50,6 +50,7 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/shadow-mirror-policy.md",
         "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
         "docs/backend-rust/deploy-split-review.md",
+        "docs/backend-rust/published-release-image-audit-20260401.md",
         "docs/backend-rust/route-owner-switch-live-exercise-20260328.md",
         "docs/backend-rust/chat-message-stream-rollback-drill-20260328.md",
         "docs/backend-rust/token-usage-rollback-drill-20260328.md",
@@ -64,6 +65,14 @@ def test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "backup public-read shadow lookup" in content
     assert "not as public `/api/v1/data` owner transfer" in content
+
+
+def test_phase5_blocker_matrix_names_published_release_image_gap_explicitly():
+    content = _read(BLOCKERS_PATH)
+
+    assert "recent release tags exist while the required per-unit published image manifests" in content
+    assert "not currently inspectable from the recorded operator environment" in content
+    assert "published-tag rollback is additionally blocked because the required per-unit release-image manifests are not currently inspectable" in content
 
 
 def test_backend_rust_readme_links_exact_phase5_blocker_matrix():

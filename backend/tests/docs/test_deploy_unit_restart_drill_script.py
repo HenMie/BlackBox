@@ -141,6 +141,64 @@ def test_parse_service_image_overrides_maps_service_to_image_ref():
     }
 
 
+def test_docker_tag_from_git_tag_strips_only_leading_v():
+    module = _load_module()
+
+    assert module.docker_tag_from_git_tag("v0.2.8") == "0.2.8"
+    assert module.docker_tag_from_git_tag("0.2.8") == "0.2.8"
+
+
+def test_service_image_overrides_for_git_tag_builds_per_service_refs():
+    module = _load_module()
+
+    overrides = module.service_image_overrides_for_git_tag(
+        ["blackbox-api", "blackbox-gateway"],
+        git_tag="v0.2.8",
+        image_namespace="chouann",
+    )
+
+    assert overrides == {
+        "blackbox-api": "chouann/blackbox-api:0.2.8",
+        "blackbox-gateway": "chouann/blackbox-gateway:0.2.8",
+    }
+
+
+def test_audit_published_tag_rollout_readiness_reads_summary_from_audit_script(tmp_path):
+    module = _load_module()
+
+    original_run_command = module.run_command
+    try:
+        def fake_run_command(cmd, *, env_file: str, log_path, capture=True, check=True):  # type: ignore[override]
+            audit_dir = tmp_path / "artifacts" / "published-release-audit"
+            audit_dir.mkdir(parents=True, exist_ok=True)
+            (audit_dir / "summary.json").write_text(
+                module.json.dumps(
+                    {
+                        "conclusion": "ready",
+                        "stop_line": {"published_tag_rollback_ready": True},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return module.subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        module.run_command = fake_run_command
+        summary, artifact_dir = module.audit_published_tag_rollout_readiness(
+            baseline_tag="v0.2.7",
+            rollback_tag="v0.2.8",
+            runtime_services=["blackbox-api"],
+            image_namespace="chouann",
+            artifact_dir=tmp_path / "artifacts",
+            env_file=".env.dev",
+            log_path=tmp_path / "commands.log",
+        )
+    finally:
+        module.run_command = original_run_command
+
+    assert summary["stop_line"]["published_tag_rollback_ready"] is True
+    assert artifact_dir.endswith("published-release-audit")
+
+
 def test_deprecated_service_image_alias_can_merge_with_explicit_rollback_overrides():
     module = _load_module()
 
@@ -336,3 +394,129 @@ def test_summarize_changed_services_tolerates_missing_service_snapshots():
     )
 
     assert changed == ["blackbox-api", "blackbox-gateway"]
+
+
+def test_main_derives_service_image_overrides_from_published_tags(tmp_path, monkeypatch, capsys):
+    module = _load_module()
+
+    original_audit = module.audit_published_tag_rollout_readiness
+    original_materialize = module.materialize_effective_env
+    original_verify = module.verify_service_image_overrides
+    original_run_command = module.run_command
+    original_wait = module.wait_for_services_healthy
+
+    baseline_calls = []
+    rollback_calls = []
+
+    def fake_materialize(source_env_file, *, artifact_dir, explicit_overrides=None, output_name="compose-effective.env"):  # type: ignore[override]
+        path = artifact_dir / output_name
+        path.write_text("", encoding="utf-8")
+        return module.EffectiveEnv(
+            path=path,
+            source_env_file=source_env_file,
+            rewrites={},
+            overrides=explicit_overrides or {},
+        )
+
+    def fake_verify(service_image_overrides, *, env_file, log_path):  # type: ignore[override]
+        if env_file.endswith("compose-effective-baseline.env"):
+            baseline_calls.append(dict(service_image_overrides))
+        else:
+            rollback_calls.append(dict(service_image_overrides))
+        return {
+            service: {
+                "image_ref": image_ref,
+                "source": "remote-manifest",
+            }
+            for service, image_ref in service_image_overrides.items()
+        }
+
+    snapshots = [
+        {
+            service: module.ServiceSnapshot(
+                service=service,
+                container_id=f"before-{service}",
+                image=f"{service}:before",
+                image_id=f"sha256:before-{service}",
+                state="running",
+                health="healthy",
+            )
+            for service in module.ALL_SERVICES
+        },
+        {
+            service: module.ServiceSnapshot(
+                service=service,
+                container_id=(
+                    f"after-{service}"
+                    if service == "blackbox-api"
+                    else f"before-{service}"
+                ),
+                image=f"{service}:after" if service == "blackbox-api" else f"{service}:before",
+                image_id=(
+                    f"sha256:after-{service}"
+                    if service == "blackbox-api"
+                    else f"sha256:before-{service}"
+                ),
+                state="running",
+                health="healthy",
+            )
+            for service in module.ALL_SERVICES
+        },
+    ]
+
+    def fake_wait(services, *, env_file, log_path, timeout_seconds):  # type: ignore[override]
+        return snapshots.pop(0)
+
+    def fake_run_command(cmd, *, env_file, log_path, capture=True, check=True):  # type: ignore[override]
+        return module.subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    def fake_audit(**kwargs):  # type: ignore[override]
+        return (
+            {
+                "conclusion": "ready",
+                "stop_line": {"published_tag_rollback_ready": True},
+            },
+            ".omx/artifacts/fake-published-release-audit",
+        )
+
+    try:
+        module.audit_published_tag_rollout_readiness = fake_audit
+        module.materialize_effective_env = fake_materialize
+        module.verify_service_image_overrides = fake_verify
+        module.run_command = fake_run_command
+        module.wait_for_services_healthy = fake_wait
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                str(SCRIPT_PATH),
+                "--env-file",
+                ".env.dev",
+                "--artifacts-dir",
+                str(tmp_path / "artifacts"),
+                "--runtime-services",
+                "blackbox-api",
+                "--baseline-tag",
+                "v0.2.7",
+                "--rollback-tag",
+                "v0.2.8",
+            ],
+        )
+
+        rc = module.main()
+    finally:
+        module.audit_published_tag_rollout_readiness = original_audit
+        module.materialize_effective_env = original_materialize
+        module.verify_service_image_overrides = original_verify
+        module.run_command = original_run_command
+        module.wait_for_services_healthy = original_wait
+
+    assert rc == 0
+    assert baseline_calls == [
+        {"blackbox-api": "chouann/blackbox-api:0.2.7"},
+    ]
+    assert rollback_calls == [
+        {"blackbox-api": "chouann/blackbox-api:0.2.8"},
+    ]
+    summary = capsys.readouterr().out
+    assert "published_tag_preflight_summary" in summary

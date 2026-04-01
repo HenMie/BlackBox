@@ -118,6 +118,18 @@ python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
   --timeout-seconds 600
 ```
 
+For a **published-tag** rehearsal, the same drill can now derive the per-unit
+image refs from git tags directly and force a readiness preflight first:
+
+```bash
+python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
+  --env-file .env.dev \
+  --runtime-services blackbox-api,blackbox-rust-api,blackbox-gateway \
+  --baseline-tag v0.2.7 \
+  --rollback-tag v0.2.8 \
+  --timeout-seconds 600
+```
+
 What this adds:
 
 1. the drill can now separate **baseline image selection** from **rollback-step
@@ -134,6 +146,14 @@ What this adds:
 5. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
    drill was run with explicit per-service image overrides **and** every
    overridden runtime service actually changed image digest during the restart
+6. when `--baseline-tag` / `--rollback-tag` are used, the drill first runs
+   `scripts/audit_backend_rust_published_release_images.py` and stores the
+   resulting readiness artifact under `published-release-audit/` inside the
+   main drill artifact bundle; the main drill `summary.json` also records
+   `published_tag_preflight_artifact_dir` plus
+   `published_tag_preflight_summary`, so a published-tag attempt fails with
+   exact release-proof blockers instead of silently skipping missing
+   prerequisites
 
 Stop line:
 
@@ -197,6 +217,44 @@ Important boundary:
 - it is **not yet** proof across two already-published release tags
 - it does **not** upgrade the repo to broad public `/api` cutover, storage
   ownership transfer, or Python retirement
+
+## 2026-04-01 follow-up: published release image audit
+
+Status: recorded Gate B.5 preflight audit for published-tag rollback readiness
+
+The repo now also carries a dedicated audit for the next stronger Gate B.5
+question:
+
+- `docs/backend-rust/published-release-image-audit-20260401.md`
+- `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/`
+
+What that audit proves:
+
+1. recent release tags (`v0.2.7`, `v0.2.8`) exist locally and as GitHub
+   releases
+2. the `Release & Publish Docker` workflow completed successfully for those
+   tags
+3. the required auth-lane published image manifests are **not** currently
+   inspectable from the recorded operator environment for:
+   - `chouann/blackbox-api:0.2.7`
+   - `chouann/blackbox-rust-api:0.2.7`
+   - `chouann/blackbox-gateway:0.2.7`
+   - `chouann/blackbox-api:0.2.8`
+   - `chouann/blackbox-rust-api:0.2.8`
+   - `chouann/blackbox-gateway:0.2.8`
+
+Why this matters:
+
+- it turns the remaining published-tag rollback blocker into a concrete
+  preflight failure instead of a vague TODO
+- it shows the missing step is not git/release metadata; it is published
+  per-unit image availability for the audited set
+
+Boundary:
+
+- this audit is **not** a published-tag rollback drill
+- it is a release-proof readiness check explaining why the published-tag drill
+  still cannot be claimed yet
 
 ## Truthful conclusion
 
