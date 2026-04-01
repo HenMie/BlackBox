@@ -11,11 +11,22 @@ test.skip(
   "Set E2E_GATEWAY_ORIGIN to the gateway base URL (e.g. http://localhost:8080) to run gateway auth checks.",
 );
 
-test("register → login → refresh → GET/PATCH /me via gateway", async ({ request }) => {
+test("register-status → register → login → refresh → GET/PATCH /me via gateway", async ({ request }) => {
     const suffix = `${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
     const email = `e2e-gw-${suffix}@test.com`;
     const password = "TestPassword123!";
     const username = `gw-user-${suffix}`;
+
+    const registerStatus = await request.get(`${gatewayOrigin}/api/v1/auth/register-status`);
+    expect(registerStatus.ok()).toBeTruthy();
+    const registerStatusJson = (await registerStatus.json()) as {
+      allow_public_registration: boolean;
+    };
+    expect(typeof registerStatusJson.allow_public_registration).toBe("boolean");
+    test.skip(
+      !registerStatusJson.allow_public_registration,
+      "Gateway auth target has public registration disabled.",
+    );
 
     const reg = await request.post(`${gatewayOrigin}/api/v1/auth/register`, {
       data: { email, password, username },
@@ -40,8 +51,9 @@ test("register → login → refresh → GET/PATCH /me via gateway", async ({ re
       data: { refresh_token: loginJson.refresh_token },
     });
     expect(refresh.ok()).toBeTruthy();
-    const refreshJson = (await refresh.json()) as { access_token: string };
+    const refreshJson = (await refresh.json()) as { access_token: string; refresh_token: string };
     expect(refreshJson.access_token.length).toBeGreaterThan(10);
+    expect(refreshJson.refresh_token.length).toBeGreaterThan(10);
 
     const me = await request.get(`${gatewayOrigin}/api/v1/auth/me`, {
       headers: { Authorization: `Bearer ${refreshJson.access_token}` },
@@ -58,4 +70,11 @@ test("register → login → refresh → GET/PATCH /me via gateway", async ({ re
     expect(patch.ok()).toBeTruthy();
     const patched = (await patch.json()) as { username: string };
     expect(patched.username).toBe(`${username}-p`);
+
+    const replay = await request.post(`${gatewayOrigin}/api/v1/auth/refresh`, {
+      data: { refresh_token: loginJson.refresh_token },
+    });
+    expect(replay.status()).toBe(401);
+    const replayJson = (await replay.json()) as { detail: string };
+    expect(replayJson.detail).toBe("Token has been revoked");
 });

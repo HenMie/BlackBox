@@ -18,12 +18,12 @@ This checklist is **operational evidence**, not a substitute for Phase 5 formal 
 
 | Step | Action | Expected |
 |------|--------|----------|
-| 1 | `POST {gateway}/api/v1/auth/register` with JSON `{ "email", "password" (≥8 chars), "username" }` | `201`, body includes `access_token`, `refresh_token`, `token_type: "bearer"`. |
-| 2 | `POST {gateway}/api/v1/auth/login` with same email/password | `200`, new tokens. |
-| 3 | `POST {gateway}/api/v1/auth/refresh` with `refresh_token` from step 1 or 2 | `200`, new token pair. |
-| 4 | `GET {gateway}/api/v1/auth/me` with `Authorization: Bearer <access_token>` | `200`, user JSON (`id`, `email`, `username`, …). |
-| 5 | `PATCH {gateway}/api/v1/auth/me` with a small change (e.g. `username`) | `200`, updated user. |
-| 6 | `GET {gateway}/api/v1/auth/register-status` | `200`, `allow_public_registration` boolean. |
+| 1 | `GET {gateway}/api/v1/auth/register-status` | `200`, `allow_public_registration` boolean. If it is `false`, stop here and record that public registration is intentionally disabled in this environment. |
+| 2 | `POST {gateway}/api/v1/auth/register` with JSON `{ "email", "password" (≥8 chars), "username" }` | `201`, body includes `access_token`, `refresh_token`, `token_type: "bearer"`. |
+| 3 | `POST {gateway}/api/v1/auth/login` with same email/password | `200`, new tokens. |
+| 4 | `POST {gateway}/api/v1/auth/refresh` with `refresh_token` from step 2 or 3 | `200`, new token pair. |
+| 5 | `GET {gateway}/api/v1/auth/me` with `Authorization: Bearer <access_token>` | `200`, user JSON (`id`, `email`, `username`, …). |
+| 6 | `PATCH {gateway}/api/v1/auth/me` with a small change (e.g. `username`) | `200`, updated user. |
 
 ## Parity spot-check (optional)
 
@@ -39,4 +39,14 @@ With the Rust API listening at `RUST_PUBLIC_API_TEST_URL`, run:
 
 `cd backend && uv run --with-requirements requirements-test.txt pytest tests/integration/test_rust_public_auth_contract.py -q`
 
-The test asserts a `401` JSON error shape on login with unknown credentials (no successful registration required).
+Repo paths:
+
+- `backend/tests/integration/test_rust_public_auth_contract.py`
+- `e2e/tests/auth-gateway.spec.ts`
+
+The opt-in smoke now covers:
+
+- `GET /api/v1/auth/register-status`
+- happy-path register → login → refresh → `GET /me` → `PATCH /me`
+- one-time refresh replay rejection (`401`, `Token has been revoked`)
+- unknown-email login rejection (`401` with JSON error detail)

@@ -14,6 +14,9 @@ ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook
 JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
 STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
 AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+PUBLIC_AUTH_GATEWAY_VERIFICATION = (
+    REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+)
 ENV_EXAMPLE = REPO_ROOT / ".env.example"
 ENV_DEV_EXAMPLE = REPO_ROOT / ".env.dev.example"
 ROLLBACK_DRY_RUN_TEMPLATE = (
@@ -393,6 +396,22 @@ def test_readme_tracks_auth_hybrid_as_route_family_specific_and_not_broad_cutove
     assert (
         "the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover."
         in normalized_readme
+    )
+
+
+def test_public_auth_gateway_verification_doc_tracks_happy_path_and_replay_guard():
+    content = _read(PUBLIC_AUTH_GATEWAY_VERIFICATION)
+    normalized = " ".join(content.split())
+
+    assert "GET {gateway}/api/v1/auth/register-status" in content
+    assert "allow_public_registration" in content
+    assert "If it is `false`, stop here" in content
+    assert "register → login → refresh → `GET /me` → `PATCH /me`" in content
+    assert "backend/tests/integration/test_rust_public_auth_contract.py" in content
+    assert "e2e/tests/auth-gateway.spec.ts" in content
+    assert "one-time refresh replay rejection (`401`, `Token has been revoked`)" in content
+    assert (
+        "unknown-email login rejection (`401` with JSON error detail)" in normalized
     )
 
 
