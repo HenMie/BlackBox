@@ -507,8 +507,30 @@ def main() -> int:
         default=[],
         metavar="SERVICE=IMAGE",
         help=(
-            "Override the image for one runtime service via the matching "
+            "Deprecated alias for --rollback-service-image. Override the image "
+            "for one runtime service during the restart step via the matching "
             "BLACKBOX_*_IMAGE env var. Can be passed multiple times."
+        ),
+    )
+    parser.add_argument(
+        "--baseline-service-image",
+        action="append",
+        default=[],
+        metavar="SERVICE=IMAGE",
+        help=(
+            "Override the image for one runtime service during the initial "
+            "baseline compose up. Can be passed multiple times."
+        ),
+    )
+    parser.add_argument(
+        "--rollback-service-image",
+        action="append",
+        default=[],
+        metavar="SERVICE=IMAGE",
+        help=(
+            "Override the image for one runtime service during its restart "
+            "step so the drill can prove image swap, not just container restart. "
+            "Can be passed multiple times."
         ),
     )
     parser.add_argument(
@@ -522,37 +544,58 @@ def main() -> int:
     log_path = artifact_dir / "commands.log"
     summary_path = artifact_dir / "summary.json"
     runtime_services = parse_runtime_services(args.runtime_services)
-    service_image_overrides = parse_service_image_overrides(args.service_image)
-    explicit_env_overrides = {
+    baseline_service_image_overrides = parse_service_image_overrides(
+        args.baseline_service_image
+    )
+    rollback_service_image_overrides = parse_service_image_overrides(
+        [*args.rollback_service_image, *args.service_image]
+    )
+    baseline_env_overrides = {
         SERVICE_IMAGE_ENV[service]: image_ref
-        for service, image_ref in service_image_overrides.items()
+        for service, image_ref in baseline_service_image_overrides.items()
     }
-    effective_env = materialize_effective_env(
+    rollback_env_overrides = {
+        SERVICE_IMAGE_ENV[service]: image_ref
+        for service, image_ref in rollback_service_image_overrides.items()
+    }
+    baseline_env = materialize_effective_env(
         args.env_file,
         artifact_dir=artifact_dir,
-        explicit_overrides=explicit_env_overrides,
+        explicit_overrides=baseline_env_overrides,
+        output_name="compose-effective-baseline.env",
     )
-    verified_service_images = verify_service_image_overrides(
-        service_image_overrides,
-        env_file=str(effective_env.path),
+    rollback_env = materialize_effective_env(
+        args.env_file,
+        artifact_dir=artifact_dir,
+        explicit_overrides=rollback_env_overrides,
+        output_name="compose-effective-rollback.env",
+    )
+    verified_baseline_service_images = verify_service_image_overrides(
+        baseline_service_image_overrides,
+        env_file=str(baseline_env.path),
+        log_path=log_path,
+    )
+    verified_rollback_service_images = verify_service_image_overrides(
+        rollback_service_image_overrides,
+        env_file=str(rollback_env.path),
         log_path=log_path,
     )
 
     initial_up_cmd = build_compose_up_command(
-        str(effective_env.path),
+        str(baseline_env.path),
         services=ALL_SERVICES,
         build=args.build,
     )
     run_command(
-        ["docker", "compose", "--env-file", str(effective_env.path), "down", "--remove-orphans"],
-        env_file=str(effective_env.path),
+        ["docker", "compose", "--env-file", str(baseline_env.path), "down", "--remove-orphans"],
+        env_file=str(baseline_env.path),
         log_path=log_path,
         check=False,
     )
-    run_command(initial_up_cmd, env_file=str(effective_env.path), log_path=log_path)
+    run_command(initial_up_cmd, env_file=str(baseline_env.path), log_path=log_path)
     current = wait_for_services_healthy(
         ALL_SERVICES,
-        env_file=str(effective_env.path),
+        env_file=str(baseline_env.path),
         log_path=log_path,
         timeout_seconds=args.timeout_seconds,
     )
@@ -575,16 +618,21 @@ def main() -> int:
 
     for index, service in enumerate(runtime_services, start=1):
         before = current
+        step_env_path = (
+            rollback_env.path
+            if service in rollback_service_image_overrides
+            else baseline_env.path
+        )
         step_cmd = build_compose_up_command(
-            str(effective_env.path),
+            str(step_env_path),
             services=[service],
             no_deps=True,
             force_recreate=True,
         )
-        run_command(step_cmd, env_file=str(effective_env.path), log_path=log_path)
+        run_command(step_cmd, env_file=str(step_env_path), log_path=log_path)
         current = wait_for_services_healthy(
             ALL_SERVICES,
-            env_file=str(effective_env.path),
+            env_file=str(step_env_path),
             log_path=log_path,
             timeout_seconds=args.timeout_seconds,
         )
@@ -619,6 +667,7 @@ def main() -> int:
                 "image_changed": image_changed,
                 "changed_runtime_services": changed_runtime_services,
                 "changed_dependency_services": changed_dependency_services,
+                "step_env_file": str(Path(step_env_path).relative_to(REPO_ROOT)),
                 "unchanged_runtime_services": [
                     candidate for candidate in runtime_services if candidate != service
                 ],
@@ -632,23 +681,27 @@ def main() -> int:
         if step.get("image_changed")
     }
     image_tag_rollback_proof = image_tag_rollback_proof_satisfied(
-        service_image_overrides,
+        rollback_service_image_overrides,
         changed_image_services,
     )
     summary = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "env_file": args.env_file,
-        "effective_env_file": str(effective_env.path.relative_to(REPO_ROOT)),
-        "effective_env_rewrites": effective_env.rewrites,
-        "effective_env_overrides": effective_env.overrides,
+        "baseline_effective_env_file": str(baseline_env.path.relative_to(REPO_ROOT)),
+        "rollback_effective_env_file": str(rollback_env.path.relative_to(REPO_ROOT)),
+        "effective_env_rewrites": baseline_env.rewrites,
+        "baseline_effective_env_overrides": baseline_env.overrides,
+        "rollback_effective_env_overrides": rollback_env.overrides,
         "build": args.build,
         "artifact_dir": str(artifact_dir.relative_to(REPO_ROOT)),
         "services": runtime_services,
         "dependency_services": DEPENDENCY_SERVICES,
         "initial_service_images": initial_service_images,
         "initial_service_image_ids": initial_service_image_ids,
-        "service_image_overrides": service_image_overrides,
-        "verified_service_images": verified_service_images,
+        "baseline_service_image_overrides": baseline_service_image_overrides,
+        "rollback_service_image_overrides": rollback_service_image_overrides,
+        "verified_baseline_service_images": verified_baseline_service_images,
+        "verified_rollback_service_images": verified_rollback_service_images,
         "changed_image_services": sorted(changed_image_services),
         "initial_snapshot_path": str((artifact_dir / "initial-ps.json").relative_to(REPO_ROOT)),
         "step_results": step_results,
@@ -668,11 +721,11 @@ def main() -> int:
                 "docker",
                 "compose",
                 "--env-file",
-                str(effective_env.path),
+                str(rollback_env.path if rollback_service_image_overrides else baseline_env.path),
                 "down",
                 "--remove-orphans",
             ],
-            env_file=str(effective_env.path),
+            env_file=str(rollback_env.path if rollback_service_image_overrides else baseline_env.path),
             log_path=log_path,
             check=False,
         )

@@ -240,7 +240,9 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "broad public `/api` cutover" in content
     assert "storage/artifact ownership transfer" in content
     assert "Python retirement" in content
-    assert "--service-image blackbox-api=chouann/blackbox-api:<older-tag>" in content
+    assert "--baseline-service-image blackbox-api=chouann/blackbox-api:<baseline-tag>" in content
+    assert "--rollback-service-image blackbox-api=chouann/blackbox-api:<rollback-tag>" in content
+    assert "baseline image selection" in content
     assert "before_image` / `after_image`" in content
     assert "image_tag_rollback_proof" in content
 

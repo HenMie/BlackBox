@@ -127,6 +127,21 @@ def test_parse_service_image_overrides_maps_service_to_image_ref():
     }
 
 
+def test_deprecated_service_image_alias_can_merge_with_explicit_rollback_overrides():
+    module = _load_module()
+
+    parsed = module.parse_service_image_overrides(
+        [
+            "blackbox-api=chouann/blackbox-api:v0.2.7",
+            "blackbox-api=chouann/blackbox-api:v0.2.6",
+        ]
+    )
+
+    assert parsed == {
+        "blackbox-api": "chouann/blackbox-api:v0.2.6",
+    }
+
+
 def test_materialize_effective_env_preserves_explicit_image_overrides(tmp_path):
     module = _load_module()
     env_file = tmp_path / ".env.dev"
@@ -159,6 +174,37 @@ def test_materialize_effective_env_preserves_explicit_image_overrides(tmp_path):
     assert effective.path.name == "compose-effective-rollback.env"
     assert "BLACKBOX_API_IMAGE=chouann/blackbox-api:v0.2.7" in content
     assert effective.overrides == {"BLACKBOX_API_IMAGE": "chouann/blackbox-api:v0.2.7"}
+
+
+def test_materialize_effective_env_can_split_baseline_and_rollback_files(tmp_path):
+    module = _load_module()
+    env_file = tmp_path / ".env.dev"
+    env_file.write_text("BLACKBOX_API_IMAGE=chouann/blackbox-api:latest\n")
+    artifact_dir = tmp_path / "artifacts"
+    artifact_dir.mkdir()
+
+    original_root = module.REPO_ROOT
+    try:
+        module.REPO_ROOT = tmp_path
+        baseline = module.materialize_effective_env(
+            ".env.dev",
+            artifact_dir=artifact_dir,
+            explicit_overrides={"BLACKBOX_API_IMAGE": "chouann/blackbox-api:baseline"},
+            output_name="compose-effective-baseline.env",
+        )
+        rollback = module.materialize_effective_env(
+            ".env.dev",
+            artifact_dir=artifact_dir,
+            explicit_overrides={"BLACKBOX_API_IMAGE": "chouann/blackbox-api:rollback"},
+            output_name="compose-effective-rollback.env",
+        )
+    finally:
+        module.REPO_ROOT = original_root
+
+    assert baseline.path.name == "compose-effective-baseline.env"
+    assert rollback.path.name == "compose-effective-rollback.env"
+    assert baseline.overrides == {"BLACKBOX_API_IMAGE": "chouann/blackbox-api:baseline"}
+    assert rollback.overrides == {"BLACKBOX_API_IMAGE": "chouann/blackbox-api:rollback"}
 
 
 def test_verify_service_image_overrides_prefers_local_image_ids(tmp_path):
@@ -227,6 +273,18 @@ def test_image_tag_rollback_proof_requires_all_overridden_services_to_change():
                 "blackbox-api": "chouann/blackbox-api:v0.2.7",
                 "blackbox-gateway": "chouann/blackbox-gateway:v0.2.7",
             },
+            {"blackbox-api"},
+        )
+        is False
+    )
+
+
+def test_image_tag_rollback_proof_stays_false_without_any_rollback_override():
+    module = _load_module()
+
+    assert (
+        module.image_tag_rollback_proof_satisfied(
+            {},
             {"blackbox-api"},
         )
         is False

@@ -108,25 +108,30 @@ without changing its original baseline semantics:
 ```bash
 python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
   --env-file .env.dev \
+  --baseline-service-image blackbox-api=chouann/blackbox-api:<baseline-tag> \
+  --baseline-service-image blackbox-rust-api=chouann/blackbox-rust-api:<baseline-tag> \
+  --baseline-service-image blackbox-gateway=chouann/blackbox-gateway:<baseline-tag> \
   --runtime-services blackbox-api,blackbox-rust-api,blackbox-gateway \
-  --service-image blackbox-api=chouann/blackbox-api:<older-tag> \
-  --service-image blackbox-rust-api=chouann/blackbox-rust-api:<older-tag> \
-  --service-image blackbox-gateway=chouann/blackbox-gateway:<older-tag> \
+  --rollback-service-image blackbox-api=chouann/blackbox-api:<rollback-tag> \
+  --rollback-service-image blackbox-rust-api=chouann/blackbox-rust-api:<rollback-tag> \
+  --rollback-service-image blackbox-gateway=chouann/blackbox-gateway:<rollback-tag> \
   --timeout-seconds 600
 ```
 
 What this adds:
 
-1. the compose-effective env can now override specific `BLACKBOX_*_IMAGE`
-   values into a dedicated drill env file while keeping the source env file
-   untouched
-2. each override is now preflight-checked: the drill requires either a local
+1. the drill can now separate **baseline image selection** from **rollback-step
+   image selection**, so evidence can show an actual image swap instead of
+   restarting the same tag twice
+2. the compose-effective env now splits into baseline and rollback env files,
+   both derived from the same source env file without mutating it
+3. each override is now preflight-checked: the drill requires either a local
    image id (`docker image inspect`) or a resolvable remote manifest
    (`docker manifest inspect`) before it starts
-3. the drill summary now records `before_image` / `after_image`,
+4. the drill summary now records `before_image` / `after_image`,
    `before_image_id` / `after_image_id`, and whether the restarted service
    actually switched image digest
-4. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
+5. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
    drill was run with explicit per-service image overrides **and** every
    overridden runtime service actually changed image digest during the restart
 

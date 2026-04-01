@@ -37,7 +37,8 @@ service” snapshot at the compose / entrypoint layer:
   service-scoped compose action while the other runtime services and
   dependency services keep their container ids
   and the drill script now has per-service image override + image-id capture
-  support ready for a future published-tag rollback rehearsal
+  support ready for a future published-tag rollback rehearsal, including
+  baseline-vs-rollback image separation for the selected runtime units
 
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
@@ -111,10 +112,10 @@ any live shadow enablement beyond the current reviewed evidence set.
     that rewrite in a temporary `compose-effective.env` instead of mutating the
     user's local dev env file
   - the same script can now also write per-service `BLACKBOX_*_IMAGE`
-    overrides into the effective env and record `before_image` /
-    `after_image` plus image digests, so a future broader rollback proof can
-    reuse the same drill path instead of introducing a separate orchestration
-    tool
+    overrides into split baseline/rollback effective env files and record
+    `before_image` / `after_image` plus image digests, so a future broader
+    rollback proof can reuse the same drill path instead of introducing a
+    separate orchestration tool
 
 ## Why deploy split is a hard gate
 
