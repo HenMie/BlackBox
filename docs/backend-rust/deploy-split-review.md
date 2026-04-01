@@ -39,6 +39,10 @@ service” snapshot at the compose / entrypoint layer:
   and the drill script now has per-service image override + image-id capture
   support ready for a future published-tag rollback rehearsal, including
   baseline-vs-rollback image separation for the selected runtime units
+  - follow-up truth: the repo now also has one **local distinct-image**
+    rollback artifact for `blackbox-api`, `blackbox-rust-api`, and
+    `blackbox-gateway`, but it still does **not** have a published-tag drill
+    across two already-published release versions
 
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
@@ -116,6 +120,14 @@ any live shadow enablement beyond the current reviewed evidence set.
     `before_image` / `after_image` plus image digests, so a future broader
     rollback proof can reuse the same drill path instead of introducing a
     separate orchestration tool
+  - the same doc now records one **executed local distinct-image** auth-lane
+    rollback artifact at
+    `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260401T155925Z-auth-image-swap-v2/`,
+    where `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway` each
+    changed image digest and drove `summary.json.stop_line.image_tag_rollback_proof`
+    to `true`
+  - stop line remains: this still falls short of a published-tag rollback
+    rehearsal across two distinct released versions
 
 ## Why deploy split is a hard gate
 

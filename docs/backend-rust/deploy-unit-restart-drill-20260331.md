@@ -143,6 +143,61 @@ Stop line:
   published tags for the selected runtime units and an operator write-up that
   records the exact tags/digests exercised
 
+## 2026-04-01 follow-up: recorded local distinct-image rollback proof
+
+Status: recorded local distinct-image rollback rehearsal for selected runtime
+services
+
+On 2026-04-01, the same drill path was executed against a **local baseline vs
+current image pair** for the three services that matter most to the auth hybrid
+route-family:
+
+- `blackbox-api`
+- `blackbox-rust-api`
+- `blackbox-gateway`
+
+Artifact bundle:
+
+- `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260401T155925Z-auth-image-swap-v2/`
+
+Why this matters:
+
+1. it proves the Gate B.5 script does more than restart the same image twice
+2. it records a real `before_image` / `after_image` and image-id change for all
+   explicitly overridden runtime services
+3. it drives `summary.json.stop_line.image_tag_rollback_proof` to `true` for
+   this local artifact bundle
+
+What was exercised:
+
+- baseline image tags:
+  - `chouann/blackbox-api:gate-b5-base-b2698aa`
+  - `chouann/blackbox-rust-api:gate-b5-base-b2698aa`
+  - `chouann/blackbox-gateway:gate-b5-base-b2698aa`
+- rollback-step image tags:
+  - `chouann/blackbox-api:gate-b5-head-8bd1e56`
+  - `chouann/blackbox-rust-api:gate-b5-head-8bd1e56`
+  - `chouann/blackbox-gateway:gate-b5-head-8bd1e56`
+
+The summary records:
+
+- `changed_image_services = ["blackbox-api", "blackbox-gateway", "blackbox-rust-api"]`
+- `stop_line.image_tag_rollback_proof = true`
+- per-step image-id movement for all three selected services
+
+Operator note:
+
+- this run also used a dedicated `COMPOSE_PROJECT_NAME` plus a non-default
+  `FRONTEND_PORT` so the proof did not trample the earlier `blackbox-rust-drill`
+  compose project
+
+Important boundary:
+
+- this is **real local distinct-image rollback evidence**
+- it is **not yet** proof across two already-published release tags
+- it does **not** upgrade the repo to broad public `/api` cutover, storage
+  ownership transfer, or Python retirement
+
 ## Truthful conclusion
 
 Gate B.5 now has repo-backed live evidence for **service-scoped runtime-unit

@@ -71,8 +71,10 @@ def now_utc_compact() -> str:
 
 def ensure_artifact_dir(path: Path | None) -> Path:
     if path is not None:
-        path.mkdir(parents=True, exist_ok=True)
-        return path
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
     artifact_dir = (
         REPO_ROOT
         / ".omx"
@@ -414,8 +416,14 @@ def summarize_changed_services(
 ) -> list[str]:
     changed: list[str] = []
     for service in services:
-        before_id = before.get(service, ServiceSnapshot(service, "", "", "", "")).container_id
-        after_id = after.get(service, ServiceSnapshot(service, "", "", "", "")).container_id
+        before_id = before.get(
+            service,
+            ServiceSnapshot(service, "", "", "", "", ""),
+        ).container_id
+        after_id = after.get(
+            service,
+            ServiceSnapshot(service, "", "", "", "", ""),
+        ).container_id
         if before_id != after_id:
             changed.append(service)
     return changed

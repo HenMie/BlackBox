@@ -72,6 +72,20 @@ def test_compose_safe_env_rewrite_updates_localhost_db_and_redis_only(tmp_path):
     assert effective.overrides == {}
 
 
+def test_ensure_artifact_dir_resolves_repo_relative_path(tmp_path):
+    module = _load_module()
+
+    original_root = module.REPO_ROOT
+    try:
+        module.REPO_ROOT = tmp_path.resolve()
+        artifact_dir = module.ensure_artifact_dir(Path(".omx/artifacts/custom-drill"))
+    finally:
+        module.REPO_ROOT = original_root
+
+    assert artifact_dir == (tmp_path / ".omx" / "artifacts" / "custom-drill").resolve()
+    assert artifact_dir.is_dir()
+
+
 def test_compose_up_command_can_request_no_deps_force_recreate():
     module = _load_module()
 
@@ -289,3 +303,36 @@ def test_image_tag_rollback_proof_stays_false_without_any_rollback_override():
         )
         is False
     )
+
+
+def test_summarize_changed_services_tolerates_missing_service_snapshots():
+    module = _load_module()
+
+    before = {
+        "blackbox-api": module.ServiceSnapshot(
+            service="blackbox-api",
+            container_id="before-api",
+            image="chouann/blackbox-api:before",
+            image_id="sha256:before-api",
+            state="running",
+            health="healthy",
+        )
+    }
+    after = {
+        "blackbox-gateway": module.ServiceSnapshot(
+            service="blackbox-gateway",
+            container_id="after-gateway",
+            image="chouann/blackbox-gateway:after",
+            image_id="sha256:after-gateway",
+            state="running",
+            health="healthy",
+        )
+    }
+
+    changed = module.summarize_changed_services(
+        before,
+        after,
+        ["blackbox-api", "blackbox-gateway"],
+    )
+
+    assert changed == ["blackbox-api", "blackbox-gateway"]

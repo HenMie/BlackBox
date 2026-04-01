@@ -424,6 +424,21 @@ pub fn build_router(state: AppState) -> Router {
         .layer(cors)
 }
 
+fn build_optional_redis_client(
+    config_redis_url: &str,
+    fallback_redis_url: Option<String>,
+) -> Result<Option<redis::Client>, CandidateWriteError> {
+    let redis_url = if !config_redis_url.trim().is_empty() {
+        Some(config_redis_url.trim().to_owned())
+    } else {
+        fallback_redis_url.filter(|value| !value.trim().is_empty())
+    };
+
+    redis_url
+        .map(|value| redis::Client::open(value.as_str()).map_err(CandidateWriteError::Redis))
+        .transpose()
+}
+
 pub fn build_app_state_from_config(
     config: &CandidateWriteConfig,
 ) -> Result<AppState, CandidateWriteError> {
@@ -466,8 +481,7 @@ pub fn build_app_state_from_config(
         .connect_lazy(&config.database_url)
         .map_err(CandidateWriteError::Database)?;
 
-    let redis_client =
-        redis::Client::open(config.redis_url.as_str()).map_err(CandidateWriteError::Redis)?;
+    let redis_client = build_optional_redis_client(&config.redis_url, std::env::var("REDIS_URL").ok())?;
 
     let secret_key =
         std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
@@ -500,7 +514,7 @@ pub fn build_app_state_from_config(
         export_history_lookup: Some(export_history_lookup),
         backup_list_lookup: Some(backup_list_lookup),
         db_pool: Some(db_pool),
-        redis_client: Some(redis_client),
+        redis_client,
         auth_settings: Some(auth_settings),
         bcrypt_cost,
         cors_origins,
@@ -1746,6 +1760,25 @@ mod tests {
             .expect("chat_message_stream ownership should exist");
         assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(chat_write.owner, "rust");
+    }
+
+    #[test]
+    fn build_optional_redis_client_uses_fallback_when_config_is_empty() {
+        let client = super::build_optional_redis_client(
+            "",
+            Some("redis://redis:6379/0".to_string()),
+        )
+            .expect("fallback redis url should parse");
+
+        assert!(client.is_some());
+    }
+
+    #[test]
+    fn build_optional_redis_client_skips_empty_values() {
+        let client = super::build_optional_redis_client("", None)
+            .expect("empty redis config should not fail");
+
+        assert!(client.is_none());
     }
 
     #[tokio::test]

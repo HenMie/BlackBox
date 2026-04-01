@@ -245,12 +245,20 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "baseline image selection" in content
     assert "before_image` / `after_image`" in content
     assert "image_tag_rollback_proof" in content
+    assert "2026-04-01 follow-up: recorded local distinct-image rollback proof" in content
+    assert "backend-rust-deploy-unit-restart-drill-20260401T155925Z-auth-image-swap-v2" in content
+    assert "gate-b5-base-b2698aa" in content
+    assert "gate-b5-head-8bd1e56" in content
+    assert 'changed_image_services = ["blackbox-api", "blackbox-gateway", "blackbox-rust-api"]' in content
+    assert "real local distinct-image rollback evidence" in content
 
 
 def test_deploy_split_review_keeps_image_tag_rollback_as_remaining_stop_line():
     content = _read(DEPLOY_REVIEW)
     normalized = " ".join(content.split())
 
+    assert "local distinct-image" in normalized
+    assert "executed local distinct-image" in normalized
     assert "published image-tag rollback" in normalized
     assert (
         "still lacks an executed artifact bundle across two distinct published versions"
