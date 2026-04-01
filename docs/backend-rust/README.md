@@ -52,6 +52,8 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   sign-off blockers
 - `auth-compat-gate-notes.md` — accepted auth compatibility pre-write gate
   notes and required parity evidence
+- `public-auth-gateway-verification.md` — operator/manual checklist for the
+  current auth gateway hybrid, including the rollback pointer back to Python
 - `verification-evidence.md` — exact commands run in this lane and what they proved
 - `deploy-unit-restart-drill-20260331.md` — repo-backed live Gate B.5 drill
   proving each current runtime unit can be restarted with a
@@ -126,22 +128,27 @@ The repo's current verified state is now:
 
 1. Phase 1 / 1.1 truth-source binding is complete.
 2. The approved narrow Phase 3 candidate-write slice is materially implemented.
-3. Phase 4 owner-boundary planning is complete.
-4. Phase 5 decommission is still blocked.
+3. `/api/v1/auth` is now a gateway default → Rust hybrid route-family, while
+   Python remains the rollback target.
+4. Phase 4 owner-boundary planning is complete.
+5. Phase 5 decommission is still blocked.
 
 The remaining production-write / decommission hard gates are now:
 
 1. keep the deploy split gate hard for any broader route-owner expansion;
-2. approve the job semantics, storage migration, and route-owner /
+2. explicitly review and approve the auth hybrid route-family scope before
+   treating it as precedent for broader public route-family migration;
+3. approve the job semantics, storage migration, and route-owner /
    rollback-owner artifacts before any broader Rust production-write handoff;
-3. record a rollback drill with real operator evidence before any ownership
+4. record a rollback drill with real operator evidence before any ownership
    transfer beyond the currently narrow candidate-write lanes;
-4. keep public `/api/` route ownership, storage/artifact ownership, and Python
-   retirement blocked until those approval and rehearsal gates are satisfied.
-5. treat the current narrow switch/drill evidence as rollback confidence for the
-   reviewed candidate lanes only, not as approval for broader route-owner
-   expansion or broad public `/api` cutover.
-6. keep `phase5-decommission-blockers-20260329.md` aligned with repo truth so
+5. keep broad public `/api/` route ownership, storage/artifact ownership, and
+   Python retirement blocked until those approval and rehearsal gates are
+   satisfied.
+6. treat the current narrow switch/drill evidence plus the auth hybrid evidence
+   as route-family-specific confidence only, not as approval for broader
+   route-owner expansion or broad public `/api` cutover.
+7. keep `phase5-decommission-blockers-20260329.md` aligned with repo truth so
    future reviews name exact Python-owned files and open approval gates instead
    of overclaiming Phase 5 completion.
 
@@ -223,6 +230,15 @@ work:
   that `.env.dev` had to be rewritten to compose-safe service hosts for
   containerized DB/Redis connectivity, without mutating the user’s local
   working env file.
+17. `public-auth-gateway-verification.md` now records the current
+   register → login → refresh → GET/PATCH `/me` manual checklist through the
+   nginx gateway, while `backend/tests/integration/test_rust_public_auth_contract.py`
+   and `e2e/tests/auth-gateway.spec.ts` provide opt-in automation around the
+   same auth hybrid lane.
+18. `route-owner-approval-packet-20260328.md` and
+   `phase5-decommission-blockers-20260329.md` now explicitly treat auth as a
+   gateway default → Rust hybrid route-family that still keeps Python rollback
+   dependency, rather than as a future Python-only handoff.
 
 ## Recorded rollback drill evidence
 
@@ -292,3 +308,17 @@ work:
   - the approved narrow Phase 3 candidate-write slice is materially implemented
   - but this is still **not** a full backend-Rust completion, nor a full job
     runtime cutover
+
+## Current auth route-family status
+
+- `nginx.conf` now routes `/api/v1/auth/*` via the more specific auth location
+  block to `AUTH_API_UPSTREAM`.
+- `docker-entrypoint.sh` defaults `AUTH_API_UPSTREAM` to the Rust API, so auth
+  is currently a gateway default → Rust hybrid route-family.
+- `backend/app/routers/auth.py` still remains mounted on the Python app and is
+  the documented rollback target for auth.
+- `public-auth-gateway-verification.md` records the operator/manual checklist,
+  while `backend/tests/integration/test_rust_public_auth_contract.py` and
+  `e2e/tests/auth-gateway.spec.ts` provide opt-in automated coverage.
+- This is the first real public route-family hybrid in the repo; it is **not**
+  broad public `/api` cutover, and it is **not** Python retirement.

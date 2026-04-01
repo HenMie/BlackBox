@@ -28,8 +28,10 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [x] the first live shadow sample-set review packet exists" in content
     assert "- [x] all three narrow candidate domains have recorded live rollback drills" in content
     assert "- [x] the current draft narrow route-owner switch scaffold has been exercised live" in content
+    assert "- [x] auth gateway hybrid verification / rollback checklist exists" in content
     assert "### Sign-offs still missing" in content
     assert "- [ ] route-owner / rollback-owner artifact approved" in content
+    assert "- [ ] auth route-family hybrid scope explicitly reviewed / approved" in content
     assert "- [ ] job semantics ADR approved" in content
     assert "- [ ] storage migration ADR approved" in content
     assert "- [ ] first live shadow sample set reviewed by approver" in content
@@ -52,19 +54,32 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     )
     assert (
         "3. confirm that the storage migration ADR remains pending until cleaner-handoff proof exists"
+        not in normalized
+    )
+    assert (
+        "3. review the current auth gateway hybrid boundary as a route-family-specific exception that still retains Python rollback target and does not imply broad public `/api` cutover"
         in normalized
     )
     assert (
-        "4. review the first live shadow sample-set packet under the current shadow-safe policy without enabling any live shadow lane"
+        "4. confirm that the storage migration ADR remains pending until cleaner-handoff proof exists"
+        in normalized
+    )
+    assert (
+        "5. review the first live shadow sample-set packet under the current shadow-safe policy without enabling any live shadow lane"
         in normalized
     )
     assert "- broad public `/api` route-owner cutover" in content
+    assert "- auth route-family final retirement / Python auth removal" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
     assert "- storage/artifact ownership handoff" in content
     assert "- Rust runtime ownership for the full `memory_rebuild_runtime` domain" in content
     assert "- Python retirement / Phase 5 decommission" in content
     assert "- the narrow Phase 3 candidate-write slice is materially implemented" in content
+    assert (
+        "- `/api/v1/auth` now exists as a gateway default → Rust hybrid route-family, but\n"
+        "  its reviewed approval scope and final retirement path are still pending"
+    ) in content
     assert "- the narrow rollback and switch scaffold evidence is recorded" in content
     assert "- only the vectors-only `memory_rebuild_runtime` lane is repo-backed today;" in content
     assert (
@@ -126,6 +141,11 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "auth/session compatibility stop-lines |"
     ) in content
     assert "auth-compat-gate-notes.md" in content
+    assert (
+        "| `public-auth-gateway-verification.md` | operator/manual verification checklist | "
+        "records the current auth gateway→Rust hybrid verification and rollback path |"
+    ) in content
+    assert "public-auth-gateway-verification.md" in content
     assert (
         "| `route-owner-switch-dry-run-template.md` | dry-run template only | "
         "operator scaffold for the narrow switch surface |"

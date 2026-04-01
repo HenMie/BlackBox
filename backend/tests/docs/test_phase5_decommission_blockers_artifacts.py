@@ -16,7 +16,8 @@ def test_phase5_blocker_matrix_stays_precutover_and_nonclaiming():
 
     assert "Status: evidence-grounding draft (not a decommission approval)" in content
     assert "This artifact does **not** approve Phase 5 decommission." in content
-    assert "Public `/api` route ownership still lands on Python" in content
+    assert "Broad public `/api` route ownership still lands on Python" in content
+    assert "Auth route-family is hybrid, not retired" in content
     assert "Candidate-write routing is still narrow and hybrid" in content
     assert "Job runtime and scheduler ownership still remain partly Python" in content
     assert "Storage / artifact ownership still remains Python" in content
@@ -31,6 +32,8 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
     for needle in [
         "backend/app/main.py",
         "nginx.conf",
+        "docker-entrypoint.sh",
+        "rust/crates/api-shell/src/public_api/auth.rs",
         "backend/app/services/rust_candidate_write.py",
         "rust/crates/api-shell/src/runtime_domain_ownership.rs",
         "backend/app/taskiq_broker.py",
@@ -41,6 +44,8 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "backend/app/services/backup_restore.py",
         "backend/app/services/media.py",
         "docs/backend-rust/storage-migration-adr-template.md",
+        "docs/backend-rust/public-auth-gateway-verification.md",
+        "docs/backend-rust/control-plane-rollback-runbook.md",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
         "docs/backend-rust/shadow-mirror-policy.md",
         "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
@@ -68,8 +73,8 @@ def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
     assert "phase5-decommission-blockers-20260329.md" in readme
     assert "Phase 5 decommission is still blocked." in readme
     assert "future reviews name exact Python-owned files and open approval gates" in readme
-    assert "narrow switch/drill evidence as rollback confidence for the" in readme
-    assert "not as approval for broader route-owner" in readme
+    assert "narrow switch/drill evidence plus the auth hybrid evidence as route-family-specific confidence only" in normalized_readme
+    assert "not as approval for broader route-owner" in normalized_readme
     assert (
         "backup public-read shadow compare remains a Rust **internal control-plane only** surface"
         in normalized_readme

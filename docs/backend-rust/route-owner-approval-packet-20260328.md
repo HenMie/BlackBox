@@ -31,6 +31,7 @@ missing before any broader production cutover.
 | `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed Phase C cutover record | proves only the vectors-only runtime lane moved to Rust while `table_fill` / `all` and broader public memory ownership remain outside the current narrow approval scope |
 | `rollback-drill-plan.md` | approval-ready draft | defines rollback evidence requirements and pass/fail rules |
 | `auth-compat-gate-notes.md` | accepted pre-write gate | records auth/session compatibility stop-lines |
+| `public-auth-gateway-verification.md` | operator/manual verification checklist | records the current auth gateway→Rust hybrid verification and rollback path |
 | `route-owner-switch-dry-run-template.md` | dry-run template only | operator scaffold for the narrow switch surface |
 | `route-owner-switch-live-exercise-20260328.md` | recorded live exercise | proves the draft narrow switch scaffold is operator-exercisable |
 | `chat-message-stream-rollback-drill-20260328.md` | recorded live drill | proves narrow chat write-producing internals can roll back/restore |
@@ -50,10 +51,12 @@ missing before any broader production cutover.
 - [x] all three narrow candidate domains have recorded live rollback drills
 - [x] the current draft narrow route-owner switch scaffold has been exercised live
 - [x] the first live shadow sample-set review packet exists
+- [x] auth gateway hybrid verification / rollback checklist exists
 
 ### Sign-offs still missing
 
 - [ ] route-owner / rollback-owner artifact approved
+- [ ] auth route-family hybrid scope explicitly reviewed / approved
 - [ ] job semantics ADR approved
 - [ ] storage migration ADR approved
 - [ ] first live shadow sample set reviewed by approver
@@ -62,7 +65,8 @@ missing before any broader production cutover.
 
 | Decision area | Structurally ready now? | Remaining repo-side blocker | Why this still matters in Phase A |
 | --- | --- | --- | --- |
-| Route-owner / rollback-owner artifact set | yes | external approver identity and verdict are still missing | leader can request sign-off on the current narrow candidate-write evidence set, but must not mark it approved yet |
+| Route-owner / rollback-owner artifact set | yes | external approver identity and verdict are still missing; auth gateway hybrid now also needs to be explicitly frozen into the reviewed scope | leader can request sign-off on the current narrow candidate-write evidence set plus the currently landed auth hybrid route-family boundary, but must not mark anything broadly approved yet |
+| Auth route-family hybrid closeout | partially | gateway default → Rust is now live for `/api/v1/auth`, but the reviewed approval scope, rollback expectation, and final retirement path are not yet explicitly recorded in this packet | auth is now the first real public-route-family hybrid; Phase A must describe it truthfully without overstating broad `/api` cutover |
 | Job semantics ADR | yes, for the current narrow reviewed scope only | external verdict is still missing; broader job domains still need separate shutdown/runtime proof, and `memory_rebuild_runtime` is only partially migrated (vectors-only) | Phase C moved the vectors-only runtime lane, but Phase A must still keep the reviewed job scope narrow and explicit |
 | Storage migration ADR | still not finally sign-offable | mixed old/new artifact compatibility drill is now recorded, but cleaner-handoff proof and external verdict are still missing | compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof |
 | First live shadow sample-set review | yes | approver review is still missing while live shadow remains disabled | the packet is ready for review, but not for live shadow enablement |
@@ -77,6 +81,7 @@ candidate-write stop line.
 | Decision item | Repo-side evidence bundle | Approval owner | Current status | Sign-off record to capture | Exact next action |
 | --- | --- | --- | --- | --- | --- |
 | Route-owner / rollback-owner artifact set | `route-owner-manifest-v0.md`, `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, `route-owner-switch-live-exercise-20260328.md`, and the three recorded narrow rollback drills | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved scope, and any required stop-line amendments | leader records the approver identity in this packet, then requests an explicit approve/block decision on the current narrow candidate-write artifact set |
+| Auth route-family hybrid closeout | `route-owner-manifest-v0.md`, `auth-compat-gate-notes.md`, `public-auth-gateway-verification.md`, `control-plane-rollback-runbook.md`, `backend/tests/integration/test_rust_public_auth_contract.py`, and `e2e/tests/auth-gateway.spec.ts` | External approver (name not yet recorded in repo) | Implemented in gateway/default routing, but review scope and final retirement expectations are still pending explicit sign-off | approver name, verdict, date, approved auth hybrid scope, rollback expectation, remaining Python-side stop-lines, and any security follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current auth hybrid boundary without widening it into broad public `/api` cutover |
 | Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, `control-plane-rollback-runbook.md`, and `memory-rebuild-runtime-phase-c-blockers-20260331.md` | External approver (name not yet recorded in repo) | Approval-ready for the current narrow reviewed job-domain scope; external verdict pending while broader domains beyond vectors-only `memory_rebuild_runtime` remain excluded | approver name, verdict, date, approved job domains, remaining exclusions, and any required runtime shutdown follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current narrow job-runtime contract draft without widening scope beyond reviewed domains |
 | Storage migration ADR | `storage-migration-adr-template.md`, `storage-mixed-old-new-artifact-drill-20260331.md`, `verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` | External approver (name not yet recorded in repo) | Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending | approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, and any extra artifact compatibility requirements | leader records the approver identity, includes the new compatibility drill in the packet, and keeps the ADR pending until cleaner-handoff proof exists |
 | First live shadow sample-set review | `first-live-shadow-sample-set-packet-20260328.md`, `shadow-mirror-policy.md`, and the fixture corpora listed in the packet | External approver (name not yet recorded in repo) | Review-ready packet; approver review pending | approver name, verdict, date, accepted sample sets, blocked sample sets, and any extra redaction or stop-line conditions | leader records the approver identity, then requests an explicit review verdict on the proposed sample-set table and shadow policy linkage |
@@ -117,11 +122,14 @@ The remaining reviewer decisions are now:
 2. approve the job semantics ADR for the current narrow reviewed job-domain
    scope only, while keeping `memory_rebuild_runtime`, storage-heavy domains,
    and cron-heavy domains excluded until separate shutdown/runtime proof exists
-3. confirm that the storage migration ADR remains pending until cleaner-handoff
+3. review the current auth gateway hybrid boundary as a route-family-specific
+   exception that still retains Python rollback target and does not imply broad
+   public `/api` cutover
+4. confirm that the storage migration ADR remains pending until cleaner-handoff
    proof exists, using the recorded mixed old/new compatibility drill as
    supporting evidence and noting any extra artifact-compatibility
    preconditions the approver requires
-4. review the first live shadow sample-set packet under the current shadow-safe
+5. review the first live shadow sample-set packet under the current shadow-safe
    policy without enabling any live shadow lane
 
 ## Hard stop line
@@ -129,6 +137,7 @@ The remaining reviewer decisions are now:
 This packet does **not** prove or approve:
 
 - broad public `/api` route-owner cutover
+- auth route-family final retirement / Python auth removal
 - public `/api/v1/conversations` SSE ownership transfer
 - public `/api/v1/usage/tokens` ownership transfer
 - storage/artifact ownership handoff
@@ -138,6 +147,8 @@ This packet does **not** prove or approve:
 The truthful current state is:
 
 - the narrow Phase 3 candidate-write slice is materially implemented
+- `/api/v1/auth` now exists as a gateway default → Rust hybrid route-family, but
+  its reviewed approval scope and final retirement path are still pending
 - the narrow rollback and switch scaffold evidence is recorded
 - only the vectors-only `memory_rebuild_runtime` lane is repo-backed today;
   broader memory rebuild modes remain outside the current narrow approval scope

@@ -18,7 +18,8 @@ remaining stop-line into a vague “approval pending” summary.
 <!-- markdownlint-disable MD013 -->
 | Blocker | Current ownership truth | Exact repo evidence | Why Phase 5 is still blocked |
 | --- | --- | --- | --- |
-| Public `/api` route ownership still lands on Python | Python is still the public traffic owner for the shipped API surface | `backend/app/main.py`, `nginx.conf`, `docs/backend-rust/route-owner-manifest-v0.md` | Rust has not taken broad public route ownership, so Python cannot be retired |
+| Broad public `/api` route ownership still lands on Python | Python is still the default public traffic owner for the shipped API surface, even though `/api/v1/auth` is now a gateway default → Rust hybrid exception | `backend/app/main.py`, `nginx.conf`, `docs/backend-rust/route-owner-manifest-v0.md`, `docs/backend-rust/public-auth-gateway-verification.md` | Rust has not taken broad public route ownership, so Python cannot be retired |
+| Auth route-family is hybrid, not retired | `/api/v1/auth` now routes to Rust by default at the gateway, but Python still remains mounted as the rollback target and final retirement evidence is not complete | `nginx.conf`, `docker-entrypoint.sh`, `rust/crates/api-shell/src/public_api/auth.rs`, `docs/backend-rust/route-owner-manifest-v0.md`, `docs/backend-rust/control-plane-rollback-runbook.md`, `docs/backend-rust/public-auth-gateway-verification.md` | Auth is no longer Python-only, but it is also not yet a fully retired Python surface; this blocks truthful Phase 5 completion |
 | Candidate-write routing is still narrow and hybrid | Rust only owns the reviewed internal candidate-write slice; the public route and rollback target remain Python | `backend/app/services/rust_candidate_write.py`, `rust/crates/api-shell/src/runtime_domain_ownership.rs`, `docs/backend-rust/route-owner-manifest-v0.md` | The current code proves a narrow hybrid cut, not full-route or full-runtime replacement |
 | Job runtime and scheduler ownership still remain partly Python | TaskIQ broker discovery, scheduler execution, and multiple worker task domains still run through Python; `memory_rebuild_runtime` now has a Rust-owned vectors lane, but `table_fill` / `all`, scheduler ownership, and broad public memory route ownership still remain Python-owned | `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`, `backend/app/routers/memory.py`, `backend/app/services/memory_rebuild.py`, `rust/crates/api-shell/src/candidate_write.rs`, `docs/backend-rust/job-semantics-adr-template.md`, `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` | Python still owns real queue/runtime semantics for non-migrated domains, so removing it would orphan active job domains; memory rebuild remains a partial blocker because only the vectors lane moved to Rust while `table_fill` / `all` and broader job-runtime/scheduler ownership remain on Python |
 | Storage / artifact ownership still remains Python | Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists | `backend/app/services/backup_catalog.py`, `backend/app/services/backup_restore.py`, `backend/app/services/media.py`, `docs/backend-rust/storage-migration-adr-template.md`, `docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md` | Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts; compatibility proof does not equal owner transfer |
@@ -28,13 +29,23 @@ remaining stop-line into a vague “approval pending” summary.
 
 ## Ownership truths that matter most
 
-1. **Python still owns public traffic ingress.**
+1. **Python still owns broad public traffic ingress.**
    - `backend/app/main.py` still mounts the public routers on the Python app.
    - `nginx.conf` still sends `location /api/` to `DEFAULT_API_UPSTREAM`.
-   - `docs/backend-rust/route-owner-manifest-v0.md` still lists every public
-     route family with `Traffic owner = Python`.
+   - `docs/backend-rust/route-owner-manifest-v0.md` now lists `/api/v1/auth`
+     as a hybrid exception, but broad public route families still remain
+     Python-owned.
 
-2. **Rust ownership is still explicitly hybrid, not global.**
+2. **Auth is now a hybrid route-family, but not a retired Python surface.**
+   - `nginx.conf` now sends `location /api/v1/auth/` to `AUTH_API_UPSTREAM`.
+   - `docker-entrypoint.sh` defaults `AUTH_API_UPSTREAM` to the Rust API.
+   - `rust/crates/api-shell/src/public_api/auth.rs` implements Rust public auth
+     handlers.
+   - `backend/app/routers/auth.py` still exists as the Python rollback target,
+     and `docs/backend-rust/control-plane-rollback-runbook.md` still documents
+     switching auth traffic back to Python.
+
+3. **Rust ownership is still explicitly hybrid, not global.**
    - `backend/app/services/rust_candidate_write.py` only routes selected
      `/_internal/candidate-write/*` paths through the domain-scoped switch envs.
    - that same client now also routes the backup public-read shadow lookup
@@ -47,7 +58,7 @@ remaining stop-line into a vague “approval pending” summary.
    - `docs/backend-rust/route-owner-manifest-v0.md` still keeps the rollback
      target as Python for all current candidate domains.
 
-3. **Python still owns real job-runtime infrastructure.**
+4. **Python still owns real job-runtime infrastructure.**
    - `backend/app/taskiq_broker.py` still defines the production `ListQueueBroker`
      and task discovery import surface.
    - `backend/app/taskiq_scheduler.py` still defines the production
@@ -59,7 +70,7 @@ remaining stop-line into a vague “approval pending” summary.
      conflict check, `AsyncJob` create/update, TaskIQ enqueue, and worker
      execution; see `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`.
 
-4. **Python still owns storage and artifact safety boundaries.**
+5. **Python still owns storage and artifact safety boundaries.**
    - `backend/app/services/backup_catalog.py` still defines the live backup,
      export, and uploads directory helpers plus export visibility rules.
    - `backend/app/services/backup_restore.py` still owns restore extraction,
@@ -67,7 +78,7 @@ remaining stop-line into a vague “approval pending” summary.
    - `backend/app/services/media.py` still owns upload path generation and
      filesystem boundary enforcement.
 
-5. **The remaining stop-line is both operational and approval-bound.**
+6. **The remaining stop-line is both operational and approval-bound.**
    - `docs/backend-rust/route-owner-approval-packet-20260328.md` still leaves
      route-owner, job semantics, storage migration, and shadow review
      sign-offs open.
@@ -79,6 +90,8 @@ remaining stop-line into a vague “approval pending” summary.
 ## Truthful current statement
 
 - The narrow Phase 3 candidate-write slice is materially implemented.
+- The auth route-family is materially in hybrid operation, but still has Python
+  rollback dependency and lacks final retirement proof.
 - The Phase 4 review/approval packet set is materially prepared.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.

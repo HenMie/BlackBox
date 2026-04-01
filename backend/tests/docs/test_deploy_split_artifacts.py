@@ -261,9 +261,11 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
     content = _read(BACKEND_RUST_README)
 
     assert "## Current truthful boundary" in content
+    assert "/api/v1/auth` is now a gateway default → Rust hybrid route-family" in content
     assert "Phase 4 owner-boundary planning is complete." in content
     assert "Phase 5 decommission is still blocked." in content
     assert "deploy-unit-restart-drill-20260331.md" in content
+    assert "public-auth-gateway-verification.md" in content
     assert "record a rollback drill with real operator evidence" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "The older “next planned increment is Phase 2a — Chat SSE shadow” boundary" in content
@@ -299,6 +301,7 @@ def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
 
     assert "approval-ready draft route-owner" in readme
     assert "accepted auth compatibility pre-write gate" in readme
+    assert "public-auth-gateway-verification.md" in readme
     assert "approval-ready draft grounded in current Python topology" in runbook
     assert "Status: approval-ready draft" in job_adr
     assert "Status: approval-ready draft" in storage_adr
@@ -362,8 +365,13 @@ def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
     normalized_deploy_review = " ".join(deploy_review.split())
 
     assert "the approved narrow Phase 3 candidate-write slice is materially implemented" in readme
+    assert "gateway default → Rust hybrid route-family" in readme
     assert (
         "but this is still **not** a full backend-Rust completion, nor a full job runtime cutover"
+        in normalized_readme
+    )
+    assert (
+        "This is the first real public route-family hybrid in the repo; it is **not** broad public `/api` cutover, and it is **not** Python retirement."
         in normalized_readme
     )
     assert (
@@ -373,12 +381,31 @@ def test_current_truthful_boundary_stays_short_of_full_backend_rust_cutover():
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
 
 
+def test_readme_tracks_auth_hybrid_as_route_family_specific_and_not_broad_cutover():
+    readme = _read(BACKEND_RUST_README)
+    normalized_readme = " ".join(readme.split())
+
+    assert "## Current auth route-family status" in readme
+    assert "AUTH_API_UPSTREAM" in readme
+    assert "backend/tests/integration/test_rust_public_auth_contract.py" in readme
+    assert "e2e/tests/auth-gateway.spec.ts" in readme
+    assert "backend/app/routers/auth.py` still remains mounted on the Python app" in readme
+    assert (
+        "the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover."
+        in normalized_readme
+    )
+
+
 def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():
     readme = _read(BACKEND_RUST_README)
     deploy_review = _read(DEPLOY_REVIEW)
+    normalized_readme = " ".join(readme.split())
     normalized_deploy_review = " ".join(deploy_review.split())
 
-    assert "keep public `/api/` route ownership, storage/artifact ownership, and Python" in readme
+    assert (
+        "keep broad public `/api/` route ownership, storage/artifact ownership, and Python retirement blocked until those approval and rehearsal gates are satisfied."
+        in normalized_readme
+    )
     assert (
         "storage is still shared across Python-owned runtime services, so deploy split does not by itself imply storage/artifact owner transfer"
         in normalized_deploy_review
