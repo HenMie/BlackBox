@@ -182,6 +182,7 @@ def test_backup_public_read_shadow_switch_is_seeded_in_example_envs():
 
 def test_deploy_split_review_tracks_split_service_reality():
     content = _read(DEPLOY_REVIEW)
+    normalized_content = " ".join(content.split())
 
     assert "compose now defines separate runtime services" in content
     assert "each runtime service now has its own healthcheck" in content
@@ -189,6 +190,7 @@ def test_deploy_split_review_tracks_split_service_reality():
     assert "runtime units now have independent build targets and release tags" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "service-scoped `docker compose ..." in content
+    assert "per-service `BLACKBOX_*_IMAGE` overrides" in normalized_content
     assert "default public `/api/` upstream still points to Python" in content
     assert "chat-message-stream-rollback-drill-20260328.md" in content
     assert "memory-writeback-rollback-drill-20260328.md" in content
@@ -238,6 +240,20 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "broad public `/api` cutover" in content
     assert "storage/artifact ownership transfer" in content
     assert "Python retirement" in content
+    assert "--service-image blackbox-api=chouann/blackbox-api:<older-tag>" in content
+    assert "before_image` / `after_image`" in content
+    assert "image_tag_rollback_proof" in content
+
+
+def test_deploy_split_review_keeps_image_tag_rollback_as_remaining_stop_line():
+    content = _read(DEPLOY_REVIEW)
+    normalized = " ".join(content.split())
+
+    assert "published image-tag rollback" in normalized
+    assert (
+        "still lacks an executed artifact bundle across two distinct published versions"
+        in normalized
+    )
 
 
 def test_ci_and_release_publish_each_runtime_unit_separately():

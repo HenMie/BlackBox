@@ -28,6 +28,16 @@ RUNTIME_SERVICES = [
     "blackbox-gateway",
 ]
 ALL_SERVICES = DEPENDENCY_SERVICES + RUNTIME_SERVICES
+SERVICE_IMAGE_ENV = {
+    "blackbox-api": "BLACKBOX_API_IMAGE",
+    "blackbox-worker": "BLACKBOX_WORKER_IMAGE",
+    "blackbox-scheduler": "BLACKBOX_SCHEDULER_IMAGE",
+    "blackbox-frontend": "BLACKBOX_FRONTEND_IMAGE",
+    "blackbox-rust-api": "BLACKBOX_RUST_API_IMAGE",
+    "blackbox-rust-memory-writeback-worker": "BLACKBOX_RUST_MEMORY_WRITEBACK_WORKER_IMAGE",
+    "blackbox-rust-memory-rebuild-worker": "BLACKBOX_RUST_MEMORY_REBUILD_WORKER_IMAGE",
+    "blackbox-gateway": "BLACKBOX_GATEWAY_IMAGE",
+}
 UPSTREAM_REWRITE_KEYS = [
     "CHAT_API_UPSTREAM",
     "TOKEN_USAGE_API_UPSTREAM",
@@ -42,6 +52,7 @@ class ServiceSnapshot:
     service: str
     container_id: str
     image: str
+    image_id: str
     state: str
     health: str
 
@@ -51,6 +62,7 @@ class EffectiveEnv:
     path: Path
     source_env_file: str
     rewrites: dict[str, str]
+    overrides: dict[str, str]
 
 
 def now_utc_compact() -> str:
@@ -104,6 +116,8 @@ def materialize_effective_env(
     source_env_file: str,
     *,
     artifact_dir: Path,
+    explicit_overrides: dict[str, str] | None = None,
+    output_name: str = "compose-effective.env",
 ) -> EffectiveEnv:
     source_path = (REPO_ROOT / source_env_file).resolve()
     if not source_path.exists():
@@ -143,13 +157,16 @@ def materialize_effective_env(
             if rewritten != current:
                 values[key] = rewritten
                 rewrites[key] = rewritten
-    effective_path = artifact_dir / "compose-effective.env"
+    overrides = explicit_overrides or {}
+    values.update(overrides)
+    effective_path = artifact_dir / output_name
     lines = [f"{key}={value}" for key, value in values.items()]
     effective_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return EffectiveEnv(
         path=effective_path,
         source_env_file=source_env_file,
         rewrites=rewrites,
+        overrides=overrides,
     )
 
 
@@ -202,6 +219,20 @@ def run_command(
     return completed
 
 
+def inspect_container_image_id(
+    container_id: str,
+    *,
+    env_file: str,
+    log_path: Path,
+) -> str:
+    completed = run_command(
+        ["docker", "inspect", "--format", "{{.Image}}", container_id],
+        env_file=env_file,
+        log_path=log_path,
+    )
+    return completed.stdout.strip()
+
+
 def parse_compose_ps_json(stdout: str) -> list[dict[str, Any]]:
     stripped = stdout.strip()
     if not stripped:
@@ -231,6 +262,11 @@ def snapshot_services(env_file: str, log_path: Path) -> dict[str, ServiceSnapsho
             service=service,
             container_id=row.get("ID", ""),
             image=row.get("Image", ""),
+            image_id=inspect_container_image_id(
+                row.get("ID", ""),
+                env_file=env_file,
+                log_path=log_path,
+            ) if row.get("ID", "") else "",
             state=row.get("State", ""),
             health=row.get("Health", ""),
         )
@@ -315,6 +351,41 @@ def summarize_changed_services(
     return changed
 
 
+def parse_runtime_services(raw: str | None) -> list[str]:
+    if raw is None or not raw.strip():
+        return list(RUNTIME_SERVICES)
+    requested = [part.strip() for part in raw.split(",") if part.strip()]
+    unknown = [service for service in requested if service not in RUNTIME_SERVICES]
+    if unknown:
+        raise ValueError(
+            "unknown runtime service(s): "
+            + ", ".join(sorted(unknown))
+            + "; expected one of "
+            + ", ".join(RUNTIME_SERVICES)
+        )
+    if not requested:
+        raise ValueError("at least one runtime service must be selected")
+    return requested
+
+
+def parse_service_image_overrides(raw_items: list[str]) -> dict[str, str]:
+    overrides: dict[str, str] = {}
+    for raw in raw_items:
+        service, sep, image_ref = raw.partition("=")
+        service = service.strip()
+        image_ref = image_ref.strip()
+        if not sep or not service or not image_ref:
+            raise ValueError(
+                "service image overrides must use service=image-ref form"
+            )
+        if service not in SERVICE_IMAGE_ENV:
+            raise ValueError(
+                f"unknown runtime service for image override: {service}"
+            )
+        overrides[service] = image_ref
+    return overrides
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -344,6 +415,23 @@ def main() -> int:
         help="Build images on the initial compose up.",
     )
     parser.add_argument(
+        "--runtime-services",
+        help=(
+            "Comma-separated runtime services to include in the drill. "
+            "Defaults to every runtime unit."
+        ),
+    )
+    parser.add_argument(
+        "--service-image",
+        action="append",
+        default=[],
+        metavar="SERVICE=IMAGE",
+        help=(
+            "Override the image for one runtime service via the matching "
+            "BLACKBOX_*_IMAGE env var. Can be passed multiple times."
+        ),
+    )
+    parser.add_argument(
         "--keep-running",
         action="store_true",
         help="Keep compose services running after the drill completes.",
@@ -353,7 +441,17 @@ def main() -> int:
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     log_path = artifact_dir / "commands.log"
     summary_path = artifact_dir / "summary.json"
-    effective_env = materialize_effective_env(args.env_file, artifact_dir=artifact_dir)
+    runtime_services = parse_runtime_services(args.runtime_services)
+    service_image_overrides = parse_service_image_overrides(args.service_image)
+    explicit_env_overrides = {
+        SERVICE_IMAGE_ENV[service]: image_ref
+        for service, image_ref in service_image_overrides.items()
+    }
+    effective_env = materialize_effective_env(
+        args.env_file,
+        artifact_dir=artifact_dir,
+        explicit_overrides=explicit_env_overrides,
+    )
 
     initial_up_cmd = build_compose_up_command(
         str(effective_env.path),
@@ -379,7 +477,18 @@ def main() -> int:
         json.dumps({k: asdict(v) for k, v in current.items()}, indent=2, ensure_ascii=False)
     )
 
-    for index, service in enumerate(RUNTIME_SERVICES, start=1):
+    initial_service_images = {
+        service: current[service].image
+        for service in runtime_services
+        if service in current
+    }
+    initial_service_image_ids = {
+        service: current[service].image_id
+        for service in runtime_services
+        if service in current
+    }
+
+    for index, service in enumerate(runtime_services, start=1):
         before = current
         step_cmd = build_compose_up_command(
             str(effective_env.path),
@@ -408,6 +517,7 @@ def main() -> int:
                 "expected dependency services to remain unchanged, got "
                 f"{changed_dependency_services}"
             )
+        image_changed = before[service].image_id != current[service].image_id
         step_snapshot_path = artifact_dir / f"step-{index:02d}-{service}-ps.json"
         step_snapshot_path.write_text(
             json.dumps({k: asdict(v) for k, v in current.items()}, indent=2, ensure_ascii=False)
@@ -417,31 +527,41 @@ def main() -> int:
                 "service": service,
                 "before_container_id": before[service].container_id,
                 "after_container_id": current[service].container_id,
+                "before_image": before[service].image,
+                "after_image": current[service].image,
+                "before_image_id": before[service].image_id,
+                "after_image_id": current[service].image_id,
+                "image_changed": image_changed,
                 "changed_runtime_services": changed_runtime_services,
                 "changed_dependency_services": changed_dependency_services,
                 "unchanged_runtime_services": [
-                    candidate for candidate in RUNTIME_SERVICES if candidate != service
+                    candidate for candidate in runtime_services if candidate != service
                 ],
                 "snapshot_path": str(step_snapshot_path.relative_to(REPO_ROOT)),
             }
         )
 
+    image_tag_rollback_proof = bool(service_image_overrides)
     summary = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "env_file": args.env_file,
         "effective_env_file": str(effective_env.path.relative_to(REPO_ROOT)),
         "effective_env_rewrites": effective_env.rewrites,
+        "effective_env_overrides": effective_env.overrides,
         "build": args.build,
         "artifact_dir": str(artifact_dir.relative_to(REPO_ROOT)),
-        "services": RUNTIME_SERVICES,
+        "services": runtime_services,
         "dependency_services": DEPENDENCY_SERVICES,
+        "initial_service_images": initial_service_images,
+        "initial_service_image_ids": initial_service_image_ids,
+        "service_image_overrides": service_image_overrides,
         "initial_snapshot_path": str((artifact_dir / "initial-ps.json").relative_to(REPO_ROOT)),
         "step_results": step_results,
         "stop_line": {
             "broad_public_api_cutover": False,
             "storage_artifact_handoff": False,
             "python_retirement": False,
-            "image_tag_rollback_proof": False,
+            "image_tag_rollback_proof": image_tag_rollback_proof,
         },
         "keep_running": args.keep_running,
     }

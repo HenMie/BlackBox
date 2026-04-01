@@ -69,6 +69,7 @@ def test_compose_safe_env_rewrite_updates_localhost_db_and_redis_only(tmp_path):
         "DATABASE_URL": "postgresql+asyncpg://blackbox:blackbox@postgres:5432/blackbox",
         "REDIS_URL": "redis://redis:6379/0",
     }
+    assert effective.overrides == {}
 
 
 def test_compose_up_command_can_request_no_deps_force_recreate():
@@ -92,3 +93,69 @@ def test_compose_up_command_can_request_no_deps_force_recreate():
         "--force-recreate",
         "blackbox-api",
     ]
+
+
+def test_parse_runtime_services_accepts_subset_and_rejects_unknown():
+    module = _load_module()
+
+    assert module.parse_runtime_services("blackbox-api,blackbox-gateway") == [
+        "blackbox-api",
+        "blackbox-gateway",
+    ]
+
+    try:
+        module.parse_runtime_services("blackbox-api,missing-service")
+    except ValueError as exc:
+        assert "unknown runtime service(s): missing-service" in str(exc)
+    else:
+        raise AssertionError("expected parse_runtime_services to reject unknown service")
+
+
+def test_parse_service_image_overrides_maps_service_to_image_ref():
+    module = _load_module()
+
+    parsed = module.parse_service_image_overrides(
+        [
+            "blackbox-api=chouann/blackbox-api:v0.2.7",
+            "blackbox-gateway=chouann/blackbox-gateway:v0.2.7",
+        ]
+    )
+
+    assert parsed == {
+        "blackbox-api": "chouann/blackbox-api:v0.2.7",
+        "blackbox-gateway": "chouann/blackbox-gateway:v0.2.7",
+    }
+
+
+def test_materialize_effective_env_preserves_explicit_image_overrides(tmp_path):
+    module = _load_module()
+    env_file = tmp_path / ".env.dev"
+    env_file.write_text(
+        "\n".join(
+            [
+                "DATABASE_URL=postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox",
+                "REDIS_URL=redis://127.0.0.1:6379/0",
+                "BLACKBOX_API_IMAGE=chouann/blackbox-api:latest",
+            ]
+        )
+        + "\n"
+    )
+    artifact_dir = tmp_path / "artifacts"
+    artifact_dir.mkdir()
+
+    original_root = module.REPO_ROOT
+    try:
+        module.REPO_ROOT = tmp_path
+        effective = module.materialize_effective_env(
+            ".env.dev",
+            artifact_dir=artifact_dir,
+            explicit_overrides={"BLACKBOX_API_IMAGE": "chouann/blackbox-api:v0.2.7"},
+            output_name="compose-effective-rollback.env",
+        )
+    finally:
+        module.REPO_ROOT = original_root
+
+    content = effective.path.read_text()
+    assert effective.path.name == "compose-effective-rollback.env"
+    assert "BLACKBOX_API_IMAGE=chouann/blackbox-api:v0.2.7" in content
+    assert effective.overrides == {"BLACKBOX_API_IMAGE": "chouann/blackbox-api:v0.2.7"}

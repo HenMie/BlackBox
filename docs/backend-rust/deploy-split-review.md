@@ -36,6 +36,8 @@ service” snapshot at the compose / entrypoint layer:
   each of those runtime services can be force-recreated with a `--no-deps`
   service-scoped compose action while the other runtime services and
   dependency services keep their container ids
+  and the drill script now has per-service image override + image-id capture
+  support ready for a future published-tag rollback rehearsal
 
 The remaining blockers are now narrower: approved ADRs, broader public
 route-owner expansion beyond the currently explicit internal candidate-write
@@ -108,6 +110,11 @@ any live shadow enablement beyond the current reviewed evidence set.
     compose-safe service hosts for multi-container proof; the drill captures
     that rewrite in a temporary `compose-effective.env` instead of mutating the
     user's local dev env file
+  - the same script can now also write per-service `BLACKBOX_*_IMAGE`
+    overrides into the effective env and record `before_image` /
+    `after_image` plus image digests, so a future broader rollback proof can
+    reuse the same drill path instead of introducing a separate orchestration
+    tool
 
 ## Why deploy split is a hard gate
 
@@ -258,6 +265,9 @@ That coupling is too wide for a safe first write-owner handoff.
    (b) the current narrow chat_message_stream, memory_writeback, and
    token_usage_ledger candidate-write lanes, but still not broad public route
    families
+   - more specifically, the repo now has the script/runtime plumbing needed to
+     rehearse **published image-tag rollback** per unit, but it still lacks an
+     executed artifact bundle across two distinct published versions
 
 4. the current draft narrow route-owner switch scaffold has now been exercised
    live (`route-owner-switch-live-exercise-20260328.md`), but there is still

@@ -100,6 +100,40 @@ The aggregate summary is stored at:
 
 - `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/summary.json`
 
+## Follow-up image-tag rollback path
+
+The drill script now also supports a **published-image rollback rehearsal**
+without changing its original baseline semantics:
+
+```bash
+python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
+  --env-file .env.dev \
+  --runtime-services blackbox-api,blackbox-rust-api,blackbox-gateway \
+  --service-image blackbox-api=chouann/blackbox-api:<older-tag> \
+  --service-image blackbox-rust-api=chouann/blackbox-rust-api:<older-tag> \
+  --service-image blackbox-gateway=chouann/blackbox-gateway:<older-tag> \
+  --timeout-seconds 600
+```
+
+What this adds:
+
+1. the compose-effective env can now override specific `BLACKBOX_*_IMAGE`
+   values into a dedicated drill env file while keeping the source env file
+   untouched
+2. the drill summary now records `before_image` / `after_image`,
+   `before_image_id` / `after_image_id`, and whether the restarted service
+   actually switched image digest
+3. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
+   drill was run with explicit per-service image overrides
+
+Stop line:
+
+- this script support does **not** mean the repo now has recorded proof for
+  image-tag rollback across distinct published versions
+- that proof still requires an executed artifact bundle using real older
+  published tags for the selected runtime units and an operator write-up that
+  records the exact tags/digests exercised
+
 ## Truthful conclusion
 
 Gate B.5 now has repo-backed live evidence for **service-scoped runtime-unit
