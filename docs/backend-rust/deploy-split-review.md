@@ -68,6 +68,10 @@ any live shadow enablement beyond the current reviewed evidence set.
     block to `AUTH_API_UPSTREAM` (defaults to the Rust API in
     `docker-entrypoint.sh`), while the current narrow candidate-write internals
     can still be routed independently
+  - gateway rollback for auth: flip `AUTH_API_UPSTREAM` to the Python API
+    upstream and recreate the gateway; steps in
+    `docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth:
+    public `/api/v1/auth` gateway rollback**)
 - Python candidate-write client now consumes the same domain-scoped switch
   envs for chat/token-usage/memory-writeback candidate lanes, while backup
   public-read shadow compare lookups can now be steered separately through

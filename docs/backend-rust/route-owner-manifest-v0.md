@@ -36,7 +36,7 @@ Until a domain is explicitly approved for migration:
 
 | Route prefix / domain | Traffic owner | Traffic mode | DB write owner | Job emitter owner | Scheduler owner | Storage / artifact owner | Rollback target | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `/api/v1/auth` auth/session | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:62`, `backend/app/routers/auth.py` |
+| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | production | hybrid (Rust public handlers; Python router still mounted) | Python | n/a | Python | Python | Gateway: `nginx.conf` `location /api/v1/auth/`, `AUTH_API_UPSTREAM`, `docker-entrypoint.sh`. Rust: `rust/crates/api-shell/src/public_api/`. Rollback: set `AUTH_API_UPSTREAM` to Python API. Direct to FastAPI: `backend/app/routers/auth.py`, `backend/app/main.py:62` |
 | `/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:76`, `backend/app/routers/providers.py` |
 | `/api/v1/conversations` chat + import + SSE | Python | production | Python | Python | n/a | Python | Python | `backend/app/main.py:70-71`, `backend/app/services/chat.py:222-231`, `backend/app/services/chat.py:318-434` |
 | `/api/v1/memory` memory CRUD + rebuild + writeback status | Python | production | Python | Python for public ingress; Rust for vectors-mode internal rebuild start | Python for rebuild-related cron remains global Python lane | Python | Python | `backend/app/main.py:74`, `backend/app/routers/memory.py`, `backend/app/services/rag/writeback.py:116-177`, `backend/app/services/memory_rebuild.py:610-700`, `rust/crates/api-shell/src/candidate_write.rs` |

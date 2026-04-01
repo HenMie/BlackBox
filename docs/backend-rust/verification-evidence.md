@@ -449,3 +449,9 @@ Worker: worker-3
 - PASS: this provides fresh contract evidence that the currently approved
   Phase 3 allowed chat/message/token/writeback write-producing slice remains
   behaviorally aligned at the Python-visible SSE surface.
+
+## Public auth gateway verification (operator checklist)
+
+For repeatable steps to validate `/api/v1/auth/*` through `blackbox-gateway`
+and `AUTH_API_UPSTREAM`, see
+`docs/backend-rust/public-auth-gateway-verification.md`.

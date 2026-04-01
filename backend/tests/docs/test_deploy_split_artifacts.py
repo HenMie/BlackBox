@@ -304,7 +304,9 @@ def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
     assert "Status: approval-ready draft" in storage_adr
     assert "Status: accepted pre-write gate notes" in auth_gate
     assert "accepted as the current auth/session compatibility pre-write" in auth_gate
-    assert "do **not** by themselves approve any public `/api/v1/auth` route" in auth_gate
+    assert (
+        "do **not** by themselves approve Phase 5 Python retirement" in auth_gate
+    )
     assert "approval-ready draft job/storage/runbook docs now exist" in deploy_review
     assert "no approved ADR/runbook set for write-owner handoff" in deploy_review
     assert "- [ ] route-owner / rollback-owner runbook approved" in deploy_review
@@ -342,9 +344,12 @@ def test_auth_compat_gate_stays_pre_write_only_until_auth_handoff_is_approved():
         in normalized_deploy_review
     )
     assert (
-        "They do **not** by themselves approve any public `/api/v1/auth` route "
-        "cutover, password-hash format migration, Redis refresh replay runtime handoff, "
-        "or Phase 5 Python retirement." in normalized_auth_gate
+        "Compatibility gate notes do **not** by themselves constitute formal external"
+        in normalized_auth_gate
+    )
+    assert (
+        "sign-off for broad write-owner handoff beyond what is already implemented"
+        in normalized_auth_gate
     )
     assert "Password-format upgrades are explicitly **not** allowed as" in auth_gate
     assert "an early cutover shortcut." in auth_gate

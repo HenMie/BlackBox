@@ -434,3 +434,49 @@ pub async fn register_status(
         allow_public_registration: allow,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validate_register_accepts_normal_input() {
+        let req = RegisterRequest {
+            email: "a@b.co".to_owned(),
+            password: "12345678".to_owned(),
+            username: "u".to_owned(),
+        };
+        assert!(validate_register_request(&req).is_ok());
+    }
+
+    #[test]
+    fn validate_register_rejects_short_password() {
+        let req = RegisterRequest {
+            email: "a@b.co".to_owned(),
+            password: "short".to_owned(),
+            username: "u".to_owned(),
+        };
+        let err = validate_register_request(&req).unwrap_err();
+        assert_eq!(err.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[test]
+    fn validate_register_rejects_bad_email() {
+        let req = RegisterRequest {
+            email: "not-an-email".to_owned(),
+            password: "12345678".to_owned(),
+            username: "u".to_owned(),
+        };
+        assert!(validate_register_request(&req).is_err());
+    }
+
+    #[test]
+    fn validate_register_rejects_empty_username() {
+        let req = RegisterRequest {
+            email: "a@b.co".to_owned(),
+            password: "12345678".to_owned(),
+            username: "".to_owned(),
+        };
+        assert!(validate_register_request(&req).is_err());
+    }
+}

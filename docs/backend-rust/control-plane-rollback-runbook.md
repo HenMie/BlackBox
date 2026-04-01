@@ -124,6 +124,30 @@ Current repo status:
   generated evidence-bundle scaffold for the approved narrow candidate domains;
   it is a readiness artifact, not an executed drill record
 
+## Auth: public `/api/v1/auth` gateway rollback
+
+When the gateway routes `/api/v1/auth/*` via `AUTH_API_UPSTREAM` (see
+`nginx.conf` `location /api/v1/auth/` and `docker-entrypoint.sh`), operators
+can roll auth traffic back to the Python API **without rebuilding images**:
+
+1. Set `AUTH_API_UPSTREAM` to the Python API upstream used elsewhere for
+   default `/api/` (for example `blackbox-api:8000` in compose network, or the
+   host-mapped equivalent documented for your environment). The same variable is
+   listed in `.env.example` / `.env.dev.example` and substituted by
+   `docker-entrypoint.sh` into `nginx.conf`.
+2. Recreate only the gateway service, for example:
+   `docker compose up -d --no-deps --force-recreate blackbox-gateway`
+3. Verify with an unauthenticated request:
+   `curl -sS -X POST "http://<gateway-host>:<port>/api/v1/auth/login" \
+   -H 'Content-Type: application/json' \
+   -d '{"email":"known@example.com","password":"..."}'`
+   Expect `200` and a token payload when credentials match the shared database.
+4. Record operator, timestamp, and previous/new upstream values in your change
+   ticket.
+
+For a fuller manual checklist (register → login → refresh → `/me`), see
+`docs/backend-rust/public-auth-gateway-verification.md`.
+
 ## Minimum evidence bundle for each cutover
 
 - route-owner manifest revision

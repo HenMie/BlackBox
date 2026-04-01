@@ -103,9 +103,13 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
 
     assert len(domain_rows) >= 10
     for row in domain_rows:
-        assert row["Traffic owner"] == "Python"
         assert row["Traffic mode"] == "production"
         assert row["Rollback target"] == "Python"
+        route = row["Route prefix / domain"]
+        if "/api/v1/auth" in route:
+            assert "hybrid" in row["Traffic owner"].lower()
+        else:
+            assert row["Traffic owner"] == "Python"
 
     assert (
         "the current route-owner switch artifact is still narrow: public `/api/`"

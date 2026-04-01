@@ -13,9 +13,22 @@ an early cutover shortcut.
 ## Status boundary
 
 These notes are accepted as the current auth/session compatibility pre-write
-gate. They do **not** by themselves approve any public `/api/v1/auth` route
-cutover, password-hash format migration, Redis refresh replay runtime handoff,
-or Phase 5 Python retirement.
+gate. They do **not** by themselves approve Phase 5 Python retirement,
+password-hash format migration as a policy change, or a claim that every
+public `/api` route is Rust-owned.
+
+Compatibility gate notes do **not** by themselves constitute formal external
+sign-off for broad write-owner handoff beyond what is already implemented; they
+remain the semantic requirements checklist (bcrypt, JWT, Redis replay, AES-GCM).
+
+## Current default gateway routing (operational)
+
+The gateway ships a more specific `location /api/v1/auth/` in `nginx.conf` that
+proxies to `AUTH_API_UPSTREAM` (defaults to the Rust API in
+`docker-entrypoint.sh`). That is **routing configuration**, not a replacement
+for the compatibility rules above. Operators can roll back to Python auth by
+pointing `AUTH_API_UPSTREAM` at the Python API service (see
+`docs/backend-rust/control-plane-rollback-runbook.md`).
 
 ## Current Python auth truth
 

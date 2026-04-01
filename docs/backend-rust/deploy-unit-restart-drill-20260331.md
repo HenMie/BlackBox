@@ -26,7 +26,9 @@ This drill does **not** prove:
   - `docs/backend-rust/deploy-unit-inventory.md`
   - `docs/backend-rust/deploy-split-review.md`
 - live drill script:
-  - `scripts/run_backend_rust_deploy_unit_restart_drill.py`
+  - `scripts/run_backend_rust_deploy_unit_restart_drill.py` (nginx env rewrite
+    keys include `AUTH_API_UPSTREAM` alongside other upstream switches; gateway
+    restarts pick up auth routing with the same mechanism)
 - raw artifact bundle:
   - `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/`
 
