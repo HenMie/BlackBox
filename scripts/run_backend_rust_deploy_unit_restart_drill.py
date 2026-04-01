@@ -233,6 +233,76 @@ def inspect_container_image_id(
     return completed.stdout.strip()
 
 
+def inspect_local_image_ref(
+    image_ref: str,
+    *,
+    env_file: str,
+    log_path: Path,
+) -> str | None:
+    completed = run_command(
+        ["docker", "image", "inspect", "--format", "{{.Id}}", image_ref],
+        env_file=env_file,
+        log_path=log_path,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return None
+    image_id = completed.stdout.strip()
+    return image_id or None
+
+
+def inspect_remote_manifest_ref(
+    image_ref: str,
+    *,
+    env_file: str,
+    log_path: Path,
+) -> bool:
+    completed = run_command(
+        ["docker", "manifest", "inspect", image_ref],
+        env_file=env_file,
+        log_path=log_path,
+        check=False,
+    )
+    return completed.returncode == 0
+
+
+def verify_service_image_overrides(
+    service_image_overrides: dict[str, str],
+    *,
+    env_file: str,
+    log_path: Path,
+) -> dict[str, dict[str, str]]:
+    availability: dict[str, dict[str, str]] = {}
+    for service, image_ref in service_image_overrides.items():
+        local_image_id = inspect_local_image_ref(
+            image_ref,
+            env_file=env_file,
+            log_path=log_path,
+        )
+        if local_image_id is not None:
+            availability[service] = {
+                "image_ref": image_ref,
+                "source": "local-image",
+                "image_id": local_image_id,
+            }
+            continue
+        if inspect_remote_manifest_ref(
+            image_ref,
+            env_file=env_file,
+            log_path=log_path,
+        ):
+            availability[service] = {
+                "image_ref": image_ref,
+                "source": "remote-manifest",
+            }
+            continue
+        raise RuntimeError(
+            "service image override is not available locally and has no remote "
+            f"manifest: {service} -> {image_ref}"
+        )
+    return availability
+
+
 def parse_compose_ps_json(stdout: str) -> list[dict[str, Any]]:
     stripped = stdout.strip()
     if not stripped:
@@ -386,6 +456,16 @@ def parse_service_image_overrides(raw_items: list[str]) -> dict[str, str]:
     return overrides
 
 
+def image_tag_rollback_proof_satisfied(
+    service_image_overrides: dict[str, str],
+    changed_image_services: set[str],
+) -> bool:
+    return bool(service_image_overrides) and all(
+        service in changed_image_services
+        for service in service_image_overrides
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
@@ -451,6 +531,11 @@ def main() -> int:
         args.env_file,
         artifact_dir=artifact_dir,
         explicit_overrides=explicit_env_overrides,
+    )
+    verified_service_images = verify_service_image_overrides(
+        service_image_overrides,
+        env_file=str(effective_env.path),
+        log_path=log_path,
     )
 
     initial_up_cmd = build_compose_up_command(
@@ -541,7 +626,15 @@ def main() -> int:
             }
         )
 
-    image_tag_rollback_proof = bool(service_image_overrides)
+    changed_image_services = {
+        step["service"]
+        for step in step_results
+        if step.get("image_changed")
+    }
+    image_tag_rollback_proof = image_tag_rollback_proof_satisfied(
+        service_image_overrides,
+        changed_image_services,
+    )
     summary = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "env_file": args.env_file,
@@ -555,6 +648,8 @@ def main() -> int:
         "initial_service_images": initial_service_images,
         "initial_service_image_ids": initial_service_image_ids,
         "service_image_overrides": service_image_overrides,
+        "verified_service_images": verified_service_images,
+        "changed_image_services": sorted(changed_image_services),
         "initial_snapshot_path": str((artifact_dir / "initial-ps.json").relative_to(REPO_ROOT)),
         "step_results": step_results,
         "stop_line": {

@@ -159,3 +159,75 @@ def test_materialize_effective_env_preserves_explicit_image_overrides(tmp_path):
     assert effective.path.name == "compose-effective-rollback.env"
     assert "BLACKBOX_API_IMAGE=chouann/blackbox-api:v0.2.7" in content
     assert effective.overrides == {"BLACKBOX_API_IMAGE": "chouann/blackbox-api:v0.2.7"}
+
+
+def test_verify_service_image_overrides_prefers_local_image_ids(tmp_path):
+    module = _load_module()
+
+    calls: list[tuple[str, str]] = []
+
+    def fake_local(image_ref: str, *, env_file: str, log_path):  # type: ignore[override]
+        calls.append(("local", image_ref))
+        if image_ref == "chouann/blackbox-api:v0.2.7":
+            return "sha256:local-api"
+        return None
+
+    def fake_remote(image_ref: str, *, env_file: str, log_path):  # type: ignore[override]
+        calls.append(("remote", image_ref))
+        return image_ref == "chouann/blackbox-gateway:v0.2.7"
+
+    original_local = module.inspect_local_image_ref
+    original_remote = module.inspect_remote_manifest_ref
+    try:
+        module.inspect_local_image_ref = fake_local
+        module.inspect_remote_manifest_ref = fake_remote
+        verified = module.verify_service_image_overrides(
+            {
+                "blackbox-api": "chouann/blackbox-api:v0.2.7",
+                "blackbox-gateway": "chouann/blackbox-gateway:v0.2.7",
+            },
+            env_file=".omx/artifacts/effective.env",
+            log_path=tmp_path / "commands.log",
+        )
+    finally:
+        module.inspect_local_image_ref = original_local
+        module.inspect_remote_manifest_ref = original_remote
+
+    assert verified == {
+        "blackbox-api": {
+            "image_ref": "chouann/blackbox-api:v0.2.7",
+            "source": "local-image",
+            "image_id": "sha256:local-api",
+        },
+        "blackbox-gateway": {
+            "image_ref": "chouann/blackbox-gateway:v0.2.7",
+            "source": "remote-manifest",
+        },
+    }
+    assert ("local", "chouann/blackbox-api:v0.2.7") in calls
+    assert ("remote", "chouann/blackbox-gateway:v0.2.7") in calls
+
+
+def test_image_tag_rollback_proof_requires_all_overridden_services_to_change():
+    module = _load_module()
+
+    assert (
+        module.image_tag_rollback_proof_satisfied(
+            {
+                "blackbox-api": "chouann/blackbox-api:v0.2.7",
+                "blackbox-gateway": "chouann/blackbox-gateway:v0.2.7",
+            },
+            {"blackbox-api", "blackbox-gateway"},
+        )
+        is True
+    )
+    assert (
+        module.image_tag_rollback_proof_satisfied(
+            {
+                "blackbox-api": "chouann/blackbox-api:v0.2.7",
+                "blackbox-gateway": "chouann/blackbox-gateway:v0.2.7",
+            },
+            {"blackbox-api"},
+        )
+        is False
+    )

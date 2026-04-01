@@ -120,11 +120,15 @@ What this adds:
 1. the compose-effective env can now override specific `BLACKBOX_*_IMAGE`
    values into a dedicated drill env file while keeping the source env file
    untouched
-2. the drill summary now records `before_image` / `after_image`,
+2. each override is now preflight-checked: the drill requires either a local
+   image id (`docker image inspect`) or a resolvable remote manifest
+   (`docker manifest inspect`) before it starts
+3. the drill summary now records `before_image` / `after_image`,
    `before_image_id` / `after_image_id`, and whether the restarted service
    actually switched image digest
-3. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
-   drill was run with explicit per-service image overrides
+4. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
+   drill was run with explicit per-service image overrides **and** every
+   overridden runtime service actually changed image digest during the restart
 
 Stop line:
 
