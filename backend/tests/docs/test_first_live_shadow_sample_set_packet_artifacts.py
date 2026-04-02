@@ -19,7 +19,7 @@ def _read(path: Path) -> str:
 def test_first_live_shadow_sample_set_packet_stays_pre_approval_and_review_only():
     content = _read(PACKET_PATH)
 
-    assert "Status: review packet draft (approver review pending)" in content
+    assert "Status: review-ready packet (approver review pending)" in content
     assert "It is a reviewer-facing preparation artifact only." in content
     assert "It does **not** by itself approve or prove:" in content
     assert "- live shadow enablement" in content

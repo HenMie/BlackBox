@@ -122,6 +122,7 @@ def test_broader_route_owner_expansion_stays_blocked_until_manifest_changes():
     manifest = _read(ROUTE_OWNER_MANIFEST)
     deploy_review = _read(DEPLOY_REVIEW)
     readme = _read(BACKEND_RUST_README)
+    normalized_readme = " ".join(readme.split())
     allowed_rows = _table_rows(manifest, "## Phase 3 candidate domains only")
 
     assert len(allowed_rows) == 3
@@ -131,8 +132,11 @@ def test_broader_route_owner_expansion_stays_blocked_until_manifest_changes():
         "memory writeback producer / consumer primitives",
     }
     assert "keep the deploy split gate hard for any broader route-owner expansion;" in readme
-    assert "keep public `/api/` route ownership, storage/artifact ownership, and Python" in readme
-    assert "retirement blocked until those approval and rehearsal gates are satisfied." in readme
+    assert (
+        "keep broad public `/api/` route ownership, storage/artifact ownership, "
+        "and Python retirement blocked until those approval and rehearsal gates "
+        "are satisfied." in normalized_readme
+    )
     assert "It is still not ready for broad Rust production-write ownership." in deploy_review
     assert "explicit route-owner expansion beyond the currently narrow" in deploy_review
 

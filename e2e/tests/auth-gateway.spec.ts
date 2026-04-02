@@ -71,6 +71,28 @@ test("register-status → register → login → refresh → GET/PATCH /me via g
     const patched = (await patch.json()) as { username: string };
     expect(patched.username).toBe(`${username}-p`);
 
+    const invalidTimezone = await request.patch(`${gatewayOrigin}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${refreshJson.access_token}` },
+      data: { timezone: "UTC+8" },
+    });
+    expect(invalidTimezone.status()).toBe(422);
+    const invalidTimezoneJson = (await invalidTimezone.json()) as { detail: string };
+    expect(invalidTimezoneJson.detail).toBe("Invalid timezone");
+
+    const invalidDisplaySettings = await request.patch(`${gatewayOrigin}/api/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${refreshJson.access_token}` },
+      data: {
+        display_settings: {
+          font_scale: "lg",
+          chat_timestamp_format: "relative",
+          theme_preset: "sunset_coral",
+        },
+      },
+    });
+    expect(invalidDisplaySettings.status()).toBe(422);
+    const invalidDisplaySettingsJson = (await invalidDisplaySettings.json()) as { detail: string };
+    expect(invalidDisplaySettingsJson.detail).toBe("Invalid theme preset");
+
     const replay = await request.post(`${gatewayOrigin}/api/v1/auth/refresh`, {
       data: { refresh_token: loginJson.refresh_token },
     });

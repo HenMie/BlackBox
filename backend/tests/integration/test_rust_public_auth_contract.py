@@ -127,6 +127,30 @@ def test_register_login_refresh_me_patch_and_refresh_replay_happy_path() -> None
         replay_body = replay.json()
         assert replay_body["detail"] == "Token has been revoked"
 
+        invalid_timezone = client.patch(
+            "/api/v1/auth/me",
+            headers=_auth_headers(refresh_body["access_token"]),
+            json={"timezone": "UTC+8"},
+        )
+        assert invalid_timezone.status_code == 422
+        invalid_timezone_body = invalid_timezone.json()
+        assert invalid_timezone_body["detail"] == "Invalid timezone"
+
+        invalid_display_settings = client.patch(
+            "/api/v1/auth/me",
+            headers=_auth_headers(refresh_body["access_token"]),
+            json={
+                "display_settings": {
+                    "font_scale": "lg",
+                    "chat_timestamp_format": "relative",
+                    "theme_preset": "sunset_coral",
+                }
+            },
+        )
+        assert invalid_display_settings.status_code == 422
+        invalid_display_settings_body = invalid_display_settings.json()
+        assert invalid_display_settings_body["detail"] == "Invalid theme preset"
+
 
 @pytest.mark.skipif(
     not _RUST_PUBLIC_API_TEST_URL,

@@ -4,7 +4,7 @@ use blackbox_auth::{
     verify_password,
 };
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -14,6 +14,9 @@ use crate::app::AppState;
 
 const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
 const DUMMY_HASH: &str = "$2b$12$LJ3m4ys3Lk0TSwHgHXcPheHg7v6XlmVXv5N3kXqLv0mRIj5Wservq";
+const DISPLAY_FONT_SCALES: &[&str] = &["sm", "md", "lg", "xl"];
+const DISPLAY_CHAT_TIMESTAMP_FORMATS: &[&str] = &["time_only", "time_with_date", "relative"];
+const DISPLAY_THEME_PRESETS: &[&str] = &["warm_gold", "ink_amber", "moss_jade"];
 
 #[derive(Debug, Deserialize)]
 pub struct RegisterRequest {
@@ -46,6 +49,7 @@ pub struct RegistrationStatusResponse {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
 pub struct DisplaySettings {
     pub font_scale: String,
     pub chat_timestamp_format: String,
@@ -75,15 +79,31 @@ pub struct UserResponse {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UserUpdate {
     pub username: Option<String>,
     pub timezone: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_display_settings")]
     pub display_settings: Option<DisplaySettings>,
 }
 
+fn deserialize_optional_display_settings<'de, D>(
+    deserializer: D,
+) -> Result<Option<DisplaySettings>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    if value.is_null() {
+        return Err(serde::de::Error::custom("display_settings cannot be null"));
+    }
+    DisplaySettings::deserialize(value)
+        .map(Some)
+        .map_err(serde::de::Error::custom)
+}
+
 fn to_user_response(user: &AuthUser) -> UserResponse {
-    let display_settings: DisplaySettings =
-        serde_json::from_value(user.display_settings.clone()).unwrap_or_default();
+    let display_settings = display_settings_from_value(&user.display_settings);
     UserResponse {
         id: user.id.to_string(),
         email: user.email.clone(),
@@ -94,6 +114,31 @@ fn to_user_response(user: &AuthUser) -> UserResponse {
         role: user.role.clone(),
         last_online_at: user.last_online_at,
     }
+}
+
+fn display_settings_from_value(value: &serde_json::Value) -> DisplaySettings {
+    let mut settings = DisplaySettings::default();
+
+    if let Some(obj) = value.as_object() {
+        if let Some(font_scale) = obj.get("font_scale").and_then(|v| v.as_str())
+            && DISPLAY_FONT_SCALES.contains(&font_scale)
+        {
+            settings.font_scale = font_scale.to_owned();
+        }
+        if let Some(chat_timestamp_format) =
+            obj.get("chat_timestamp_format").and_then(|v| v.as_str())
+            && DISPLAY_CHAT_TIMESTAMP_FORMATS.contains(&chat_timestamp_format)
+        {
+            settings.chat_timestamp_format = chat_timestamp_format.to_owned();
+        }
+        if let Some(theme_preset) = obj.get("theme_preset").and_then(|v| v.as_str())
+            && DISPLAY_THEME_PRESETS.contains(&theme_preset)
+        {
+            settings.theme_preset = theme_preset.to_owned();
+        }
+    }
+
+    settings
 }
 
 fn pool_and_auth(state: &AppState) -> Result<(&PgPool, &AuthTokenSettings), ApiError> {
@@ -139,22 +184,53 @@ fn validate_register_request(req: &RegisterRequest) -> Result<(), ApiError> {
     Ok(())
 }
 
+async fn fetch_allow_public_registration(pool: &PgPool) -> Result<bool, ApiError> {
+    let allow: bool = sqlx::query_scalar(
+        "SELECT COALESCE( \
+             (SELECT allow_public_registration \
+              FROM system_settings WHERE scope = 'global'), \
+             true)",
+    )
+    .fetch_one(pool)
+    .await?;
+
+    Ok(allow)
+}
+
+fn validate_display_settings(settings: &DisplaySettings) -> Result<(), ApiError> {
+    if !DISPLAY_FONT_SCALES.contains(&settings.font_scale.as_str()) {
+        return Err(ApiError::unprocessable("Invalid font scale"));
+    }
+    if !DISPLAY_CHAT_TIMESTAMP_FORMATS.contains(&settings.chat_timestamp_format.as_str()) {
+        return Err(ApiError::unprocessable("Invalid chat timestamp format"));
+    }
+    if !DISPLAY_THEME_PRESETS.contains(&settings.theme_preset.as_str()) {
+        return Err(ApiError::unprocessable("Invalid theme preset"));
+    }
+    Ok(())
+}
+
+async fn validate_timezone(pool: &PgPool, timezone: &str) -> Result<(), ApiError> {
+    let valid: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_timezone_names WHERE name = $1)")
+            .bind(timezone)
+            .fetch_one(pool)
+            .await?;
+
+    if !valid {
+        return Err(ApiError::unprocessable("Invalid timezone"));
+    }
+
+    Ok(())
+}
+
 pub async fn register(
     State(state): State<AppState>,
     Json(body): Json<RegisterRequest>,
 ) -> Result<(StatusCode, Json<TokenResponse>), ApiError> {
     validate_register_request(&body)?;
     let (pool, auth) = pool_and_auth(&state)?;
-
-    let allow: bool = sqlx::query_scalar(
-        "SELECT COALESCE( \
-             (SELECT (value->>'allow_public_registration')::boolean \
-              FROM system_settings WHERE key = 'global'), \
-             true)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap_or(true);
+    let allow = fetch_allow_public_registration(pool).await?;
 
     if !allow {
         return Err(ApiError::forbidden("Public registration is disabled"));
@@ -335,7 +411,7 @@ pub async fn update_me(
         .ok_or_else(|| ApiError::internal("database pool not configured"))?;
 
     if let Some(ref tz) = body.timezone
-        && (tz.is_empty() || tz.len() > 50)
+        && (tz.is_empty() || tz.len() > 100)
     {
         return Err(ApiError::unprocessable("Invalid timezone"));
     }
@@ -345,6 +421,12 @@ pub async fn update_me(
         return Err(ApiError::unprocessable(
             "username must be between 1 and 100 characters",
         ));
+    }
+    if let Some(ref tz) = body.timezone {
+        validate_timezone(pool, tz).await?;
+    }
+    if let Some(ref ds) = body.display_settings {
+        validate_display_settings(ds)?;
     }
 
     let mut set_clauses = Vec::new();
@@ -419,16 +501,7 @@ pub async fn register_status(
         .db_pool
         .as_ref()
         .ok_or_else(|| ApiError::internal("database pool not configured"))?;
-
-    let allow: bool = sqlx::query_scalar(
-        "SELECT COALESCE( \
-             (SELECT (value->>'allow_public_registration')::boolean \
-              FROM system_settings WHERE key = 'global'), \
-             true)",
-    )
-    .fetch_one(pool)
-    .await
-    .unwrap_or(true);
+    let allow = fetch_allow_public_registration(pool).await?;
 
     Ok(Json(RegistrationStatusResponse {
         allow_public_registration: allow,
@@ -478,5 +551,69 @@ mod tests {
             username: "".to_owned(),
         };
         assert!(validate_register_request(&req).is_err());
+    }
+
+    #[test]
+    fn validate_display_settings_accepts_known_values() {
+        let settings = DisplaySettings {
+            font_scale: "lg".to_owned(),
+            chat_timestamp_format: "relative".to_owned(),
+            theme_preset: "warm_gold".to_owned(),
+        };
+        assert!(validate_display_settings(&settings).is_ok());
+    }
+
+    #[test]
+    fn validate_display_settings_rejects_invalid_theme_preset() {
+        let settings = DisplaySettings {
+            font_scale: "lg".to_owned(),
+            chat_timestamp_format: "relative".to_owned(),
+            theme_preset: "sunset_coral".to_owned(),
+        };
+        let err = validate_display_settings(&settings).unwrap_err();
+        assert_eq!(err.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(err.detail, "Invalid theme preset");
+    }
+
+    #[test]
+    fn deserialize_user_update_rejects_null_display_settings() {
+        let err = serde_json::from_value::<UserUpdate>(serde_json::json!({
+            "display_settings": null
+        }))
+        .unwrap_err();
+        assert!(err.to_string().contains("display_settings cannot be null"));
+    }
+
+    #[test]
+    fn deserialize_user_update_rejects_unknown_display_settings_field() {
+        let err = serde_json::from_value::<UserUpdate>(serde_json::json!({
+            "display_settings": {
+                "font_scale": "lg",
+                "chat_timestamp_format": "relative",
+                "theme_preset": "warm_gold",
+                "extra": true
+            }
+        }))
+        .unwrap_err();
+        assert!(err.to_string().contains("unknown field `extra`"));
+    }
+
+    #[test]
+    fn display_settings_from_value_fills_missing_theme_preset() {
+        let settings = display_settings_from_value(&serde_json::json!({
+            "font_scale": "lg",
+            "chat_timestamp_format": "relative"
+        }));
+        assert_eq!(settings.font_scale, "lg");
+        assert_eq!(settings.chat_timestamp_format, "relative");
+        assert_eq!(settings.theme_preset, "warm_gold");
+    }
+
+    #[test]
+    fn display_settings_from_value_falls_back_for_null() {
+        let settings = display_settings_from_value(&serde_json::Value::Null);
+        assert_eq!(settings.font_scale, "md");
+        assert_eq!(settings.chat_timestamp_format, "time_only");
+        assert_eq!(settings.theme_preset, "warm_gold");
     }
 }

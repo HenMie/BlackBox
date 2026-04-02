@@ -31,9 +31,9 @@ def test_job_semantics_adr_stays_approval_ready_until_signoff_exists():
     assert "- [ ] approver names and sign-off recorded" in job_adr
     assert "### Memory rebuild runtime cutover prerequisites (not yet satisfied)" in job_adr
     assert "Rust runtime lane exists in shipped topology." in job_adr
-    assert "Python old-emitter shutdown is explicit." in job_adr
-    assert "Rust worker owns terminal runtime semantics." in job_adr
-    assert "Rollback proof is domain-specific and operator-rehearsable." in job_adr
+    assert "Python old-emitter shutdown is explicit for vectors mode." in job_adr
+    assert "Rust worker owns vectors-mode terminal runtime semantics." in job_adr
+    assert "Remaining proof is now scope-specific rather than existence proof." in job_adr
     assert (
         "the smallest truthful coupled slice is still: - `backend/app/routers/memory.py` - "
         "`backend/app/services/memory_rebuild.py` - `backend/app/taskiq_broker.py` - "

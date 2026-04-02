@@ -45,7 +45,7 @@ def test_summary_docs_keep_shadow_policy_as_pre_approval_artifact():
 def test_shadow_packet_is_linked_to_policy_and_stays_pre_approval():
     packet = _read(SHADOW_PACKET)
 
-    assert "Status: review packet draft (approver review pending)" in packet
+    assert "Status: review-ready packet (approver review pending)" in packet
     assert "shadow-mirror-policy.md" in packet
     assert "It is a reviewer-facing preparation artifact only." in packet
     assert "- [ ] first live shadow sample set reviewed by approver" in packet
