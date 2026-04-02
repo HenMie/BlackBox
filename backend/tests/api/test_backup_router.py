@@ -32,6 +32,9 @@ RESTORE_START_FIXTURE = json.loads(
 IMPORT_SUCCESS_FIXTURE = json.loads(
     (FIXTURES_DIR / "async_job_import_success_contracts.json").read_text()
 )
+IMPORT_ERROR_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_import_error_contracts.json").read_text()
+)
 BACKUP_LIST_FIXTURE = json.loads(
     (FIXTURES_DIR / "backup_list_contracts.json").read_text()
 )
@@ -171,6 +174,14 @@ def _materialize_export_download_missing_file_payload() -> dict:
     return EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]
 
 
+def _materialize_import_invalid_archive_payload() -> dict:
+    return IMPORT_ERROR_FIXTURE["invalid_archive"]
+
+
+def _materialize_import_archive_too_large_payload() -> dict:
+    return IMPORT_ERROR_FIXTURE["archive_too_large"]
+
+
 @pytest.fixture
 def backup_materialize_mocks():
     async def _backup_list_side_effect(*, backups):
@@ -200,6 +211,12 @@ def backup_materialize_mocks():
 
     async def _export_download_missing_file_side_effect():
         return _materialize_export_download_missing_file_payload()
+
+    async def _import_invalid_archive_side_effect():
+        return _materialize_import_invalid_archive_payload()
+
+    async def _import_archive_too_large_side_effect():
+        return _materialize_import_archive_too_large_payload()
 
     with (
         patch(
@@ -242,6 +259,16 @@ def backup_materialize_mocks():
             new_callable=AsyncMock,
             side_effect=_export_download_missing_file_side_effect,
         ) as export_download_missing_file_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_import_invalid_archive_detail",
+            new_callable=AsyncMock,
+            side_effect=_import_invalid_archive_side_effect,
+        ) as import_invalid_archive_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_import_archive_too_large_detail",
+            new_callable=AsyncMock,
+            side_effect=_import_archive_too_large_side_effect,
+        ) as import_archive_too_large_mock,
     ):
         yield {
             "backup_list": backup_list_mock,
@@ -252,6 +279,8 @@ def backup_materialize_mocks():
             "import_success": import_success_mock,
             "export_download_not_ready": export_download_not_ready_mock,
             "export_download_missing_file": export_download_missing_file_mock,
+            "import_invalid_archive": import_invalid_archive_mock,
+            "import_archive_too_large": import_archive_too_large_mock,
         }
 
 
@@ -1340,6 +1369,29 @@ async def test_trigger_import_invalid_archive(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_trigger_import_invalid_archive_candidate_write_materializes_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    with patch("app.routers.backup.rust_candidate_write_enabled", return_value=True):
+        resp = await client.post(
+            "/api/v1/data/import",
+            files={
+                "file": (
+                    "import.txt",
+                    b"not a tarball",
+                    "text/plain",
+                ),
+            },
+        )
+
+    assert resp.status_code == IMPORT_ERROR_FIXTURE["invalid_archive"]["status_code"]
+    assert resp.json()["detail"] == IMPORT_ERROR_FIXTURE["invalid_archive"]["detail"]
+    backup_materialize_mocks["import_invalid_archive"].assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
 async def test_trigger_import_too_large(client, mock_db):
     with patch("app.routers.backup.MAX_IMPORT_SIZE_BYTES", 3):
         resp = await client.post(
@@ -1355,6 +1407,32 @@ async def test_trigger_import_too_large(client, mock_db):
 
     assert resp.status_code == 400
     assert resp.json()["detail"] == "Archive too large (max 500MB)"
+
+
+@pytest.mark.asyncio
+async def test_trigger_import_too_large_candidate_write_materializes_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    with patch("app.routers.backup.MAX_IMPORT_SIZE_BYTES", 3), patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ):
+        resp = await client.post(
+            "/api/v1/data/import",
+            files={
+                "file": (
+                    "import.tar.gz",
+                    b"abcd",
+                    "application/gzip",
+                ),
+            },
+        )
+
+    assert resp.status_code == IMPORT_ERROR_FIXTURE["archive_too_large"]["status_code"]
+    assert resp.json()["detail"] == IMPORT_ERROR_FIXTURE["archive_too_large"]["detail"]
+    backup_materialize_mocks["import_archive_too_large"].assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

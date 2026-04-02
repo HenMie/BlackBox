@@ -44,6 +44,8 @@ from app.services.rust_candidate_write import (
     materialize_candidate_export_download_missing_file_detail,
     materialize_candidate_export_download_not_ready_detail,
     materialize_candidate_export_start_response,
+    materialize_candidate_import_archive_too_large_detail,
+    materialize_candidate_import_invalid_archive_detail,
     materialize_candidate_import_success_response,
     materialize_candidate_backup_job_status,
     materialize_candidate_backup_list_response,
@@ -259,6 +261,22 @@ async def _materialize_export_download_missing_file_public_detail() -> tuple[int
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust export download missing-file response validation failed",
+    )
+
+
+async def _materialize_import_invalid_archive_public_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_import_invalid_archive_detail()
+    return _validate_export_download_materialized_detail(
+        payload,
+        error_message="Rust import invalid-archive response validation failed",
+    )
+
+
+async def _materialize_import_archive_too_large_public_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_import_archive_too_large_detail()
+    return _validate_export_download_materialized_detail(
+        payload,
+        error_message="Rust import archive-too-large response validation failed",
     )
 
 
@@ -984,6 +1002,12 @@ async def trigger_import(
 ):
     """Import user data from an uploaded archive. Mode: replace."""
     if not file.filename or not file.filename.endswith((".tar.gz", ".tgz")):
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_import_invalid_archive_public_detail()
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="File must be a .tar.gz archive")
 
     # Stream upload to a temp file to avoid loading 500MB into RAM
@@ -997,6 +1021,12 @@ async def trigger_import(
             while chunk := await file.read(1024 * 1024):
                 total_size += len(chunk)
                 if total_size > MAX_IMPORT_SIZE_BYTES:
+                    if rust_candidate_write_enabled():
+                        try:
+                            status_code, detail = await _materialize_import_archive_too_large_public_detail()
+                        except CandidateWriteClientError as err:
+                            _raise_backup_control_plane_error(err)
+                        raise HTTPException(status_code=status_code, detail=detail)
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=_import_too_large_detail(),

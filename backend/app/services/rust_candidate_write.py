@@ -41,6 +41,8 @@ _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/import-success/materialize",
     "/_internal/backup/export-download/not-ready/materialize",
     "/_internal/backup/export-download/missing-file/materialize",
+    "/_internal/backup/import-error/invalid-archive/materialize",
+    "/_internal/backup/import-error/archive-too-large/materialize",
 }
 
 
@@ -394,6 +396,22 @@ async def materialize_candidate_export_download_missing_file_detail() -> dict[st
         "/_internal/backup/export-download/missing-file/materialize",
         {},
         "Rust export download missing-file endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_import_invalid_archive_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/import-error/invalid-archive/materialize",
+        {},
+        "Rust import invalid-archive endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_import_archive_too_large_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/import-error/archive-too-large/materialize",
+        {},
+        "Rust import archive-too-large endpoint returned non-object JSON",
     )
 
 

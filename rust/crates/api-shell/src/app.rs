@@ -43,14 +43,15 @@ use crate::{
     ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
     ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
-    ImportSuccessContracts, ImportSuccessMaterializeRequest, MemoryRebuildActiveLookupRequest,
-    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
-    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
-    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
-    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError,
-    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
-    MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetRequestFilterRequest,
+    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
+    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
+    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
+    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
+    MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
+    MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
+    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState, ModelPresetCanonicalizeRequest,
+    ModelPresetContracts, ModelPresetRequestFilterRequest,
     ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
     PromptVariableCatalogContracts, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
@@ -71,6 +72,7 @@ use crate::{
     import_success_contracts, materialize_async_job_backup_status,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
+    materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
     materialize_import_success_response, materialize_memory_rebuild_control_plane_response,
     materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
     materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
@@ -379,6 +381,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/backup/import-success/materialize",
             post(import_success_materialize),
+        )
+        .route(
+            "/_internal/backup/import-error/invalid-archive/materialize",
+            post(import_invalid_archive_materialize),
+        )
+        .route(
+            "/_internal/backup/import-error/archive-too-large/materialize",
+            post(import_archive_too_large_materialize),
         )
         .route(
             "/_internal/backup/export-download/not-ready/materialize",
@@ -983,6 +993,14 @@ async fn import_success_materialize(
         &request.message,
         request.warnings,
     ))
+}
+
+async fn import_invalid_archive_materialize() -> Json<ImportErrorMaterializedDetailContract> {
+    Json(materialize_import_invalid_archive_detail())
+}
+
+async fn import_archive_too_large_materialize() -> Json<ImportErrorMaterializedDetailContract> {
+    Json(materialize_import_archive_too_large_detail())
 }
 
 async fn export_download_not_ready_materialize(
@@ -3396,6 +3414,64 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json, serde_json::json!(contract));
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_import_invalid_archive_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/import-error/invalid-archive/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 400,
+                "detail": "File must be a .tar.gz archive",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_import_archive_too_large_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/import-error/archive-too-large/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 400,
+                "detail": "Archive too large (max 500MB)",
+            })
+        );
     }
 
     #[tokio::test]

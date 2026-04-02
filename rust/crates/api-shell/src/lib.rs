@@ -77,7 +77,9 @@ pub use async_job_export_start::{
     export_start_contracts, materialize_export_start_response,
 };
 pub use async_job_import_error::{
-    ImportErrorContracts, ImportErrorDetailContract, import_error_contracts,
+    ImportErrorContracts, ImportErrorDetailContract, ImportErrorMaterializedDetailContract,
+    import_error_contracts, materialize_import_archive_too_large_detail,
+    materialize_import_invalid_archive_detail,
 };
 pub use async_job_import_success::{
     ImportSuccessContracts, ImportSuccessMaterializeRequest, ImportSuccessResponseContract,

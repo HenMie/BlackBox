@@ -20,6 +20,8 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_status,
     get_candidate_prompt_default_scaffolding,
     get_candidate_prompt_variable_catalog,
+    materialize_candidate_import_archive_too_large_detail,
+    materialize_candidate_import_invalid_archive_detail,
     materialize_candidate_export_download_missing_file_detail,
     materialize_candidate_export_download_not_ready_detail,
     materialize_candidate_export_start_response,
@@ -427,6 +429,46 @@ async def test_export_download_missing_file_materialize_calls_backup_specific_up
     assert payload["status_code"] == 404
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/export-download/missing-file/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_invalid_archive_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"status_code": 400, "detail": "File must be a .tar.gz archive"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_import_invalid_archive_detail()
+
+    assert payload["status_code"] == 400
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/import-error/invalid-archive/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_archive_too_large_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"status_code": 400, "detail": "Archive too large (max 500MB)"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_import_archive_too_large_detail()
+
+    assert payload["status_code"] == 400
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/import-error/archive-too-large/materialize",
         json={},
     )
 
