@@ -97,14 +97,17 @@ def _candidate_write_url(path: str) -> str:
     return f"{_candidate_write_base_url_for_path(path)}{path}"
 
 
-async def _post_api_shell(path: str, payload: Any) -> Any:
+async def _request_api_shell(method: str, path: str, payload: Any | None = None) -> Any:
     url = _candidate_write_url(path)
     try:
         async with httpx.AsyncClient(
             timeout=_REQUEST_TIMEOUT_SECONDS,
             follow_redirects=False,
         ) as client:
-            response = await client.post(url, json=payload)
+            if method == "GET":
+                response = await client.get(url)
+            else:
+                response = await client.post(url, json=payload)
     except httpx.TimeoutException as exc:
         raise CandidateWriteClientError(
             f"Rust candidate-write endpoint {path} timed out",
@@ -131,6 +134,14 @@ async def _post_api_shell(path: str, payload: Any) -> Any:
         status_code=response.status_code,
         body=body,
     )
+
+
+async def _post_api_shell(path: str, payload: Any) -> Any:
+    return await _request_api_shell("POST", path, payload)
+
+
+async def _get_api_shell(path: str) -> Any:
+    return await _request_api_shell("GET", path)
 
 
 async def _post_candidate_write(path: str, payload: Any) -> dict[str, Any]:
@@ -171,6 +182,16 @@ async def _post_internal_object_or_null_response(
     raise CandidateWriteClientError(
         error_message,
         body=body,
+    )
+
+
+async def _get_internal_object_response(
+    path: str,
+    error_message: str,
+) -> dict[str, Any]:
+    return _require_object_response(
+        await _get_api_shell(path),
+        error_message,
     )
 
 
@@ -356,6 +377,13 @@ async def materialize_candidate_provider_model_policy_lookup(
             "task_type": task_type,
         },
         "Rust provider-model-policy lookup endpoint returned non-object JSON",
+    )
+
+
+async def get_candidate_prompt_variable_catalog() -> dict[str, Any]:
+    return await _get_internal_object_response(
+        "/_internal/prompts/variable-catalog",
+        "Rust prompt variable catalog endpoint returned non-object JSON",
     )
 
 

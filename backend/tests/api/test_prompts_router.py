@@ -833,3 +833,63 @@ async def test_list_variables_scope_is_ignored(client):
     }
 
     assert chat_keys == diary_keys == moment_keys
+
+
+@pytest.mark.asyncio
+async def test_list_variables_uses_rust_control_plane_when_candidate_write_enabled(client):
+    payload = {
+        "namespaces": [
+            {
+                "namespace": "system",
+                "description_key": "variables.ns.system",
+                "variables": [
+                    {
+                        "key": "date",
+                        "full_key": "system.date",
+                        "description_key": "variables.system.date",
+                        "scopes": ["chat", "diary", "moment"],
+                        "parameters": None,
+                    }
+                ],
+            }
+        ]
+    }
+
+    with (
+        patch("app.routers.prompts.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.prompts.get_candidate_prompt_variable_catalog",
+            new_callable=AsyncMock,
+            return_value=payload,
+        ) as mock_catalog,
+        patch("app.routers.prompts.get_variable_definitions") as mock_defs,
+    ):
+        resp = await client.get("/api/v1/prompts/variables?scope=chat")
+
+    assert resp.status_code == 200
+    assert resp.json() == payload
+    mock_catalog.assert_awaited_once_with()
+    mock_defs.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_list_variables_maps_rust_control_plane_error(client):
+    from app.services.rust_candidate_write import CandidateWriteClientError
+
+    with (
+        patch("app.routers.prompts.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.prompts.get_candidate_prompt_variable_catalog",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "transport failed",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ) as mock_catalog,
+    ):
+        resp = await client.get("/api/v1/prompts/variables")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_catalog.assert_awaited_once_with()

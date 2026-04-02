@@ -38,6 +38,11 @@ from app.schemas.prompt import (
 from app.services.prompt import (
     assemble_prompt_with_segments,
 )
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    get_candidate_prompt_variable_catalog,
+    rust_candidate_write_enabled,
+)
 from app.services.prompt_defaults import (
     check_template_not_default,
     ensure_default_prompt_templates,
@@ -49,6 +54,16 @@ from app.services.user_profile import load_user_profile_context
 
 router = APIRouter(prefix="/api/v1/prompts", tags=["prompts"])
 logger = logging.getLogger(__name__)
+
+
+def _raise_prompts_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -627,6 +642,12 @@ async def list_variables(
     _user: User = Depends(get_current_user),
 ):
     """Return the variable catalog for the frontend variable picker."""
+    if rust_candidate_write_enabled():
+        try:
+            return await get_candidate_prompt_variable_catalog()
+        except CandidateWriteClientError as err:
+            _raise_prompts_control_plane_error(err)
+
     definitions = get_variable_definitions(scope)
 
     # Group by namespace
