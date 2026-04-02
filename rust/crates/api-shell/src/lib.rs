@@ -34,6 +34,7 @@ pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
 pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
+pub mod provider_credential_http_errors;
 pub mod provider_model_policy;
 pub mod provider_validation;
 pub mod public_api;
@@ -200,6 +201,10 @@ pub use prompt_default_scaffolding::{
 pub use prompt_variable_catalog::{
     PromptVariableCatalogContracts, PromptVariableContract, PromptVariableNamespaceContract,
     PromptVariableParameterContract, prompt_variable_catalog_contracts,
+};
+pub use provider_credential_http_errors::{
+    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
+    materialize_provider_credential_not_found_error, provider_credential_http_error_contracts,
 };
 pub use provider_model_policy::{
     ProviderModelPolicyAdapterCase, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,

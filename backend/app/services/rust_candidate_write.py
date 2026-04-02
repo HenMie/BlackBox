@@ -529,6 +529,14 @@ async def materialize_candidate_model_preset_not_found_detail() -> dict[str, Any
     )
 
 
+async def materialize_candidate_provider_credential_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/providers/credentials/error/not-found/materialize",
+        {},
+        "Rust provider credential not-found endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_settings_model_preset_validation(
     *,
     task_type: str,

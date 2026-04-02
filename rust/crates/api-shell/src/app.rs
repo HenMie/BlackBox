@@ -56,22 +56,23 @@ use crate::{
     ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
     ModelPresetHttpErrorContracts, ModelPresetRequestFilterRequest,
     ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
-    PromptVariableCatalogContracts, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
-    ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
-    ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
-    ProviderValidationResultContract, RestoreErrorContracts, RestoreErrorDetailContract,
-    RestoreStartContracts, RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts,
-    RuntimeDomainOwnershipSurface, SettingsModelPresetValidationContracts,
-    SettingsModelPresetValidationRequest, SettingsModelPresetValidationResponseContract,
-    apply_character_memory_toggle_patch, apply_memory_rebuild_cancel_payload,
-    async_job_backup_job_status_contracts, backup_list_contracts,
-    build_async_job_backup_status_lookup_service, build_async_job_export_history_lookup_service,
-    build_backup_list_lookup_service, build_character_create_memory_recall_payload,
-    build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
-    build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, character_http_error_contracts,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
+    ProviderCredentialHttpErrorContracts, ProviderModelPolicyContracts,
+    ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
+    ProviderValidationContracts, ProviderValidationPlanRequest,
+    ProviderValidationPlanResponseContract, ProviderValidationResultContract,
+    RestoreErrorContracts, RestoreErrorDetailContract, RestoreStartContracts,
+    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
+    SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
+    apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
+    backup_list_contracts, build_async_job_backup_status_lookup_service,
+    build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
+    build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
+    build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
+    build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
+    character_http_error_contracts, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
     materialize_async_job_backup_status_not_found_error, materialize_character_not_found_error,
@@ -84,12 +85,13 @@ use crate::{
     materialize_memory_rebuild_start_enqueue_failure_error,
     materialize_memory_rebuild_status_not_found_error, materialize_model_preset_canonical_type,
     materialize_model_preset_not_found_error, materialize_model_preset_request_filter,
-    materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
-    materialize_restore_start_response, materialize_settings_model_preset_validation,
-    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts, model_preset_contracts,
-    model_preset_http_error_contracts, prompt_default_scaffolding_contracts,
-    prompt_variable_catalog_contracts, provider_model_policy_contracts,
+    materialize_provider_credential_not_found_error, materialize_provider_model_policy_lookup,
+    materialize_provider_validation_plan, materialize_provider_validation_result,
+    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
+    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
+    memory_rebuild_http_error_contracts, model_preset_contracts, model_preset_http_error_contracts,
+    prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
+    provider_credential_http_error_contracts, provider_model_policy_contracts,
     provider_validation_contracts, restore_error_contracts, restore_start_contracts,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
@@ -182,6 +184,7 @@ pub struct ParityContractsPayload {
     pub model_preset_contracts: ModelPresetContracts,
     pub settings_model_preset_validation_contracts: SettingsModelPresetValidationContracts,
     pub model_preset_http_error_contracts: ModelPresetHttpErrorContracts,
+    pub provider_credential_http_error_contracts: ProviderCredentialHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
 }
 
@@ -237,6 +240,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         model_preset_contracts: model_preset_contracts(),
         settings_model_preset_validation_contracts: settings_model_preset_validation_contracts(),
         model_preset_http_error_contracts: model_preset_http_error_contracts(),
+        provider_credential_http_error_contracts: provider_credential_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
     }
 }
@@ -447,6 +451,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/provider-model-policy/lookup",
             post(provider_model_policy_lookup),
+        )
+        .route(
+            "/_internal/providers/credentials/error/not-found/materialize",
+            post(provider_credential_not_found_materialize),
         )
         .route(
             "/_internal/prompts/variable-catalog",
@@ -1103,6 +1111,10 @@ async fn provider_model_policy_lookup(
     Json(request): Json<ProviderModelPolicyLookupRequest>,
 ) -> Json<ProviderModelPolicyLookupResponseContract> {
     Json(materialize_provider_model_policy_lookup(&request))
+}
+
+async fn provider_credential_not_found_materialize() -> Json<ProviderCredentialHttpErrorCase> {
+    Json(materialize_provider_credential_not_found_error())
 }
 
 async fn model_preset_request_filter(
@@ -2319,6 +2331,13 @@ mod tests {
             "Model Preset not found"
         );
         assert_eq!(
+            payload
+                .provider_credential_http_error_contracts
+                .not_found
+                .detail,
+            "User Provider Credential not found"
+        );
+        assert_eq!(
             payload.settings_model_preset_validation_contracts.cases[2]
                 .expected
                 .error
@@ -2538,6 +2557,10 @@ mod tests {
         assert_eq!(
             json["model_preset_http_error_contracts"]["not_found"]["detail"],
             "Model Preset not found"
+        );
+        assert_eq!(
+            json["provider_credential_http_error_contracts"]["not_found"]["detail"],
+            "User Provider Credential not found"
         );
         assert_eq!(
             json["settings_model_preset_validation_contracts"]["cases"][2]["expected"]["error"],
@@ -2774,6 +2797,35 @@ mod tests {
             serde_json::json!({
                 "status_code": 404,
                 "detail": "Model Preset not found"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_provider_credential_not_found_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/providers/credentials/error/not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "User Provider Credential not found"
             })
         );
     }

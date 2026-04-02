@@ -105,6 +105,62 @@ async def test_delete_credential_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_delete_credential_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.providers.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.providers.materialize_candidate_provider_credential_not_found_detail",
+            new=AsyncMock(
+                return_value={
+                    "status_code": 404,
+                    "detail": "User Provider Credential not found",
+                }
+            ),
+        ) as mock_materialize,
+    ):
+        resp = await client.delete(f"/api/v1/providers/credentials/{uuid.uuid4()}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "User Provider Credential not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_delete_credential_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.providers.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.providers.materialize_candidate_provider_credential_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.delete(f"/api/v1/providers/credentials/{uuid.uuid4()}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("validation_result", "expected_valid", "expected_message"),
     [
@@ -238,6 +294,62 @@ async def test_validate_credential_maps_rust_control_plane_error(client, mock_db
         ),
     ):
         resp = await client.post(f"/api/v1/providers/credentials/{CRED_ID}/validate")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
+async def test_validate_credential_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.providers.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.providers.materialize_candidate_provider_credential_not_found_detail",
+            new=AsyncMock(
+                return_value={
+                    "status_code": 404,
+                    "detail": "User Provider Credential not found",
+                }
+            ),
+        ) as mock_materialize,
+    ):
+        resp = await client.post(f"/api/v1/providers/credentials/{uuid.uuid4()}/validate")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "User Provider Credential not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_validate_credential_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.providers.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.providers.materialize_candidate_provider_credential_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.post(f"/api/v1/providers/credentials/{uuid.uuid4()}/validate")
 
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust control-plane request failed"

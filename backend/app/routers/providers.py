@@ -13,11 +13,11 @@ from app.schemas.provider import (
     CredentialResponse,
     CredentialValidateResponse,
 )
-from app.shortcuts import get_or_404
 from app.services.crypto import decrypt_api_key, encrypt_api_key, make_key_hint
 from app.services.provider_validation import extract_validation_status_code, validate_api_key
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    materialize_candidate_provider_credential_not_found_detail,
     materialize_candidate_provider_validation_plan,
     materialize_candidate_provider_validation_result,
     rust_candidate_write_enabled,
@@ -34,6 +34,54 @@ def _raise_provider_control_plane_error(err: CandidateWriteClientError) -> None:
     raise HTTPException(
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
+    )
+
+
+def _validate_provider_credential_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_provider_credential_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_provider_credential_not_found_detail()
+    return _validate_provider_credential_http_error_detail(
+        payload,
+        error_message="Rust provider credential not-found response validation failed",
+    )
+
+
+async def _get_owned_credential_or_404(
+    db: AsyncSession,
+    *,
+    credential_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> UserProviderCredential:
+    result = await db.execute(
+        select(UserProviderCredential).where(
+            UserProviderCredential.id == credential_id,
+            UserProviderCredential.user_id == user_id,
+        )
+    )
+    credential = result.scalar_one_or_none()
+    if credential is not None:
+        return credential
+    if rust_candidate_write_enabled():
+        status_code, detail = await _materialize_provider_credential_not_found_detail()
+        raise HTTPException(status_code=status_code, detail=detail)
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="User Provider Credential not found",
     )
 
 
@@ -92,7 +140,14 @@ async def delete_credential(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    credential = await get_or_404(db, UserProviderCredential, id=credential_id, user_id=user.id)
+    try:
+        credential = await _get_owned_credential_or_404(
+            db,
+            credential_id=credential_id,
+            user_id=user.id,
+        )
+    except CandidateWriteClientError as err:
+        _raise_provider_control_plane_error(err)
     await db.delete(credential)
     await db.commit()
 
@@ -103,10 +158,13 @@ async def validate_credential(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    credential = await get_or_404(db, UserProviderCredential, id=credential_id, user_id=user.id)
-
-    api_key = decrypt_api_key(credential.encrypted_key)
     try:
+        credential = await _get_owned_credential_or_404(
+            db,
+            credential_id=credential_id,
+            user_id=user.id,
+        )
+        api_key = decrypt_api_key(credential.encrypted_key)
         if rust_candidate_write_enabled():
             plan = await materialize_candidate_provider_validation_plan(
                 provider=credential.provider,
