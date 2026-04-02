@@ -20,6 +20,7 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_status,
     materialize_candidate_model_preset_canonical_type,
     materialize_candidate_model_preset_request_filter,
+    materialize_candidate_provider_model_policy_lookup,
     materialize_candidate_provider_validation_plan,
     materialize_candidate_provider_validation_result,
     materialize_candidate_settings_model_preset_validation,
@@ -430,6 +431,45 @@ async def test_settings_model_preset_validation_calls_generic_control_plane_upst
             "preset_type": "embed",
             "provider": "openai",
             "model_name": "text-embedding-3-large",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_model_policy_lookup_calls_generic_control_plane_upstream():
+    client = _successful_async_client(
+        {
+            "provider": "openai",
+            "normalized_base_url": "https://api.deepseek.com/v1",
+            "adapter_kind": "openai_compat_litellm",
+            "adapter_error": None,
+            "capability_allowed": True,
+            "capability_error": None,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_provider_model_policy_lookup(
+            provider="openai",
+            base_url="https://api.deepseek.com",
+            openai_compat_litellm_enabled=True,
+            task_type="main_chat",
+        )
+
+    assert payload["adapter_kind"] == "openai_compat_litellm"
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/provider-model-policy/lookup",
+        json={
+            "provider": "openai",
+            "base_url": "https://api.deepseek.com",
+            "openai_compat_litellm_enabled": True,
+            "task_type": "main_chat",
         },
     )
 

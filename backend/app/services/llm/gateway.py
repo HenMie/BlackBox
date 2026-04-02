@@ -18,6 +18,11 @@ from app.services.llm.openai_official_adapter import OfficialOpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
 from app.services.llm.claude_adapter import ClaudeAdapter
 from app.services.llm.novelai_adapter import NovelAIAdapter
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_provider_model_policy_lookup,
+    rust_candidate_write_enabled,
+)
 
 _ADAPTER_MAP: dict[str, type[LLMAdapter]] = {
     "openai": OpenAIAdapter,
@@ -59,6 +64,84 @@ def _normalize_base_url(provider: str, raw_url: str | None) -> str | None:
     if suffix and not url.endswith(suffix):
         url += suffix
     return url
+
+
+async def _resolve_provider_model_policy(
+    *,
+    provider: str,
+    base_url: str | None,
+    task_type: str | None,
+) -> tuple[str | None, type[LLMAdapter] | None]:
+    normalized_base_url = _normalize_base_url(provider, base_url)
+    if not rust_candidate_write_enabled():
+        if task_type is not None:
+            if provider in _IMAGE_ONLY_PROVIDERS and task_type != "image_generation":
+                raise ValueError(f"Provider '{provider}' only supports image_generation, not {task_type}")
+            if provider in _NO_EMBED_PROVIDERS and task_type == "embedding":
+                raise ValueError(f"Provider '{provider}' does not support embedding")
+        adapter_cls = _resolve_adapter(provider, normalized_base_url)
+        return normalized_base_url, adapter_cls
+
+    settings = get_settings()
+    body = await materialize_candidate_provider_model_policy_lookup(
+        provider=provider,
+        base_url=base_url,
+        openai_compat_litellm_enabled=settings.OPENAI_COMPAT_LITELLM_ENABLED,
+        task_type=task_type,
+    )
+
+    capability_allowed = body.get("capability_allowed")
+    if not isinstance(capability_allowed, bool):
+        raise CandidateWriteClientError(
+            "Rust provider-model-policy lookup returned invalid capability_allowed",
+            body=body,
+        )
+    if not capability_allowed:
+        capability_error = body.get("capability_error")
+        if not isinstance(capability_error, str) or not capability_error:
+            raise CandidateWriteClientError(
+                "Rust provider-model-policy lookup returned invalid capability_error",
+                body=body,
+            )
+        raise ValueError(capability_error)
+
+    normalized = body.get("normalized_base_url")
+    if normalized is not None and not isinstance(normalized, str):
+        raise CandidateWriteClientError(
+            "Rust provider-model-policy lookup returned invalid normalized_base_url",
+            body=body,
+        )
+
+    adapter_kind = body.get("adapter_kind")
+    if adapter_kind is None:
+        adapter_error = body.get("adapter_error")
+        if not isinstance(adapter_error, str) or not adapter_error:
+            raise CandidateWriteClientError(
+                "Rust provider-model-policy lookup returned invalid adapter_error",
+                body=body,
+            )
+        raise ValueError(adapter_error)
+    if not isinstance(adapter_kind, str):
+        raise CandidateWriteClientError(
+            "Rust provider-model-policy lookup returned invalid adapter_kind",
+            body=body,
+        )
+
+    adapter_map: dict[str, type[LLMAdapter]] = {
+        "official_openai": OfficialOpenAIAdapter,
+        "openai_compat": OpenAICompatAdapter,
+        "openai_compat_litellm": OpenAICompatLiteLLMAdapter,
+        "gemini": GeminiAdapter,
+        "claude": ClaudeAdapter,
+        "novelai": NovelAIAdapter,
+    }
+    adapter_cls = adapter_map.get(adapter_kind)
+    if adapter_cls is None:
+        raise CandidateWriteClientError(
+            "Rust provider-model-policy lookup returned unknown adapter_kind",
+            body=body,
+        )
+    return normalized, adapter_cls
 
 
 def _build_pricing(
@@ -114,10 +197,6 @@ class ModelPolicy:
 
         provider = profile.provider
         model = profile.model
-        if provider in _IMAGE_ONLY_PROVIDERS and task_type != "image_generation":
-            raise ValueError(f"Provider '{provider}' only supports image_generation, not {task_type}")
-        if provider in _NO_EMBED_PROVIDERS and task_type == "embedding":
-            raise ValueError(f"Provider '{provider}' does not support embedding")
 
         config = profile.config or {}
         preset_id = config.get("model_preset_id")
@@ -163,8 +242,11 @@ class ModelPolicy:
             decrypt_fn = decrypt_api_key
         api_key = decrypt_fn(credential.encrypted_key)
 
-        base_url = _normalize_base_url(provider, config.get("base_url"))
-        adapter_cls = _resolve_adapter(provider, base_url)
+        base_url, adapter_cls = await _resolve_provider_model_policy(
+            provider=provider,
+            base_url=config.get("base_url"),
+            task_type=task_type,
+        )
         if not adapter_cls:
             raise ValueError(f"Unsupported provider: {provider}")
 
@@ -190,8 +272,11 @@ class ModelPolicy:
         from app.services.crypto import decrypt_api_key
         api_key = decrypt_api_key(preset.encrypted_key)
 
-        base_url = _normalize_base_url(preset.provider, preset.base_url)
-        adapter_cls = _resolve_adapter(preset.provider, base_url)
+        base_url, adapter_cls = await _resolve_provider_model_policy(
+            provider=preset.provider,
+            base_url=preset.base_url,
+            task_type=task_type,
+        )
         if not adapter_cls:
             raise ValueError(f"Unsupported provider: {preset.provider}")
         return adapter_cls(

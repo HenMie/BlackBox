@@ -340,6 +340,25 @@ async def materialize_candidate_settings_model_preset_validation(
     )
 
 
+async def materialize_candidate_provider_model_policy_lookup(
+    *,
+    provider: str,
+    base_url: str | None,
+    openai_compat_litellm_enabled: bool,
+    task_type: str | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/provider-model-policy/lookup",
+        {
+            "provider": provider,
+            "base_url": base_url,
+            "openai_compat_litellm_enabled": openai_compat_litellm_enabled,
+            "task_type": task_type,
+        },
+        "Rust provider-model-policy lookup endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_create_payload(
     *,
     memory_recall_config: dict[str, Any] | None,
