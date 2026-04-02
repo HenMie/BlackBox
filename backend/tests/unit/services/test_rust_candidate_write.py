@@ -20,6 +20,9 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_status,
     get_candidate_prompt_default_scaffolding,
     get_candidate_prompt_variable_catalog,
+    materialize_candidate_backup_job_status,
+    materialize_candidate_backup_list_response,
+    materialize_candidate_export_history_response,
     materialize_candidate_model_preset_canonical_type,
     materialize_candidate_model_preset_request_filter,
     materialize_candidate_provider_model_policy_lookup,
@@ -32,10 +35,13 @@ from app.services.rust_candidate_write import (
 from tests.conftest import CHAR_ID, USER_ID
 
 JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000010")
-BACKUP_SHADOW_LOOKUP_PATHS = (
+BACKUP_CONTROL_PLANE_PATHS = (
     "/_internal/backup/list/lookup",
     "/_internal/backup/export-history/lookup",
     "/_internal/backup/job-status/lookup",
+    "/_internal/backup/list/materialize",
+    "/_internal/backup/export-history/materialize",
+    "/_internal/backup/job-status/materialize",
 )
 
 
@@ -121,7 +127,7 @@ def test_backup_shadow_read_routes_use_backup_upstream_when_present():
         "app.services.rust_candidate_write.get_settings",
         return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
     ):
-        for path in BACKUP_SHADOW_LOOKUP_PATHS:
+        for path in BACKUP_CONTROL_PLANE_PATHS:
             assert _candidate_write_base_url_for_path(path) == "http://backup-shadow.internal:48080"
 
 
@@ -130,7 +136,7 @@ def test_backup_shadow_read_routes_fall_back_to_generic_base_url_when_missing():
         "app.services.rust_candidate_write.get_settings",
         return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="backup-fallback.internal:58080"),
     ):
-        for path in BACKUP_SHADOW_LOOKUP_PATHS:
+        for path in BACKUP_CONTROL_PLANE_PATHS:
             assert _candidate_write_base_url_for_path(path) == "http://backup-fallback.internal:58080"
 
 
@@ -194,6 +200,121 @@ async def test_backup_list_calls_backup_specific_upstream_when_present():
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/list/lookup",
         json={"user_id": str(USER_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"id": str(JOB_ID)})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_backup_job_status(
+            job={
+                "id": str(JOB_ID),
+                "job_type": "export",
+                "status": "completed",
+                "result": {"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+                "error_message": None,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "export_file_exists": True,
+            }
+        )
+
+    assert payload == {"id": str(JOB_ID)}
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/job-status/materialize",
+        json={
+            "job": {
+                "id": str(JOB_ID),
+                "job_type": "export",
+                "status": "completed",
+                "result": {"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+                "error_message": None,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "export_file_exists": True,
+            }
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_export_history_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"exports": []})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_export_history_response(
+            exports=[
+                {
+                    "job_id": str(JOB_ID),
+                    "status": "completed",
+                    "filename": f"{JOB_ID}.tar.gz",
+                    "size_bytes": 1024,
+                    "created_at": "2026-02-09T00:00:00Z",
+                    "updated_at": "2026-02-09T00:00:00Z",
+                    "error_message": None,
+                    "export_file_exists": True,
+                }
+            ]
+        )
+
+    assert payload == {"exports": []}
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/export-history/materialize",
+        json={
+            "exports": [
+                {
+                    "job_id": str(JOB_ID),
+                    "status": "completed",
+                    "filename": f"{JOB_ID}.tar.gz",
+                    "size_bytes": 1024,
+                    "created_at": "2026-02-09T00:00:00Z",
+                    "updated_at": "2026-02-09T00:00:00Z",
+                    "error_message": None,
+                    "export_file_exists": True,
+                }
+            ]
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_backup_list_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"backups": []})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_backup_list_response(
+            backups=[
+                {
+                    "filename": "2026-02-09.tar.gz",
+                    "size_bytes": 1024,
+                }
+            ]
+        )
+
+    assert payload == {"backups": []}
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/list/materialize",
+        json={"backups": [{"filename": "2026-02-09.tar.gz", "size_bytes": 1024}]},
     )
 
 
@@ -873,6 +994,75 @@ async def test_backup_list_wraps_non_object_json():
             await get_candidate_backup_list(user_id=USER_ID)
 
     assert "non-object JSON" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_materialize_wraps_non_object_json():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = ["not", "an", "object"]
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await materialize_candidate_backup_job_status(
+                job={
+                    "id": str(JOB_ID),
+                    "job_type": "export",
+                    "status": "completed",
+                    "result": {"filename": f"{JOB_ID}.tar.gz"},
+                    "error_message": None,
+                    "created_at": "2026-02-09T00:00:00Z",
+                    "updated_at": "2026-02-09T00:00:00Z",
+                    "export_file_exists": True,
+                }
+            )
+
+    assert "non-object JSON" in str(excinfo.value)
+
+
+@pytest.mark.asyncio
+async def test_export_history_materialize_wraps_timeout_as_gateway_error():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.TimeoutException("timeout"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await materialize_candidate_export_history_response(exports=[])
+
+    assert excinfo.value.status_code == 504
+    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
+
+
+@pytest.mark.asyncio
+async def test_backup_list_materialize_wraps_timeout_as_gateway_error():
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient.post",
+        new_callable=AsyncMock,
+        side_effect=httpx.TimeoutException("timeout"),
+    ), patch(
+        "app.services.rust_candidate_write._candidate_write_base_url",
+        return_value="http://rust-api",
+    ):
+        with pytest.raises(CandidateWriteClientError) as excinfo:
+            await materialize_candidate_backup_list_response(backups=[])
+
+    assert excinfo.value.status_code == 504
+    assert excinfo.value.body == {"error": "Rust control-plane request timed out"}
 
 
 @pytest.mark.asyncio

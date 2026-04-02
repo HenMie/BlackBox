@@ -46,6 +46,115 @@ def _make_job(**overrides) -> AsyncJob:
     return job
 
 
+def _materialize_backup_list_payload(*, backups: list[dict]) -> dict:
+    return {
+        "backups": [
+            {
+                "filename": item["filename"],
+                "date": item["filename"].removesuffix(".tar.gz"),
+                "size_bytes": item["size_bytes"],
+                "size_human": (
+                    f'{item["size_bytes"] / 1024 / 1024:.1f} MB'
+                    if item["size_bytes"] > 1024 * 1024
+                    else (
+                        f'{item["size_bytes"] / 1024:.1f} KB'
+                        if item["size_bytes"] > 1024
+                        else f'{item["size_bytes"]} B'
+                    )
+                ),
+            }
+            for item in sorted(backups, key=lambda item: item["filename"], reverse=True)
+        ]
+    }
+
+
+def _materialize_export_history_payload(*, exports: list[dict]) -> dict:
+    return {
+        "exports": [
+            {
+                "job_id": item["job_id"],
+                "status": item["status"],
+                "filename": item["filename"],
+                "size_bytes": item["size_bytes"],
+                "created_at": item["created_at"],
+                "updated_at": item["updated_at"],
+                "error_message": EXPORT_FAILURE_MESSAGE if item["error_message"] else None,
+                "download_ready": item["status"] == "completed" and item["export_file_exists"],
+            }
+            for item in exports
+        ]
+    }
+
+
+def _materialize_backup_job_status_payload(*, job: dict) -> dict:
+    result = job["result"] if isinstance(job["result"], dict) else None
+    public_result = None
+    if result is not None:
+        if job["job_type"] == "export":
+            public_result = {
+                "download_ready": job["status"] == "completed" and job["export_file_exists"],
+            }
+            if isinstance(result.get("filename"), str):
+                public_result["filename"] = result["filename"]
+            if isinstance(result.get("size_bytes"), int):
+                public_result["size_bytes"] = result["size_bytes"]
+        else:
+            public_result = result
+    return {
+        "id": job["id"],
+        "job_type": job["job_type"],
+        "status": job["status"],
+        "result": public_result,
+        "error_message": (
+            EXPORT_FAILURE_MESSAGE
+            if job["job_type"] == "export" and job["error_message"]
+            else job["error_message"]
+        ),
+        "created_at": job["created_at"],
+        "updated_at": job["updated_at"],
+    }
+
+
+@pytest.fixture
+def backup_materialize_mocks():
+    async def _backup_list_side_effect(*, backups):
+        return _materialize_backup_list_payload(backups=backups)
+
+    async def _export_history_side_effect(*, exports):
+        return _materialize_export_history_payload(exports=exports)
+
+    async def _backup_job_status_side_effect(*, job):
+        return _materialize_backup_job_status_payload(job=job)
+
+    with (
+        patch(
+            "app.routers.backup.materialize_candidate_backup_list_response",
+            new_callable=AsyncMock,
+            side_effect=_backup_list_side_effect,
+        ) as backup_list_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_export_history_response",
+            new_callable=AsyncMock,
+            side_effect=_export_history_side_effect,
+        ) as export_history_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            side_effect=_backup_job_status_side_effect,
+        ) as backup_job_status_mock,
+    ):
+        yield {
+            "backup_list": backup_list_mock,
+            "export_history": export_history_mock,
+            "backup_job_status": backup_job_status_mock,
+        }
+
+
+@pytest.fixture(autouse=True)
+def _auto_backup_materialize_mocks(backup_materialize_mocks):
+    yield
+
+
 @pytest.mark.asyncio
 async def test_list_backups(client, mock_db):
     """GET /api/v1/data/backups returns list of backups."""
@@ -62,6 +171,7 @@ async def test_list_backups(client, mock_db):
 async def test_get_backup_list_candidate_write_shadow_compare_returns_python_truth_when_parity_matches(
     client,
     mock_db,
+    backup_materialize_mocks,
 ):
     rust_payload = BACKUP_LIST_FIXTURE["response_contract"]
 
@@ -80,6 +190,12 @@ async def test_get_backup_list_candidate_write_shadow_compare_returns_python_tru
     assert resp.status_code == 200
     assert resp.json() == BACKUP_LIST_FIXTURE["response_contract"]
     mock_rust_backup_list.assert_awaited_once_with(user_id=USER_ID)
+    backup_materialize_mocks["backup_list"].assert_awaited_once_with(
+        backups=[
+            {"filename": "2026-02-09.tar.gz", "size_bytes": 2097152},
+            {"filename": "2026-02-08.tar.gz", "size_bytes": 512},
+        ]
+    )
 
 
 @pytest.mark.asyncio
@@ -241,6 +357,36 @@ async def test_get_backup_list_candidate_write_shadow_compare_transport_event_ke
         "rust_status_code": 502,
         "rust_error": "Rust control-plane request failed",
     }
+
+
+@pytest.mark.asyncio
+async def test_get_backup_list_maps_materialize_control_plane_error(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value=BACKUP_LIST_FIXTURE["response_contract"],
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_list_response",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        mock_list.return_value = BACKUP_LIST_FIXTURE["response_contract"]["backups"]
+        resp = await client.get("/api/v1/data/backups")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
 
 
 @pytest.mark.asyncio
@@ -527,6 +673,7 @@ async def test_get_export_history_sanitizes_internal_error(client, mock_db):
 async def test_get_export_history_candidate_write_shadow_compare_returns_python_truth_when_parity_matches(
     client,
     mock_db,
+    backup_materialize_mocks,
 ):
     export_item = ExportHistoryItem(
         job_id=JOB_ID,
@@ -567,6 +714,20 @@ async def test_get_export_history_candidate_write_shadow_compare_returns_python_
     assert resp.status_code == 200
     assert resp.json() == rust_payload
     mock_rust_export_history.assert_awaited_once_with(user_id=USER_ID)
+    backup_materialize_mocks["export_history"].assert_awaited_once_with(
+        exports=[
+            {
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": 2048,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "error_message": None,
+                "export_file_exists": True,
+            }
+        ]
+    )
 
 
 @pytest.mark.asyncio
@@ -780,6 +941,60 @@ async def test_get_export_history_candidate_write_shadow_compare_validation_even
             },
         ],
     }
+
+
+@pytest.mark.asyncio
+async def test_get_export_history_maps_materialize_control_plane_error(
+    client,
+    mock_db,
+):
+    export_item = ExportHistoryItem(
+        job_id=JOB_ID,
+        status="completed",
+        filename=f"{JOB_ID}.tar.gz",
+        size_bytes=2048,
+        created_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 2, 9, tzinfo=timezone.utc),
+        error_message=None,
+        download_ready=True,
+    )
+    rust_payload = {
+        "exports": [
+            {
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "filename": f"{JOB_ID}.tar.gz",
+                "size_bytes": 2048,
+                "created_at": "2026-02-09T00:00:00Z",
+                "updated_at": "2026-02-09T00:00:00Z",
+                "error_message": None,
+                "download_ready": True,
+            }
+        ]
+    }
+
+    with (
+        patch("app.routers.backup.list_export_records", AsyncMock(return_value=[export_item])),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_export_history",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_export_history_response",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        resp = await client.get("/api/v1/data/exports")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
 
 
 @pytest.mark.asyncio
@@ -1176,6 +1391,7 @@ async def test_get_job_status_preserves_import_completed_result(client, mock_db)
 async def test_get_job_status_candidate_write_shadow_compare_returns_python_truth_when_parity_matches(
     client,
     mock_db,
+    backup_materialize_mocks,
 ):
     job = _make_job(result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024})
     result = MagicMock()
@@ -1214,6 +1430,18 @@ async def test_get_job_status_candidate_write_shadow_compare_returns_python_trut
     assert resp.status_code == 200
     assert resp.json() == rust_payload
     mock_rust_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+    backup_materialize_mocks["backup_job_status"].assert_awaited_once_with(
+        job={
+            "id": str(JOB_ID),
+            "job_type": "export",
+            "status": "completed",
+            "result": {"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+            "error_message": None,
+            "created_at": "2026-02-09T00:00:00Z",
+            "updated_at": "2026-02-09T00:00:00Z",
+            "export_file_exists": True,
+        }
+    )
 
 
 @pytest.mark.asyncio
@@ -1360,6 +1588,58 @@ async def test_get_job_status_candidate_write_shadow_compare_transport_event_kee
         "rust_status_code": 404,
         "rust_error": "Async Job not found",
     }
+
+
+@pytest.mark.asyncio
+async def test_get_job_status_maps_materialize_control_plane_error(
+    client,
+    mock_db,
+):
+    job = _make_job(result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024})
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": True,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+
+    with (
+        patch("app.services.backup_catalog.export_file_path") as mock_path,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = True
+        mock_path.return_value = mock_file
+
+        resp = await client.get(f"/api/v1/data/jobs/{JOB_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
 
 
 @pytest.mark.asyncio

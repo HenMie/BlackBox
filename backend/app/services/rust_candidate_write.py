@@ -29,10 +29,13 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback-compress",
     "/_internal/candidate-write/memory-writeback-execute",
 }
-_BACKUP_READ_SHADOW_PATHS = {
+_BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/lookup",
     "/_internal/backup/export-history/lookup",
     "/_internal/backup/list/lookup",
+    "/_internal/backup/job-status/materialize",
+    "/_internal/backup/export-history/materialize",
+    "/_internal/backup/list/materialize",
 }
 
 
@@ -84,7 +87,7 @@ def _candidate_write_base_url_for_path(path: str) -> str:
         raw = settings.TOKEN_USAGE_API_UPSTREAM
     elif path in _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS:
         raw = settings.MEMORY_WRITEBACK_API_UPSTREAM
-    elif path in _BACKUP_READ_SHADOW_PATHS:
+    elif path in _BACKUP_CONTROL_PLANE_PATHS:
         raw = settings.BACKUP_READ_API_UPSTREAM
 
     normalized = _normalize_candidate_write_base_url(raw)
@@ -283,6 +286,45 @@ async def get_candidate_backup_list(
             "user_id": str(user_id),
         },
         "Rust backup list endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_backup_job_status(
+    *,
+    job: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/job-status/materialize",
+        {
+            "job": job,
+        },
+        "Rust backup job-status materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_export_history_response(
+    *,
+    exports: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/export-history/materialize",
+        {
+            "exports": exports,
+        },
+        "Rust export history materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_backup_list_response(
+    *,
+    backups: list[dict[str, Any]],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/list/materialize",
+        {
+            "backups": backups,
+        },
+        "Rust backup list materialize endpoint returned non-object JSON",
     )
 
 

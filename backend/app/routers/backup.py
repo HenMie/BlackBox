@@ -41,6 +41,9 @@ from app.services.rust_candidate_write import (
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
+    materialize_candidate_backup_job_status,
+    materialize_candidate_backup_list_response,
+    materialize_candidate_export_history_response,
     rust_candidate_write_enabled,
 )
 
@@ -86,6 +89,94 @@ def _build_job_status_response(job: AsyncJob) -> JobStatusResponse:
         created_at=job.created_at,
         updated_at=job.updated_at,
     )
+
+
+def _raise_backup_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
+
+
+def _json_datetime(value) -> str:
+    return value.isoformat().replace("+00:00", "Z")
+
+
+async def _materialize_backup_job_status_response(job: AsyncJob) -> JobStatusResponse:
+    public_result = public_job_result(job)
+    payload = await materialize_candidate_backup_job_status(
+        job={
+            "id": str(job.id),
+            "job_type": job.job_type,
+            "status": job.status,
+            "result": job.result,
+            "error_message": job.error_message,
+            "created_at": _json_datetime(job.created_at),
+            "updated_at": _json_datetime(job.updated_at),
+            "export_file_exists": (
+                bool(public_result and public_result.get("download_ready"))
+                if job.job_type == JobType.EXPORT
+                else False
+            ),
+        }
+    )
+    try:
+        return JobStatusResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust backup job-status materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust backup job-status materialize response validation failed"},
+        ) from exc
+
+
+async def _materialize_export_history_response(exports) -> ExportHistoryResponse:
+    payload = await materialize_candidate_export_history_response(
+        exports=[
+            {
+                "job_id": str(item.job_id),
+                "status": item.status,
+                "filename": item.filename,
+                "size_bytes": item.size_bytes,
+                "created_at": _json_datetime(item.created_at),
+                "updated_at": _json_datetime(item.updated_at),
+                "error_message": item.error_message,
+                "export_file_exists": item.download_ready,
+            }
+            for item in exports
+        ]
+    )
+    try:
+        return ExportHistoryResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust export history materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust export history materialize response validation failed"},
+        ) from exc
+
+
+async def _materialize_backup_list_response(backups: list[dict]) -> BackupListResponse:
+    payload = await materialize_candidate_backup_list_response(
+        backups=[
+            {
+                "filename": item["filename"],
+                "size_bytes": item["size_bytes"],
+            }
+            for item in backups
+        ]
+    )
+    try:
+        return BackupListResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust backup list materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust backup list materialize response validation failed"},
+        ) from exc
 
 
 def _backup_job_status_shadow_error_detail(
@@ -640,6 +731,10 @@ async def get_backup_list(
             expected=response,
             rust_payload=rust_payload,
         )
+        try:
+            return await _materialize_backup_list_response(backups)
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
     return response
 
 
@@ -736,6 +831,10 @@ async def get_export_history(
             expected=response,
             rust_payload=rust_payload,
         )
+        try:
+            return await _materialize_export_history_response(exports)
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
 
     return response
 
@@ -847,12 +946,13 @@ async def get_job_status(
     """Check the status of a backup/export/import job."""
     job = await get_or_404(db, AsyncJob, id=job_id, user_id=user.id)
     response = _build_job_status_response(job)
+    candidate_write_enabled = rust_candidate_write_enabled()
     shadow_context = _build_backup_job_status_shadow_context(
         user_id=user.id,
         job_id=job.id,
         job_type=job.job_type,
     )
-    if rust_candidate_write_enabled() and job.job_type in _SHADOW_COMPARE_JOB_TYPES:
+    if candidate_write_enabled and job.job_type in _SHADOW_COMPARE_JOB_TYPES:
         try:
             rust_payload = await get_candidate_backup_job_status(
                 user_id=user.id,
@@ -868,5 +968,9 @@ async def get_job_status(
             expected=response,
             rust_payload=rust_payload,
         )
+        try:
+            return await _materialize_backup_job_status_response(job)
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
 
     return response
