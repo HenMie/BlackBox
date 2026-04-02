@@ -521,6 +521,14 @@ async def materialize_candidate_model_preset_canonical_type(
     )
 
 
+async def materialize_candidate_model_preset_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/model-presets/error/not-found/materialize",
+        {},
+        "Rust model preset not-found endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_settings_model_preset_validation(
     *,
     task_type: str,

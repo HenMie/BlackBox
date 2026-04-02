@@ -20,6 +20,7 @@ from app.services.provider_validation import (
 )
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    materialize_candidate_model_preset_not_found_detail,
     materialize_candidate_provider_validation_plan,
     materialize_candidate_provider_validation_result,
     rust_candidate_write_enabled,
@@ -47,6 +48,30 @@ def _accessible_presets_stmt(user_id: uuid.UUID):
     )
 
 
+def _validate_model_preset_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_model_preset_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_model_preset_not_found_detail()
+    return _validate_model_preset_http_error_detail(
+        payload,
+        error_message="Rust model preset not-found response validation failed",
+    )
+
+
 async def _get_accessible_preset_or_404(
     db: AsyncSession,
     *,
@@ -58,6 +83,9 @@ async def _get_accessible_preset_or_404(
     )
     preset = result.scalar_one_or_none()
     if not preset:
+        if rust_candidate_write_enabled():
+            status_code, detail = await _materialize_model_preset_not_found_detail()
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Model Preset not found",

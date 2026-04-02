@@ -144,6 +144,50 @@ async def test_get_preset_returns_404_when_not_accessible(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_preset_not_found_materializes_rust_helper_when_candidate_write_enabled(client, mock_db):
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(None))
+
+    with (
+        patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.model_presets.materialize_candidate_model_preset_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await client.get(f"/api/v1/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_get_preset_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(None))
+
+    with (
+        patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.model_presets.materialize_candidate_model_preset_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "rust failed",
+                    status_code=502,
+                    body={"error": "Rust model preset bridge unavailable"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.get(f"/api/v1/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
+
+
+@pytest.mark.asyncio
 async def test_list_presets_maps_rust_control_plane_error(client, mock_db):
     preset = _make_preset(id=uuid.uuid4())
     mock_db.execute = AsyncMock(return_value=_make_scalars_result([preset]))
@@ -359,6 +403,53 @@ async def test_validate_preset_returns_404_when_not_accessible(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Model Preset not found"
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(None))
+
+    with (
+        patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.model_presets.materialize_candidate_model_preset_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(None))
+
+    with (
+        patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.model_presets.materialize_candidate_model_preset_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "rust failed",
+                    status_code=502,
+                    body={"error": "Rust model preset bridge unavailable"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
 
 
 @pytest.mark.asyncio

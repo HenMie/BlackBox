@@ -53,7 +53,8 @@ use crate::{
     MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
     MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetRequestFilterRequest,
+    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetHttpErrorCase,
+    ModelPresetHttpErrorContracts, ModelPresetRequestFilterRequest,
     ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
     PromptVariableCatalogContracts, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
@@ -82,14 +83,15 @@ use crate::{
     materialize_memory_rebuild_start_conflict_error,
     materialize_memory_rebuild_start_enqueue_failure_error,
     materialize_memory_rebuild_status_not_found_error, materialize_model_preset_canonical_type,
-    materialize_model_preset_request_filter, materialize_provider_model_policy_lookup,
-    materialize_provider_validation_plan, materialize_provider_validation_result,
-    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
-    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
-    memory_rebuild_http_error_contracts, model_preset_contracts,
-    prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
-    provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
-    restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    materialize_model_preset_not_found_error, materialize_model_preset_request_filter,
+    materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
+    materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
+    materialize_restore_start_response, materialize_settings_model_preset_validation,
+    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts, model_preset_contracts,
+    model_preset_http_error_contracts, prompt_default_scaffolding_contracts,
+    prompt_variable_catalog_contracts, provider_model_policy_contracts,
+    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
+    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
     validate_memory_rebuild_start_mode,
 };
@@ -179,6 +181,7 @@ pub struct ParityContractsPayload {
     pub prompt_default_scaffolding_contracts: PromptDefaultScaffoldingContracts,
     pub model_preset_contracts: ModelPresetContracts,
     pub settings_model_preset_validation_contracts: SettingsModelPresetValidationContracts,
+    pub model_preset_http_error_contracts: ModelPresetHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
 }
 
@@ -233,6 +236,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         prompt_default_scaffolding_contracts: prompt_default_scaffolding_contracts(),
         model_preset_contracts: model_preset_contracts(),
         settings_model_preset_validation_contracts: settings_model_preset_validation_contracts(),
+        model_preset_http_error_contracts: model_preset_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
     }
 }
@@ -459,6 +463,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/model-presets/canonical-type",
             post(model_preset_canonical_type),
+        )
+        .route(
+            "/_internal/model-presets/error/not-found/materialize",
+            post(model_preset_not_found_materialize),
         )
         .route(
             "/_internal/settings-models/validate-preset",
@@ -1109,6 +1117,10 @@ async fn model_preset_canonical_type(
     Json(request): Json<ModelPresetCanonicalizeRequest>,
 ) -> Json<Value> {
     Json(json!(materialize_model_preset_canonical_type(&request)))
+}
+
+async fn model_preset_not_found_materialize() -> Json<ModelPresetHttpErrorCase> {
+    Json(materialize_model_preset_not_found_error())
 }
 
 async fn settings_model_preset_validation(
@@ -2303,6 +2315,10 @@ mod tests {
             "embedding"
         );
         assert_eq!(
+            payload.model_preset_http_error_contracts.not_found.detail,
+            "Model Preset not found"
+        );
+        assert_eq!(
             payload.settings_model_preset_validation_contracts.cases[2]
                 .expected
                 .error
@@ -2520,6 +2536,10 @@ mod tests {
             "embedding"
         );
         assert_eq!(
+            json["model_preset_http_error_contracts"]["not_found"]["detail"],
+            "Model Preset not found"
+        );
+        assert_eq!(
             json["settings_model_preset_validation_contracts"]["cases"][2]["expected"]["error"],
             "Task image_generation requires a image_generation preset, got text"
         );
@@ -2727,6 +2747,35 @@ mod tests {
         )
         .expect("json");
         assert_eq!(json["canonical_preset_type"], "image_generation");
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_model_preset_not_found_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/model-presets/error/not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Model Preset not found"
+            })
+        );
     }
 
     #[tokio::test]

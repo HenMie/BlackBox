@@ -31,6 +31,7 @@ pub mod character_memory_toggles;
 pub mod config;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod model_preset_contracts;
+pub mod model_preset_http_errors;
 pub mod prompt_default_scaffolding;
 pub mod prompt_variable_catalog;
 pub mod provider_model_policy;
@@ -187,6 +188,10 @@ pub use model_preset_contracts::{
     ModelPresetStoredTypeCase, canonicalize_model_preset_type,
     materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
     model_preset_contracts, resolve_model_preset_request_filter,
+};
+pub use model_preset_http_errors::{
+    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts,
+    materialize_model_preset_not_found_error, model_preset_http_error_contracts,
 };
 pub use prompt_default_scaffolding::{
     PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract, PromptDefaultTemplateContract,
