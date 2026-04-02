@@ -41,9 +41,14 @@ from app.services.rust_candidate_write import (
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
+    materialize_candidate_export_download_missing_file_detail,
+    materialize_candidate_export_download_not_ready_detail,
+    materialize_candidate_export_start_response,
+    materialize_candidate_import_success_response,
     materialize_candidate_backup_job_status,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
+    materialize_candidate_restore_start_response,
     rust_candidate_write_enabled,
 )
 
@@ -177,6 +182,84 @@ async def _materialize_backup_list_response(backups: list[dict]) -> BackupListRe
             status_code=502,
             body={"error": "Rust backup list materialize response validation failed"},
         ) from exc
+
+
+async def _materialize_export_start_public_response(job_id: uuid.UUID) -> ExportResponse:
+    payload = await materialize_candidate_export_start_response(job_id=str(job_id))
+    try:
+        return ExportResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust export start materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust export start materialize response validation failed"},
+        ) from exc
+
+
+async def _materialize_restore_start_public_response(job_id: uuid.UUID) -> RestoreResponse:
+    payload = await materialize_candidate_restore_start_response(job_id=str(job_id))
+    try:
+        return RestoreResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust restore start materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust restore start materialize response validation failed"},
+        ) from exc
+
+
+async def _materialize_import_success_public_response(
+    *,
+    job_id: uuid.UUID,
+    message: str,
+    warnings: list[str] | None,
+) -> ImportResponse:
+    payload = await materialize_candidate_import_success_response(
+        job_id=str(job_id),
+        message=message,
+        warnings=warnings,
+    )
+    try:
+        return ImportResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust import success materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust import success materialize response validation failed"},
+        ) from exc
+
+
+def _validate_export_download_materialized_detail(
+    payload: dict,
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    try:
+        status_code = int(payload["status_code"])
+        detail = str(payload["detail"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        ) from exc
+    return status_code, detail
+
+
+async def _materialize_export_download_not_ready_public_detail(status_value: str) -> tuple[int, str]:
+    payload = await materialize_candidate_export_download_not_ready_detail(status=status_value)
+    return _validate_export_download_materialized_detail(
+        payload,
+        error_message="Rust export download not-ready response validation failed",
+    )
+
+
+async def _materialize_export_download_missing_file_public_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_export_download_missing_file_detail()
+    return _validate_export_download_materialized_detail(
+        payload,
+        error_message="Rust export download missing-file response validation failed",
+    )
 
 
 def _backup_job_status_shadow_error_detail(
@@ -764,11 +847,17 @@ async def trigger_restore(
     # Kick off task
     await restore_user_task.kiq(str(user.id), body.filename)
 
-    return RestoreResponse(
+    response = RestoreResponse(
         job_id=job.id,
         status="pending",
         message="Restore job started. Your data will be read-only during restore.",
     )
+    if rust_candidate_write_enabled():
+        try:
+            return await _materialize_restore_start_public_response(job.id)
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
+    return response
 
 
 @router.post("/export", response_model=ExportResponse)
@@ -788,11 +877,17 @@ async def trigger_export(
 
     await export_user_task.kiq(str(user.id), str(job.id))
 
-    return ExportResponse(
+    response = ExportResponse(
         job_id=job.id,
         status="pending",
         message="Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
     )
+    if rust_candidate_write_enabled():
+        try:
+            return await _materialize_export_start_public_response(job.id)
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
+    return response
 
 
 @router.get("/exports", response_model=ExportHistoryResponse)
@@ -850,6 +945,14 @@ async def download_export(
         db, AsyncJob, id=job_id, user_id=user.id, job_type=JobType.EXPORT,
     )
     if job.status != JobStatus.COMPLETED:
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_export_download_not_ready_public_detail(
+                    job.status
+                )
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=_export_not_ready_detail(job.status),
@@ -857,6 +960,12 @@ async def download_export(
 
     file_path = export_file_path(user.id, job_id)
     if not file_path.exists():
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_export_download_missing_file_public_detail()
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export file not found on disk")
 
     return FileResponse(
@@ -925,12 +1034,22 @@ async def trigger_import(
                 detail=_import_failed_detail(result),
             )
 
-        return ImportResponse(
+        response = ImportResponse(
             job_id=job.id,
             status="completed",
             message=result.get("message", "Import completed"),
             warnings=result.get("warnings"),
         )
+        if rust_candidate_write_enabled():
+            try:
+                return await _materialize_import_success_public_response(
+                    job_id=job.id,
+                    message=response.message,
+                    warnings=response.warnings,
+                )
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+        return response
 
     finally:
         if tmp_path.exists():

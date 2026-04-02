@@ -12,6 +12,11 @@ pub struct ExportStartContracts {
     pub response_contract: ExportStartResponseContract,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExportStartMaterializeRequest {
+    pub job_id: String,
+}
+
 pub fn export_start_contracts() -> ExportStartContracts {
     ExportStartContracts {
         response_contract: ExportStartResponseContract {
@@ -23,13 +28,22 @@ pub fn export_start_contracts() -> ExportStartContracts {
     }
 }
 
+pub fn materialize_export_start_response(job_id: &str) -> ExportStartResponseContract {
+    ExportStartResponseContract {
+        job_id: job_id.to_string(),
+        status: "pending".to_string(),
+        message: "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+            .to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
 
     use serde_json::Value;
 
-    use super::export_start_contracts;
+    use super::{export_start_contracts, materialize_export_start_response};
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -46,5 +60,13 @@ mod tests {
         let actual =
             serde_json::to_value(export_start_contracts()).expect("contracts should serialize");
         assert_eq!(actual, json);
+    }
+
+    #[test]
+    fn materialize_export_start_response_keeps_contract_message() {
+        assert_eq!(
+            materialize_export_start_response("00000000-0000-0000-0000-000000000070"),
+            export_start_contracts().response_contract
+        );
     }
 }

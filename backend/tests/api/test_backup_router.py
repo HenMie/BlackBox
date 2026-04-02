@@ -20,6 +20,18 @@ FIXTURES_DIR = Path(__file__).resolve().parents[1] / "fixtures" / "rust_parity"
 EXPORT_DOWNLOAD_NOT_READY_FIXTURE = json.loads(
     (FIXTURES_DIR / "async_job_export_download_not_ready_contracts.json").read_text()
 )
+EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_export_download_missing_file_error_contracts.json").read_text()
+)
+EXPORT_START_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_export_start_contracts.json").read_text()
+)
+RESTORE_START_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_restore_start_contracts.json").read_text()
+)
+IMPORT_SUCCESS_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_import_success_contracts.json").read_text()
+)
 BACKUP_LIST_FIXTURE = json.loads(
     (FIXTURES_DIR / "backup_list_contracts.json").read_text()
 )
@@ -115,6 +127,50 @@ def _materialize_backup_job_status_payload(*, job: dict) -> dict:
     }
 
 
+def _materialize_export_start_payload(*, job_id: str) -> dict:
+    return {
+        "job_id": job_id,
+        "status": EXPORT_START_FIXTURE["response_contract"]["status"],
+        "message": EXPORT_START_FIXTURE["response_contract"]["message"],
+    }
+
+
+def _materialize_restore_start_payload(*, job_id: str) -> dict:
+    return {
+        "job_id": job_id,
+        "status": RESTORE_START_FIXTURE["response_contract"]["status"],
+        "message": RESTORE_START_FIXTURE["response_contract"]["message"],
+        "warnings": RESTORE_START_FIXTURE["response_contract"]["warnings"],
+    }
+
+
+def _materialize_import_success_payload(
+    *,
+    job_id: str,
+    message: str,
+    warnings: list[str] | None,
+) -> dict:
+    return {
+        "job_id": job_id,
+        "status": "completed",
+        "message": message,
+        "warnings": warnings,
+    }
+
+
+def _materialize_export_download_not_ready_payload(*, status: str) -> dict:
+    return {
+        "status_code": EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"]["status_code"],
+        "detail": EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"]["detail_template"].format(
+            status=status
+        ),
+    }
+
+
+def _materialize_export_download_missing_file_payload() -> dict:
+    return EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]
+
+
 @pytest.fixture
 def backup_materialize_mocks():
     async def _backup_list_side_effect(*, backups):
@@ -125,6 +181,25 @@ def backup_materialize_mocks():
 
     async def _backup_job_status_side_effect(*, job):
         return _materialize_backup_job_status_payload(job=job)
+
+    async def _export_start_side_effect(*, job_id):
+        return _materialize_export_start_payload(job_id=job_id)
+
+    async def _restore_start_side_effect(*, job_id):
+        return _materialize_restore_start_payload(job_id=job_id)
+
+    async def _import_success_side_effect(*, job_id, message, warnings):
+        return _materialize_import_success_payload(
+            job_id=job_id,
+            message=message,
+            warnings=warnings,
+        )
+
+    async def _export_download_not_ready_side_effect(*, status):
+        return _materialize_export_download_not_ready_payload(status=status)
+
+    async def _export_download_missing_file_side_effect():
+        return _materialize_export_download_missing_file_payload()
 
     with (
         patch(
@@ -142,11 +217,41 @@ def backup_materialize_mocks():
             new_callable=AsyncMock,
             side_effect=_backup_job_status_side_effect,
         ) as backup_job_status_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_export_start_response",
+            new_callable=AsyncMock,
+            side_effect=_export_start_side_effect,
+        ) as export_start_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_restore_start_response",
+            new_callable=AsyncMock,
+            side_effect=_restore_start_side_effect,
+        ) as restore_start_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_import_success_response",
+            new_callable=AsyncMock,
+            side_effect=_import_success_side_effect,
+        ) as import_success_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_export_download_not_ready_detail",
+            new_callable=AsyncMock,
+            side_effect=_export_download_not_ready_side_effect,
+        ) as export_download_not_ready_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_export_download_missing_file_detail",
+            new_callable=AsyncMock,
+            side_effect=_export_download_missing_file_side_effect,
+        ) as export_download_missing_file_mock,
     ):
         yield {
             "backup_list": backup_list_mock,
             "export_history": export_history_mock,
             "backup_job_status": backup_job_status_mock,
+            "export_start": export_start_mock,
+            "restore_start": restore_start_mock,
+            "import_success": import_success_mock,
+            "export_download_not_ready": export_download_not_ready_mock,
+            "export_download_missing_file": export_download_missing_file_mock,
         }
 
 
@@ -562,7 +667,7 @@ async def test_get_backup_list_candidate_write_shadow_compare_mismatch_event_kee
 
 
 @pytest.mark.asyncio
-async def test_trigger_export(client, mock_db):
+async def test_trigger_export(client, mock_db, backup_materialize_mocks):
     """POST /api/v1/data/export creates an export job."""
 
     def _refresh_side_effect(obj):
@@ -573,7 +678,10 @@ async def test_trigger_export(client, mock_db):
 
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
-    with patch("app.routers.backup.export_user_task") as mock_task:
+    with patch("app.routers.backup.export_user_task") as mock_task, patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ):
         mock_task.kiq = AsyncMock()
 
         resp = await client.post("/api/v1/data/export")
@@ -582,6 +690,7 @@ async def test_trigger_export(client, mock_db):
     data = resp.json()
     assert data["status"] == "pending"
     assert "job_id" in data
+    backup_materialize_mocks["export_start"].assert_awaited_once_with(job_id=str(JOB_ID))
 
 
 @pytest.mark.asyncio
@@ -1080,7 +1189,7 @@ async def test_trigger_restore_backup_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_trigger_restore_success(client, mock_db):
+async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks):
     """POST /api/v1/data/restore starts a restore job."""
 
     def _refresh_side_effect(obj):
@@ -1090,7 +1199,8 @@ async def test_trigger_restore_success(client, mock_db):
     mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
 
     with patch("app.routers.backup.list_backups") as mock_list, \
-         patch("app.routers.backup.restore_user_task") as mock_task:
+         patch("app.routers.backup.restore_user_task") as mock_task, \
+         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True):
         mock_list.return_value = [
             {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
         ]
@@ -1103,10 +1213,11 @@ async def test_trigger_restore_success(client, mock_db):
     assert resp.status_code == 200
     data = resp.json()
     assert data["status"] == "pending"
+    backup_materialize_mocks["restore_start"].assert_awaited_once_with(job_id=str(JOB_ID))
 
 
 @pytest.mark.asyncio
-async def test_trigger_import_success(client, mock_db):
+async def test_trigger_import_success(client, mock_db, backup_materialize_mocks):
     """POST /api/v1/data/import completes import and returns public success payload."""
     job = AsyncJob()
     job.id = JOB_ID
@@ -1137,7 +1248,7 @@ async def test_trigger_import_success(client, mock_db):
         "app.routers.backup.import_user_data",
         new_callable=AsyncMock,
         return_value=import_result,
-    ):
+    ), patch("app.routers.backup.rust_candidate_write_enabled", return_value=True):
         resp = await client.post(
             "/api/v1/data/import",
             files={
@@ -1155,6 +1266,60 @@ async def test_trigger_import_success(client, mock_db):
     assert data["status"] == "completed"
     assert data["message"] == "Import (replace) completed"
     assert data["warnings"] == import_result["warnings"]
+    backup_materialize_mocks["import_success"].assert_awaited_once_with(
+        job_id=str(JOB_ID),
+        message="Import (replace) completed",
+        warnings=import_result["warnings"],
+    )
+
+
+@pytest.mark.asyncio
+async def test_download_export_candidate_write_materializes_not_ready_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    job = _make_job(status="pending")
+
+    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ):
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"]["status_code"]
+    assert resp.json()["detail"] == EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"][
+        "detail_template"
+    ].format(status="pending")
+    backup_materialize_mocks["export_download_not_ready"].assert_awaited_once_with(
+        status="pending"
+    )
+
+
+@pytest.mark.asyncio
+async def test_download_export_candidate_write_materializes_missing_file_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    job = _make_job(
+        result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+    )
+    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
+        "app.routers.backup.export_file_path"
+    ) as mock_path, patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ):
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = False
+        mock_path.return_value = mock_file
+
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["status_code"]
+    assert resp.json()["detail"] == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["detail"]
+    backup_materialize_mocks["export_download_missing_file"].assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

@@ -54,11 +54,13 @@ pub use async_job_backup_job_status_lookup::{
 };
 pub use async_job_export_download_missing_file::{
     ExportDownloadMissingFileContracts, ExportDownloadMissingFileDetailContract,
-    export_download_missing_file_contracts,
+    ExportDownloadMissingFileMaterializedDetailContract, export_download_missing_file_contracts,
+    materialize_export_download_missing_file_detail,
 };
 pub use async_job_export_download_not_ready::{
-    ExportDownloadNotReadyContracts, ExportDownloadNotReadyDetailContract,
-    export_download_not_ready_contracts,
+    ExportDownloadMaterializedDetailContract, ExportDownloadNotReadyContracts,
+    ExportDownloadNotReadyDetailContract, ExportDownloadNotReadyMaterializeRequest,
+    export_download_not_ready_contracts, materialize_export_download_not_ready_detail,
 };
 pub use async_job_export_history::{
     ExportHistoryContractCase, ExportHistoryContracts, ExportHistoryJobContract,
@@ -71,13 +73,15 @@ pub use async_job_export_history_lookup::{
     SqlxAsyncJobExportHistoryLookupService, build_async_job_export_history_lookup_service,
 };
 pub use async_job_export_start::{
-    ExportStartContracts, ExportStartResponseContract, export_start_contracts,
+    ExportStartContracts, ExportStartMaterializeRequest, ExportStartResponseContract,
+    export_start_contracts, materialize_export_start_response,
 };
 pub use async_job_import_error::{
     ImportErrorContracts, ImportErrorDetailContract, import_error_contracts,
 };
 pub use async_job_import_success::{
-    ImportSuccessContracts, ImportSuccessResponseContract, import_success_contracts,
+    ImportSuccessContracts, ImportSuccessMaterializeRequest, ImportSuccessResponseContract,
+    import_success_contracts, materialize_import_success_response,
 };
 pub use async_job_memory_rebuild_active::{
     MemoryRebuildActiveContracts, memory_rebuild_active_contracts,
@@ -127,7 +131,8 @@ pub use async_job_restore_error::{
     RestoreErrorContracts, RestoreErrorDetailContract, restore_error_contracts,
 };
 pub use async_job_restore_start::{
-    RestoreStartContracts, RestoreStartResponseContract, restore_start_contracts,
+    RestoreStartContracts, RestoreStartMaterializeRequest, RestoreStartResponseContract,
+    materialize_restore_start_response, restore_start_contracts,
 };
 pub use backup_list::{
     BackupInfoContract, BackupListContracts, BackupListFileContract, BackupListMaterializeRequest,

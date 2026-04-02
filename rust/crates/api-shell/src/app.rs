@@ -39,23 +39,24 @@ use crate::{
     BackupListMaterializeRequest, BackupListResponseContract, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
     CharacterMemoryToggleState, ExportDownloadMissingFileContracts,
-    ExportDownloadNotReadyContracts, ExportHistoryContracts, ExportHistoryLookupError,
-    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
-    ExportStartContracts, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
-    ImportSuccessContracts, MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
-    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
-    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
-    MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-    MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
-    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState, ModelPresetCanonicalizeRequest,
-    ModelPresetContracts, ModelPresetRequestFilterRequest,
+    ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
+    ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
+    ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
+    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
+    ImportSuccessContracts, ImportSuccessMaterializeRequest, MemoryRebuildActiveLookupRequest,
+    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
+    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
+    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
+    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError,
+    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
+    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetRequestFilterRequest,
     ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
     PromptVariableCatalogContracts, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
     ProviderValidationPlanRequest, ProviderValidationPlanResponseContract,
     ProviderValidationResultContract, RestoreErrorContracts, RestoreStartContracts,
-    RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
+    RestoreStartMaterializeRequest, RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,
     SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
     SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
@@ -68,11 +69,14 @@ use crate::{
     export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
-    materialize_export_history_response, materialize_memory_rebuild_control_plane_response,
+    materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
+    materialize_export_history_response, materialize_export_start_response,
+    materialize_import_success_response, materialize_memory_rebuild_control_plane_response,
     materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
     materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, materialize_settings_model_preset_validation,
-    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts, model_preset_contracts,
+    materialize_provider_validation_result, materialize_restore_start_response,
+    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
+    memory_rebuild_http_error_contracts, model_preset_contracts,
     prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
     provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
     restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
@@ -365,6 +369,26 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/_internal/backup/list/lookup", post(backup_list_lookup))
         .route(
+            "/_internal/backup/export-start/materialize",
+            post(export_start_materialize),
+        )
+        .route(
+            "/_internal/backup/restore-start/materialize",
+            post(restore_start_materialize),
+        )
+        .route(
+            "/_internal/backup/import-success/materialize",
+            post(import_success_materialize),
+        )
+        .route(
+            "/_internal/backup/export-download/not-ready/materialize",
+            post(export_download_not_ready_materialize),
+        )
+        .route(
+            "/_internal/backup/export-download/missing-file/materialize",
+            post(export_download_missing_file_materialize),
+        )
+        .route(
             "/_internal/provider-validation/plan",
             post(provider_validation_plan),
         )
@@ -481,7 +505,8 @@ pub fn build_app_state_from_config(
         .connect_lazy(&config.database_url)
         .map_err(CandidateWriteError::Database)?;
 
-    let redis_client = build_optional_redis_client(&config.redis_url, std::env::var("REDIS_URL").ok())?;
+    let redis_client =
+        build_optional_redis_client(&config.redis_url, std::env::var("REDIS_URL").ok())?;
 
     let secret_key =
         std::env::var("SECRET_KEY").unwrap_or_else(|_| "change-me-in-production".to_string());
@@ -938,6 +963,41 @@ async fn backup_list_lookup(
     Ok(Json(crate::materialize_backup_list_response(&backups)))
 }
 
+async fn export_start_materialize(
+    Json(request): Json<ExportStartMaterializeRequest>,
+) -> Json<crate::ExportStartResponseContract> {
+    Json(materialize_export_start_response(&request.job_id))
+}
+
+async fn restore_start_materialize(
+    Json(request): Json<RestoreStartMaterializeRequest>,
+) -> Json<crate::RestoreStartResponseContract> {
+    Json(materialize_restore_start_response(&request.job_id))
+}
+
+async fn import_success_materialize(
+    Json(request): Json<ImportSuccessMaterializeRequest>,
+) -> Json<crate::ImportSuccessResponseContract> {
+    Json(materialize_import_success_response(
+        &request.job_id,
+        &request.message,
+        request.warnings,
+    ))
+}
+
+async fn export_download_not_ready_materialize(
+    Json(request): Json<ExportDownloadNotReadyMaterializeRequest>,
+) -> Json<crate::ExportDownloadMaterializedDetailContract> {
+    Json(materialize_export_download_not_ready_detail(
+        &request.status,
+    ))
+}
+
+async fn export_download_missing_file_materialize()
+-> Json<crate::ExportDownloadMissingFileMaterializedDetailContract> {
+    Json(materialize_export_download_missing_file_detail())
+}
+
 async fn provider_validation_plan(
     Json(request): Json<ProviderValidationPlanRequest>,
 ) -> Json<ProviderValidationPlanResponseContract> {
@@ -1222,14 +1282,17 @@ mod tests {
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
         AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
         AsyncJobExportHistoryLookupPort, BackupListLookupError, BackupListLookupPort,
-        BackupListLookupRequest, BackupListMaterializeRequest, ExportHistoryJobContract,
+        BackupListLookupRequest, BackupListMaterializeRequest,
+        ExportDownloadNotReadyMaterializeRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
+        ExportStartMaterializeRequest, ImportSuccessMaterializeRequest,
         MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
         MemoryRebuildControlPlaneJobContract, MemoryRebuildEstimateContract,
         MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
         MemoryRebuildStatusLookupRequest, ModelPresetCanonicalizeRequest,
         ModelPresetRequestFilterRequest, ProviderModelPolicyLookupRequest,
-        ProviderValidationPlanRequest, SettingsModelPresetValidationRequest,
+        ProviderValidationPlanRequest, RestoreStartMaterializeRequest,
+        SettingsModelPresetValidationRequest,
     };
     use blackbox_runtime_kernel::{
         ChatStreamWritePlan, MemoryWritebackCommand, RuntimeMode, TokenUsageLedgerWrite,
@@ -1764,11 +1827,9 @@ mod tests {
 
     #[test]
     fn build_optional_redis_client_uses_fallback_when_config_is_empty() {
-        let client = super::build_optional_redis_client(
-            "",
-            Some("redis://redis:6379/0".to_string()),
-        )
-            .expect("fallback redis url should parse");
+        let client =
+            super::build_optional_redis_client("", Some("redis://redis:6379/0".to_string()))
+                .expect("fallback redis url should parse");
 
         assert!(client.is_some());
     }
@@ -3242,6 +3303,162 @@ mod tests {
         )
         .expect("json");
         assert_eq!(empty_json, serde_json::json!({ "backups": [] }));
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_export_start_response() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::to_string(&ExportStartMaterializeRequest {
+            job_id: "00000000-0000-0000-0000-000000000070".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/export-start/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!(crate::export_start_contracts().response_contract)
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_restore_start_response() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::to_string(&RestoreStartMaterializeRequest {
+            job_id: "00000000-0000-0000-0000-000000000070".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/restore-start/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!(crate::restore_start_contracts().response_contract)
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_import_success_response() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let contract = crate::import_success_contracts().response_contract;
+        let body = serde_json::to_string(&ImportSuccessMaterializeRequest {
+            job_id: contract.job_id.clone(),
+            message: contract.message.clone(),
+            warnings: contract.warnings.clone(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/import-success/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json, serde_json::json!(contract));
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_export_download_not_ready_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::to_string(&ExportDownloadNotReadyMaterializeRequest {
+            status: "pending".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/export-download/not-ready/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 400,
+                "detail": "Export not ready, status: pending",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_export_download_missing_file_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/export-download/missing-file/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Export file not found on disk",
+            })
+        );
     }
 
     #[tokio::test]

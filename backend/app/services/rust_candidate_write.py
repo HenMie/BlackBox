@@ -36,6 +36,11 @@ _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/materialize",
     "/_internal/backup/export-history/materialize",
     "/_internal/backup/list/materialize",
+    "/_internal/backup/export-start/materialize",
+    "/_internal/backup/restore-start/materialize",
+    "/_internal/backup/import-success/materialize",
+    "/_internal/backup/export-download/not-ready/materialize",
+    "/_internal/backup/export-download/missing-file/materialize",
 }
 
 
@@ -325,6 +330,70 @@ async def materialize_candidate_backup_list_response(
             "backups": backups,
         },
         "Rust backup list materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_export_start_response(
+    *,
+    job_id: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/export-start/materialize",
+        {
+            "job_id": job_id,
+        },
+        "Rust export start materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_restore_start_response(
+    *,
+    job_id: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/restore-start/materialize",
+        {
+            "job_id": job_id,
+        },
+        "Rust restore start materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_import_success_response(
+    *,
+    job_id: str,
+    message: str,
+    warnings: list[str] | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/import-success/materialize",
+        {
+            "job_id": job_id,
+            "message": message,
+            "warnings": warnings,
+        },
+        "Rust import success materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_export_download_not_ready_detail(
+    *,
+    status: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/export-download/not-ready/materialize",
+        {
+            "status": status,
+        },
+        "Rust export download not-ready endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_export_download_missing_file_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/export-download/missing-file/materialize",
+        {},
+        "Rust export download missing-file endpoint returned non-object JSON",
     )
 
 
