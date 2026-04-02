@@ -288,7 +288,10 @@ async def get_template(
     tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
 
     # Self-heal: repair drifted blocks on default templates
-    await patch_default_template_blocks(db, tpl)
+    try:
+        await patch_default_template_blocks(db, tpl)
+    except CandidateWriteClientError as err:
+        _raise_prompts_control_plane_error(err)
 
     blocks = await _load_blocks(db, tpl.id)
 

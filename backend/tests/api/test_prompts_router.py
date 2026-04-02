@@ -174,6 +174,29 @@ async def test_get_template_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_template_maps_rust_default_scaffolding_error(client, mock_db):
+    from app.services.rust_candidate_write import CandidateWriteClientError
+
+    tpl = _make_template(is_default=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=tpl)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch(
+        "app.routers.prompts.patch_default_template_blocks",
+        AsyncMock(side_effect=CandidateWriteClientError(
+            "transport failed",
+            status_code=502,
+            body={"error": "Rust control-plane request failed"},
+        )),
+    ):
+        resp = await client.get(f"/api/v1/prompts/templates/{TPL_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_delete_template(client, mock_db):
     """DELETE /api/v1/prompts/templates/{id} returns 204."""
     tpl = _make_template(is_default=False)

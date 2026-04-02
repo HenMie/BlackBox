@@ -192,6 +192,8 @@ async def patch_default_template_blocks(
 
     Only operates on is_default=True templates. Returns True if blocks were repaired.
     """
+    await _assert_prompt_default_scaffolding_contracts()
+
     if not template.is_default:
         return False
 
