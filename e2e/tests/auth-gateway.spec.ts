@@ -100,3 +100,26 @@ test("register-status → register → login → refresh → GET/PATCH /me via g
     const replayJson = (await replay.json()) as { detail: string };
     expect(replayJson.detail).toBe("Token has been revoked");
 });
+
+test("invalid auth email shape is rejected with 422 via gateway", async ({ request }) => {
+    const register = await request.post(`${gatewayOrigin}/api/v1/auth/register`, {
+      data: {
+        email: "foo@example",
+        password: "TestPassword123!",
+        username: "bad-email-shape",
+      },
+    });
+    expect(register.status()).toBe(422);
+    const registerJson = (await register.json()) as { detail: string };
+    expect(registerJson.detail).toBe("invalid email address");
+
+    const login = await request.post(`${gatewayOrigin}/api/v1/auth/login`, {
+      data: {
+        email: "foo@example",
+        password: "TestPassword123!",
+      },
+    });
+    expect(login.status()).toBe(422);
+    const loginJson = (await login.json()) as { detail: string };
+    expect(loginJson.detail).toBe("invalid email address");
+});

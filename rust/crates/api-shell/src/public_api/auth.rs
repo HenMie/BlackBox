@@ -178,10 +178,30 @@ fn validate_register_request(req: &RegisterRequest) -> Result<(), ApiError> {
             "username must be between 1 and 100 characters",
         ));
     }
-    if !req.email.contains('@') {
+    if !validate_email_address(&req.email) {
         return Err(ApiError::unprocessable("invalid email address"));
     }
     Ok(())
+}
+
+fn validate_email_address(email: &str) -> bool {
+    if email.is_empty() || email.chars().any(char::is_whitespace) {
+        return false;
+    }
+
+    let Some((local, domain)) = email.split_once('@') else {
+        return false;
+    };
+
+    if local.is_empty() || domain.is_empty() || domain.contains('@') {
+        return false;
+    }
+
+    if domain.starts_with('.') || domain.ends_with('.') || !domain.contains('.') {
+        return false;
+    }
+
+    !domain.split('.').any(str::is_empty)
 }
 
 async fn fetch_allow_public_registration(pool: &PgPool) -> Result<bool, ApiError> {
@@ -286,6 +306,9 @@ pub async fn login(
     Json(body): Json<LoginRequest>,
 ) -> Result<Json<TokenResponse>, ApiError> {
     let (pool, auth) = pool_and_auth(&state)?;
+    if !validate_email_address(&body.email) {
+        return Err(ApiError::unprocessable("invalid email address"));
+    }
     let email = body.email.to_lowercase();
 
     let row = sqlx::query("SELECT id, password_hash, status, role FROM users WHERE email = $1")
@@ -551,6 +574,18 @@ mod tests {
             username: "".to_owned(),
         };
         assert!(validate_register_request(&req).is_err());
+    }
+
+    #[test]
+    fn validate_email_accepts_plus_tag_and_unicode() {
+        assert!(validate_email_address("foo+tag@example.com"));
+        assert!(validate_email_address("汉字@example.com"));
+    }
+
+    #[test]
+    fn validate_email_rejects_missing_domain_dot_and_whitespace() {
+        assert!(!validate_email_address("foo@example"));
+        assert!(!validate_email_address("a b@c.com"));
     }
 
     #[test]

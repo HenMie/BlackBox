@@ -172,3 +172,36 @@ def test_login_unknown_email_returns_401_with_detail() -> None:
     assert response.status_code == 401
     body = response.json()
     assert "detail" in body
+
+
+@pytest.mark.skipif(
+    not _RUST_PUBLIC_API_TEST_URL,
+    reason=(
+        "Set RUST_PUBLIC_API_TEST_URL (e.g. http://127.0.0.1:8080) to run Rust "
+        "public auth contract smoke."
+    ),
+)
+def test_register_and_login_reject_invalid_email_shape_with_422() -> None:
+    with httpx.Client(base_url=_base_url(), timeout=15.0) as client:
+        register = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "foo@example",
+                "password": "RustAuthSmoke123!",
+                "username": "bad-email-shape",
+            },
+        )
+        assert register.status_code == 422
+        register_body = register.json()
+        assert register_body["detail"] == "invalid email address"
+
+        login = client.post(
+            "/api/v1/auth/login",
+            json={
+                "email": "foo@example",
+                "password": "RustAuthSmoke123!",
+            },
+        )
+        assert login.status_code == 422
+        login_body = login.json()
+        assert login_body["detail"] == "invalid email address"
