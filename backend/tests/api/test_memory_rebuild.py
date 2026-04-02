@@ -15,6 +15,10 @@ HTTP_ERROR_FIXTURE = {
         "status_code": 409,
         "detail": "A rebuild job is already active for this character",
     },
+    "status_not_found": {
+        "status_code": 404,
+        "detail": "Job not found",
+    },
     "cancel_not_found": {
         "status_code": 404,
         "detail": "Job not found or not cancellable",
@@ -125,6 +129,15 @@ async def test_start_rebuild_conflict_materializes_rust_helper_when_candidate_wr
         patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
         patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
         patch(
+            "app.routers.memory.orchestrate_candidate_memory_rebuild_start",
+            new_callable=AsyncMock,
+            return_value={
+                "character_id": str(CHAR_ID),
+                "mode": "table_fill",
+                "start_from": 0,
+            },
+        ) as mock_start,
+        patch(
             "app.routers.memory.materialize_candidate_memory_rebuild_start_conflict_error",
             new_callable=AsyncMock,
             return_value=HTTP_ERROR_FIXTURE["start_conflict"],
@@ -138,6 +151,13 @@ async def test_start_rebuild_conflict_materializes_rust_helper_when_candidate_wr
 
     assert resp.status_code == HTTP_ERROR_FIXTURE["start_conflict"]["status_code"]
     assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["start_conflict"]["detail"]
+    mock_get.assert_not_awaited()
+    mock_start.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_id=CHAR_ID,
+        mode="table_fill",
+        start_from=None,
+    )
     mock_materialize.assert_awaited_once_with()
 
 
@@ -552,6 +572,68 @@ async def test_get_rebuild_status_uses_rust_control_plane_when_candidate_write_e
     assert resp.status_code == 200
     assert resp.json() == payload
     mock_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+
+
+@pytest.mark.asyncio
+async def test_get_rebuild_status_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.get_candidate_memory_rebuild_status",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "missing",
+                status_code=404,
+                body={"error": "Job not found"},
+            ),
+        ) as mock_status,
+        patch(
+            "app.routers.memory.materialize_candidate_memory_rebuild_status_not_found_error",
+            new_callable=AsyncMock,
+            return_value=HTTP_ERROR_FIXTURE["status_not_found"],
+        ) as mock_materialize,
+    ):
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/status/{JOB_ID}")
+
+    assert resp.status_code == HTTP_ERROR_FIXTURE["status_not_found"]["status_code"]
+    assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["status_not_found"]["detail"]
+    mock_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_get_rebuild_status_not_found_maps_materialize_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.get_candidate_memory_rebuild_status",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "missing",
+                status_code=404,
+                body={"error": "Job not found"},
+            ),
+        ),
+        patch(
+            "app.routers.memory.materialize_candidate_memory_rebuild_status_not_found_error",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        resp = await client.get(f"/api/v1/memory/rebuild/{CHAR_ID}/status/{JOB_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
 
 
 @pytest.mark.asyncio
@@ -991,7 +1073,7 @@ async def test_cancel_rebuild_candidate_write_falls_back_to_python_cancel_update
     mock_db,
 ):
     update_result = MagicMock()
-    update_result.rowcount = 0
+    update_result.rowcount = 1
     mock_db.execute = AsyncMock(return_value=update_result)
 
     with (
@@ -1009,8 +1091,8 @@ async def test_cancel_rebuild_candidate_write_falls_back_to_python_cancel_update
     ):
         resp = await client.post(f"/api/v1/memory/rebuild/{CHAR_ID}/cancel/{JOB_ID}?discard=true")
 
-    assert resp.status_code == 404
-    assert resp.json()["detail"] == "Job not found or not cancellable"
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "discard": True}
     mock_db.execute.assert_awaited_once()
     mock_cancel.assert_awaited_once_with(
         user_id=USER_ID,

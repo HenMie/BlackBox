@@ -4325,6 +4325,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_materializes_internal_memory_rebuild_http_status_not_found() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/error/status-not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Job not found"
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn router_materializes_internal_memory_rebuild_http_cancel_not_found() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app

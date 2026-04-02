@@ -96,6 +96,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_memory_rebuild_cancel_not_found_error,
     materialize_candidate_memory_rebuild_start_conflict_error,
     materialize_candidate_memory_rebuild_start_enqueue_failure_error,
+    materialize_candidate_memory_rebuild_status_not_found_error,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
     rust_candidate_write_enabled,
@@ -183,6 +184,14 @@ async def _materialize_memory_rebuild_start_conflict_detail() -> tuple[int, str]
     return _validate_memory_rebuild_http_error_detail(
         payload,
         error_message="Rust memory rebuild start-conflict response validation failed",
+    )
+
+
+async def _materialize_memory_rebuild_status_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_memory_rebuild_status_not_found_error()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust memory rebuild status-not-found response validation failed",
     )
 
 
@@ -886,6 +895,12 @@ async def get_rebuild_status(
                 job_id=job_id,
             )
         except CandidateWriteClientError as err:
+            if err.status_code == status.HTTP_404_NOT_FOUND:
+                try:
+                    status_code, detail = await _materialize_memory_rebuild_status_not_found_detail()
+                except CandidateWriteClientError as materialize_err:
+                    _raise_memory_rebuild_control_plane_error(materialize_err)
+                raise HTTPException(status_code=status_code, detail=detail)
             _raise_memory_rebuild_control_plane_error(err)
 
     from app.models.token_usage import AsyncJob

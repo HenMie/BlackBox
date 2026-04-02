@@ -441,6 +441,14 @@ async def materialize_candidate_memory_rebuild_start_conflict_error() -> dict[st
     )
 
 
+async def materialize_candidate_memory_rebuild_status_not_found_error() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/error/status-not-found/materialize",
+        {},
+        "Rust memory rebuild status-not-found endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_memory_rebuild_cancel_not_found_error() -> dict[str, Any]:
     return await _post_internal_object_response(
         "/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
