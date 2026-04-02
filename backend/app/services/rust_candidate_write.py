@@ -465,6 +465,22 @@ async def materialize_candidate_memory_rebuild_start_enqueue_failure_error() -> 
     )
 
 
+async def materialize_candidate_memory_table_fill_scheme_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/error/scheme-not-found/materialize",
+        {},
+        "Rust memory table-fill scheme not-found endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_memory_table_fill_block_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory/table-fill/error/block-not-found/materialize",
+        {},
+        "Rust memory table-fill block not-found endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_provider_validation_plan(
     *,
     provider: str,

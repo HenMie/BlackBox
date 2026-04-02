@@ -30,6 +30,7 @@ pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod config;
 pub mod hybrid_candidate_domain_owner_chain;
+pub mod memory_table_fill_http_errors;
 pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
 pub mod prompt_default_scaffolding;
@@ -181,6 +182,11 @@ pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
     hybrid_candidate_domain_owner_chain_contracts,
+};
+pub use memory_table_fill_http_errors::{
+    MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,
+    materialize_memory_table_fill_block_not_found_error,
+    materialize_memory_table_fill_scheme_not_found_error, memory_table_fill_http_error_contracts,
 };
 pub use model_preset_contracts::{
     ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,

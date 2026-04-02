@@ -1,6 +1,8 @@
 import logging
 import re as _re
 import uuid
+from collections.abc import Awaitable, Callable
+from typing import NoReturn
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sse_starlette import EventSourceResponse
@@ -94,6 +96,8 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_estimate,
     get_candidate_memory_rebuild_status,
     materialize_candidate_character_not_found_detail,
+    materialize_candidate_memory_table_fill_block_not_found_detail,
+    materialize_candidate_memory_table_fill_scheme_not_found_detail,
     materialize_candidate_memory_rebuild_cancel_not_found_error,
     materialize_candidate_memory_rebuild_start_conflict_error,
     materialize_candidate_memory_rebuild_start_enqueue_failure_error,
@@ -253,6 +257,32 @@ async def _materialize_memory_rebuild_start_enqueue_failure_detail() -> tuple[in
     )
 
 
+async def _materialize_memory_table_fill_scheme_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_memory_table_fill_scheme_not_found_detail()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust memory table-fill scheme not-found response validation failed",
+    )
+
+
+async def _materialize_memory_table_fill_block_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_memory_table_fill_block_not_found_detail()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust memory table-fill block not-found response validation failed",
+    )
+
+
+async def _raise_materialized_memory_http_error(
+    materialize: Callable[[], Awaitable[tuple[int, str]]],
+) -> NoReturn:
+    try:
+        status_code, detail = await materialize()
+    except CandidateWriteClientError as err:
+        _raise_memory_control_plane_error(err)
+    raise HTTPException(status_code=status_code, detail=detail)
+
+
 # --- Vector Management ---
 
 
@@ -401,6 +431,10 @@ async def edit_table_fill_scheme(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not scheme:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_scheme_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return scheme
 
@@ -416,6 +450,10 @@ async def remove_table_fill_scheme(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not deleted:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_scheme_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
 
 
@@ -431,6 +469,10 @@ async def duplicate_scheme(
 ):
     duplicated = await duplicate_table_fill_scheme(db, user.id, scheme_id)
     if not duplicated:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_scheme_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return duplicated
 
@@ -564,6 +606,10 @@ async def add_block(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not block:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_scheme_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return block
 
@@ -587,6 +633,10 @@ async def edit_block(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not block:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_block_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
     return block
 
@@ -605,6 +655,10 @@ async def remove_block(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not deleted:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_block_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
 
 
@@ -620,6 +674,10 @@ async def reorder_scheme_blocks(
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
     if not success:
+        if rust_candidate_write_enabled():
+            await _raise_materialized_memory_http_error(
+                _materialize_memory_table_fill_scheme_not_found_detail
+            )
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Scheme not found")
     return {"ok": True}
 

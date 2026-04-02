@@ -503,6 +503,159 @@ async def test_duplicate_table_fill_scheme_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "service_patch", "materialize_patch", "expected_detail"),
+    [
+        (
+            "patch",
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}",
+            {"name": "updated"},
+            "app.routers.memory.update_table_fill_scheme",
+            "app.routers.memory.materialize_candidate_memory_table_fill_scheme_not_found_detail",
+            "Scheme not found",
+        ),
+        (
+            "delete",
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}",
+            None,
+            "app.routers.memory.delete_table_fill_scheme",
+            "app.routers.memory.materialize_candidate_memory_table_fill_scheme_not_found_detail",
+            "Scheme not found",
+        ),
+        (
+            "post",
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}/duplicate",
+            None,
+            "app.routers.memory.duplicate_table_fill_scheme",
+            "app.routers.memory.materialize_candidate_memory_table_fill_scheme_not_found_detail",
+            "Scheme not found",
+        ),
+        (
+            "post",
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}/blocks",
+            {"title": "Block Title"},
+            "app.routers.memory.create_block",
+            "app.routers.memory.materialize_candidate_memory_table_fill_scheme_not_found_detail",
+            "Scheme not found",
+        ),
+        (
+            "post",
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}/blocks/reorder",
+            {"block_ids": [str(uuid.uuid4())]},
+            "app.routers.memory.reorder_blocks",
+            "app.routers.memory.materialize_candidate_memory_table_fill_scheme_not_found_detail",
+            "Scheme not found",
+        ),
+        (
+            "patch",
+            f"/api/v1/memory/table-fill/schemes/blocks/{uuid.uuid4()}",
+            {"title": "Updated Block"},
+            "app.routers.memory.update_block",
+            "app.routers.memory.materialize_candidate_memory_table_fill_block_not_found_detail",
+            "Block not found",
+        ),
+        (
+            "delete",
+            f"/api/v1/memory/table-fill/schemes/blocks/{uuid.uuid4()}",
+            None,
+            "app.routers.memory.delete_block",
+            "app.routers.memory.materialize_candidate_memory_table_fill_block_not_found_detail",
+            "Block not found",
+        ),
+    ],
+)
+async def test_memory_table_fill_missing_resource_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+    service_patch,
+    materialize_patch,
+    expected_detail,
+):
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            materialize_patch,
+            new=AsyncMock(return_value={"status_code": 404, "detail": expected_detail}),
+        ) as mock_materialize,
+        patch(service_patch, new_callable=AsyncMock) as mock_service,
+    ):
+        if "update_table_fill_scheme" in service_patch or "update_block" in service_patch:
+            mock_service.return_value = None
+        elif "delete_table_fill_scheme" in service_patch or "delete_block" in service_patch:
+            mock_service.return_value = False
+        elif "duplicate_table_fill_scheme" in service_patch:
+            mock_service.return_value = None
+        elif "reorder_blocks" in service_patch:
+            mock_service.return_value = False
+        else:
+            mock_service.return_value = None
+
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == expected_detail
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "service_patch", "materialize_patch"),
+    [
+        (
+            "patch",
+            f"/api/v1/memory/table-fill/schemes/{uuid.uuid4()}",
+            {"name": "updated"},
+            "app.routers.memory.update_table_fill_scheme",
+            "app.routers.memory.materialize_candidate_memory_table_fill_scheme_not_found_detail",
+        ),
+        (
+            "patch",
+            f"/api/v1/memory/table-fill/schemes/blocks/{uuid.uuid4()}",
+            {"title": "Updated Block"},
+            "app.routers.memory.update_block",
+            "app.routers.memory.materialize_candidate_memory_table_fill_block_not_found_detail",
+        ),
+    ],
+)
+async def test_memory_table_fill_missing_resource_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+    service_patch,
+    materialize_patch,
+):
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            materialize_patch,
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+        patch(service_patch, new_callable=AsyncMock) as mock_service,
+    ):
+        mock_service.return_value = None
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_service.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_create_table_fill_scheme(client, mock_db):
     """POST /api/v1/memory/table-fill/schemes creates a scheme."""
     with patch("app.routers.memory.create_table_fill_scheme", new_callable=AsyncMock) as mock_create:
