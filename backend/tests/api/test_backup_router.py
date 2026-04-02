@@ -29,6 +29,9 @@ EXPORT_START_FIXTURE = json.loads(
 RESTORE_START_FIXTURE = json.loads(
     (FIXTURES_DIR / "async_job_restore_start_contracts.json").read_text()
 )
+RESTORE_ERROR_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_restore_error_contracts.json").read_text()
+)
 IMPORT_SUCCESS_FIXTURE = json.loads(
     (FIXTURES_DIR / "async_job_import_success_contracts.json").read_text()
 )
@@ -182,6 +185,10 @@ def _materialize_import_archive_too_large_payload() -> dict:
     return IMPORT_ERROR_FIXTURE["archive_too_large"]
 
 
+def _materialize_restore_backup_not_found_payload() -> dict:
+    return RESTORE_ERROR_FIXTURE["backup_not_found"]
+
+
 @pytest.fixture
 def backup_materialize_mocks():
     async def _backup_list_side_effect(*, backups):
@@ -217,6 +224,9 @@ def backup_materialize_mocks():
 
     async def _import_archive_too_large_side_effect():
         return _materialize_import_archive_too_large_payload()
+
+    async def _restore_backup_not_found_side_effect():
+        return _materialize_restore_backup_not_found_payload()
 
     with (
         patch(
@@ -269,6 +279,11 @@ def backup_materialize_mocks():
             new_callable=AsyncMock,
             side_effect=_import_archive_too_large_side_effect,
         ) as import_archive_too_large_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_restore_backup_not_found_detail",
+            new_callable=AsyncMock,
+            side_effect=_restore_backup_not_found_side_effect,
+        ) as restore_backup_not_found_mock,
     ):
         yield {
             "backup_list": backup_list_mock,
@@ -281,6 +296,7 @@ def backup_materialize_mocks():
             "export_download_missing_file": export_download_missing_file_mock,
             "import_invalid_archive": import_invalid_archive_mock,
             "import_archive_too_large": import_archive_too_large_mock,
+            "restore_backup_not_found": restore_backup_not_found_mock,
         }
 
 
@@ -1215,6 +1231,23 @@ async def test_trigger_restore_backup_not_found(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Backup not found"
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_backup_not_found_candidate_write_materializes_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    with patch("app.routers.backup.list_backups", return_value=[]), patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ):
+        resp = await client.post("/api/v1/data/restore", json={"filename": "nonexistent.tar.gz"})
+
+    assert resp.status_code == RESTORE_ERROR_FIXTURE["backup_not_found"]["status_code"]
+    assert resp.json()["detail"] == RESTORE_ERROR_FIXTURE["backup_not_found"]["detail"]
+    backup_materialize_mocks["restore_backup_not_found"].assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

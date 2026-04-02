@@ -20,13 +20,17 @@ pub fn restore_error_contracts() -> RestoreErrorContracts {
     }
 }
 
+pub fn materialize_restore_backup_not_found_detail() -> RestoreErrorDetailContract {
+    restore_error_contracts().backup_not_found
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
 
     use serde_json::Value;
 
-    use super::restore_error_contracts;
+    use super::{materialize_restore_backup_not_found_detail, restore_error_contracts};
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -43,5 +47,13 @@ mod tests {
         let actual =
             serde_json::to_value(restore_error_contracts()).expect("contracts should serialize");
         assert_eq!(actual, json);
+    }
+
+    #[test]
+    fn materialize_restore_backup_not_found_detail_reuses_contract() {
+        assert_eq!(
+            materialize_restore_backup_not_found_detail(),
+            restore_error_contracts().backup_not_found
+        );
     }
 }

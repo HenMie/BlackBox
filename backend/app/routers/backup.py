@@ -50,6 +50,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_backup_job_status,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
+    materialize_candidate_restore_backup_not_found_detail,
     materialize_candidate_restore_start_response,
     rust_candidate_write_enabled,
 )
@@ -277,6 +278,14 @@ async def _materialize_import_archive_too_large_public_detail() -> tuple[int, st
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust import archive-too-large response validation failed",
+    )
+
+
+async def _materialize_restore_backup_not_found_public_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_restore_backup_not_found_detail()
+    return _validate_export_download_materialized_detail(
+        payload,
+        error_message="Rust restore backup-not-found response validation failed",
     )
 
 
@@ -849,6 +858,12 @@ async def trigger_restore(
     # Validate backup exists
     backups = list_backups(user.id)
     if not any(b["filename"] == body.filename for b in backups):
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_restore_backup_not_found_public_detail()
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Backup not found")
 
     # Create async job

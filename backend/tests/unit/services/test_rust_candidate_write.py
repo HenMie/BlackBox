@@ -22,6 +22,7 @@ from app.services.rust_candidate_write import (
     get_candidate_prompt_variable_catalog,
     materialize_candidate_import_archive_too_large_detail,
     materialize_candidate_import_invalid_archive_detail,
+    materialize_candidate_restore_backup_not_found_detail,
     materialize_candidate_export_download_missing_file_detail,
     materialize_candidate_export_download_not_ready_detail,
     materialize_candidate_export_start_response,
@@ -469,6 +470,26 @@ async def test_import_archive_too_large_materialize_calls_backup_specific_upstre
     assert payload["status_code"] == 400
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/import-error/archive-too-large/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_restore_backup_not_found_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"status_code": 404, "detail": "Backup not found"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_restore_backup_not_found_detail()
+
+    assert payload["status_code"] == 404
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/restore-error/backup-not-found/materialize",
         json={},
     )
 

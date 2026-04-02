@@ -130,7 +130,8 @@ pub use async_job_required_model_fields::{
     AsyncJobRequiredModelFieldsContract, async_job_required_model_fields_contract,
 };
 pub use async_job_restore_error::{
-    RestoreErrorContracts, RestoreErrorDetailContract, restore_error_contracts,
+    RestoreErrorContracts, RestoreErrorDetailContract, materialize_restore_backup_not_found_detail,
+    restore_error_contracts,
 };
 pub use async_job_restore_start::{
     RestoreStartContracts, RestoreStartMaterializeRequest, RestoreStartResponseContract,
