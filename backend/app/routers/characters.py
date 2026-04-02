@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db import get_db
 from app.deps import get_current_user
 from app.models.ai_character import AICharacter
-from app.shortcuts import get_or_404
 from app.models.user import User
 from app.schemas.character import (
     CharacterCreate,
@@ -25,6 +24,7 @@ from app.services.rust_candidate_write import (
     build_candidate_character_memory_recall_create_payload,
     build_candidate_character_memory_recall_response_payload,
     build_candidate_character_memory_recall_update_payload,
+    materialize_candidate_character_not_found_detail,
     rust_candidate_write_enabled,
 )
 from app.services.character import (
@@ -51,6 +51,58 @@ def _raise_character_control_plane_error(err: CandidateWriteClientError) -> None
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
     )
+
+
+def _validate_character_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_character_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_character_not_found_detail()
+    return _validate_character_http_error_detail(
+        payload,
+        error_message="Rust character not-found response validation failed",
+    )
+
+
+async def _raise_character_not_found() -> None:
+    if rust_candidate_write_enabled():
+        try:
+            status_code, detail = await _materialize_character_not_found_detail()
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
+        raise HTTPException(status_code=status_code, detail=detail)
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Ai Character not found",
+    )
+
+
+async def _load_owned_character_or_404(
+    *,
+    db: AsyncSession,
+    character_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> AICharacter:
+    result = await db.execute(
+        select(AICharacter).where(AICharacter.id == character_id, AICharacter.user_id == user_id)
+    )
+    character = result.scalar_one_or_none()
+    if character is None:
+        await _raise_character_not_found()
+    return character
 
 
 def _build_character_response(
@@ -157,7 +209,11 @@ async def get_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    character = await _load_owned_character_or_404(
+        db=db,
+        character_id=character_id,
+        user_id=user.id,
+    )
     if rust_candidate_write_enabled():
         try:
             memory_recall_config = await build_candidate_character_memory_recall_response_payload(
@@ -179,7 +235,11 @@ async def update_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    character = await _load_owned_character_or_404(
+        db=db,
+        character_id=character_id,
+        user_id=user.id,
+    )
 
     update_data = body.model_dump(exclude_unset=True)
     if "diary_auto_rule" in update_data and update_data["diary_auto_rule"] is None:
@@ -228,7 +288,11 @@ async def delete_character(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    character = await _load_owned_character_or_404(
+        db=db,
+        character_id=character_id,
+        user_id=user.id,
+    )
     await db.delete(character)
     await db.commit()
 
@@ -240,7 +304,11 @@ async def update_memory_toggles(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    character = await _load_owned_character_or_404(
+        db=db,
+        character_id=character_id,
+        user_id=user.id,
+    )
     if rust_candidate_write_enabled():
         try:
             toggle_state = await apply_candidate_character_memory_toggle_patch(

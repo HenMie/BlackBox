@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.schemas.character import MEMORY_RECALL_CONFIG_DEFAULTS
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID, CHAR_ID, make_character
 
 LEGACY_MEMORY_RECALL_CONFIG = {
@@ -60,6 +61,13 @@ def _toggle_subset_from_response(payload: dict) -> dict:
     return {
         key: payload[key]
         for key in DEFAULT_MEMORY_TOGGLE_STATE
+    }
+
+
+def _character_not_found_payload() -> dict:
+    return {
+        "status_code": 404,
+        "detail": "Ai Character not found",
     }
 
 
@@ -239,6 +247,59 @@ async def test_get_character_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_character_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    fake_id = uuid.uuid4()
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.materialize_candidate_character_not_found_detail",
+            new_callable=AsyncMock,
+            return_value=_character_not_found_payload(),
+        ) as mock_materialize,
+    ):
+        resp = await client.get(f"/api/v1/characters/{fake_id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_get_character_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    fake_id = uuid.uuid4()
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.materialize_candidate_character_not_found_detail",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        resp = await client.get(f"/api/v1/characters/{fake_id}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_delete_character(client, mock_db):
     """DELETE /api/v1/characters/{id} returns 204."""
     char = make_character()
@@ -249,6 +310,31 @@ async def test_delete_character(client, mock_db):
     resp = await client.delete(f"/api/v1/characters/{CHAR_ID}")
 
     assert resp.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_delete_character_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    fake_id = uuid.uuid4()
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.materialize_candidate_character_not_found_detail",
+            new_callable=AsyncMock,
+            return_value=_character_not_found_payload(),
+        ) as mock_materialize,
+    ):
+        resp = await client.delete(f"/api/v1/characters/{fake_id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -274,6 +360,38 @@ async def test_update_memory_toggles(client, mock_db):
         **DEFAULT_MEMORY_TOGGLE_STATE,
         "memory_recall_enabled": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_update_memory_toggles_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.materialize_candidate_character_not_found_detail",
+            new_callable=AsyncMock,
+            return_value=_character_not_found_payload(),
+        ) as mock_materialize,
+        patch(
+            "app.routers.characters.apply_candidate_character_memory_toggle_patch",
+            new_callable=AsyncMock,
+        ) as mock_toggle,
+    ):
+        resp = await client.patch(
+            f"/api/v1/characters/{CHAR_ID}/memory-toggles",
+            json={"memory_recall_enabled": False},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
+    mock_toggle.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -347,6 +465,65 @@ async def test_update_memory_toggles_with_null_fields_keeps_existing_state(clien
     assert resp.status_code == 200
     assert _toggle_subset(char) == MIXED_MEMORY_TOGGLE_STATE
     assert _toggle_subset_from_response(resp.json()) == MIXED_MEMORY_TOGGLE_STATE
+
+
+@pytest.mark.asyncio
+async def test_update_character_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    fake_id = uuid.uuid4()
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.materialize_candidate_character_not_found_detail",
+            new_callable=AsyncMock,
+            return_value=_character_not_found_payload(),
+        ) as mock_materialize,
+    ):
+        resp = await client.patch(
+            f"/api/v1/characters/{fake_id}",
+            json={"name": "Updated Name"},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_update_character_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    fake_id = uuid.uuid4()
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.materialize_candidate_character_not_found_detail",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        resp = await client.patch(
+            f"/api/v1/characters/{fake_id}",
+            json={"name": "Updated Name"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
 
 
 @pytest.mark.asyncio

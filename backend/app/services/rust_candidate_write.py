@@ -625,6 +625,14 @@ async def apply_candidate_character_memory_toggle_patch(
     )
 
 
+async def materialize_candidate_character_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/characters/error/not-found/materialize",
+        {},
+        "Rust character not-found endpoint returned non-object JSON",
+    )
+
+
 async def orchestrate_candidate_memory_rebuild_start(
     *,
     user_id: uuid.UUID,

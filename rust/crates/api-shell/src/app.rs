@@ -37,7 +37,8 @@ use crate::{
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
     AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
-    BackupListMaterializeRequest, BackupListResponseContract, CharacterMemoryRecallConfigPayload,
+    BackupListMaterializeRequest, BackupListResponseContract, CharacterHttpErrorCase,
+    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
     CharacterMemoryToggleState, ExportDownloadMissingFileContracts,
     ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
@@ -67,11 +68,12 @@ use crate::{
     build_backup_list_lookup_service, build_character_create_memory_recall_payload,
     build_character_memory_toggle_patch, build_character_response_memory_recall_payload,
     build_character_update_memory_recall_payload, build_memory_rebuild_lookup_service,
-    build_memory_rebuild_start_payload, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    build_memory_rebuild_start_payload, character_http_error_contracts,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
-    materialize_async_job_backup_status_not_found_error,
+    materialize_async_job_backup_status_not_found_error, materialize_character_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
@@ -177,6 +179,7 @@ pub struct ParityContractsPayload {
     pub prompt_default_scaffolding_contracts: PromptDefaultScaffoldingContracts,
     pub model_preset_contracts: ModelPresetContracts,
     pub settings_model_preset_validation_contracts: SettingsModelPresetValidationContracts,
+    pub character_http_error_contracts: CharacterHttpErrorContracts,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -230,6 +233,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         prompt_default_scaffolding_contracts: prompt_default_scaffolding_contracts(),
         model_preset_contracts: model_preset_contracts(),
         settings_model_preset_validation_contracts: settings_model_preset_validation_contracts(),
+        character_http_error_contracts: character_http_error_contracts(),
     }
 }
 
@@ -475,6 +479,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/character-memory/toggles/apply",
             post(character_memory_toggle_apply),
+        )
+        .route(
+            "/_internal/characters/error/not-found/materialize",
+            post(character_not_found_materialize),
         )
         .route(
             "/_internal/parity-contracts",
@@ -1150,6 +1158,10 @@ async fn character_memory_toggle_apply(
         request.current_state,
         patch,
     )))
+}
+
+async fn character_not_found_materialize() -> Json<CharacterHttpErrorCase> {
+    Json(materialize_character_not_found_error())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -2990,6 +3002,35 @@ mod tests {
                 "memory_write_enabled": true,
                 "memory_recall_visible_in_chat": false,
                 "memory_write_visible_in_chat": false
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_character_not_found_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/characters/error/not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Ai Character not found"
             })
         );
     }

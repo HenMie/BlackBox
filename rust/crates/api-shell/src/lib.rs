@@ -25,6 +25,7 @@ pub mod async_job_restore_start;
 pub mod backup_list;
 pub mod backup_list_lookup;
 pub mod candidate_write;
+pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod config;
@@ -169,6 +170,10 @@ pub use candidate_write::{
     CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
     build_live_candidate_write_service, run_memory_rebuild_worker, run_memory_writeback_worker,
+};
+pub use character_http_errors::{
+    CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,
+    materialize_character_not_found_error,
 };
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use hybrid_candidate_domain_owner_chain::{
