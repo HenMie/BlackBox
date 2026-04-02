@@ -8,6 +8,10 @@ import pytest
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     _candidate_write_base_url_for_path,
+    apply_candidate_character_memory_toggle_patch,
+    build_candidate_character_memory_recall_create_payload,
+    build_candidate_character_memory_recall_response_payload,
+    build_candidate_character_memory_recall_update_payload,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
@@ -182,6 +186,115 @@ async def test_backup_list_calls_backup_specific_upstream_when_present():
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/list/lookup",
         json={"user_id": str(USER_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_memory_recall_create_payload_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"chat_recall_k": 7})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await build_candidate_character_memory_recall_create_payload(
+            memory_recall_config={"chat_recall_k": 7},
+        )
+
+    assert payload == {"chat_recall_k": 7}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/character-memory/recall/create-payload",
+        json={"memory_recall_config": {"chat_recall_k": 7}},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_memory_recall_update_payload_allows_null_response():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = None
+
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await build_candidate_character_memory_recall_update_payload(
+            request_payload={"memory_recall_config": None},
+        )
+
+    assert payload is None
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/character-memory/recall/update-payload",
+        json={"memory_recall_config": None},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_memory_recall_response_payload_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"chat_recall_k": 7})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await build_candidate_character_memory_recall_response_payload(
+            stored_memory_recall_config={"chat_recall_k": 7},
+        )
+
+    assert payload == {"chat_recall_k": 7}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/character-memory/recall/response-payload",
+        json={"stored_memory_recall_config": {"chat_recall_k": 7}},
+    )
+
+
+@pytest.mark.asyncio
+async def test_character_memory_toggle_patch_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"memory_recall_enabled": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await apply_candidate_character_memory_toggle_patch(
+            current_state={
+                "memory_recall_enabled": False,
+                "memory_write_enabled": True,
+                "memory_recall_visible_in_chat": False,
+                "memory_write_visible_in_chat": True,
+            },
+            patch={"memory_recall_enabled": True},
+        )
+
+    assert payload == {"memory_recall_enabled": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/character-memory/toggles/apply",
+        json={
+            "current_state": {
+                "memory_recall_enabled": False,
+                "memory_write_enabled": True,
+                "memory_recall_visible_in_chat": False,
+                "memory_write_visible_in_chat": True,
+            },
+            "patch": {"memory_recall_enabled": True},
+        },
     )
 
 

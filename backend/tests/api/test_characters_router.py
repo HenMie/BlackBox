@@ -404,3 +404,176 @@ async def test_update_character_with_moment_auto_rule(client, mock_db):
     assert resp.status_code == 200
     assert char.moment_auto_rule["mode"] == "probability"
     assert char.moment_auto_rule["daily_max_posts"] == 3
+
+
+@pytest.mark.asyncio
+async def test_get_character_uses_rust_memory_recall_response_payload_when_candidate_write_enabled(client, mock_db):
+    char = make_character(memory_recall_config=SPARSE_MEMORY_RECALL_CONFIG)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.build_candidate_character_memory_recall_response_payload",
+            new_callable=AsyncMock,
+            return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
+        ) as mock_bridge,
+    ):
+        resp = await client.get(f"/api/v1/characters/{CHAR_ID}")
+
+    assert resp.status_code == 200
+    assert resp.json()["memory_recall_config"] == NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG
+    mock_bridge.assert_awaited_once_with(
+        stored_memory_recall_config=SPARSE_MEMORY_RECALL_CONFIG,
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_character_uses_rust_memory_recall_update_and_response_payload_when_candidate_write_enabled(client, mock_db):
+    char = make_character(memory_recall_config=LEGACY_MEMORY_RECALL_CONFIG)
+    char_result = MagicMock()
+    char_result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=char_result)
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.build_candidate_character_memory_recall_update_payload",
+            new_callable=AsyncMock,
+            return_value=SPARSE_MEMORY_RECALL_CONFIG,
+        ) as mock_update_bridge,
+        patch(
+            "app.routers.characters.build_candidate_character_memory_recall_response_payload",
+            new_callable=AsyncMock,
+            return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
+        ) as mock_response_bridge,
+    ):
+        resp = await client.patch(
+            f"/api/v1/characters/{CHAR_ID}",
+            json={"memory_recall_config": SPARSE_MEMORY_RECALL_CONFIG},
+        )
+
+    assert resp.status_code == 200
+    assert char.memory_recall_config == SPARSE_MEMORY_RECALL_CONFIG
+    assert resp.json()["memory_recall_config"] == NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG
+    mock_update_bridge.assert_awaited_once_with(
+        request_payload={"memory_recall_config": SPARSE_MEMORY_RECALL_CONFIG},
+    )
+    mock_response_bridge.assert_awaited_once_with(
+        stored_memory_recall_config=SPARSE_MEMORY_RECALL_CONFIG,
+    )
+
+
+@pytest.mark.asyncio
+async def test_create_character_uses_rust_memory_recall_create_payload_when_candidate_write_enabled(client, mock_db):
+    chat_sid = uuid.uuid4()
+    diary_sid = uuid.uuid4()
+    moment_sid = uuid.uuid4()
+
+    async def _fill(db, uid, data):
+        data["chat_scheme_id"] = chat_sid
+        data["diary_scheme_id"] = diary_sid
+        data["moment_scheme_id"] = moment_sid
+
+    def _refresh_side_effect(obj):
+        obj.id = CHAR_ID
+        from datetime import datetime, timezone
+        obj.created_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.updated_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        obj.is_default = False
+        obj.memory_recall_enabled = True
+        obj.memory_write_enabled = True
+        obj.memory_recall_visible_in_chat = True
+        obj.memory_write_visible_in_chat = True
+        obj.embedding_model = None
+        obj.embedding_dim = 4096
+        obj.diary_auto_rule = {"time": "23:00"}
+        obj.moment_auto_rule = {
+            "mode": "fixed_time",
+            "daily_max_posts": 1,
+            "fixed_time": {"time": "20:00"},
+            "probability": {"interval_minutes": 60, "probability": 0.3},
+            "random_window": {
+                "start_time": "09:00",
+                "end_time": "22:00",
+                "posts_per_day": 1,
+            },
+        }
+        obj.festivals_enabled = True
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    mock_fill_scheme = MagicMock(id=uuid.uuid4())
+    mock_table_scheme = MagicMock(id=uuid.uuid4())
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.build_candidate_character_memory_recall_create_payload",
+            new_callable=AsyncMock,
+            return_value=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
+        ) as mock_create_bridge,
+        patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock),
+        patch("app.routers.characters.ensure_default_prompt_schemes", new_callable=AsyncMock),
+        patch("app.routers.characters.fill_default_scheme_ids", side_effect=_fill),
+        patch("app.routers.characters.validate_template_bindings", new_callable=AsyncMock),
+        patch("app.routers.characters.validate_scheme_bindings", new_callable=AsyncMock),
+        patch("app.routers.characters.ensure_default_fill_scheme", new_callable=AsyncMock, return_value=mock_fill_scheme),
+        patch("app.routers.characters.ensure_default_scheme", new_callable=AsyncMock, return_value=mock_table_scheme),
+        patch("app.routers.characters.upsert_auto_fill_config", new_callable=AsyncMock),
+    ):
+        resp = await client.post(
+            "/api/v1/characters",
+            json={
+                "name": "Rust Character",
+                "memory_recall_config": SPARSE_MEMORY_RECALL_CONFIG,
+            },
+        )
+
+    assert resp.status_code == 201
+    assert resp.json()["memory_recall_config"] == NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG
+    mock_create_bridge.assert_awaited_once_with(
+        memory_recall_config=NORMALIZED_SPARSE_MEMORY_RECALL_CONFIG,
+    )
+
+
+@pytest.mark.asyncio
+async def test_update_memory_toggles_uses_rust_toggle_bridge_when_candidate_write_enabled(client, mock_db):
+    char = make_character(**MIXED_MEMORY_TOGGLE_STATE)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=char)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    rust_state = {
+        **MIXED_MEMORY_TOGGLE_STATE,
+        "memory_recall_enabled": True,
+        "memory_write_visible_in_chat": False,
+    }
+
+    with (
+        patch("app.routers.characters.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.characters.apply_candidate_character_memory_toggle_patch",
+            new_callable=AsyncMock,
+            return_value=rust_state,
+        ) as mock_toggle_bridge,
+    ):
+        resp = await client.patch(
+            f"/api/v1/characters/{CHAR_ID}/memory-toggles",
+            json={
+                "memory_recall_enabled": True,
+                "memory_write_visible_in_chat": False,
+            },
+        )
+
+    assert resp.status_code == 200
+    assert _toggle_subset(char) == rust_state
+    assert _toggle_subset_from_response(resp.json()) == rust_state
+    mock_toggle_bridge.assert_awaited_once_with(
+        current_state=MIXED_MEMORY_TOGGLE_STATE,
+        patch={
+            "memory_recall_enabled": True,
+            "memory_write_visible_in_chat": False,
+        },
+    )

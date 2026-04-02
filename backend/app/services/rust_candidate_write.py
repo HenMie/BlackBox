@@ -160,6 +160,20 @@ async def _post_internal_object_response(
     )
 
 
+async def _post_internal_object_or_null_response(
+    path: str,
+    payload: dict[str, Any],
+    error_message: str,
+) -> dict[str, Any] | None:
+    body = await _post_api_shell(path, payload)
+    if body is None or isinstance(body, dict):
+        return body
+    raise CandidateWriteClientError(
+        error_message,
+        body=body,
+    )
+
+
 async def get_candidate_memory_rebuild_estimate(
     *,
     user_id: uuid.UUID,
@@ -248,6 +262,58 @@ async def get_candidate_backup_list(
             "user_id": str(user_id),
         },
         "Rust backup list endpoint returned non-object JSON",
+    )
+
+
+async def build_candidate_character_memory_recall_create_payload(
+    *,
+    memory_recall_config: dict[str, Any] | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/character-memory/recall/create-payload",
+        {
+            "memory_recall_config": memory_recall_config,
+        },
+        "Rust character memory recall create endpoint returned non-object JSON",
+    )
+
+
+async def build_candidate_character_memory_recall_update_payload(
+    *,
+    request_payload: dict[str, Any],
+) -> dict[str, Any] | None:
+    return await _post_internal_object_or_null_response(
+        "/_internal/character-memory/recall/update-payload",
+        request_payload,
+        "Rust character memory recall update endpoint returned unexpected JSON",
+    )
+
+
+async def build_candidate_character_memory_recall_response_payload(
+    *,
+    stored_memory_recall_config: dict[str, Any] | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/character-memory/recall/response-payload",
+        {
+            "stored_memory_recall_config": stored_memory_recall_config,
+        },
+        "Rust character memory recall response endpoint returned non-object JSON",
+    )
+
+
+async def apply_candidate_character_memory_toggle_patch(
+    *,
+    current_state: dict[str, bool],
+    patch: dict[str, Any],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/character-memory/toggles/apply",
+        {
+            "current_state": current_state,
+            "patch": patch,
+        },
+        "Rust character memory toggle endpoint returned non-object JSON",
     )
 
 

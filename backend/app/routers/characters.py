@@ -1,7 +1,7 @@
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,14 @@ from app.schemas.character import (
     MEMORY_RECALL_CONFIG_DEFAULTS,
 )
 from app.schemas.memory import MemoryToggleUpdate
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    apply_candidate_character_memory_toggle_patch,
+    build_candidate_character_memory_recall_create_payload,
+    build_candidate_character_memory_recall_response_payload,
+    build_candidate_character_memory_recall_update_payload,
+    rust_candidate_write_enabled,
+)
 from app.services.character import (
     validate_template_bindings,
     validate_scheme_bindings,
@@ -33,6 +41,32 @@ from app.services.table_scheme import ensure_default_scheme
 
 router = APIRouter(prefix="/api/v1/characters", tags=["characters"])
 logger = logging.getLogger(__name__)
+
+
+def _raise_character_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
+
+
+def _build_character_response(
+    character: AICharacter,
+    *,
+    memory_recall_config: dict | None = None,
+) -> CharacterResponse:
+    response = CharacterResponse.model_validate(character)
+    if memory_recall_config is None:
+        return response
+    return CharacterResponse.model_validate(
+        {
+            **response.model_dump(),
+            "memory_recall_config": memory_recall_config,
+        }
+    )
 
 
 @router.post("", response_model=CharacterResponse, status_code=status.HTTP_201_CREATED)
@@ -50,7 +84,14 @@ async def create_character(
         create_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
     if create_data.get("moment_auto_rule") is None:
         create_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
-    if create_data.get("memory_recall_config") is None:
+    if rust_candidate_write_enabled():
+        try:
+            create_data["memory_recall_config"] = await build_candidate_character_memory_recall_create_payload(
+                memory_recall_config=create_data.get("memory_recall_config"),
+            )
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
+    elif create_data.get("memory_recall_config") is None:
         create_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
     await fill_default_scheme_ids(db, user.id, create_data)
     await validate_template_bindings(db, user.id, create_data)
@@ -91,7 +132,7 @@ async def create_character(
     except Exception:
         logger.warning("Failed to auto-create fill config for character %s", character.id)
 
-    return character
+    return _build_character_response(character)
 
 
 @router.get("", response_model=list[CharacterResponse])
@@ -114,6 +155,17 @@ async def get_character(
     db: AsyncSession = Depends(get_db),
 ):
     character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    if rust_candidate_write_enabled():
+        try:
+            memory_recall_config = await build_candidate_character_memory_recall_response_payload(
+                stored_memory_recall_config=character.memory_recall_config,
+            )
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
+        return _build_character_response(
+            character,
+            memory_recall_config=memory_recall_config,
+        )
     return character
 
 
@@ -131,7 +183,19 @@ async def update_character(
         update_data["diary_auto_rule"] = DEFAULT_DIARY_AUTO_RULE
     if "moment_auto_rule" in update_data and update_data["moment_auto_rule"] is None:
         update_data["moment_auto_rule"] = DEFAULT_MOMENT_AUTO_RULE
-    if "memory_recall_config" in update_data and update_data["memory_recall_config"] is None:
+    if rust_candidate_write_enabled():
+        try:
+            recall_payload = await build_candidate_character_memory_recall_update_payload(
+                request_payload=body.model_dump(exclude_unset=True),
+            )
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
+        if "memory_recall_config" in update_data:
+            if recall_payload is None:
+                update_data.pop("memory_recall_config", None)
+            else:
+                update_data["memory_recall_config"] = recall_payload
+    elif "memory_recall_config" in update_data and update_data["memory_recall_config"] is None:
         update_data["memory_recall_config"] = {**MEMORY_RECALL_CONFIG_DEFAULTS}
     await validate_template_bindings(db, user.id, update_data)
     await validate_scheme_bindings(db, user.id, update_data)
@@ -141,6 +205,17 @@ async def update_character(
 
     await db.commit()
     await db.refresh(character)
+    if rust_candidate_write_enabled():
+        try:
+            memory_recall_config = await build_candidate_character_memory_recall_response_payload(
+                stored_memory_recall_config=character.memory_recall_config,
+            )
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
+        return _build_character_response(
+            character,
+            memory_recall_config=memory_recall_config,
+        )
     return character
 
 
@@ -163,15 +238,33 @@ async def update_memory_toggles(
     db: AsyncSession = Depends(get_db),
 ):
     character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    if rust_candidate_write_enabled():
+        try:
+            toggle_state = await apply_candidate_character_memory_toggle_patch(
+                current_state={
+                    "memory_recall_enabled": character.memory_recall_enabled,
+                    "memory_write_enabled": character.memory_write_enabled,
+                    "memory_recall_visible_in_chat": character.memory_recall_visible_in_chat,
+                    "memory_write_visible_in_chat": character.memory_write_visible_in_chat,
+                },
+                patch=body.model_dump(exclude_unset=True),
+            )
+        except CandidateWriteClientError as err:
+            _raise_character_control_plane_error(err)
 
-    if body.memory_recall_enabled is not None:
-        character.memory_recall_enabled = body.memory_recall_enabled
-    if body.memory_write_enabled is not None:
-        character.memory_write_enabled = body.memory_write_enabled
-    if body.memory_recall_visible_in_chat is not None:
-        character.memory_recall_visible_in_chat = body.memory_recall_visible_in_chat
-    if body.memory_write_visible_in_chat is not None:
-        character.memory_write_visible_in_chat = body.memory_write_visible_in_chat
+        character.memory_recall_enabled = toggle_state["memory_recall_enabled"]
+        character.memory_write_enabled = toggle_state["memory_write_enabled"]
+        character.memory_recall_visible_in_chat = toggle_state["memory_recall_visible_in_chat"]
+        character.memory_write_visible_in_chat = toggle_state["memory_write_visible_in_chat"]
+    else:
+        if body.memory_recall_enabled is not None:
+            character.memory_recall_enabled = body.memory_recall_enabled
+        if body.memory_write_enabled is not None:
+            character.memory_write_enabled = body.memory_write_enabled
+        if body.memory_recall_visible_in_chat is not None:
+            character.memory_recall_visible_in_chat = body.memory_recall_visible_in_chat
+        if body.memory_write_visible_in_chat is not None:
+            character.memory_write_visible_in_chat = body.memory_write_visible_in_chat
 
     await db.commit()
     await db.refresh(character)
