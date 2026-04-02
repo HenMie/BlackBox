@@ -45,10 +45,19 @@ class ReleaseCheck:
 @dataclass
 class ImageManifestCheck:
     tag: str
-    service: str
+    target: str
     image_ref: str
     manifest_present: bool
     error: str | None
+
+
+@dataclass
+class PublicationPlan:
+    tag: str
+    publication_mode: str
+    compatible_with_requested_runtime_services: bool
+    compatibility_reason: str | None
+    image_targets: dict[str, str]
 
 
 def now_utc_compact() -> str:
@@ -165,6 +174,100 @@ def workflow_run_info(
     return False, None, None
 
 
+def workflow_file_for_tag(tag: str, *, log_path: Path) -> str | None:
+    completed = run_command(
+        ["git", "show", f"{tag}:.github/workflows/release.yml"],
+        log_path=log_path,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return None
+    return completed.stdout
+
+
+def list_local_tags(*, log_path: Path) -> list[str]:
+    completed = run_command(
+        ["git", "tag", "--sort=creatordate"],
+        log_path=log_path,
+        check=False,
+    )
+    if completed.returncode != 0:
+        return []
+    return [line.strip() for line in completed.stdout.splitlines() if line.strip()]
+
+
+def detect_publication_mode(workflow_text: str | None) -> str:
+    if not workflow_text:
+        return "unknown"
+    if "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}" in workflow_text:
+        return "per_runtime_split"
+    if "BACKEND_IMAGE:" in workflow_text and "FRONTEND_IMAGE:" in workflow_text:
+        return "backend_frontend_split"
+    if "images: ${{ env.IMAGE }}" in workflow_text:
+        return "monolith_blackbox"
+    return "unknown"
+
+
+def build_publication_plan(
+    tag: str,
+    *,
+    workflow_text: str | None,
+    requested_runtime_services: list[str],
+    image_namespace: str,
+) -> PublicationPlan:
+    mode = detect_publication_mode(workflow_text)
+    requested_services_text = ", ".join(requested_runtime_services)
+    if mode == "per_runtime_split":
+        return PublicationPlan(
+            tag=tag,
+            publication_mode=mode,
+            compatible_with_requested_runtime_services=True,
+            compatibility_reason=None,
+            image_targets=build_runtime_images(
+                requested_runtime_services,
+                image_namespace=image_namespace,
+            ),
+        )
+    if mode == "monolith_blackbox":
+        return PublicationPlan(
+            tag=tag,
+            publication_mode=mode,
+            compatible_with_requested_runtime_services=False,
+            compatibility_reason=(
+                f"tag {tag} published only the historical monolith image "
+                f"{image_namespace}/blackbox:<tag> instead of separate split-runtime "
+                f"images for {requested_services_text}"
+            ),
+            image_targets={
+                "blackbox": f"{image_namespace}/blackbox",
+            },
+        )
+    if mode == "backend_frontend_split":
+        return PublicationPlan(
+            tag=tag,
+            publication_mode=mode,
+            compatible_with_requested_runtime_services=False,
+            compatibility_reason=(
+                f"tag {tag} published backend/frontend images only, not the split-runtime "
+                f"images required for {requested_services_text}"
+            ),
+            image_targets={
+                "blackbox-backend": f"{image_namespace}/blackbox-backend",
+                "blackbox-frontend": f"{image_namespace}/blackbox-frontend",
+            },
+        )
+    return PublicationPlan(
+        tag=tag,
+        publication_mode=mode,
+        compatible_with_requested_runtime_services=False,
+        compatibility_reason=(
+            f"tag {tag} uses an unknown release workflow shape; cannot prove split-runtime "
+            f"publication compatibility for {requested_services_text}"
+        ),
+        image_targets={},
+    )
+
+
 def check_manifest(image_ref: str, *, log_path: Path) -> tuple[bool, str | None]:
     completed = run_command(
         ["docker", "manifest", "inspect", image_ref],
@@ -222,17 +325,20 @@ def build_runtime_images(
 def build_summary(
     release_tags: list[str],
     release_checks: list[ReleaseCheck],
+    publication_plans: list[PublicationPlan],
     manifest_checks: list[ImageManifestCheck],
     runtime_images: dict[str, str],
+    compatible_local_release_tags: list[str],
 ) -> dict[str, Any]:
     release_summary = {item.tag: asdict(item) for item in release_checks}
+    publication_plan_summary = {item.tag: asdict(item) for item in publication_plans}
     manifest_summary: dict[str, dict[str, Any]] = {}
     for item in manifest_checks:
         tag_summary = manifest_summary.setdefault(
             item.tag,
-            {"services": {}, "all_present": True},
+            {"targets": {}, "all_present": True},
         )
-        tag_summary["services"][item.service] = asdict(item)
+        tag_summary["targets"][item.target] = asdict(item)
         tag_summary["all_present"] = tag_summary["all_present"] and item.manifest_present
 
     published_release_evidence_present = all(
@@ -245,8 +351,37 @@ def build_summary(
     published_image_manifests_present = all(
         item.manifest_present for item in manifest_checks
     )
+    requested_runtime_publication_compatible = all(
+        item.compatible_with_requested_runtime_services for item in publication_plans
+    )
+    compatible_local_release_tags_present = bool(compatible_local_release_tags)
 
-    if published_release_evidence_present and not published_image_manifests_present:
+    if published_release_evidence_present and not requested_runtime_publication_compatible:
+        incompatible_tags = [
+            item.tag for item in publication_plans if not item.compatible_with_requested_runtime_services
+        ]
+        reasons = [
+            item.compatibility_reason
+            for item in publication_plans
+            if item.compatibility_reason
+        ]
+        conclusion = (
+            "Published GitHub release/tag evidence exists for every audited tag, "
+            "and the historical published image manifests are inspectable, but "
+            "the audited tags predate split-runtime publication for the requested "
+            "services; published-tag rollback remains unproven for the current "
+            "deploy-split auth lane. "
+            + " ".join(reasons)
+            + f" Audited incompatible tags: {', '.join(incompatible_tags)}."
+        )
+        if not compatible_local_release_tags_present:
+            conclusion += (
+                " No local tags currently point at a split-runtime publication "
+                "workflow, so a stronger published-tag rollback drill first "
+                "requires at least two new released tags after the split-runtime "
+                "release workflow landed."
+            )
+    elif published_release_evidence_present and not published_image_manifests_present:
         conclusion = (
             "Published GitHub release/tag evidence exists for every audited tag, "
             "but at least one required per-unit Docker manifest is not currently "
@@ -266,14 +401,19 @@ def build_summary(
 
     return {
         "release_tags": release_tags,
+        "compatible_local_release_tags": compatible_local_release_tags,
         "runtime_images": runtime_images,
         "release_checks": release_summary,
+        "publication_plans": publication_plan_summary,
         "manifest_checks": manifest_summary,
         "stop_line": {
             "published_release_evidence_present": published_release_evidence_present,
             "published_image_manifests_present": published_image_manifests_present,
+            "requested_runtime_publication_compatible": requested_runtime_publication_compatible,
+            "compatible_local_release_tags_present": compatible_local_release_tags_present,
             "published_tag_rollback_ready": (
                 published_release_evidence_present
+                and requested_runtime_publication_compatible
                 and published_image_manifests_present
             ),
         },
@@ -332,7 +472,20 @@ def main() -> int:
     )
 
     release_checks: list[ReleaseCheck] = []
+    publication_plans: list[PublicationPlan] = []
     manifest_checks: list[ImageManifestCheck] = []
+    compatible_local_release_tags: list[str] = []
+
+    for tag in list_local_tags(log_path=log_path):
+        workflow_text = workflow_file_for_tag(tag, log_path=log_path)
+        publication_plan = build_publication_plan(
+            tag,
+            workflow_text=workflow_text,
+            requested_runtime_services=runtime_services,
+            image_namespace=args.image_namespace,
+        )
+        if publication_plan.compatible_with_requested_runtime_services:
+            compatible_local_release_tags.append(tag)
 
     for tag in release_tags:
         release_check = ReleaseCheck(
@@ -353,21 +506,37 @@ def main() -> int:
         release_check.workflow_conclusion = conclusion
         release_checks.append(release_check)
 
+        workflow_text = workflow_file_for_tag(tag, log_path=log_path)
+        publication_plan = build_publication_plan(
+            tag,
+            workflow_text=workflow_text,
+            requested_runtime_services=runtime_services,
+            image_namespace=args.image_namespace,
+        )
+        publication_plans.append(publication_plan)
+
         version = version_from_tag(tag)
-        for service, image_repo in runtime_images.items():
+        for target, image_repo in publication_plan.image_targets.items():
             image_ref = f"{image_repo}:{version}"
             manifest_present, error = check_manifest(image_ref, log_path=log_path)
             manifest_checks.append(
                 ImageManifestCheck(
                     tag=tag,
-                    service=service,
+                    target=target,
                     image_ref=image_ref,
                     manifest_present=manifest_present,
                     error=error,
                 )
             )
 
-    summary = build_summary(release_tags, release_checks, manifest_checks, runtime_images)
+    summary = build_summary(
+        release_tags,
+        release_checks,
+        publication_plans,
+        manifest_checks,
+        runtime_images,
+        compatible_local_release_tags,
+    )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(
         json.dumps(summary, indent=2, sort_keys=True) + "\n",

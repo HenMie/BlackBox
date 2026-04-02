@@ -130,8 +130,8 @@ any live shadow enablement beyond the current reviewed evidence set.
     `docs/backend-rust/published-release-image-audit-20260401.md` plus
     `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/`,
     proving that recent GitHub release tags/workflows exist for the audited
-    set while the required per-unit published Docker manifests are not
-    currently inspectable from the recorded operator environment for
+    set and that the historical monolith release image manifests are
+    inspectable, but those tags predate split-runtime publication for
     `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`
   - stop line remains: this still falls short of a published-tag rollback
     rehearsal across two distinct released versions
@@ -289,10 +289,14 @@ That coupling is too wide for a safe first write-owner handoff.
      rehearse **published image-tag rollback** per unit, but it still lacks an
      executed artifact bundle across two distinct published versions
    - the new published-release audit narrows this blocker further: release/tag
-     evidence exists for `v0.2.7` and `v0.2.8`, but the required per-unit
-     Docker manifests for the auth-lane services are not currently inspectable
-     from the recorded operator environment, so the published-tag drill is
+     evidence exists for `v0.2.7` and `v0.2.8`, and the historical monolith
+     image manifests are inspectable, but those tags were published before the
+     split-runtime auth-lane images existed, so the published-tag drill is
      blocked before the live compose step
+   - the same audit also shows the current local tag set still stops before
+     the split-runtime publication workflow era, so the repo first needs at
+     least two newer released tags before a truthful published-tag baseline /
+     rollback pair even exists
 
 4. the current draft narrow route-owner switch scaffold has now been exercised
    live (`route-owner-switch-live-exercise-20260328.md`), but there is still

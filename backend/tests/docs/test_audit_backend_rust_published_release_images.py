@@ -96,7 +96,68 @@ def test_display_path_falls_back_to_absolute_when_outside_repo(tmp_path):
     assert displayed == str(tmp_path / "summary.json")
 
 
-def test_build_summary_marks_stop_line_when_release_exists_but_manifests_are_missing():
+def test_detect_publication_mode_distinguishes_monolith_and_split_runtime_shapes():
+    module = _load_module()
+
+    assert (
+        module.detect_publication_mode("images: ${{ env.IMAGE }}")
+        == "monolith_blackbox"
+    )
+    assert (
+        module.detect_publication_mode(
+            "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}"
+        )
+        == "per_runtime_split"
+    )
+    assert (
+        module.detect_publication_mode("BACKEND_IMAGE:\nFRONTEND_IMAGE:")
+        == "backend_frontend_split"
+    )
+
+
+def test_build_publication_plan_marks_historical_monolith_tags_incompatible():
+    module = _load_module()
+
+    plan = module.build_publication_plan(
+        "v0.2.7",
+        workflow_text="images: ${{ env.IMAGE }}",
+        requested_runtime_services=[
+            "blackbox-api",
+            "blackbox-rust-api",
+            "blackbox-gateway",
+        ],
+        image_namespace="chouann",
+    )
+
+    assert plan.publication_mode == "monolith_blackbox"
+    assert plan.compatible_with_requested_runtime_services is False
+    assert "published only the historical monolith image" in plan.compatibility_reason
+    assert plan.image_targets == {"blackbox": "chouann/blackbox"}
+
+
+def test_list_local_tags_returns_ordered_tag_list_from_git_output(tmp_path):
+    module = _load_module()
+    log_path = tmp_path / "commands.log"
+
+    original_run_command = module.run_command
+
+    def fake_run_command(cmd, *, log_path, check=True):  # type: ignore[override]
+        class Completed:
+            returncode = 0
+            stdout = "v0.2.7\nv0.2.8\n"
+            stderr = ""
+            args = cmd
+
+        return Completed()
+
+    module.run_command = fake_run_command
+    try:
+        assert module.list_local_tags(log_path=log_path) == ["v0.2.7", "v0.2.8"]
+    finally:
+        module.run_command = original_run_command
+
+
+def test_build_summary_marks_monolith_release_tags_incompatible_with_requested_runtime_services():
     module = _load_module()
 
     release_checks = [
@@ -119,38 +180,69 @@ def test_build_summary_marks_stop_line_when_release_exists_but_manifests_are_mis
             workflow_conclusion="success",
         ),
     ]
+    publication_plans = [
+        module.PublicationPlan(
+            tag="v0.2.7",
+            publication_mode="monolith_blackbox",
+            compatible_with_requested_runtime_services=False,
+            compatibility_reason=(
+                "tag v0.2.7 published only the historical monolith image "
+                "chouann/blackbox:<tag> instead of separate split-runtime "
+                "images for blackbox-api, blackbox-rust-api, blackbox-gateway"
+            ),
+            image_targets={"blackbox": "chouann/blackbox"},
+        ),
+        module.PublicationPlan(
+            tag="v0.2.8",
+            publication_mode="monolith_blackbox",
+            compatible_with_requested_runtime_services=False,
+            compatibility_reason=(
+                "tag v0.2.8 published only the historical monolith image "
+                "chouann/blackbox:<tag> instead of separate split-runtime "
+                "images for blackbox-api, blackbox-rust-api, blackbox-gateway"
+            ),
+            image_targets={"blackbox": "chouann/blackbox"},
+        ),
+    ]
     manifest_checks = [
         module.ImageManifestCheck(
             tag="v0.2.7",
-            service="blackbox-api",
-            image_ref="chouann/blackbox-api:0.2.7",
-            manifest_present=False,
-            error="no such manifest",
+            target="blackbox",
+            image_ref="chouann/blackbox:0.2.7",
+            manifest_present=True,
+            error=None,
         ),
         module.ImageManifestCheck(
             tag="v0.2.8",
-            service="blackbox-api",
-            image_ref="chouann/blackbox-api:0.2.8",
-            manifest_present=False,
-            error="no such manifest",
+            target="blackbox",
+            image_ref="chouann/blackbox:0.2.8",
+            manifest_present=True,
+            error=None,
         ),
     ]
 
     summary = module.build_summary(
         ["v0.2.7", "v0.2.8"],
         release_checks,
+        publication_plans,
         manifest_checks,
         {"blackbox-api": "chouann/blackbox-api"},
+        [],
     )
 
     assert summary["stop_line"] == {
         "published_release_evidence_present": True,
-        "published_image_manifests_present": False,
+        "published_image_manifests_present": True,
+        "requested_runtime_publication_compatible": False,
+        "compatible_local_release_tags_present": False,
         "published_tag_rollback_ready": False,
     }
-    assert "not currently inspectable" in summary["conclusion"]
+    assert "historical published image manifests are inspectable" in summary["conclusion"]
+    assert "predate split-runtime publication" in summary["conclusion"]
+    assert "No local tags currently point at a split-runtime publication workflow" in summary["conclusion"]
     assert "published-tag rollback remains unproven" in summary["conclusion"]
-    assert summary["manifest_checks"]["v0.2.7"]["all_present"] is False
+    assert summary["manifest_checks"]["v0.2.7"]["all_present"] is True
+    assert summary["compatible_local_release_tags"] == []
 
 
 def test_build_summary_marks_ready_only_when_releases_and_manifests_both_exist():
@@ -167,24 +259,37 @@ def test_build_summary_marks_ready_only_when_releases_and_manifests_both_exist()
             workflow_conclusion="success",
         )
     ]
+    publication_plans = [
+        module.PublicationPlan(
+            tag="v0.2.8",
+            publication_mode="per_runtime_split",
+            compatible_with_requested_runtime_services=True,
+            compatibility_reason=None,
+            image_targets={
+                "blackbox-api": "chouann/blackbox-api",
+                "blackbox-rust-api": "chouann/blackbox-rust-api",
+                "blackbox-gateway": "chouann/blackbox-gateway",
+            },
+        )
+    ]
     manifest_checks = [
         module.ImageManifestCheck(
             tag="v0.2.8",
-            service="blackbox-api",
+            target="blackbox-api",
             image_ref="chouann/blackbox-api:0.2.8",
             manifest_present=True,
             error=None,
         ),
         module.ImageManifestCheck(
             tag="v0.2.8",
-            service="blackbox-rust-api",
+            target="blackbox-rust-api",
             image_ref="chouann/blackbox-rust-api:0.2.8",
             manifest_present=True,
             error=None,
         ),
         module.ImageManifestCheck(
             tag="v0.2.8",
-            service="blackbox-gateway",
+            target="blackbox-gateway",
             image_ref="chouann/blackbox-gateway:0.2.8",
             manifest_present=True,
             error=None,
@@ -194,17 +299,21 @@ def test_build_summary_marks_ready_only_when_releases_and_manifests_both_exist()
     summary = module.build_summary(
         ["v0.2.8"],
         release_checks,
+        publication_plans,
         manifest_checks,
         {
             "blackbox-api": "chouann/blackbox-api",
             "blackbox-rust-api": "chouann/blackbox-rust-api",
             "blackbox-gateway": "chouann/blackbox-gateway",
         },
+        ["v0.2.9", "v0.2.10"],
     )
 
     assert summary["stop_line"] == {
         "published_release_evidence_present": True,
         "published_image_manifests_present": True,
+        "requested_runtime_publication_compatible": True,
+        "compatible_local_release_tags_present": True,
         "published_tag_rollback_ready": True,
     }
     assert "both present for the audited set" in summary["conclusion"]
@@ -230,10 +339,20 @@ def test_main_writes_summary_json_with_expected_stop_line(tmp_path, monkeypatch,
     )
     monkeypatch.setattr(
         module,
+        "list_local_tags",
+        lambda *, log_path: ["v0.2.7", "v0.2.8"],
+    )
+    monkeypatch.setattr(
+        module,
+        "workflow_file_for_tag",
+        lambda tag, *, log_path: "images: ${{ env.IMAGE }}",
+    )
+    monkeypatch.setattr(
+        module,
         "check_manifest",
         lambda image_ref, *, log_path: (
-            False,
-            f"no such manifest: {image_ref}",
+            True,
+            None,
         ),
     )
 
@@ -255,6 +374,9 @@ def test_main_writes_summary_json_with_expected_stop_line(tmp_path, monkeypatch,
     assert "summary.json" in captured
     summary = json.loads((tmp_path / "artifacts" / "summary.json").read_text())
     assert summary["release_tags"] == ["v0.2.7"]
+    assert summary["compatible_local_release_tags"] == []
     assert summary["stop_line"]["published_release_evidence_present"] is True
-    assert summary["stop_line"]["published_image_manifests_present"] is False
+    assert summary["stop_line"]["published_image_manifests_present"] is True
+    assert summary["stop_line"]["requested_runtime_publication_compatible"] is False
+    assert summary["stop_line"]["compatible_local_release_tags_present"] is False
     assert summary["stop_line"]["published_tag_rollback_ready"] is False

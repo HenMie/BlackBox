@@ -234,21 +234,24 @@ What that audit proves:
    releases
 2. the `Release & Publish Docker` workflow completed successfully for those
    tags
-3. the required auth-lane published image manifests are **not** currently
-   inspectable from the recorded operator environment for:
-   - `chouann/blackbox-api:0.2.7`
-   - `chouann/blackbox-rust-api:0.2.7`
-   - `chouann/blackbox-gateway:0.2.7`
-   - `chouann/blackbox-api:0.2.8`
-   - `chouann/blackbox-rust-api:0.2.8`
-   - `chouann/blackbox-gateway:0.2.8`
+3. those historical tags were still published by the older monolith workflow
+   shape, so they produced `chouann/blackbox:<tag>` rather than split-runtime
+   auth-lane images like `chouann/blackbox-api:<tag>`,
+   `chouann/blackbox-rust-api:<tag>`, and
+   `chouann/blackbox-gateway:<tag>`
+4. the historical monolith image manifests are inspectable, but the audited
+   tags are still incompatible with the current split-runtime rollback path
+5. the local released tag set still stops before the split-runtime publication
+   workflow era, so there is not yet a truthful published-tag baseline /
+   rollback pair for the current auth-lane split-runtime drill
 
 Why this matters:
 
 - it turns the remaining published-tag rollback blocker into a concrete
   preflight failure instead of a vague TODO
-- it shows the missing step is not git/release metadata; it is published
-  per-unit image availability for the audited set
+- it shows the missing step is not git/release metadata; it is that the
+  audited release set predates split-runtime publication for the required auth
+  lane services
 
 Boundary:
 

@@ -270,7 +270,9 @@ def test_deploy_split_review_keeps_image_tag_rollback_as_remaining_stop_line():
     assert "executed local distinct-image" in normalized
     assert "published-release-image-audit-20260401.md" in content
     assert "recent GitHub release tags/workflows exist for the audited set" in normalized
-    assert "required per-unit published Docker manifests are not currently inspectable" in normalized
+    assert "historical monolith image manifests are inspectable" in normalized
+    assert "predate split-runtime publication" in normalized
+    assert "at least two newer released tags" in normalized
     assert "published image-tag rollback" in normalized
     assert (
         "still lacks an executed artifact bundle across two distinct published versions"
@@ -316,6 +318,7 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
 
 def test_published_release_image_audit_doc_keeps_gate_b5_claim_truthful():
     content = _read(PUBLISHED_RELEASE_IMAGE_AUDIT)
+    normalized = " ".join(content.split())
 
     assert "Status: recorded Gate B.5 release-proof blocker audit" in content
     assert "does **not** prove" in content
@@ -324,11 +327,16 @@ def test_published_release_image_audit_doc_keeps_gate_b5_claim_truthful():
     assert "v0.2.8" in content
     assert "Release & Publish Docker" in content
     assert "chouann/blackbox-api:0.2.7" in content
-    assert "chouann/blackbox-rust-api:0.2.8" in content
-    assert "chouann/blackbox-gateway:0.2.8" in content
+    assert "chouann/blackbox:0.2.7" in content
+    assert "chouann/blackbox:0.2.8" in content
     assert "published_release_evidence_present = true" in content
-    assert "published_image_manifests_present = false" in content
+    assert "published_image_manifests_present = true" in content
+    assert "requested_runtime_publication_compatible = false" in content
+    assert "compatible_local_release_tags_present = false" in content
     assert "published_tag_rollback_ready = false" in content
+    assert "monolith-only" in content
+    assert "predate split-runtime publication" in content
+    assert "two released tags from the split-runtime publication workflow era" in normalized
     assert "published-tag rollback remains unproven" in content
 
 

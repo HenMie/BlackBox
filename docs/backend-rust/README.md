@@ -62,8 +62,10 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   `.env.dev` is host-oriented
 - `published-release-image-audit-20260401.md` — repo-backed Gate B.5 preflight
   audit showing that recent GitHub release tags/workflows exist for the
-  audited set, while the required per-unit published Docker manifests for the
-  auth-lane services are still missing; this explains why published-tag
+  audited set and that their historical monolith manifests remain inspectable,
+  while also proving those tags predate split-runtime publication for the
+  auth-lane services and that the current local tag set still lacks a
+  split-runtime-era baseline/rollback pair; this explains why published-tag
   rollback remains unproven
 
 ## Current execution status
