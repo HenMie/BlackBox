@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.models.provider import UserProviderCredential
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID
 
 
@@ -138,3 +139,105 @@ async def test_validate_credential_updates_validity_and_returns_message(
     }
     assert cred.is_valid is expected_valid
     mock_db.commit.assert_awaited()
+
+
+@pytest.mark.asyncio
+async def test_validate_credential_uses_rust_provider_validation_contracts(client, mock_db):
+    cred = _make_credential(is_valid=True)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=cred)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.providers.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.providers.decrypt_api_key",
+        return_value="sk-test",
+    ), patch(
+        "app.routers.providers.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(return_value={"custom_base_url_allowed": True}),
+    ) as mock_plan, patch(
+        "app.routers.providers.validate_api_key",
+        new=AsyncMock(return_value=(False, "API key is invalid: HTTP 401")),
+    ) as mock_validate, patch(
+        "app.routers.providers.materialize_candidate_provider_validation_result",
+        new=AsyncMock(return_value={"ok": False, "message": "API key is invalid: HTTP 401"}),
+    ) as mock_result:
+        resp = await client.post(f"/api/v1/providers/credentials/{CRED_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "provider": "openai",
+        "is_valid": False,
+        "message": "API key is invalid: HTTP 401",
+    }
+    assert cred.is_valid is False
+    mock_plan.assert_awaited_once_with(provider="openai", base_url=None)
+    mock_validate.assert_awaited_once_with("openai", "sk-test")
+    mock_result.assert_awaited_once_with(status_code=401)
+
+
+@pytest.mark.asyncio
+async def test_validate_credential_short_circuits_unsupported_provider_from_rust_plan(client, mock_db):
+    cred = _make_credential(provider="custom", is_valid=False)
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=cred)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.providers.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.providers.decrypt_api_key",
+        return_value="sk-test",
+    ), patch(
+        "app.routers.providers.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(
+            return_value={
+                "custom_base_url_allowed": True,
+                "unsupported_provider_result": {
+                    "ok": True,
+                    "message": "Validation not supported for this provider",
+                },
+            }
+        ),
+    ) as mock_plan, patch(
+        "app.routers.providers.validate_api_key",
+        new=AsyncMock(),
+    ) as mock_validate, patch(
+        "app.routers.providers.materialize_candidate_provider_validation_result",
+        new=AsyncMock(),
+    ) as mock_result:
+        resp = await client.post(f"/api/v1/providers/credentials/{CRED_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "provider": "custom",
+        "is_valid": True,
+        "message": "Validation not supported for this provider",
+    }
+    assert cred.is_valid is True
+    mock_plan.assert_awaited_once_with(provider="custom", base_url=None)
+    mock_validate.assert_not_awaited()
+    mock_result.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_validate_credential_maps_rust_control_plane_error(client, mock_db):
+    cred = _make_credential()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=cred)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.providers.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.providers.decrypt_api_key",
+        return_value="sk-test",
+    ), patch(
+        "app.routers.providers.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "transport failed",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            )
+        ),
+    ):
+        resp = await client.post(f"/api/v1/providers/credentials/{CRED_ID}/validate")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"

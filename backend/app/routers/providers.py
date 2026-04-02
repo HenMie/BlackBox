@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,10 +15,26 @@ from app.schemas.provider import (
 )
 from app.shortcuts import get_or_404
 from app.services.crypto import decrypt_api_key, encrypt_api_key, make_key_hint
-from app.services.provider_validation import validate_api_key
+from app.services.provider_validation import extract_validation_status_code, validate_api_key
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_provider_validation_plan,
+    materialize_candidate_provider_validation_result,
+    rust_candidate_write_enabled,
+)
 
 # DEPRECATED: Use /api/v1/model-presets instead. Kept for backward compatibility.
 router = APIRouter(prefix="/api/v1/providers/credentials", tags=["providers"])
+
+
+def _raise_provider_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 @router.post("", response_model=CredentialResponse, status_code=status.HTTP_201_CREATED)
@@ -90,7 +106,31 @@ async def validate_credential(
     credential = await get_or_404(db, UserProviderCredential, id=credential_id, user_id=user.id)
 
     api_key = decrypt_api_key(credential.encrypted_key)
-    is_valid, message = await validate_api_key(credential.provider, api_key)
+    try:
+        if rust_candidate_write_enabled():
+            plan = await materialize_candidate_provider_validation_plan(
+                provider=credential.provider,
+                base_url=None,
+            )
+            if plan.get("validation_error"):
+                is_valid = False
+                message = plan["validation_error"]
+            elif unsupported := plan.get("unsupported_provider_result"):
+                is_valid = bool(unsupported["ok"])
+                message = unsupported["message"]
+            else:
+                is_valid, message = await validate_api_key(credential.provider, api_key)
+                status_code = extract_validation_status_code(message)
+                if status_code is not None:
+                    result = await materialize_candidate_provider_validation_result(
+                        status_code=status_code,
+                    )
+                    is_valid = bool(result["ok"])
+                    message = result["message"]
+        else:
+            is_valid, message = await validate_api_key(credential.provider, api_key)
+    except CandidateWriteClientError as err:
+        _raise_provider_control_plane_error(err)
 
     credential.is_valid = is_valid
     await db.commit()
