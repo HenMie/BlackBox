@@ -14,6 +14,7 @@ from app.services.admin_model_task_default import (
     list_admin_model_task_defaults,
     set_admin_model_task_default,
 )
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 router = APIRouter(
     prefix="/api/v1/admin/model-task-defaults",
@@ -22,6 +23,16 @@ router = APIRouter(
 )
 
 VALID_TASK_TYPES = {str(task_type) for task_type in TaskType}
+
+
+def _raise_admin_model_task_default_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 def _client_ip(request: Request) -> str | None:
@@ -34,7 +45,10 @@ def _client_ip(request: Request) -> str | None:
 async def list_defaults(
     db: AsyncSession = Depends(get_db),
 ):
-    return await list_admin_model_task_defaults(db)
+    try:
+        return await list_admin_model_task_defaults(db)
+    except CandidateWriteClientError as err:
+        _raise_admin_model_task_default_control_plane_error(err)
 
 
 @router.get("/{task_type}", response_model=AdminModelTaskDefaultResponse)
@@ -47,7 +61,10 @@ async def get_default(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}",
         )
-    return await get_admin_model_task_default(db, task_type=task_type)
+    try:
+        return await get_admin_model_task_default(db, task_type=task_type)
+    except CandidateWriteClientError as err:
+        _raise_admin_model_task_default_control_plane_error(err)
 
 
 @router.patch("/{task_type}", response_model=AdminModelTaskDefaultResponse)
@@ -63,10 +80,13 @@ async def update_default(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}",
         )
-    return await set_admin_model_task_default(
-        db,
-        task_type=task_type,
-        model_preset_id=body.model_preset_id,
-        admin_id=user.id,
-        ip_address=_client_ip(request),
-    )
+    try:
+        return await set_admin_model_task_default(
+            db,
+            task_type=task_type,
+            model_preset_id=body.model_preset_id,
+            admin_id=user.id,
+            ip_address=_client_ip(request),
+        )
+    except CandidateWriteClientError as err:
+        _raise_admin_model_task_default_control_plane_error(err)

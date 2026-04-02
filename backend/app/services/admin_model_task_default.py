@@ -16,7 +16,12 @@ from app.services.model_config import (
     get_global_model_preset,
     validate_preset_matches_task,
 )
-from app.services.model_preset import _canonicalize_stored_preset_type
+from app.services.model_preset import canonicalize_stored_preset_type
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_settings_model_preset_validation,
+    rust_candidate_write_enabled,
+)
 
 TASK_TYPE_ORDER = tuple(str(task_type) for task_type in TaskType)
 
@@ -79,15 +84,16 @@ async def list_admin_model_task_defaults(
             select(ModelPreset).where(ModelPreset.id.in_(preset_ids))
         )
         for preset in model_result.scalars().all():
+            canonical_type = await canonicalize_stored_preset_type(
+                preset.preset_type,
+                preset.provider,
+                preset.model_name,
+            )
             preset_map[preset.id] = (
                 preset.name,
                 preset.provider,
                 preset.model_name,
-                _canonicalize_stored_preset_type(
-                    preset.preset_type,
-                    preset.provider,
-                    preset.model_name,
-                ),
+                canonical_type,
             )
 
     responses: list[AdminModelTaskDefaultResponse] = []
@@ -127,7 +133,7 @@ async def ensure_model_preset_update_compatible_with_task_defaults(
     model_name: str,
     preset_type: str,
 ) -> None:
-    final_preset_type = _canonicalize_stored_preset_type(
+    final_preset_type = await canonicalize_stored_preset_type(
         preset_type,
         provider,
         model_name,
@@ -139,7 +145,29 @@ async def ensure_model_preset_update_compatible_with_task_defaults(
     )
     task_types = list(result.scalars().all())
     for task_type in task_types:
-        required_type = expected_preset_type(task_type)
+        if rust_candidate_write_enabled():
+            body = await materialize_candidate_settings_model_preset_validation(
+                task_type=task_type,
+                preset_type=final_preset_type,
+                provider=provider,
+                model_name=model_name,
+            )
+            compatible = body.get("compatible")
+            if not isinstance(compatible, bool):
+                raise CandidateWriteClientError(
+                    "Rust settings-model validate-preset endpoint returned invalid compatible flag",
+                    body=body,
+                )
+            if compatible:
+                continue
+            required_type = body.get("required_preset_type")
+            if not isinstance(required_type, str) or not required_type:
+                raise CandidateWriteClientError(
+                    "Rust settings-model validate-preset endpoint returned invalid required_preset_type",
+                    body=body,
+                )
+        else:
+            required_type = expected_preset_type(task_type)
         if required_type != final_preset_type:
             raise ConflictError(
                 "Preset is referenced by an admin task default for "
@@ -162,7 +190,12 @@ async def set_admin_model_task_default(
     record = result.scalar_one_or_none()
 
     preset = await get_global_model_preset(db, preset_id=model_preset_id)
-    validate_preset_matches_task(task_type, preset)
+    await validate_preset_matches_task(task_type, preset)
+    preset_type = await canonicalize_stored_preset_type(
+        preset.preset_type,
+        preset.provider,
+        preset.model_name,
+    )
 
     if record is None:
         record = AdminModelTaskDefault(
@@ -184,11 +217,7 @@ async def set_admin_model_task_default(
             "name": preset.name,
             "provider": preset.provider,
             "model_name": preset.model_name,
-            "preset_type": _canonicalize_stored_preset_type(
-                preset.preset_type,
-                preset.provider,
-                preset.model_name,
-            ),
+            "preset_type": preset_type,
         },
         ip_address=ip_address,
     )
@@ -200,9 +229,5 @@ async def set_admin_model_task_default(
         preset_name=preset.name,
         provider=preset.provider,
         model_name=preset.model_name,
-        preset_type=_canonicalize_stored_preset_type(
-            preset.preset_type,
-            preset.provider,
-            preset.model_name,
-        ),
+        preset_type=preset_type,
     )

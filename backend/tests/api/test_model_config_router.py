@@ -8,6 +8,7 @@ import pytest
 
 from app.constants import AssignmentMode
 from app.schemas.provider import ModelProfileResponse
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 
 PROFILE_ID = uuid.UUID("00000000-0000-0000-0000-000000000040")
@@ -122,6 +123,7 @@ async def test_upsert_model_profile_custom(client, mock_db):
         new=AsyncMock(return_value=preset),
     ), patch(
         "app.routers.model_config.validate_preset_matches_task",
+        new=AsyncMock(),
     ), patch(
         "app.routers.model_config.set_custom_model_profile",
         new=AsyncMock(return_value=profile),
@@ -210,3 +212,39 @@ async def test_upsert_model_profile_invalid_task(client):
     })
 
     assert resp.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_upsert_model_profile_maps_rust_control_plane_error(client, mock_db):
+    preset = type("Preset", (), {
+        "id": PRESET_ID,
+        "provider": "openai",
+        "model_name": "text-embedding-3-large",
+        "preset_type": "embedding",
+    })()
+
+    with patch(
+        "app.routers.model_config.get_accessible_model_preset",
+        new=AsyncMock(return_value=preset),
+    ), patch(
+        "app.routers.model_config.validate_preset_matches_task",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust settings-model bridge unavailable"},
+            )
+        ),
+    ), patch(
+        "app.routers.model_config.set_custom_model_profile",
+        new=AsyncMock(),
+    ) as mock_set:
+        resp = await client.patch("/api/v1/settings/models/embedding", json={
+            "assignment_mode": "custom",
+            "model_preset_id": str(PRESET_ID),
+        })
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust settings-model bridge unavailable"
+    mock_set.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()

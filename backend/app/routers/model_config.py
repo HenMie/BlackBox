@@ -18,10 +18,21 @@ from app.services.model_config import (
     set_custom_model_profile,
     validate_preset_matches_task,
 )
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 router = APIRouter(prefix="/api/v1/settings/models", tags=["model-config"])
 
 VALID_TASK_TYPES = {str(task_type) for task_type in TaskType}
+
+
+def _raise_model_config_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 @router.get("", response_model=list[ModelProfileResponse])
@@ -84,20 +95,23 @@ async def upsert_model_profile(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid task_type. Must be one of: {VALID_TASK_TYPES}")
 
     if body.assignment_mode == "custom":
-        preset = await get_accessible_model_preset(
-            db,
-            user_id=user.id,
-            preset_id=body.model_preset_id,
-        )
-        validate_preset_matches_task(task_type, preset)
-        profile = await set_custom_model_profile(
-            db,
-            user_id=user.id,
-            task_type=task_type,
-            preset=preset,
-        )
-        await db.commit()
-        await db.refresh(profile)
+        try:
+            preset = await get_accessible_model_preset(
+                db,
+                user_id=user.id,
+                preset_id=body.model_preset_id,
+            )
+            await validate_preset_matches_task(task_type, preset)
+            profile = await set_custom_model_profile(
+                db,
+                user_id=user.id,
+                task_type=task_type,
+                preset=preset,
+            )
+            await db.commit()
+            await db.refresh(profile)
+        except CandidateWriteClientError as err:
+            _raise_model_config_control_plane_error(err)
     else:
         admin_default = await get_admin_model_task_default_record(
             db,

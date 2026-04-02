@@ -19,7 +19,8 @@ SETTINGS_MODEL_FIXTURE = json.loads(
     SETTINGS_MODEL_FIXTURE["cases"],
     ids=lambda case: case["name"],
 )
-def test_settings_model_preset_validation_contracts(case):
+@pytest.mark.asyncio
+async def test_settings_model_preset_validation_contracts(case):
     actual_preset_type = _canonicalize_stored_preset_type(
         case["preset_type"],
         case["provider"],
@@ -33,11 +34,11 @@ def test_settings_model_preset_validation_contracts(case):
     )
 
     if case["expected"]["compatible"]:
-        validate_preset_matches_task(case["task_type"], preset)
+        await validate_preset_matches_task(case["task_type"], preset)
         error = None
     else:
         with pytest.raises(ValidationError, match=case["expected"]["error"]):
-            validate_preset_matches_task(case["task_type"], preset)
+            await validate_preset_matches_task(case["task_type"], preset)
         error = case["expected"]["error"]
 
     assert {

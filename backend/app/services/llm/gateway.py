@@ -185,7 +185,7 @@ class ModelPolicy:
         if not preset:
             raise ValueError(f"ModelPreset not found: {preset_id}")
         if task_type is not None:
-            validate_preset_matches_task(task_type, preset)
+            await validate_preset_matches_task(task_type, preset)
 
         from app.services.crypto import decrypt_api_key
         api_key = decrypt_api_key(preset.encrypted_key)

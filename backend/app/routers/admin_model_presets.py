@@ -21,7 +21,7 @@ from app.services.admin_model_task_default import (
     ensure_model_preset_update_compatible_with_task_defaults,
 )
 from app.services.crypto import decrypt_api_key
-from app.services.model_preset import _resolve_request_preset_type
+from app.services.model_preset import resolve_request_preset_type
 from app.services.provider_validation import (
     extract_validation_status_code,
     validate_api_key,
@@ -63,12 +63,15 @@ async def create_model_preset(
     user: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await admin_service.create_model_preset(
-        db,
-        body=body,
-        admin_id=user.id,
-        ip_address=_client_ip(request),
-    )
+    try:
+        return await admin_service.create_model_preset(
+            db,
+            body=body,
+            admin_id=user.id,
+            ip_address=_client_ip(request),
+        )
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)
 
 
 @router.get("", response_model=list[ModelPresetResponse])
@@ -76,7 +79,10 @@ async def list_model_presets(
     preset_type: str | None = Query(default=None),
     db: AsyncSession = Depends(get_db),
 ):
-    return await admin_service.list_model_presets(db, preset_type=preset_type)
+    try:
+        return await admin_service.list_model_presets(db, preset_type=preset_type)
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)
 
 
 @router.get("/{preset_id}", response_model=ModelPresetResponse)
@@ -84,7 +90,10 @@ async def get_model_preset(
     preset_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ):
-    return await admin_service.get_model_preset(db, preset_id)
+    try:
+        return await admin_service.get_model_preset(db, preset_id)
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)
 
 
 @router.patch("/{preset_id}", response_model=ModelPresetResponse)
@@ -95,28 +104,31 @@ async def update_model_preset(
     user: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
-    preset = await admin_service.get_model_preset(db, preset_id)
-    final_provider = body.provider if body.provider is not None else preset.provider
-    final_model_name = body.model_name if body.model_name is not None else preset.model_name
-    final_preset_type = (
-        _resolve_request_preset_type(body.preset_type)
-        if body.preset_type is not None
-        else preset.preset_type
-    )
-    await ensure_model_preset_update_compatible_with_task_defaults(
-        db,
-        preset_id=preset_id,
-        provider=final_provider,
-        model_name=final_model_name,
-        preset_type=final_preset_type,
-    )
-    return await admin_service.update_model_preset(
-        db,
-        preset_id=preset_id,
-        body=body,
-        admin_id=user.id,
-        ip_address=_client_ip(request),
-    )
+    try:
+        preset = await admin_service.get_model_preset(db, preset_id)
+        final_provider = body.provider if body.provider is not None else preset.provider
+        final_model_name = body.model_name if body.model_name is not None else preset.model_name
+        final_preset_type = (
+            await resolve_request_preset_type(body.preset_type)
+            if body.preset_type is not None
+            else preset.preset_type
+        )
+        await ensure_model_preset_update_compatible_with_task_defaults(
+            db,
+            preset_id=preset_id,
+            provider=final_provider,
+            model_name=final_model_name,
+            preset_type=final_preset_type,
+        )
+        return await admin_service.update_model_preset(
+            db,
+            preset_id=preset_id,
+            body=body,
+            admin_id=user.id,
+            ip_address=_client_ip(request),
+        )
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)
 
 
 @router.delete("/{preset_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -126,22 +138,25 @@ async def delete_model_preset(
     user: User = Depends(get_admin_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await admin_service.get_model_preset(db, preset_id)
+    try:
+        await admin_service.get_model_preset(db, preset_id)
 
-    task_default_result = await db.execute(
-        select(AdminModelTaskDefault.task_type)
-        .where(AdminModelTaskDefault.model_preset_id == preset_id)
-        .limit(1)
-    )
-    if task_default_result.scalar_one_or_none():
-        raise ConflictError("Preset is referenced by one or more admin task defaults")
+        task_default_result = await db.execute(
+            select(AdminModelTaskDefault.task_type)
+            .where(AdminModelTaskDefault.model_preset_id == preset_id)
+            .limit(1)
+        )
+        if task_default_result.scalar_one_or_none():
+            raise ConflictError("Preset is referenced by one or more admin task defaults")
 
-    await admin_service.delete_model_preset(
-        db,
-        preset_id=preset_id,
-        admin_id=user.id,
-        ip_address=_client_ip(request),
-    )
+        await admin_service.delete_model_preset(
+            db,
+            preset_id=preset_id,
+            admin_id=user.id,
+            ip_address=_client_ip(request),
+        )
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)
 
 
 @router.post("/{preset_id}/validate", response_model=ModelPresetValidateResponse)
@@ -149,11 +164,11 @@ async def validate_model_preset(
     preset_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ):
-    preset = await admin_service.get_model_preset(db, preset_id)
+    try:
+        preset = await admin_service.get_model_preset(db, preset_id)
 
-    api_key = decrypt_api_key(preset.encrypted_key)
-    if rust_candidate_write_enabled():
-        try:
+        api_key = decrypt_api_key(preset.encrypted_key)
+        if rust_candidate_write_enabled():
             plan = await materialize_candidate_provider_validation_plan(
                 provider=preset.provider,
                 base_url=preset.base_url,
@@ -177,14 +192,14 @@ async def validate_model_preset(
                     )
                     is_valid = bool(result["ok"])
                     message = result["message"]
-        except CandidateWriteClientError as err:
-            _raise_admin_model_preset_control_plane_error(err)
-    else:
-        is_valid, message = await validate_api_key(
-            preset.provider,
-            api_key,
-            base_url=preset.base_url,
-        )
+        else:
+            is_valid, message = await validate_api_key(
+                preset.provider,
+                api_key,
+                base_url=preset.base_url,
+            )
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)
 
     preset.is_valid = is_valid
     await db.commit()
@@ -202,8 +217,11 @@ async def decrypt_model_preset_key(
     preset_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ):
-    preset = await admin_service.get_model_preset(db, preset_id)
-    return ModelPresetDecryptResponse(
-        id=preset.id,
-        api_key=decrypt_api_key(preset.encrypted_key),
-    )
+    try:
+        preset = await admin_service.get_model_preset(db, preset_id)
+        return ModelPresetDecryptResponse(
+            id=preset.id,
+            api_key=decrypt_api_key(preset.encrypted_key),
+        )
+    except CandidateWriteClientError as err:
+        _raise_admin_model_preset_control_plane_error(err)

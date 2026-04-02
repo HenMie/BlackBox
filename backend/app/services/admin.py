@@ -14,8 +14,8 @@ from app.models.user import User
 from app.schemas.model_preset import ModelPresetCreate, ModelPresetUpdate
 from app.services.crypto import encrypt_api_key, make_key_hint
 from app.services.model_preset import (
-    _canonicalize_stored_preset_type,
-    _resolve_request_preset_type,
+    canonicalize_stored_preset_type,
+    resolve_request_preset_type,
 )
 from app.services.token_usage_pricing import reprice_model_preset_usage
 
@@ -230,7 +230,7 @@ async def list_model_presets(
     *,
     preset_type: str | None = None,
 ) -> list[ModelPreset]:
-    canonical_filter = _resolve_request_preset_type(preset_type) if preset_type is not None else None
+    canonical_filter = await resolve_request_preset_type(preset_type) if preset_type is not None else None
 
     result = await db.execute(
         select(ModelPreset)
@@ -241,7 +241,7 @@ async def list_model_presets(
 
     filtered_presets: list[ModelPreset] = []
     for preset in presets:
-        canonical_type = _canonicalize_stored_preset_type(
+        canonical_type = await canonicalize_stored_preset_type(
             preset.preset_type,
             preset.provider,
             preset.model_name,
@@ -267,7 +267,7 @@ async def get_model_preset(
     if not preset:
         raise NotFoundError("Model preset not found")
 
-    preset.preset_type = _canonicalize_stored_preset_type(
+    preset.preset_type = await canonicalize_stored_preset_type(
         preset.preset_type,
         preset.provider,
         preset.model_name,
@@ -290,7 +290,7 @@ async def create_model_preset(
         encrypted_key=encrypt_api_key(body.api_key),
         key_hint=make_key_hint(body.api_key),
         model_name=body.model_name,
-        preset_type=_resolve_request_preset_type(body.preset_type),
+        preset_type=await resolve_request_preset_type(body.preset_type),
         input_price_per_million=body.input_price_per_million,
         cache_write_input_price_per_million=body.cache_write_input_price_per_million,
         cache_read_input_price_per_million=body.cache_read_input_price_per_million,
@@ -321,7 +321,7 @@ async def create_model_preset(
 
     await db.commit()
     await db.refresh(preset)
-    preset.preset_type = _canonicalize_stored_preset_type(
+    preset.preset_type = await canonicalize_stored_preset_type(
         preset.preset_type,
         preset.provider,
         preset.model_name,
@@ -362,7 +362,7 @@ async def update_model_preset(
         preset.model_name = body.model_name
 
     if body.preset_type is not None:
-        canonical_type = _resolve_request_preset_type(body.preset_type)
+        canonical_type = await resolve_request_preset_type(body.preset_type)
         if canonical_type != preset.preset_type:
             changes["preset_type"] = {"from": preset.preset_type, "to": canonical_type}
             preset.preset_type = canonical_type
@@ -421,7 +421,7 @@ async def update_model_preset(
 
     await db.commit()
     await db.refresh(preset)
-    preset.preset_type = _canonicalize_stored_preset_type(
+    preset.preset_type = await canonicalize_stored_preset_type(
         preset.preset_type,
         preset.provider,
         preset.model_name,

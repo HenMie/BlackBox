@@ -291,6 +291,55 @@ async def materialize_candidate_provider_validation_result(
     )
 
 
+async def materialize_candidate_model_preset_request_filter(
+    *,
+    preset_type: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/model-presets/request-filter",
+        {
+            "preset_type": preset_type,
+        },
+        "Rust model preset request-filter endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_model_preset_canonical_type(
+    *,
+    preset_type: str | None,
+    provider: str,
+    model_name: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/model-presets/canonical-type",
+        {
+            "preset_type": preset_type,
+            "provider": provider,
+            "model_name": model_name,
+        },
+        "Rust model preset canonical-type endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_settings_model_preset_validation(
+    *,
+    task_type: str,
+    preset_type: str | None,
+    provider: str,
+    model_name: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/settings-models/validate-preset",
+        {
+            "task_type": task_type,
+            "preset_type": preset_type,
+            "provider": provider,
+            "model_name": model_name,
+        },
+        "Rust settings-model validate-preset endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_create_payload(
     *,
     memory_recall_config: dict[str, Any] | None,

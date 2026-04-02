@@ -10,6 +10,7 @@ from app.constants import UserRole
 from app.constants import TaskType
 from app.models.user import User
 from app.schemas.model_task_default import AdminModelTaskDefaultResponse
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 
 PRESET_ID = uuid.UUID("00000000-0000-0000-0000-0000000000c1")
@@ -132,3 +133,24 @@ async def test_update_admin_model_task_default_rejects_null_preset_id(admin_clie
     )
 
     assert resp.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default_maps_rust_control_plane_error(admin_client):
+    with patch(
+        "app.routers.admin_model_task_defaults.set_admin_model_task_default",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust settings-model bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await admin_client.patch(
+            "/api/v1/admin/model-task-defaults/embedding",
+            json={"model_preset_id": str(PRESET_ID)},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust settings-model bridge unavailable"

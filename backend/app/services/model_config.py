@@ -10,7 +10,12 @@ from app.exceptions import NotFoundError, ValidationError
 from app.models.model_task_default import AdminModelTaskDefault
 from app.models.provider import ModelPreset, UserModelProfile
 from app.schemas.provider import ModelProfileResponse
-from app.services.model_preset import _canonicalize_stored_preset_type
+from app.services.model_preset import canonicalize_stored_preset_type
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_settings_model_preset_validation,
+    rust_candidate_write_enabled,
+)
 
 TASK_PRESET_TYPE_MAP: dict[str, str] = {
     TaskType.MAIN_CHAT: PresetType.TEXT,
@@ -31,17 +36,42 @@ def expected_preset_type(task_type: str) -> str:
         raise ValidationError(f"Unsupported task_type: {task_type}") from exc
 
 
-def validate_preset_matches_task(task_type: str, preset: ModelPreset) -> None:
-    actual_type = _canonicalize_stored_preset_type(
-        preset.preset_type,
-        preset.provider,
-        preset.model_name,
-    )
-    required_type = expected_preset_type(task_type)
-    if actual_type != required_type:
-        raise ValidationError(
-            f"Task {task_type} requires a {required_type} preset, got {actual_type}",
+async def validate_preset_matches_task(task_type: str, preset: ModelPreset) -> None:
+    if not rust_candidate_write_enabled():
+        actual_type = await canonicalize_stored_preset_type(
+            preset.preset_type,
+            preset.provider,
+            preset.model_name,
         )
+        required_type = expected_preset_type(task_type)
+        if actual_type != required_type:
+            raise ValidationError(
+                f"Task {task_type} requires a {required_type} preset, got {actual_type}",
+            )
+        return
+
+    body = await materialize_candidate_settings_model_preset_validation(
+        task_type=task_type,
+        preset_type=preset.preset_type,
+        provider=preset.provider,
+        model_name=preset.model_name,
+    )
+    compatible = body.get("compatible")
+    if not isinstance(compatible, bool):
+        raise CandidateWriteClientError(
+            "Rust settings-model validate-preset endpoint returned invalid compatible flag",
+            body=body,
+        )
+    if compatible:
+        return
+
+    error = body.get("error")
+    if not isinstance(error, str) or not error:
+        raise CandidateWriteClientError(
+            "Rust settings-model validate-preset endpoint returned invalid error payload",
+            body=body,
+        )
+    raise ValidationError(error)
 
 
 def _extract_profile_preset_id(profile: UserModelProfile | None) -> uuid.UUID | None:

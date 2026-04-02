@@ -11,8 +11,8 @@ from app.models.user import User
 from app.schemas.model_preset import ModelPresetResponse, ModelPresetValidateResponse
 from app.services.crypto import decrypt_api_key
 from app.services.model_preset import (
-    _canonicalize_stored_preset_type,
-    _resolve_request_preset_type,
+    canonicalize_stored_preset_type,
+    resolve_request_preset_type,
 )
 from app.services.provider_validation import (
     extract_validation_status_code,
@@ -62,7 +62,7 @@ async def _get_accessible_preset_or_404(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Model Preset not found",
         )
-    preset.preset_type = _canonicalize_stored_preset_type(
+    preset.preset_type = await canonicalize_stored_preset_type(
         preset.preset_type,
         preset.provider,
         preset.model_name,
@@ -76,25 +76,28 @@ async def list_presets(
     db: AsyncSession = Depends(get_db),
     preset_type: str | None = None,
 ):
-    canonical_filter = _resolve_request_preset_type(preset_type) if preset_type is not None else None
+    try:
+        canonical_filter = await resolve_request_preset_type(preset_type) if preset_type is not None else None
 
-    result = await db.execute(
-        _accessible_presets_stmt(user.id).order_by(ModelPreset.created_at)
-    )
-    presets = result.scalars().all()
-
-    filtered_presets: list[ModelPreset] = []
-    for preset in presets:
-        canonical_type = _canonicalize_stored_preset_type(
-            preset.preset_type,
-            preset.provider,
-            preset.model_name,
+        result = await db.execute(
+            _accessible_presets_stmt(user.id).order_by(ModelPreset.created_at)
         )
-        if canonical_filter is None or canonical_type == canonical_filter:
-            preset.preset_type = canonical_type
-            filtered_presets.append(preset)
+        presets = result.scalars().all()
 
-    return filtered_presets
+        filtered_presets: list[ModelPreset] = []
+        for preset in presets:
+            canonical_type = await canonicalize_stored_preset_type(
+                preset.preset_type,
+                preset.provider,
+                preset.model_name,
+            )
+            if canonical_filter is None or canonical_type == canonical_filter:
+                preset.preset_type = canonical_type
+                filtered_presets.append(preset)
+
+        return filtered_presets
+    except CandidateWriteClientError as err:
+        _raise_model_preset_control_plane_error(err)
 
 
 @router.get("/{preset_id}", response_model=ModelPresetResponse)
@@ -103,7 +106,10 @@ async def get_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    return await _get_accessible_preset_or_404(db, preset_id=preset_id, user_id=user.id)
+    try:
+        return await _get_accessible_preset_or_404(db, preset_id=preset_id, user_id=user.id)
+    except CandidateWriteClientError as err:
+        _raise_model_preset_control_plane_error(err)
 
 
 @router.post("/{preset_id}/validate", response_model=ModelPresetValidateResponse)
@@ -112,11 +118,11 @@ async def validate_preset(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    preset = await _get_accessible_preset_or_404(db, preset_id=preset_id, user_id=user.id)
+    try:
+        preset = await _get_accessible_preset_or_404(db, preset_id=preset_id, user_id=user.id)
 
-    api_key = decrypt_api_key(preset.encrypted_key)
-    if rust_candidate_write_enabled():
-        try:
+        api_key = decrypt_api_key(preset.encrypted_key)
+        if rust_candidate_write_enabled():
             plan = await materialize_candidate_provider_validation_plan(
                 provider=preset.provider,
                 base_url=preset.base_url,
@@ -140,14 +146,14 @@ async def validate_preset(
                     )
                     is_valid = bool(result["ok"])
                     message = result["message"]
-        except CandidateWriteClientError as err:
-            _raise_model_preset_control_plane_error(err)
-    else:
-        is_valid, message = await validate_api_key(
-            preset.provider,
-            api_key,
-            base_url=preset.base_url,
-        )
+        else:
+            is_valid, message = await validate_api_key(
+                preset.provider,
+                api_key,
+                base_url=preset.base_url,
+            )
+    except CandidateWriteClientError as err:
+        _raise_model_preset_control_plane_error(err)
 
     return ModelPresetValidateResponse(
         id=preset.id,

@@ -10,6 +10,7 @@ from app.constants import UserRole
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.provider import ModelPreset
 from app.models.user import User
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 
 ADMIN_ID = uuid.UUID("00000000-0000-0000-0000-0000000000a1")
@@ -170,6 +171,42 @@ async def test_admin_get_model_preset(admin_client, mock_db):
     data = resp.json()
     assert data["id"] == str(PRESET_ID)
     assert data["provider"] == "openai"
+
+
+@pytest.mark.asyncio
+async def test_admin_list_model_presets_maps_rust_control_plane_error(admin_client, mock_db):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.list_model_presets",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await admin_client.get("/api/v1/admin/model-presets")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
+
+
+@pytest.mark.asyncio
+async def test_admin_get_model_preset_maps_rust_control_plane_error(admin_client, mock_db):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await admin_client.get(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
 
 
 @pytest.mark.asyncio

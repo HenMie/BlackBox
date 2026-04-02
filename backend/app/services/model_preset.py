@@ -3,6 +3,12 @@ from __future__ import annotations
 from fastapi import HTTPException, status
 
 from app.constants import PresetType
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_model_preset_canonical_type,
+    materialize_candidate_model_preset_request_filter,
+    rust_candidate_write_enabled,
+)
 
 VALID_PRESET_TYPES = set(PresetType)
 EMBEDDING_TYPE_ALIASES = {
@@ -83,3 +89,41 @@ def _canonicalize_stored_preset_type(raw: str | None, provider: str, model_name:
     if canonical and normalized != PresetType.TEXT:
         return canonical
     return _infer_type_from_provider_model(provider, model_name)
+
+
+async def resolve_request_preset_type(raw: str | None) -> str:
+    if not rust_candidate_write_enabled():
+        return _resolve_request_preset_type(raw)
+
+    body = await materialize_candidate_model_preset_request_filter(
+        preset_type='' if raw is None else raw,
+    )
+    preset_type = body.get('preset_type')
+    if not isinstance(preset_type, str):
+        raise CandidateWriteClientError(
+            'Rust model preset request-filter endpoint returned invalid preset_type',
+            body=body,
+        )
+    return preset_type
+
+
+async def canonicalize_stored_preset_type(
+    raw: str | None,
+    provider: str,
+    model_name: str,
+) -> str:
+    if not rust_candidate_write_enabled():
+        return _canonicalize_stored_preset_type(raw, provider, model_name)
+
+    body = await materialize_candidate_model_preset_canonical_type(
+        preset_type=raw,
+        provider=provider,
+        model_name=model_name,
+    )
+    preset_type = body.get('canonical_preset_type')
+    if not isinstance(preset_type, str):
+        raise CandidateWriteClientError(
+            'Rust model preset canonical-type endpoint returned invalid canonical_preset_type',
+            body=body,
+        )
+    return preset_type

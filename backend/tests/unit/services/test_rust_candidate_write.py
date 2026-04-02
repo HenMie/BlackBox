@@ -18,8 +18,11 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_active,
     get_candidate_memory_rebuild_estimate,
     get_candidate_memory_rebuild_status,
+    materialize_candidate_model_preset_canonical_type,
+    materialize_candidate_model_preset_request_filter,
     materialize_candidate_provider_validation_plan,
     materialize_candidate_provider_validation_result,
+    materialize_candidate_settings_model_preset_validation,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
 )
@@ -340,6 +343,94 @@ async def test_provider_validation_result_calls_generic_control_plane_upstream()
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/provider-validation/result",
         json=401,
+    )
+
+
+@pytest.mark.asyncio
+async def test_model_preset_request_filter_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"preset_type": "image_generation"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_model_preset_request_filter(
+            preset_type="image",
+        )
+
+    assert payload == {"preset_type": "image_generation"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/model-presets/request-filter",
+        json={"preset_type": "image"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_model_preset_canonical_type_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"canonical_preset_type": "embedding"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_model_preset_canonical_type(
+            preset_type="embed",
+            provider="openai",
+            model_name="text-embedding-3-large",
+        )
+
+    assert payload == {"canonical_preset_type": "embedding"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/model-presets/canonical-type",
+        json={
+            "preset_type": "embed",
+            "provider": "openai",
+            "model_name": "text-embedding-3-large",
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_settings_model_preset_validation_calls_generic_control_plane_upstream():
+    client = _successful_async_client(
+        {
+            "task_type": "embedding",
+            "required_preset_type": "embedding",
+            "actual_preset_type": "embedding",
+            "compatible": True,
+            "error": None,
+        }
+    )
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_settings_model_preset_validation(
+            task_type="embedding",
+            preset_type="embed",
+            provider="openai",
+            model_name="text-embedding-3-large",
+        )
+
+    assert payload["compatible"] is True
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/settings-models/validate-preset",
+        json={
+            "task_type": "embedding",
+            "preset_type": "embed",
+            "provider": "openai",
+            "model_name": "text-embedding-3-large",
+        },
     )
 
 

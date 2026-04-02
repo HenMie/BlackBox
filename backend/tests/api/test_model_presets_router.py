@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.models.provider import ModelPreset
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID
 
 
@@ -140,6 +141,48 @@ async def test_get_preset_returns_404_when_not_accessible(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Model Preset not found"
+
+
+@pytest.mark.asyncio
+async def test_list_presets_maps_rust_control_plane_error(client, mock_db):
+    preset = _make_preset(id=uuid.uuid4())
+    mock_db.execute = AsyncMock(return_value=_make_scalars_result([preset]))
+
+    with patch(
+        "app.routers.model_presets.canonicalize_stored_preset_type",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await client.get("/api/v1/model-presets")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
+
+
+@pytest.mark.asyncio
+async def test_get_preset_maps_rust_control_plane_error(client, mock_db):
+    preset = _make_preset(id=PRESET_ID, user_id=None)
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch(
+        "app.routers.model_presets.canonicalize_stored_preset_type",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await client.get(f"/api/v1/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
 
 
 @pytest.mark.asyncio

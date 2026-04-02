@@ -147,11 +147,71 @@ async def test_clear_custom_model_profile_deletes_existing_record(mock_db):
     mock_db.delete.assert_awaited_once_with(profile)
 
 
-def test_validate_preset_matches_task_rejects_mismatched_type():
+@pytest.mark.asyncio
+async def test_validate_preset_matches_task_rejects_mismatched_type():
     preset = _make_preset(
         "00000000-0000-0000-0000-000000000098",
         preset_type="text",
     )
 
     with pytest.raises(ValidationError, match="requires a embedding preset"):
-        validate_preset_matches_task("embedding", preset)
+        await validate_preset_matches_task("embedding", preset)
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_matches_task_uses_rust_control_plane_when_candidate_write_enabled():
+    preset = _make_preset(
+        "00000000-0000-0000-0000-000000000098",
+        preset_type="embed",
+        model_name="text-embedding-3-large",
+    )
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
+        mock_materialize = AsyncMock(
+            return_value={
+                "task_type": "embedding",
+                "required_preset_type": "embedding",
+                "actual_preset_type": "embedding",
+                "compatible": True,
+                "error": None,
+            }
+        )
+        mp.setattr(
+            "app.services.model_config.materialize_candidate_settings_model_preset_validation",
+            mock_materialize,
+        )
+        await validate_preset_matches_task("embedding", preset)
+
+    mock_materialize.assert_awaited_once_with(
+        task_type="embedding",
+        preset_type="embed",
+        provider="openai",
+        model_name="text-embedding-3-large",
+    )
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_matches_task_raises_validation_error_from_rust_contract():
+    preset = _make_preset(
+        "00000000-0000-0000-0000-000000000098",
+        preset_type="text",
+        model_name="gpt-4o-mini",
+    )
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
+        mp.setattr(
+            "app.services.model_config.materialize_candidate_settings_model_preset_validation",
+            AsyncMock(
+                return_value={
+                    "task_type": "embedding",
+                    "required_preset_type": "embedding",
+                    "actual_preset_type": "text",
+                    "compatible": False,
+                    "error": "Task embedding requires a embedding preset, got text",
+                }
+            ),
+        )
+        with pytest.raises(ValidationError, match="requires a embedding preset"):
+            await validate_preset_matches_task("embedding", preset)
