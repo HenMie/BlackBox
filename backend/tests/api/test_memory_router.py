@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID, CHAR_ID
 
 
@@ -211,6 +212,105 @@ async def test_get_memory_health_returns_summary(client, mock_db):
     assert data["is_stale"] is True
     assert data["stale_tables"] == ["world_anchor"]
     assert data["tables"][0]["source"] == "message_delete_stale"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "service_patch"),
+    [
+        ("get", f"/api/v1/memory/vectors/{CHAR_ID}?limit=20&offset=0", None, "app.routers.memory.list_character_vectors"),
+        ("get", f"/api/v1/memory/vectors/{CHAR_ID}/page?limit=10&offset=0", None, "app.routers.memory.list_character_vectors_page"),
+        ("delete", f"/api/v1/memory/vectors/{CHAR_ID}", None, "app.routers.memory.clear_character_vectors"),
+        ("get", f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}", None, "app.routers.memory.get_auto_fill_config"),
+        (
+            "put",
+            f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}",
+            {"enabled": True, "context_depth": 3, "update_frequency": 1},
+            "app.routers.memory.upsert_auto_fill_config",
+        ),
+        ("get", f"/api/v1/memory/health/{CHAR_ID}", None, "app.routers.memory.get_memory_health_summary"),
+    ],
+)
+async def test_memory_character_guard_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+    service_patch,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Ai Character not found"}),
+        ) as mock_materialize,
+        patch(service_patch, new_callable=AsyncMock) as mock_service,
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
+    mock_service.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "service_patch"),
+    [
+        ("get", f"/api/v1/memory/vectors/{CHAR_ID}?limit=20&offset=0", None, "app.routers.memory.list_character_vectors"),
+        ("get", f"/api/v1/memory/vectors/{CHAR_ID}/page?limit=10&offset=0", None, "app.routers.memory.list_character_vectors_page"),
+        ("delete", f"/api/v1/memory/vectors/{CHAR_ID}", None, "app.routers.memory.clear_character_vectors"),
+        ("get", f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}", None, "app.routers.memory.get_auto_fill_config"),
+        (
+            "put",
+            f"/api/v1/memory/table-fill/auto-config/{CHAR_ID}",
+            {"enabled": True, "context_depth": 3, "update_frequency": 1},
+            "app.routers.memory.upsert_auto_fill_config",
+        ),
+        ("get", f"/api/v1/memory/health/{CHAR_ID}", None, "app.routers.memory.get_memory_health_summary"),
+    ],
+)
+async def test_memory_character_guard_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+    service_patch,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+        patch(service_patch, new_callable=AsyncMock) as mock_service,
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+    mock_service.assert_not_awaited()
 
 
 @pytest.mark.asyncio

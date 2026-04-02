@@ -93,6 +93,7 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_active,
     get_candidate_memory_rebuild_estimate,
     get_candidate_memory_rebuild_status,
+    materialize_candidate_character_not_found_detail,
     materialize_candidate_memory_rebuild_cancel_not_found_error,
     materialize_candidate_memory_rebuild_start_conflict_error,
     materialize_candidate_memory_rebuild_start_enqueue_failure_error,
@@ -163,6 +164,16 @@ def _raise_memory_rebuild_control_plane_error(err: CandidateWriteClientError) ->
     )
 
 
+def _raise_memory_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
+
+
 def _validate_memory_rebuild_http_error_detail(
     payload: dict[str, object],
     *,
@@ -177,6 +188,37 @@ def _validate_memory_rebuild_http_error_detail(
             body={"error": error_message},
         )
     return status_code, detail
+
+
+async def _materialize_character_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_character_not_found_detail()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust character not-found response validation failed",
+    )
+
+
+async def _ensure_owned_character_exists(
+    db: AsyncSession,
+    *,
+    character_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> None:
+    if not rust_candidate_write_enabled():
+        await get_or_404(db, AICharacter, id=character_id, user_id=user_id)
+        return
+
+    result = await db.execute(
+        select(AICharacter).where(AICharacter.id == character_id, AICharacter.user_id == user_id)
+    )
+    if result.scalar_one_or_none() is not None:
+        return
+
+    try:
+        status_code, detail = await _materialize_character_not_found_detail()
+    except CandidateWriteClientError as err:
+        _raise_memory_control_plane_error(err)
+    raise HTTPException(status_code=status_code, detail=detail)
 
 
 async def _materialize_memory_rebuild_start_conflict_detail() -> tuple[int, str]:
@@ -223,7 +265,7 @@ async def list_vectors(
     db: AsyncSession = Depends(get_db),
 ):
     """List chat memory vectors for a character (without embedding data)."""
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     records = await list_character_vectors(db, user.id, character_id, limit, offset)
     return [_serialize_vector_record(record) for record in records]
 
@@ -240,7 +282,7 @@ async def list_vectors_page(
     db: AsyncSession = Depends(get_db),
 ):
     """List chat memory vectors with pagination and optional filters."""
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     normalized_source = (source_type or "").strip().lower()
     if normalized_source in {"", "all"}:
         normalized_source = ""
@@ -265,7 +307,7 @@ async def clear_vectors(
     db: AsyncSession = Depends(get_db),
 ):
     """Delete all chat memory vectors for a character and reset its embedding lock."""
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     await clear_character_vectors(db, user.id, character_id)
 
 
@@ -471,7 +513,7 @@ async def get_auto_fill_config_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     config = await get_auto_fill_config(db, user.id, character_id)
     return config
 
@@ -483,7 +525,7 @@ async def upsert_auto_fill_config_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     table_configs_raw = {
         k: v.model_dump() for k, v in body.table_configs.items()
     } if body.table_configs else {}
@@ -591,7 +633,7 @@ async def get_memory_health(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     return await get_memory_health_summary(db, user.id, character_id)
 
 
@@ -682,7 +724,7 @@ async def get_rebuild_estimate_endpoint(
         except CandidateWriteClientError as err:
             _raise_memory_rebuild_control_plane_error(err)
 
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
     from app.services.memory_rebuild import get_rebuild_estimate
     result = await get_rebuild_estimate(db, user.id, character_id)
     return result
@@ -727,7 +769,7 @@ async def start_rebuild(
         except CandidateWriteClientError as err:
             _raise_memory_rebuild_control_plane_error(err)
     else:
-        await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+        await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
         payload = {
             "character_id": str(character_id),
             "mode": body.mode,
@@ -830,7 +872,7 @@ async def get_active_rebuild_job(
     from app.models.token_usage import AsyncJob
     from sqlalchemy import text as _text
 
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    await _ensure_owned_character_exists(db, character_id=character_id, user_id=user.id)
 
     result = await db.execute(
         select(AsyncJob)
