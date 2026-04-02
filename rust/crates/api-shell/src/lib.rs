@@ -108,7 +108,11 @@ pub use async_job_memory_rebuild_estimate::{
     MemoryRebuildEstimateContract, memory_rebuild_estimate_contract,
 };
 pub use async_job_memory_rebuild_http_errors::{
-    MemoryRebuildHttpErrorContracts, memory_rebuild_http_error_contracts,
+    MemoryRebuildHttpErrorCase, MemoryRebuildHttpErrorContracts,
+    materialize_memory_rebuild_cancel_not_found_error,
+    materialize_memory_rebuild_start_conflict_error,
+    materialize_memory_rebuild_start_enqueue_failure_error,
+    materialize_memory_rebuild_status_not_found_error, memory_rebuild_http_error_contracts,
 };
 pub use async_job_memory_rebuild_lookup::{
     MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,

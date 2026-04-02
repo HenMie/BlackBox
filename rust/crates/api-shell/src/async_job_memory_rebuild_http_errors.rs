@@ -14,6 +14,22 @@ pub struct MemoryRebuildHttpErrorContracts {
     pub start_enqueue_failure: MemoryRebuildHttpErrorCase,
 }
 
+pub fn materialize_memory_rebuild_start_conflict_error() -> MemoryRebuildHttpErrorCase {
+    memory_rebuild_http_error_contracts().start_conflict
+}
+
+pub fn materialize_memory_rebuild_status_not_found_error() -> MemoryRebuildHttpErrorCase {
+    memory_rebuild_http_error_contracts().status_not_found
+}
+
+pub fn materialize_memory_rebuild_cancel_not_found_error() -> MemoryRebuildHttpErrorCase {
+    memory_rebuild_http_error_contracts().cancel_not_found
+}
+
+pub fn materialize_memory_rebuild_start_enqueue_failure_error() -> MemoryRebuildHttpErrorCase {
+    memory_rebuild_http_error_contracts().start_enqueue_failure
+}
+
 pub fn memory_rebuild_http_error_contracts() -> MemoryRebuildHttpErrorContracts {
     MemoryRebuildHttpErrorContracts {
         start_conflict: MemoryRebuildHttpErrorCase {
@@ -39,7 +55,12 @@ pub fn memory_rebuild_http_error_contracts() -> MemoryRebuildHttpErrorContracts 
 mod tests {
     use std::{fs, path::PathBuf};
 
-    use super::{MemoryRebuildHttpErrorContracts, memory_rebuild_http_error_contracts};
+    use super::{
+        MemoryRebuildHttpErrorContracts, materialize_memory_rebuild_cancel_not_found_error,
+        materialize_memory_rebuild_start_conflict_error,
+        materialize_memory_rebuild_start_enqueue_failure_error,
+        materialize_memory_rebuild_status_not_found_error, memory_rebuild_http_error_contracts,
+    };
 
     fn fixture_path(file_name: &str) -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -57,5 +78,26 @@ mod tests {
             serde_json::from_str(&raw).expect("fixture should be valid json");
 
         assert_eq!(memory_rebuild_http_error_contracts(), contracts);
+    }
+
+    #[test]
+    fn materializers_reuse_http_error_contract_cases() {
+        let contracts = memory_rebuild_http_error_contracts();
+        assert_eq!(
+            materialize_memory_rebuild_start_conflict_error(),
+            contracts.start_conflict
+        );
+        assert_eq!(
+            materialize_memory_rebuild_status_not_found_error(),
+            contracts.status_not_found
+        );
+        assert_eq!(
+            materialize_memory_rebuild_cancel_not_found_error(),
+            contracts.cancel_not_found
+        );
+        assert_eq!(
+            materialize_memory_rebuild_start_enqueue_failure_error(),
+            contracts.start_enqueue_failure
+        );
     }
 }

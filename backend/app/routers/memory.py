@@ -93,6 +93,9 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_active,
     get_candidate_memory_rebuild_estimate,
     get_candidate_memory_rebuild_status,
+    materialize_candidate_memory_rebuild_cancel_not_found_error,
+    materialize_candidate_memory_rebuild_start_conflict_error,
+    materialize_candidate_memory_rebuild_start_enqueue_failure_error,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
     rust_candidate_write_enabled,
@@ -156,6 +159,46 @@ def _raise_memory_rebuild_control_plane_error(err: CandidateWriteClientError) ->
     raise HTTPException(
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
+    )
+
+
+def _validate_memory_rebuild_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_memory_rebuild_start_conflict_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_memory_rebuild_start_conflict_error()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust memory rebuild start-conflict response validation failed",
+    )
+
+
+async def _materialize_memory_rebuild_cancel_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_memory_rebuild_cancel_not_found_error()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust memory rebuild cancel-not-found response validation failed",
+    )
+
+
+async def _materialize_memory_rebuild_start_enqueue_failure_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_memory_rebuild_start_enqueue_failure_error()
+    return _validate_memory_rebuild_http_error_detail(
+        payload,
+        error_message="Rust memory rebuild start-enqueue-failure response validation failed",
     )
 
 
@@ -704,6 +747,12 @@ async def start_rebuild(
     )
     existing = (await db.execute(active_stmt)).scalar_one_or_none()
     if existing:
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_memory_rebuild_start_conflict_detail()
+            except CandidateWriteClientError as err:
+                _raise_memory_rebuild_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="A rebuild job is already active for this character",
@@ -737,6 +786,12 @@ async def start_rebuild(
         job.status = JobStatus.FAILED
         job.error_message = f"Failed to enqueue: {e}"
         await db.commit()
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_memory_rebuild_start_enqueue_failure_detail()
+            except CandidateWriteClientError as err:
+                _raise_memory_rebuild_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to start rebuild job",
@@ -922,6 +977,12 @@ async def cancel_rebuild(
             )
         ).scalar_one_or_none()
         if not job:
+            if rust_candidate_write_enabled():
+                try:
+                    status_code, detail = await _materialize_memory_rebuild_cancel_not_found_detail()
+                except CandidateWriteClientError as err:
+                    _raise_memory_rebuild_control_plane_error(err)
+                raise HTTPException(status_code=status_code, detail=detail)
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Job not found or not cancellable",
@@ -929,11 +990,23 @@ async def cancel_rebuild(
 
         updated_payload = dict(job.payload or {})
         if job.status not in (JobStatus.PENDING, JobStatus.RUNNING):
+            if rust_candidate_write_enabled():
+                try:
+                    status_code, detail = await _materialize_memory_rebuild_cancel_not_found_detail()
+                except CandidateWriteClientError as err:
+                    _raise_memory_rebuild_control_plane_error(err)
+                raise HTTPException(status_code=status_code, detail=detail)
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Job not found or not cancellable",
             )
         if (job.payload or {}).get("character_id") != str(character_id):
+            if rust_candidate_write_enabled():
+                try:
+                    status_code, detail = await _materialize_memory_rebuild_cancel_not_found_detail()
+                except CandidateWriteClientError as err:
+                    _raise_memory_rebuild_control_plane_error(err)
+                raise HTTPException(status_code=status_code, detail=detail)
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Job not found or not cancellable",
@@ -952,6 +1025,12 @@ async def cancel_rebuild(
         .values(status=JobStatus.CANCELLED, payload=updated_payload)
     )
     if result.rowcount != 1:
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_memory_rebuild_cancel_not_found_detail()
+            except CandidateWriteClientError as err:
+                _raise_memory_rebuild_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Job not found or not cancellable",

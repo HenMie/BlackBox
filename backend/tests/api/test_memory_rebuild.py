@@ -10,6 +10,20 @@ from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID, CHAR_ID
 
 JOB_ID = uuid.UUID("00000000-0000-0000-0000-000000000010")
+HTTP_ERROR_FIXTURE = {
+    "start_conflict": {
+        "status_code": 409,
+        "detail": "A rebuild job is already active for this character",
+    },
+    "cancel_not_found": {
+        "status_code": 404,
+        "detail": "Job not found or not cancellable",
+    },
+    "start_enqueue_failure": {
+        "status_code": 500,
+        "detail": "Failed to start rebuild job",
+    },
+}
 
 
 @pytest.mark.asyncio
@@ -95,6 +109,36 @@ async def test_start_rebuild_conflict(client, mock_db):
 
     assert resp.status_code == 409
     assert "already active" in resp.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_start_rebuild_conflict_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    existing_job = MagicMock()
+    result_mock = MagicMock()
+    result_mock.scalar_one_or_none.return_value = existing_job
+    mock_db.execute = AsyncMock(return_value=result_mock)
+
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.materialize_candidate_memory_rebuild_start_conflict_error",
+            new_callable=AsyncMock,
+            return_value=HTTP_ERROR_FIXTURE["start_conflict"],
+        ) as mock_materialize,
+    ):
+        mock_get.return_value = MagicMock()
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "table_fill"},
+        )
+
+    assert resp.status_code == HTTP_ERROR_FIXTURE["start_conflict"]["status_code"]
+    assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["start_conflict"]["detail"]
+    mock_materialize.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -857,6 +901,88 @@ async def test_cancel_rebuild_surfaces_rust_cancel_orchestration_error_when_cand
         job_id=JOB_ID,
         discard=True,
     )
+
+
+@pytest.mark.asyncio
+async def test_cancel_rebuild_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    update_result = MagicMock()
+    update_result.rowcount = 0
+    mock_db.execute = AsyncMock(return_value=update_result)
+
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.orchestrate_candidate_memory_rebuild_cancel",
+            new_callable=AsyncMock,
+            return_value={
+                "character_id": str(CHAR_ID),
+                "mode": "all",
+                "start_from": 0,
+                "cancel_discard": True,
+            },
+        ),
+        patch(
+            "app.routers.memory.materialize_candidate_memory_rebuild_cancel_not_found_error",
+            new_callable=AsyncMock,
+            return_value=HTTP_ERROR_FIXTURE["cancel_not_found"],
+        ) as mock_materialize,
+    ):
+        resp = await client.post(f"/api/v1/memory/rebuild/{CHAR_ID}/cancel/{JOB_ID}?discard=true")
+
+    assert resp.status_code == HTTP_ERROR_FIXTURE["cancel_not_found"]["status_code"]
+    assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["cancel_not_found"]["detail"]
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_start_rebuild_enqueue_failure_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    select_result = MagicMock()
+    select_result.scalar_one_or_none.return_value = None
+    mock_db.execute = AsyncMock(return_value=select_result)
+
+    async def _set_id(obj):
+        obj.id = JOB_ID
+
+    mock_db.refresh = AsyncMock(side_effect=_set_id)
+
+    with (
+        patch("app.routers.memory.get_or_404", new_callable=AsyncMock) as mock_get,
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.orchestrate_candidate_memory_rebuild_start",
+            new_callable=AsyncMock,
+            return_value={
+                "character_id": str(CHAR_ID),
+                "mode": "all",
+                "start_from": 0,
+            },
+        ),
+        patch(
+            "app.services.memory_rebuild.memory_rebuild_task.kiq",
+            new_callable=AsyncMock,
+            side_effect=RuntimeError("queue unavailable"),
+        ),
+        patch(
+            "app.routers.memory.materialize_candidate_memory_rebuild_start_enqueue_failure_error",
+            new_callable=AsyncMock,
+            return_value=HTTP_ERROR_FIXTURE["start_enqueue_failure"],
+        ) as mock_materialize,
+    ):
+        mock_get.return_value = MagicMock()
+        resp = await client.post(
+            f"/api/v1/memory/rebuild/{CHAR_ID}",
+            json={"mode": "all"},
+        )
+
+    assert resp.status_code == HTTP_ERROR_FIXTURE["start_enqueue_failure"]["status_code"]
+    assert resp.json()["detail"] == HTTP_ERROR_FIXTURE["start_enqueue_failure"]["detail"]
+    mock_materialize.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

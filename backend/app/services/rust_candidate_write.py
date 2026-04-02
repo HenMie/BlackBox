@@ -424,6 +424,30 @@ async def materialize_candidate_restore_backup_not_found_detail() -> dict[str, A
     )
 
 
+async def materialize_candidate_memory_rebuild_start_conflict_error() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/error/start-conflict/materialize",
+        {},
+        "Rust memory rebuild start-conflict endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_memory_rebuild_cancel_not_found_error() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
+        {},
+        "Rust memory rebuild cancel-not-found endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_memory_rebuild_start_enqueue_failure_error() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize",
+        {},
+        "Rust memory rebuild start-enqueue-failure endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_provider_validation_plan(
     *,
     provider: str,

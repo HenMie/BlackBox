@@ -20,6 +20,9 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_status,
     get_candidate_prompt_default_scaffolding,
     get_candidate_prompt_variable_catalog,
+    materialize_candidate_memory_rebuild_cancel_not_found_error,
+    materialize_candidate_memory_rebuild_start_conflict_error,
+    materialize_candidate_memory_rebuild_start_enqueue_failure_error,
     materialize_candidate_import_archive_too_large_detail,
     materialize_candidate_import_invalid_archive_detail,
     materialize_candidate_restore_backup_not_found_detail,
@@ -895,6 +898,66 @@ async def test_memory_rebuild_status_calls_generic_control_plane_upstream():
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/status",
         json={"user_id": str(USER_ID), "job_id": str(JOB_ID)},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_start_conflict_materialize_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"status_code": 409, "detail": "A rebuild job is already active for this character"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_memory_rebuild_start_conflict_error()
+
+    assert payload["status_code"] == 409
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/start-conflict/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_cancel_not_found_materialize_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"status_code": 404, "detail": "Job not found or not cancellable"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_memory_rebuild_cancel_not_found_error()
+
+    assert payload["status_code"] == 404
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_memory_rebuild_start_enqueue_failure_materialize_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"status_code": 500, "detail": "Failed to start rebuild job"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_memory_rebuild_start_enqueue_failure_error()
+
+    assert payload["status_code"] == 500
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize",
+        json={},
     )
 
 

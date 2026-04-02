@@ -48,10 +48,10 @@ use crate::{
     MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
     MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
     MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
-    MemoryRebuildEstimateLookupRequest, MemoryRebuildLookupError, MemoryRebuildLookupPort,
-    MemoryRebuildStartOrchestrationRequest, MemoryRebuildStartPayloadRequest,
-    MemoryRebuildStatusLookupRequest, MemoryRecallFieldState, ModelPresetCanonicalizeRequest,
-    ModelPresetContracts, ModelPresetRequestFilterRequest,
+    MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
+    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
+    ModelPresetCanonicalizeRequest, ModelPresetContracts, ModelPresetRequestFilterRequest,
     ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
     PromptVariableCatalogContracts, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,
     ProviderModelPolicyLookupResponseContract, ProviderValidationContracts,
@@ -73,12 +73,16 @@ use crate::{
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
-    materialize_import_success_response, materialize_memory_rebuild_control_plane_response,
-    materialize_model_preset_canonical_type, materialize_model_preset_request_filter,
-    materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
-    materialize_restore_start_response, materialize_settings_model_preset_validation,
-    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts, model_preset_contracts,
+    materialize_import_success_response, materialize_memory_rebuild_cancel_not_found_error,
+    materialize_memory_rebuild_control_plane_response,
+    materialize_memory_rebuild_start_conflict_error,
+    materialize_memory_rebuild_start_enqueue_failure_error,
+    materialize_memory_rebuild_status_not_found_error, materialize_model_preset_canonical_type,
+    materialize_model_preset_request_filter, materialize_provider_model_policy_lookup,
+    materialize_provider_validation_plan, materialize_provider_validation_result,
+    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
+    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
+    memory_rebuild_http_error_contracts, model_preset_contracts,
     prompt_default_scaffolding_contracts, prompt_variable_catalog_contracts,
     provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
     restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
@@ -348,6 +352,22 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/memory-rebuild/control-plane/cancel-orchestration",
             post(memory_rebuild_control_plane_cancel_orchestration),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/error/start-conflict/materialize",
+            post(memory_rebuild_http_start_conflict_materialize),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/error/status-not-found/materialize",
+            post(memory_rebuild_http_status_not_found_materialize),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize",
+            post(memory_rebuild_http_cancel_not_found_materialize),
+        )
+        .route(
+            "/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize",
+            post(memory_rebuild_http_start_enqueue_failure_materialize),
         )
         .route(
             "/_internal/backup/job-status/materialize",
@@ -912,6 +932,23 @@ async fn memory_rebuild_control_plane_cancel_orchestration(
         &payload,
         request.discard,
     )))
+}
+
+async fn memory_rebuild_http_start_conflict_materialize() -> Json<MemoryRebuildHttpErrorCase> {
+    Json(materialize_memory_rebuild_start_conflict_error())
+}
+
+async fn memory_rebuild_http_status_not_found_materialize() -> Json<MemoryRebuildHttpErrorCase> {
+    Json(materialize_memory_rebuild_status_not_found_error())
+}
+
+async fn memory_rebuild_http_cancel_not_found_materialize() -> Json<MemoryRebuildHttpErrorCase> {
+    Json(materialize_memory_rebuild_cancel_not_found_error())
+}
+
+async fn memory_rebuild_http_start_enqueue_failure_materialize() -> Json<MemoryRebuildHttpErrorCase>
+{
+    Json(materialize_memory_rebuild_start_enqueue_failure_error())
 }
 
 async fn backup_job_status_materialize(
@@ -4216,6 +4253,93 @@ mod tests {
         assert_eq!(
             missing_json,
             serde_json::json!({ "error": "Job not found or not cancellable" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_memory_rebuild_http_start_conflict() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/error/start-conflict/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 409,
+                "detail": "A rebuild job is already active for this character"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_memory_rebuild_http_cancel_not_found() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/error/cancel-not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Job not found or not cancellable"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_memory_rebuild_http_start_enqueue_failure() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/memory-rebuild/control-plane/error/start-enqueue-failure/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 500,
+                "detail": "Failed to start rebuild job"
+            })
         );
     }
 
