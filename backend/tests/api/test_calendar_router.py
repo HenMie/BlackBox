@@ -2,10 +2,11 @@
 
 import uuid
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import CHAR_ID, USER_ID, make_character
 
 
@@ -118,6 +119,57 @@ async def test_get_calendar_month_festivals_disabled(client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_get_calendar_month_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.calendar.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.calendar.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Ai Character not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await client.get(f"/api/v1/calendar/{CHAR_ID}?year=2026&month=2")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_get_calendar_month_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.calendar.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.calendar.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.get(f"/api/v1/calendar/{CHAR_ID}?year=2026&month=2")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_anniversary_crud(client, mock_db):
     """Anniversary create/update/delete via memory_events."""
     event_id = uuid.uuid4()
@@ -171,3 +223,80 @@ async def test_anniversary_crud(client, mock_db):
         f"/api/v1/calendar/{CHAR_ID}/anniversaries/{event_id}",
     )
     assert delete_resp.status_code == 204
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("post", f"/api/v1/calendar/{CHAR_ID}/anniversaries", {"title": "相识纪念", "date": "2026-06-01"}),
+        ("patch", f"/api/v1/calendar/{CHAR_ID}/anniversaries/{uuid.uuid4()}", {"title": "一周年"}),
+        ("delete", f"/api/v1/calendar/{CHAR_ID}/anniversaries/{uuid.uuid4()}", None),
+    ],
+)
+async def test_anniversary_character_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.calendar.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.calendar.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Ai Character not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Ai Character not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("post", f"/api/v1/calendar/{CHAR_ID}/anniversaries", {"title": "相识纪念", "date": "2026-06-01"}),
+        ("patch", f"/api/v1/calendar/{CHAR_ID}/anniversaries/{uuid.uuid4()}", {"title": "一周年"}),
+        ("delete", f"/api/v1/calendar/{CHAR_ID}/anniversaries/{uuid.uuid4()}", None),
+    ],
+)
+async def test_anniversary_character_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.calendar.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.calendar.materialize_candidate_character_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"

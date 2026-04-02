@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime, timezone
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,7 +12,6 @@ from app.deps import get_current_user
 from app.models.ai_character import AICharacter
 from app.models.memory import MemoryEvent
 from app.models.user import User
-from app.shortcuts import get_or_404
 from app.schemas.calendar import (
     AnniversaryCreate,
     AnniversaryResponse,
@@ -21,8 +20,68 @@ from app.schemas.calendar import (
     CalendarMonthResponse,
 )
 from app.services.festival import get_festivals_for_month
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_character_not_found_detail,
+    rust_candidate_write_enabled,
+)
 
 router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"])
+
+
+def _raise_calendar_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
+
+
+def _validate_character_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_character_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_character_not_found_detail()
+    return _validate_character_http_error_detail(
+        payload,
+        error_message="Rust character not-found response validation failed",
+    )
+
+
+async def _get_owned_character_or_404(
+    db: AsyncSession,
+    *,
+    character_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> AICharacter:
+    result = await db.execute(
+        select(AICharacter).where(AICharacter.id == character_id, AICharacter.user_id == user_id)
+    )
+    character = result.scalar_one_or_none()
+    if character is not None:
+        return character
+    if rust_candidate_write_enabled():
+        status_code, detail = await _materialize_character_not_found_detail()
+        raise HTTPException(status_code=status_code, detail=detail)
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Ai Character not found",
+    )
 
 
 def _anniversary_date_from_event(event: MemoryEvent) -> date | None:
@@ -77,7 +136,14 @@ async def get_calendar_month(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    character = await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    try:
+        character = await _get_owned_character_or_404(
+            db,
+            character_id=character_id,
+            user_id=user.id,
+        )
+    except CandidateWriteClientError as err:
+        _raise_calendar_control_plane_error(err)
 
     items: list[CalendarItem] = []
 
@@ -132,7 +198,14 @@ async def create_anniversary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    try:
+        await _get_owned_character_or_404(
+            db,
+            character_id=character_id,
+            user_id=user.id,
+        )
+    except CandidateWriteClientError as err:
+        _raise_calendar_control_plane_error(err)
 
     event_dt = datetime(
         body.date.year,
@@ -202,7 +275,14 @@ async def update_anniversary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    try:
+        await _get_owned_character_or_404(
+            db,
+            character_id=character_id,
+            user_id=user.id,
+        )
+    except CandidateWriteClientError as err:
+        _raise_calendar_control_plane_error(err)
     event = await _get_user_anniversary_event(db, user.id, character_id, event_id)
 
     update_fields = body.model_dump(exclude_unset=True)
@@ -250,7 +330,14 @@ async def delete_anniversary(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, AICharacter, id=character_id, user_id=user.id)
+    try:
+        await _get_owned_character_or_404(
+            db,
+            character_id=character_id,
+            user_id=user.id,
+        )
+    except CandidateWriteClientError as err:
+        _raise_calendar_control_plane_error(err)
     event = await _get_user_anniversary_event(db, user.id, character_id, event_id)
     await db.delete(event)
     await db.commit()
