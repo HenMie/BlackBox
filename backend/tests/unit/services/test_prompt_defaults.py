@@ -1,7 +1,7 @@
 """Unit tests for the prompt_defaults service layer."""
 
-import hashlib
 import json
+from pathlib import Path
 import uuid
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -13,7 +13,9 @@ from app.services.prompt_defaults import (
     DEFAULT_BLOCKS_HASH,
     DEFAULT_PROMPT_TEMPLATE_CONFIG,
     _compute_blocks_hash,
+    _prompt_default_scaffolding_payload,
     check_template_not_default,
+    ensure_default_prompt_schemes,
     ensure_default_prompt_templates,
 )
 from tests.conftest import USER_ID
@@ -206,3 +208,63 @@ class TestEnsureDefaultPromptTemplates:
         # Verify it was the moment template
         tpl = next(obj for obj in added_objects if isinstance(obj, PromptTemplate))
         assert tpl.scope == "moment"
+
+
+def test_prompt_default_scaffolding_payload_matches_contract_fixture():
+    fixture = json.loads(
+        (Path(__file__).resolve().parents[2] / "fixtures" / "rust_parity" / "prompt_default_scaffolding_contracts.json").read_text()
+    )
+    assert _prompt_default_scaffolding_payload() == fixture
+
+
+@pytest.mark.asyncio
+async def test_ensure_default_prompt_templates_checks_rust_scaffolding_contract_when_candidate_write_enabled():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    session.flush = AsyncMock()
+
+    exists_result = MagicMock()
+    exists_result.all = MagicMock(return_value=[("chat",), ("diary",), ("moment",)])
+    session.execute = AsyncMock(return_value=exists_result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.prompt_defaults.rust_candidate_write_enabled", lambda: True)
+        mock_get = AsyncMock(return_value=_prompt_default_scaffolding_payload())
+        mp.setattr("app.services.prompt_defaults.get_candidate_prompt_default_scaffolding", mock_get)
+        created = await ensure_default_prompt_templates(session, USER_ID)
+
+    assert created is False
+    mock_get.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_ensure_default_prompt_schemes_checks_rust_scaffolding_contract_when_candidate_write_enabled():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+
+    existing_scopes = MagicMock()
+    existing_scopes.all = MagicMock(return_value=[("chat",), ("diary",), ("moment",)])
+    default_templates = MagicMock()
+    default_templates.all = MagicMock(return_value=[])
+    session.execute = AsyncMock(side_effect=[existing_scopes, default_templates])
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.prompt_defaults.rust_candidate_write_enabled", lambda: True)
+        mock_get = AsyncMock(return_value=_prompt_default_scaffolding_payload())
+        mp.setattr("app.services.prompt_defaults.get_candidate_prompt_default_scaffolding", mock_get)
+        created = await ensure_default_prompt_schemes(session, USER_ID)
+
+    assert created is False
+    mock_get.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_ensure_default_prompt_templates_raises_when_rust_scaffolding_contract_mismatches():
+    session = AsyncMock()
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.prompt_defaults.rust_candidate_write_enabled", lambda: True)
+        mock_get = AsyncMock(return_value={"templates": [], "schemes": []})
+        mp.setattr("app.services.prompt_defaults.get_candidate_prompt_default_scaffolding", mock_get)
+        from app.services.rust_candidate_write import CandidateWriteClientError
+        with pytest.raises(CandidateWriteClientError, match="mismatched contracts"):
+            await ensure_default_prompt_templates(session, USER_ID)

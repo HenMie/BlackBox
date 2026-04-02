@@ -257,7 +257,10 @@ async def list_templates(
     stmt = stmt.order_by(PromptTemplate.created_at)
 
     # Always ensure defaults exist (cheap: only checks existence, no blocks repair)
-    await ensure_default_prompt_templates(db, user.id)
+    try:
+        await ensure_default_prompt_templates(db, user.id)
+    except CandidateWriteClientError as err:
+        _raise_prompts_control_plane_error(err)
 
     result = await db.execute(stmt)
     templates = result.scalars().all()

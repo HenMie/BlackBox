@@ -18,6 +18,7 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_active,
     get_candidate_memory_rebuild_estimate,
     get_candidate_memory_rebuild_status,
+    get_candidate_prompt_default_scaffolding,
     get_candidate_prompt_variable_catalog,
     materialize_candidate_model_preset_canonical_type,
     materialize_candidate_model_preset_request_filter,
@@ -293,6 +294,34 @@ async def test_prompt_variable_catalog_calls_generic_control_plane_upstream():
     assert payload == {"namespaces": []}
     client.get.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/prompts/variable-catalog"
+    )
+    client.post.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_prompt_default_scaffolding_calls_generic_control_plane_upstream():
+    response = MagicMock()
+    response.is_success = True
+    response.json.return_value = {"templates": [], "schemes": []}
+
+    client = AsyncMock()
+    client.get = AsyncMock(return_value=response)
+    client.post = AsyncMock()
+    client.__aenter__ = AsyncMock(return_value=client)
+    client.__aexit__ = AsyncMock(return_value=False)
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await get_candidate_prompt_default_scaffolding()
+
+    assert payload == {"templates": [], "schemes": []}
+    client.get.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/prompts/default-scaffolding"
     )
     client.post.assert_not_awaited()
 

@@ -387,6 +387,13 @@ async def get_candidate_prompt_variable_catalog() -> dict[str, Any]:
     )
 
 
+async def get_candidate_prompt_default_scaffolding() -> dict[str, Any]:
+    return await _get_internal_object_response(
+        "/_internal/prompts/default-scaffolding",
+        "Rust prompt default scaffolding endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_create_payload(
     *,
     memory_recall_config: dict[str, Any] | None,

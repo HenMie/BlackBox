@@ -18,10 +18,15 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-logger = logging.getLogger(__name__)
-
 from app.models.prompt import PromptBlock, PromptTemplate
 from app.models.prompt_scheme import PromptScheme
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    get_candidate_prompt_default_scaffolding,
+    rust_candidate_write_enabled,
+)
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -69,6 +74,50 @@ DEFAULT_BLOCKS_HASH: dict[str, str] = {
 }
 
 
+def _format_decimal(value: float) -> str:
+    return format(value, "g")
+
+
+def _prompt_default_scaffolding_payload() -> dict[str, list[dict]]:
+    return {
+        "templates": [
+            {
+                "scope": config["scope"],
+                "name": config["name"],
+                "temperature": _format_decimal(config.get("temperature", 0.7)),
+                "top_p": _format_decimal(config.get("top_p", 1.0)),
+                "max_tokens": config.get("max_tokens", 65535),
+                "block_count": len(config["blocks"]),
+                "block_titles": [block["title"] for block in config["blocks"]],
+                "blocks_hash": DEFAULT_BLOCKS_HASH[config["scope"]],
+            }
+            for config in DEFAULT_PROMPT_TEMPLATE_CONFIG
+        ],
+        "schemes": [
+            {
+                "scope": config["scope"],
+                "name": _DEFAULT_SCHEME_NAMES[config["scope"]],
+                "template_scope": config["scope"],
+                "template_name": config["name"],
+                "template_blocks_hash": DEFAULT_BLOCKS_HASH[config["scope"]],
+            }
+            for config in DEFAULT_PROMPT_TEMPLATE_CONFIG
+        ],
+    }
+
+
+async def _assert_prompt_default_scaffolding_contracts() -> None:
+    if not rust_candidate_write_enabled():
+        return
+
+    body = await get_candidate_prompt_default_scaffolding()
+    if body != _prompt_default_scaffolding_payload():
+        raise CandidateWriteClientError(
+            "Rust prompt default scaffolding endpoint returned mismatched contracts",
+            body=body,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Auto-create: ensure defaults exist (called from list_templates)
 # ---------------------------------------------------------------------------
@@ -82,6 +131,8 @@ async def ensure_default_prompt_templates(
     Only checks existence and creates missing defaults.
     Does NOT perform blocks-level self-heal (that happens in get_template).
     """
+    await _assert_prompt_default_scaffolding_contracts()
+
     result = await db.execute(
         select(PromptTemplate.scope)
         .where(
@@ -230,6 +281,8 @@ async def ensure_default_prompt_schemes(
     Creates missing default schemes linked to the default template for that scope.
     Requires that ensure_default_prompt_templates has already been called.
     """
+    await _assert_prompt_default_scaffolding_contracts()
+
     result = await db.execute(
         select(PromptScheme.scope)
         .where(

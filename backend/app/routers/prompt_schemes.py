@@ -23,8 +23,19 @@ from app.services.prompt_defaults import (
     ensure_default_prompt_schemes,
     ensure_default_prompt_templates,
 )
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 router = APIRouter(prefix="/api/v1/prompt-schemes", tags=["prompt-schemes"])
+
+
+def _raise_prompt_scheme_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 _SCOPE_SCHEME_FIELD_MAP = {
@@ -104,8 +115,11 @@ async def list_prompt_schemes(
     db: AsyncSession = Depends(get_db),
 ):
     # Auto-create default templates first (schemes depend on them)
-    await ensure_default_prompt_templates(db, user.id)
-    await ensure_default_prompt_schemes(db, user.id)
+    try:
+        await ensure_default_prompt_templates(db, user.id)
+        await ensure_default_prompt_schemes(db, user.id)
+    except CandidateWriteClientError as err:
+        _raise_prompt_scheme_control_plane_error(err)
 
     stmt = select(PromptScheme).where(PromptScheme.user_id == user.id)
     if scope:

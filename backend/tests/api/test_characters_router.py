@@ -467,6 +467,27 @@ async def test_update_character_uses_rust_memory_recall_update_and_response_payl
 
 
 @pytest.mark.asyncio
+async def test_create_character_maps_rust_default_scaffolding_error(client, mock_db):
+    from app.services.rust_candidate_write import CandidateWriteClientError
+
+    with (
+        patch("app.routers.characters.ensure_default_prompt_templates", new_callable=AsyncMock, side_effect=CandidateWriteClientError(
+            "transport failed",
+            status_code=502,
+            body={"error": "Rust control-plane request failed"},
+        )),
+        patch("app.routers.characters.ensure_default_prompt_schemes", new_callable=AsyncMock),
+    ):
+        resp = await client.post(
+            "/api/v1/characters",
+            json={"name": "Alice"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_create_character_uses_rust_memory_recall_create_payload_when_candidate_write_enabled(client, mock_db):
     chat_sid = uuid.uuid4()
     diary_sid = uuid.uuid4()

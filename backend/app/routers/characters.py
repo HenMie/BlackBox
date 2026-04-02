@@ -76,8 +76,11 @@ async def create_character(
     db: AsyncSession = Depends(get_db),
 ):
     # Ensure default schemes exist, then auto-fill missing scheme IDs
-    await ensure_default_prompt_templates(db, user.id)
-    await ensure_default_prompt_schemes(db, user.id)
+    try:
+        await ensure_default_prompt_templates(db, user.id)
+        await ensure_default_prompt_schemes(db, user.id)
+    except CandidateWriteClientError as err:
+        _raise_character_control_plane_error(err)
 
     create_data = body.model_dump()
     if create_data.get("diary_auto_rule") is None:

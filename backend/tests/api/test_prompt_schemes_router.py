@@ -127,3 +127,22 @@ async def test_delete_prompt_scheme_in_use_returns_409(client, mock_db):
     assert resp.status_code == 409
     assert "bound" in resp.json()["detail"].lower()
 
+
+
+@pytest.mark.asyncio
+async def test_list_prompt_schemes_maps_rust_default_scaffolding_error(client, mock_db):
+    from unittest.mock import patch
+    from app.services.rust_candidate_write import CandidateWriteClientError
+
+    with patch(
+        "app.routers.prompt_schemes.ensure_default_prompt_templates",
+        AsyncMock(side_effect=CandidateWriteClientError(
+            "transport failed",
+            status_code=502,
+            body={"error": "Rust control-plane request failed"},
+        )),
+    ):
+        resp = await client.get("/api/v1/prompt-schemes?scope=chat")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
