@@ -32,7 +32,8 @@ use crate::candidate_write::{
     build_live_candidate_write_service,
 };
 use crate::{
-    AsyncJobBackupStatusContracts, AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
+    AsyncJobBackupStatusContracts, AsyncJobBackupStatusErrorContract,
+    AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
     AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
@@ -70,6 +71,7 @@ use crate::{
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
+    materialize_async_job_backup_status_not_found_error,
     materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
     materialize_export_history_response, materialize_export_start_response,
     materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
@@ -372,6 +374,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/backup/job-status/materialize",
             post(backup_job_status_materialize),
+        )
+        .route(
+            "/_internal/backup/job-status/error/not-found/materialize",
+            post(backup_job_status_not_found_materialize),
         )
         .route(
             "/_internal/backup/job-status/lookup",
@@ -955,6 +961,10 @@ async fn backup_job_status_materialize(
     Json(request): Json<AsyncJobBackupStatusMaterializeRequest>,
 ) -> Json<AsyncJobBackupStatusResponseContract> {
     Json(materialize_async_job_backup_status(&request.job))
+}
+
+async fn backup_job_status_not_found_materialize() -> Json<AsyncJobBackupStatusErrorContract> {
+    Json(materialize_async_job_backup_status_not_found_error())
 }
 
 async fn backup_job_status_lookup(
@@ -3455,6 +3465,35 @@ mod tests {
             serde_json::json!({
                 "status_code": 404,
                 "detail": "Backup not found",
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_backup_job_status_not_found_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/job-status/error/not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Async Job not found",
             })
         );
     }

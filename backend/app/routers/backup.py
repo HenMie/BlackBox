@@ -25,7 +25,7 @@ from app.schemas.backup import (
     RestoreRequest,
     RestoreResponse,
 )
-from app.shortcuts import get_or_404, get_or_404_by
+from app.shortcuts import get_or_404_by
 from app.services.backup import (
     export_file_path,
     list_export_records,
@@ -41,6 +41,7 @@ from app.services.rust_candidate_write import (
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     get_candidate_export_history,
+    materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_export_download_missing_file_detail,
     materialize_candidate_export_download_not_ready_detail,
     materialize_candidate_export_start_response,
@@ -139,6 +140,14 @@ async def _materialize_backup_job_status_response(job: AsyncJob) -> JobStatusRes
             status_code=502,
             body={"error": "Rust backup job-status materialize response validation failed"},
         ) from exc
+
+
+async def _materialize_backup_job_status_not_found_public_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_backup_job_status_not_found_detail()
+    return _validate_export_download_materialized_detail(
+        payload,
+        error_message="Rust backup job-status not-found response validation failed",
+    )
 
 
 async def _materialize_export_history_response(exports) -> ExportHistoryResponse:
@@ -1108,9 +1117,21 @@ async def get_job_status(
     db: AsyncSession = Depends(get_db),
 ):
     """Check the status of a backup/export/import job."""
-    job = await get_or_404(db, AsyncJob, id=job_id, user_id=user.id)
-    response = _build_job_status_response(job)
     candidate_write_enabled = rust_candidate_write_enabled()
+    result = await db.execute(
+        select(AsyncJob).where(AsyncJob.id == job_id, AsyncJob.user_id == user.id)
+    )
+    job = result.scalar_one_or_none()
+    if job is None:
+        if candidate_write_enabled:
+            try:
+                status_code, detail = await _materialize_backup_job_status_not_found_public_detail()
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
+        raise HTTPException(status_code=404, detail="Async Job not found")
+
+    response = _build_job_status_response(job)
     shadow_context = _build_backup_job_status_shadow_context(
         user_id=user.id,
         job_id=job.id,

@@ -43,9 +43,11 @@ pub use app::{
     parity_contracts_payload,
 };
 pub use async_job_backup_job_status::{
-    AsyncJobBackupStatusContracts, AsyncJobBackupStatusJobContract,
-    AsyncJobBackupStatusResponseContract, async_job_backup_job_status_contracts,
-    materialize_async_job_backup_status, public_backup_job_error_message, public_backup_job_result,
+    AsyncJobBackupStatusContracts, AsyncJobBackupStatusErrorContract,
+    AsyncJobBackupStatusJobContract, AsyncJobBackupStatusResponseContract,
+    async_job_backup_job_status_contracts, materialize_async_job_backup_status,
+    materialize_async_job_backup_status_not_found_error, public_backup_job_error_message,
+    public_backup_job_result,
 };
 pub use async_job_backup_job_status_lookup::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,

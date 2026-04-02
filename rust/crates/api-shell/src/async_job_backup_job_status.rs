@@ -455,6 +455,10 @@ pub fn materialize_async_job_backup_status(
     }
 }
 
+pub fn materialize_async_job_backup_status_not_found_error() -> AsyncJobBackupStatusErrorContract {
+    async_job_backup_job_status_contracts().not_found_error
+}
+
 #[cfg(test)]
 mod tests {
     use std::{fs, path::PathBuf};
@@ -463,7 +467,7 @@ mod tests {
 
     use super::{
         AsyncJobBackupStatusContracts, async_job_backup_job_status_contracts,
-        materialize_async_job_backup_status,
+        materialize_async_job_backup_status, materialize_async_job_backup_status_not_found_error,
     };
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -497,6 +501,14 @@ mod tests {
         assert!(
             json.is_object(),
             "backup status contracts should stay object-shaped"
+        );
+    }
+
+    #[test]
+    fn backup_status_not_found_materializer_reuses_contract() {
+        assert_eq!(
+            materialize_async_job_backup_status_not_found_error(),
+            async_job_backup_job_status_contracts().not_found_error
         );
     }
 }

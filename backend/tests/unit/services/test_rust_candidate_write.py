@@ -31,6 +31,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_export_start_response,
     materialize_candidate_import_success_response,
     materialize_candidate_backup_job_status,
+    materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_backup_list_response,
     materialize_candidate_export_history_response,
     materialize_candidate_model_preset_canonical_type,
@@ -53,6 +54,7 @@ BACKUP_CONTROL_PLANE_PATHS = (
     "/_internal/backup/list/materialize",
     "/_internal/backup/export-history/materialize",
     "/_internal/backup/job-status/materialize",
+    "/_internal/backup/job-status/error/not-found/materialize",
 )
 
 
@@ -493,6 +495,26 @@ async def test_restore_backup_not_found_materialize_calls_backup_specific_upstre
     assert payload["status_code"] == 404
     client.post.assert_awaited_once_with(
         "http://backup-shadow.internal:48080/_internal/backup/restore-error/backup-not-found/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_backup_job_status_not_found_materialize_calls_backup_specific_upstream_when_present():
+    client = _successful_async_client({"status_code": 404, "detail": "Async Job not found"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(BACKUP_READ_API_UPSTREAM="backup-shadow.internal:48080"),
+    ):
+        payload = await materialize_candidate_backup_job_status_not_found_detail()
+
+    assert payload["status_code"] == 404
+    client.post.assert_awaited_once_with(
+        "http://backup-shadow.internal:48080/_internal/backup/job-status/error/not-found/materialize",
         json={},
     )
 

@@ -189,6 +189,13 @@ def _materialize_restore_backup_not_found_payload() -> dict:
     return RESTORE_ERROR_FIXTURE["backup_not_found"]
 
 
+def _materialize_backup_job_status_not_found_payload() -> dict:
+    return {
+        "status_code": 404,
+        "detail": "Async Job not found",
+    }
+
+
 @pytest.fixture
 def backup_materialize_mocks():
     async def _backup_list_side_effect(*, backups):
@@ -227,6 +234,9 @@ def backup_materialize_mocks():
 
     async def _restore_backup_not_found_side_effect():
         return _materialize_restore_backup_not_found_payload()
+
+    async def _backup_job_status_not_found_side_effect():
+        return _materialize_backup_job_status_not_found_payload()
 
     with (
         patch(
@@ -284,6 +294,11 @@ def backup_materialize_mocks():
             new_callable=AsyncMock,
             side_effect=_restore_backup_not_found_side_effect,
         ) as restore_backup_not_found_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_backup_job_status_not_found_detail",
+            new_callable=AsyncMock,
+            side_effect=_backup_job_status_not_found_side_effect,
+        ) as backup_job_status_not_found_mock,
     ):
         yield {
             "backup_list": backup_list_mock,
@@ -297,6 +312,7 @@ def backup_materialize_mocks():
             "import_invalid_archive": import_invalid_archive_mock,
             "import_archive_too_large": import_archive_too_large_mock,
             "restore_backup_not_found": restore_backup_not_found_mock,
+            "backup_job_status_not_found": backup_job_status_not_found_mock,
         }
 
 
@@ -2341,7 +2357,7 @@ async def test_download_export_not_ready_returns_parameterized_400(client, mock_
 
 
 @pytest.mark.asyncio
-async def test_get_job_status_not_found(client, mock_db):
+async def test_get_job_status_not_found(client, mock_db, backup_materialize_mocks):
     """GET /api/v1/data/jobs/{id} returns 404 if job not found."""
     result = MagicMock()
     result.scalar_one_or_none = MagicMock(return_value=None)
@@ -2351,3 +2367,48 @@ async def test_get_job_status_not_found(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Async Job not found"
+    backup_materialize_mocks["backup_job_status_not_found"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_job_status_candidate_write_materializes_not_found_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    missing_job_id = uuid.uuid4()
+    with patch("app.routers.backup.rust_candidate_write_enabled", return_value=True):
+        resp = await client.get(f"/api/v1/data/jobs/{missing_job_id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Async Job not found"
+    backup_materialize_mocks["backup_job_status_not_found"].assert_awaited_once_with()
+    backup_materialize_mocks["backup_job_status"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_job_status_not_found_maps_materialize_control_plane_error(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.backup.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.backup.materialize_candidate_backup_job_status_not_found_detail",
+        new_callable=AsyncMock,
+        side_effect=CandidateWriteClientError(
+            "boom",
+            status_code=502,
+            body={"error": "Rust control-plane request failed"},
+        ),
+    ):
+        resp = await client.get(f"/api/v1/data/jobs/{uuid.uuid4()}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
