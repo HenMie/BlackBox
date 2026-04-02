@@ -311,6 +311,87 @@ async def test_admin_validate_model_preset_persists_validation_result(admin_clie
 
 
 @pytest.mark.asyncio
+async def test_admin_validate_model_preset_uses_rust_control_plane_contracts(admin_client, mock_db):
+    preset = _make_preset(id=PRESET_ID, base_url="https://custom-gateway.example/v1", is_valid=False)
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.admin_model_presets.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.admin_model_presets.decrypt_api_key", return_value="sk-decrypted"
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(return_value={"custom_base_url_allowed": True}),
+    ) as mock_plan, patch(
+        "app.routers.admin_model_presets.validate_api_key",
+        new=AsyncMock(return_value=(True, "API key is valid")),
+    ) as mock_validate, patch(
+        "app.routers.admin_model_presets.materialize_candidate_provider_validation_result",
+        new=AsyncMock(return_value={"ok": True, "message": "API key is valid"}),
+    ) as mock_result:
+        resp = await admin_client.post(f"/api/v1/admin/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "is_valid": True,
+        "message": "API key is valid",
+    }
+    assert preset.is_valid is True
+    mock_db.commit.assert_awaited_once()
+    mock_db.refresh.assert_awaited_once_with(preset)
+    mock_plan.assert_awaited_once_with(
+        provider="openai",
+        base_url="https://custom-gateway.example/v1",
+    )
+    mock_validate.assert_awaited_once_with(
+        "openai",
+        "sk-decrypted",
+        base_url="https://custom-gateway.example/v1",
+    )
+    mock_result.assert_awaited_once_with(status_code=200)
+
+
+@pytest.mark.asyncio
+async def test_admin_validate_model_preset_short_circuits_on_rust_plan_validation_error(admin_client, mock_db):
+    preset = _make_preset(id=PRESET_ID, base_url="https://127.0.0.1:4000/v1", is_valid=False)
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.admin_model_presets.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.admin_model_presets.decrypt_api_key", return_value="sk-decrypted"
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(
+            return_value={
+                "custom_base_url_allowed": False,
+                "validation_error": "Custom base_url validation blocks localhost and private network targets",
+            }
+        ),
+    ) as mock_plan, patch(
+        "app.routers.admin_model_presets.validate_api_key",
+        new=AsyncMock(),
+    ) as mock_validate, patch(
+        "app.routers.admin_model_presets.materialize_candidate_provider_validation_result",
+        new=AsyncMock(),
+    ) as mock_result:
+        resp = await admin_client.post(f"/api/v1/admin/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "is_valid": False,
+        "message": "Custom base_url validation blocks localhost and private network targets",
+    }
+    assert preset.is_valid is False
+    mock_db.commit.assert_awaited_once()
+    mock_db.refresh.assert_awaited_once_with(preset)
+    mock_plan.assert_awaited_once_with(
+        provider="openai",
+        base_url="https://127.0.0.1:4000/v1",
+    )
+    mock_validate.assert_not_awaited()
+    mock_result.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_admin_decrypt_model_preset_key(admin_client, mock_db):
     """POST /admin/model-presets/{id}/decrypt returns decrypted key."""
     preset = _make_preset(id=PRESET_ID, encrypted_key="cipher")

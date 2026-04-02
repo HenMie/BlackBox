@@ -18,6 +18,8 @@ from app.services.rust_candidate_write import (
     get_candidate_memory_rebuild_active,
     get_candidate_memory_rebuild_estimate,
     get_candidate_memory_rebuild_status,
+    materialize_candidate_provider_validation_plan,
+    materialize_candidate_provider_validation_result,
     orchestrate_candidate_memory_rebuild_cancel,
     orchestrate_candidate_memory_rebuild_start,
 )
@@ -295,6 +297,49 @@ async def test_character_memory_toggle_patch_calls_generic_control_plane_upstrea
             },
             "patch": {"memory_recall_enabled": True},
         },
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_validation_plan_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"custom_base_url_allowed": True})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_provider_validation_plan(
+            provider="openai",
+            base_url="https://public.example/v1",
+        )
+
+    assert payload == {"custom_base_url_allowed": True}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/provider-validation/plan",
+        json={"provider": "openai", "base_url": "https://public.example/v1"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_validation_result_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"ok": False, "message": "API key is invalid: HTTP 401"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_provider_validation_result(status_code=401)
+
+    assert payload == {"ok": False, "message": "API key is invalid: HTTP 401"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/provider-validation/result",
+        json=401,
     )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 from urllib.parse import urlparse
 
 import httpx
@@ -72,6 +73,16 @@ def _custom_validation_candidates(provider: str, base_url: str) -> list[dict]:
             "prefix": '',
         })
     return candidates
+
+
+def extract_validation_status_code(message: str) -> int | None:
+    if message == "API key is valid":
+        return 200
+
+    match = re.search(r"HTTP (?P<status>\d{3})$", message)
+    if not match:
+        return None
+    return int(match.group("status"))
 
 
 async def _probe(client: httpx.AsyncClient, config: dict, api_key: str) -> tuple[bool, str]:

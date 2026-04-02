@@ -2,7 +2,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.services.provider_validation import validate_api_key
+from app.services.provider_validation import extract_validation_status_code, validate_api_key
 
 
 @pytest.mark.asyncio
@@ -50,3 +50,19 @@ async def test_validate_api_key_rejects_missing_provider_endpoint_support():
 
     assert ok is True
     assert message == "Validation not supported for this provider"
+
+
+def test_extract_validation_status_code_parses_known_status_messages():
+    assert extract_validation_status_code("API key is valid") == 200
+    assert extract_validation_status_code("API key is invalid: HTTP 401") == 401
+    assert extract_validation_status_code("Validation failed: HTTP 429") == 429
+
+
+def test_extract_validation_status_code_returns_none_for_non_http_messages():
+    assert (
+        extract_validation_status_code(
+            "Custom base_url validation blocks localhost and private network targets"
+        )
+        is None
+    )
+    assert extract_validation_status_code("Connection error: boom") is None

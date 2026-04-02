@@ -97,7 +97,7 @@ def _candidate_write_url(path: str) -> str:
     return f"{_candidate_write_base_url_for_path(path)}{path}"
 
 
-async def _post_api_shell(path: str, payload: dict[str, Any]) -> Any:
+async def _post_api_shell(path: str, payload: Any) -> Any:
     url = _candidate_write_url(path)
     try:
         async with httpx.AsyncClient(
@@ -133,7 +133,7 @@ async def _post_api_shell(path: str, payload: dict[str, Any]) -> Any:
     )
 
 
-async def _post_candidate_write(path: str, payload: dict[str, Any]) -> dict[str, Any]:
+async def _post_candidate_write(path: str, payload: Any) -> dict[str, Any]:
     return _require_object_response(
         await _post_api_shell(path, payload),
         f"Rust candidate-write endpoint returned non-object JSON for {path}",
@@ -151,7 +151,7 @@ def _require_object_response(body: Any, error_message: str) -> dict[str, Any]:
 
 async def _post_internal_object_response(
     path: str,
-    payload: dict[str, Any],
+    payload: Any,
     error_message: str,
 ) -> dict[str, Any]:
     return _require_object_response(
@@ -162,7 +162,7 @@ async def _post_internal_object_response(
 
 async def _post_internal_object_or_null_response(
     path: str,
-    payload: dict[str, Any],
+    payload: Any,
     error_message: str,
 ) -> dict[str, Any] | None:
     body = await _post_api_shell(path, payload)
@@ -262,6 +262,32 @@ async def get_candidate_backup_list(
             "user_id": str(user_id),
         },
         "Rust backup list endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_provider_validation_plan(
+    *,
+    provider: str,
+    base_url: str | None,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/provider-validation/plan",
+        {
+            "provider": provider,
+            "base_url": base_url,
+        },
+        "Rust provider validation plan endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_provider_validation_result(
+    *,
+    status_code: int,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/provider-validation/result",
+        status_code,
+        "Rust provider validation result endpoint returned non-object JSON",
     )
 
 

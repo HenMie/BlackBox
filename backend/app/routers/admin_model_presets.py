@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,13 +22,32 @@ from app.services.admin_model_task_default import (
 )
 from app.services.crypto import decrypt_api_key
 from app.services.model_preset import _resolve_request_preset_type
-from app.services.provider_validation import validate_api_key
+from app.services.provider_validation import (
+    extract_validation_status_code,
+    validate_api_key,
+)
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_provider_validation_plan,
+    materialize_candidate_provider_validation_result,
+    rust_candidate_write_enabled,
+)
 
 router = APIRouter(
     prefix="/api/v1/admin/model-presets",
     tags=["admin-model-presets"],
     dependencies=[Depends(get_admin_user)],
 )
+
+
+def _raise_admin_model_preset_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
 
 
 def _client_ip(request: Request) -> str | None:
@@ -133,11 +152,39 @@ async def validate_model_preset(
     preset = await admin_service.get_model_preset(db, preset_id)
 
     api_key = decrypt_api_key(preset.encrypted_key)
-    is_valid, message = await validate_api_key(
-        preset.provider,
-        api_key,
-        base_url=preset.base_url,
-    )
+    if rust_candidate_write_enabled():
+        try:
+            plan = await materialize_candidate_provider_validation_plan(
+                provider=preset.provider,
+                base_url=preset.base_url,
+            )
+            if plan.get("validation_error"):
+                is_valid = False
+                message = plan["validation_error"]
+            elif unsupported := plan.get("unsupported_provider_result"):
+                is_valid = bool(unsupported["ok"])
+                message = unsupported["message"]
+            else:
+                is_valid, message = await validate_api_key(
+                    preset.provider,
+                    api_key,
+                    base_url=preset.base_url,
+                )
+                status_code = extract_validation_status_code(message)
+                if status_code is not None:
+                    result = await materialize_candidate_provider_validation_result(
+                        status_code=status_code,
+                    )
+                    is_valid = bool(result["ok"])
+                    message = result["message"]
+        except CandidateWriteClientError as err:
+            _raise_admin_model_preset_control_plane_error(err)
+    else:
+        is_valid, message = await validate_api_key(
+            preset.provider,
+            api_key,
+            base_url=preset.base_url,
+        )
 
     preset.is_valid = is_valid
     await db.commit()

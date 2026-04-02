@@ -176,6 +176,138 @@ async def test_validate_preset_uses_custom_base_url_without_db_writeback(client,
 
 
 @pytest.mark.asyncio
+async def test_validate_preset_uses_rust_control_plane_contracts_when_candidate_write_enabled(client, mock_db):
+    preset = _make_preset(
+        base_url="https://custom-gateway.example/v1",
+        encrypted_key="cipher-text",
+        is_valid=False,
+    )
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.model_presets.decrypt_api_key", return_value="sk-decrypted"
+    ), patch(
+        "app.routers.model_presets.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(return_value={"custom_base_url_allowed": True}),
+    ) as mock_plan, patch(
+        "app.routers.model_presets.validate_api_key",
+        new=AsyncMock(return_value=(False, "API key is invalid: HTTP 401")),
+    ) as mock_validate, patch(
+        "app.routers.model_presets.materialize_candidate_provider_validation_result",
+        new=AsyncMock(return_value={"ok": False, "message": "API key is invalid: HTTP 401"}),
+    ) as mock_result:
+        resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "is_valid": False,
+        "message": "API key is invalid: HTTP 401",
+    }
+    mock_plan.assert_awaited_once_with(
+        provider=preset.provider,
+        base_url="https://custom-gateway.example/v1",
+    )
+    mock_validate.assert_awaited_once_with(
+        preset.provider,
+        "sk-decrypted",
+        base_url="https://custom-gateway.example/v1",
+    )
+    mock_result.assert_awaited_once_with(status_code=401)
+    mock_db.commit.assert_not_awaited()
+    mock_db.refresh.assert_not_awaited()
+    mock_db.add.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_returns_rust_plan_validation_error_without_live_probe(client, mock_db):
+    preset = _make_preset(
+        base_url="https://127.0.0.1:4000/v1",
+        encrypted_key="cipher-text",
+        is_valid=False,
+    )
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.model_presets.decrypt_api_key", return_value="sk-decrypted"
+    ), patch(
+        "app.routers.model_presets.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(
+            return_value={
+                "custom_base_url_allowed": False,
+                "validation_error": "Custom base_url validation blocks localhost and private network targets",
+            }
+        ),
+    ) as mock_plan, patch(
+        "app.routers.model_presets.validate_api_key",
+        new=AsyncMock(),
+    ) as mock_validate, patch(
+        "app.routers.model_presets.materialize_candidate_provider_validation_result",
+        new=AsyncMock(),
+    ) as mock_result:
+        resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "is_valid": False,
+        "message": "Custom base_url validation blocks localhost and private network targets",
+    }
+    mock_plan.assert_awaited_once_with(
+        provider=preset.provider,
+        base_url="https://127.0.0.1:4000/v1",
+    )
+    mock_validate.assert_not_awaited()
+    mock_result.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_validate_preset_uses_rust_plan_for_unsupported_provider_without_live_probe(client, mock_db):
+    preset = _make_preset(
+        provider="custom",
+        base_url=None,
+        encrypted_key="cipher-text",
+        is_valid=False,
+    )
+    mock_db.execute = AsyncMock(return_value=_make_scalar_result(preset))
+
+    with patch("app.routers.model_presets.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.model_presets.decrypt_api_key", return_value="sk-decrypted"
+    ), patch(
+        "app.routers.model_presets.materialize_candidate_provider_validation_plan",
+        new=AsyncMock(
+            return_value={
+                "custom_base_url_allowed": True,
+                "unsupported_provider_result": {
+                    "ok": True,
+                    "message": "Validation not supported for this provider",
+                },
+            }
+        ),
+    ) as mock_plan, patch(
+        "app.routers.model_presets.validate_api_key",
+        new=AsyncMock(),
+    ) as mock_validate, patch(
+        "app.routers.model_presets.materialize_candidate_provider_validation_result",
+        new=AsyncMock(),
+    ) as mock_result:
+        resp = await client.post(f"/api/v1/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "id": str(PRESET_ID),
+        "is_valid": True,
+        "message": "Validation not supported for this provider",
+    }
+    mock_plan.assert_awaited_once_with(
+        provider="custom",
+        base_url=None,
+    )
+    mock_validate.assert_not_awaited()
+    mock_result.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_validate_preset_returns_404_when_not_accessible(client, mock_db):
     """POST /validate returns 404 for inaccessible preset."""
     mock_db.execute = AsyncMock(return_value=_make_scalar_result(None))
