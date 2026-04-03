@@ -135,7 +135,7 @@ def test_gateway_config_exposes_narrow_candidate_write_switches():
     assert "env TOKEN_USAGE_API_UPSTREAM;" in content
     assert "env MEMORY_WRITEBACK_API_UPSTREAM;" in content
     assert "env AUTH_API_UPSTREAM;" in content
-    assert "location /api/v1/auth/ {" in content
+    assert "location ^~ /api/v1/auth/ {" in content
     assert "proxy_pass http://${AUTH_API_UPSTREAM};" in content
     assert "location /api/ {" in content
     assert "proxy_pass http://${DEFAULT_API_UPSTREAM};" in content

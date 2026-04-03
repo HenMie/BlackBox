@@ -14,6 +14,7 @@ GATEWAY_DEFAULTS = {
     "TOKEN_USAGE_API_UPSTREAM": "blackbox-rust-api:8080",
     "MEMORY_WRITEBACK_API_UPSTREAM": "blackbox-rust-api:8080",
     "BACKUP_READ_API_UPSTREAM": "blackbox-rust-backup-shadow:48080",
+    "AUTH_API_UPSTREAM": "blackbox-rust-api:8080",
 }
 
 
@@ -75,6 +76,22 @@ class GatewayRuntimeContractTests(unittest.TestCase):
         self.assertIn(
             "proxy_pass http://blackbox-api:8000;",
             self.rendered_gateway_conf,
+        )
+
+    def test_gateway_rendered_config_routes_public_auth_to_auth_upstream_only(self) -> None:
+        pattern = re.compile(
+            r"location \^~ /api/v1/auth/ \{(?P<body>.*?)\n\s*\}",
+            re.DOTALL,
+        )
+        match = pattern.search(self.rendered_gateway_conf)
+        self.assertIsNotNone(match, "missing rendered auth hybrid location")
+        self.assertIn(
+            "proxy_pass http://blackbox-rust-api:8080;",
+            match.group("body"),
+        )
+        self.assertNotIn(
+            "proxy_pass http://blackbox-api:8000;",
+            match.group("body"),
         )
 
     def test_gateway_rendered_config_keeps_other_candidate_lanes_on_primary_rust_upstream(
