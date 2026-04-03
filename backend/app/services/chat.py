@@ -39,8 +39,10 @@ from app.services.prompt_metrics import (
     summarize_text_metrics,
 )
 from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
     create_candidate_message_start,
     enqueue_candidate_memory_writeback,
+    materialize_candidate_message_not_found_detail,
     persist_candidate_message_content,
     record_candidate_token_usage,
     rust_candidate_write_enabled,
@@ -62,6 +64,30 @@ def _serialize_token_usage(usage: UsageInfo) -> dict:
         "total_tokens": usage.total_tokens,
         "estimated_cost": usage.estimated_cost,
     }
+
+
+def _validate_message_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_message_not_found_detail() -> str:
+    payload = await materialize_candidate_message_not_found_detail()
+    return _validate_message_http_error_detail(
+        payload,
+        error_message="Rust chat message-not-found response validation failed",
+    )
 
 
 async def load_user_profile_context(
@@ -97,6 +123,9 @@ async def load_message_by_id(
     )
     message = result.scalar_one_or_none()
     if message is None:
+        if rust_candidate_write_enabled():
+            detail = await _materialize_message_not_found_detail()
+            raise RuntimeError(detail)
         raise RuntimeError(f"Message {message_id} not found after candidate write")
     return message
 

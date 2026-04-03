@@ -2,6 +2,7 @@
 
 import uuid
 import json
+import re
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from app.services.token_estimation import PromptTokenCountService
 from app.services.chat import (
     deactivate_siblings,
+    load_message_by_id,
     load_conversation_messages,
     build_llm_messages,
 )
@@ -20,6 +22,7 @@ from app.services.llm.base import (
 )
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation
+from app.services.rust_candidate_write import CandidateWriteClientError
 
 from tests.conftest import USER_ID, CONV_ID, make_message
 
@@ -106,6 +109,73 @@ class TestLoadConversationMessages:
 
         result = await load_conversation_messages(mock_db, CONV_ID)
         assert result == []
+
+
+# ---------------------------------------------------------------------------
+# load_message_by_id
+# ---------------------------------------------------------------------------
+
+class TestLoadMessageById:
+    @pytest.mark.asyncio
+    async def test_returns_message(self, mock_db):
+        msg = make_message(content="Hello")
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=msg),
+        ))
+
+        result = await load_message_by_id(mock_db, msg.id)
+
+        assert result is msg
+
+    @pytest.mark.asyncio
+    async def test_missing_message_keeps_legacy_detail_when_candidate_write_disabled(self, mock_db, monkeypatch):
+        missing_id = uuid.uuid4()
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=None),
+        ))
+        monkeypatch.setattr("app.services.chat.rust_candidate_write_enabled", lambda: False)
+
+        with pytest.raises(
+            RuntimeError,
+            match=re.escape(f"Message {missing_id} not found after candidate write"),
+        ):
+            await load_message_by_id(mock_db, missing_id)
+
+    @pytest.mark.asyncio
+    async def test_missing_message_uses_rust_detail_when_candidate_write_enabled(self, mock_db, monkeypatch):
+        missing_id = uuid.uuid4()
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=None),
+        ))
+        monkeypatch.setattr("app.services.chat.rust_candidate_write_enabled", lambda: True)
+        materialize = AsyncMock(return_value={"status_code": 404, "detail": "Message not found"})
+        monkeypatch.setattr(
+            "app.services.chat.materialize_candidate_message_not_found_detail",
+            materialize,
+        )
+
+        with pytest.raises(RuntimeError, match="Message not found"):
+            await load_message_by_id(mock_db, missing_id)
+
+        materialize.assert_awaited_once_with()
+
+    @pytest.mark.asyncio
+    async def test_missing_message_rejects_invalid_rust_payload(self, mock_db, monkeypatch):
+        missing_id = uuid.uuid4()
+        mock_db.execute = AsyncMock(return_value=MagicMock(
+            scalar_one_or_none=MagicMock(return_value=None),
+        ))
+        monkeypatch.setattr("app.services.chat.rust_candidate_write_enabled", lambda: True)
+        monkeypatch.setattr(
+            "app.services.chat.materialize_candidate_message_not_found_detail",
+            AsyncMock(return_value={"status_code": "404", "detail": None}),
+        )
+
+        with pytest.raises(
+            CandidateWriteClientError,
+            match="Rust chat message-not-found response validation failed",
+        ):
+            await load_message_by_id(mock_db, missing_id)
 
 
 # ---------------------------------------------------------------------------
