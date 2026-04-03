@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.constants import UserRole
+from app.exceptions import NotFoundError
 from app.models.admin_audit_log import AdminAuditLog
 from app.models.provider import ModelPreset
 from app.models.user import User
@@ -174,6 +175,67 @@ async def test_admin_get_model_preset(admin_client, mock_db):
 
 
 @pytest.mark.asyncio
+async def test_admin_get_model_preset_missing_preset_returns_python_not_found(admin_client, mock_db):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ):
+        resp = await admin_client.get(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model preset not found"
+
+
+@pytest.mark.asyncio
+async def test_admin_get_model_preset_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    admin_client,
+    mock_db,
+):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.admin_model_presets.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize:
+        resp = await admin_client.get(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_admin_get_model_preset_missing_preset_maps_materialize_control_plane_error(
+    admin_client,
+    mock_db,
+):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.admin_model_presets.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await admin_client.get(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
+
+
+@pytest.mark.asyncio
 async def test_admin_list_model_presets_maps_rust_control_plane_error(admin_client, mock_db):
     with patch(
         "app.routers.admin_model_presets.admin_service.list_model_presets",
@@ -294,6 +356,35 @@ async def test_admin_update_model_preset_rejects_task_default_type_mismatch(admi
 
     assert resp.status_code == 409
     assert "task_type=embedding" in resp.json()["detail"]
+    mock_update.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_update_model_preset_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    admin_client,
+    mock_db,
+):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.admin_model_presets.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize, patch(
+        "app.routers.admin_model_presets.admin_service.update_model_preset",
+        new=AsyncMock(),
+    ) as mock_update:
+        resp = await admin_client.patch(
+            f"/api/v1/admin/model-presets/{PRESET_ID}",
+            json={"name": "Updated"},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
     mock_update.assert_not_awaited()
 
 
@@ -498,3 +589,81 @@ async def test_admin_delete_model_preset_conflict_with_task_default(admin_client
     assert resp.status_code == 409
     assert "admin task defaults" in resp.json()["detail"]
     mock_db.delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_delete_model_preset_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    admin_client,
+    mock_db,
+):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.admin_model_presets.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize, patch(
+        "app.routers.admin_model_presets.admin_service.delete_model_preset",
+        new=AsyncMock(),
+    ) as mock_delete:
+        resp = await admin_client.delete(f"/api/v1/admin/model-presets/{PRESET_ID}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+    mock_delete.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_validate_model_preset_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    admin_client,
+    mock_db,
+):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.admin_model_presets.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize, patch(
+        "app.routers.admin_model_presets.validate_api_key",
+        new=AsyncMock(),
+    ) as mock_validate:
+        resp = await admin_client.post(f"/api/v1/admin/model-presets/{PRESET_ID}/validate")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+    mock_validate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_decrypt_model_preset_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    admin_client,
+    mock_db,
+):
+    with patch(
+        "app.routers.admin_model_presets.admin_service.get_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.admin_model_presets.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_presets.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize, patch(
+        "app.routers.admin_model_presets.decrypt_api_key",
+        return_value="sk-decrypted",
+    ) as mock_decrypt:
+        resp = await admin_client.post(f"/api/v1/admin/model-presets/{PRESET_ID}/decrypt")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+    mock_decrypt.assert_not_called()

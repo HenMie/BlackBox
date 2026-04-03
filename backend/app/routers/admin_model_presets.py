@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db import get_db
 from app.deps import get_admin_user
-from app.exceptions import ConflictError
+from app.exceptions import ConflictError, NotFoundError
 from app.models.model_task_default import AdminModelTaskDefault
 from app.models.user import User
 from app.schemas.model_preset import (
@@ -28,6 +28,7 @@ from app.services.provider_validation import (
 )
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    materialize_candidate_model_preset_not_found_detail,
     materialize_candidate_provider_validation_plan,
     materialize_candidate_provider_validation_result,
     rust_candidate_write_enabled,
@@ -48,6 +49,46 @@ def _raise_admin_model_preset_control_plane_error(err: CandidateWriteClientError
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
     )
+
+
+def _validate_model_preset_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_model_preset_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_model_preset_not_found_detail()
+    return _validate_model_preset_http_error_detail(
+        payload,
+        error_message="Rust model preset not-found response validation failed",
+    )
+
+
+async def _get_model_preset_or_404(
+    db: AsyncSession,
+    preset_id: uuid.UUID,
+):
+    try:
+        return await admin_service.get_model_preset(db, preset_id)
+    except NotFoundError as err:
+        if not rust_candidate_write_enabled():
+            raise
+        try:
+            status_code, detail = await _materialize_model_preset_not_found_detail()
+        except CandidateWriteClientError as control_plane_err:
+            _raise_admin_model_preset_control_plane_error(control_plane_err)
+        raise HTTPException(status_code=status_code, detail=detail) from err
 
 
 def _client_ip(request: Request) -> str | None:
@@ -91,7 +132,7 @@ async def get_model_preset(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        return await admin_service.get_model_preset(db, preset_id)
+        return await _get_model_preset_or_404(db, preset_id)
     except CandidateWriteClientError as err:
         _raise_admin_model_preset_control_plane_error(err)
 
@@ -105,7 +146,7 @@ async def update_model_preset(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        preset = await admin_service.get_model_preset(db, preset_id)
+        preset = await _get_model_preset_or_404(db, preset_id)
         final_provider = body.provider if body.provider is not None else preset.provider
         final_model_name = body.model_name if body.model_name is not None else preset.model_name
         final_preset_type = (
@@ -139,7 +180,7 @@ async def delete_model_preset(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        await admin_service.get_model_preset(db, preset_id)
+        await _get_model_preset_or_404(db, preset_id)
 
         task_default_result = await db.execute(
             select(AdminModelTaskDefault.task_type)
@@ -165,7 +206,7 @@ async def validate_model_preset(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        preset = await admin_service.get_model_preset(db, preset_id)
+        preset = await _get_model_preset_or_404(db, preset_id)
 
         api_key = decrypt_api_key(preset.encrypted_key)
         if rust_candidate_write_enabled():
@@ -218,7 +259,7 @@ async def decrypt_model_preset_key(
     db: AsyncSession = Depends(get_db),
 ):
     try:
-        preset = await admin_service.get_model_preset(db, preset_id)
+        preset = await _get_model_preset_or_404(db, preset_id)
         return ModelPresetDecryptResponse(
             id=preset.id,
             api_key=decrypt_api_key(preset.encrypted_key),
