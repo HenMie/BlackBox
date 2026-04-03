@@ -31,7 +31,7 @@ async def test_validate_and_lock_embedding_dim_missing_character_keeps_legacy_de
         )
 
     assert exc_info.value.status_code == 404
-    assert exc_info.value.detail == "Character not found"
+    assert exc_info.value.detail == "Ai Character not found"
 
 
 @pytest.mark.asyncio

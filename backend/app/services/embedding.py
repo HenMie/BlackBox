@@ -56,7 +56,7 @@ async def validate_and_lock_embedding_dim(
         if _candidate_write_enabled():
             detail = await _materialize_character_not_found_detail()
             raise HTTPException(status_code=404, detail=detail)
-        raise HTTPException(status_code=404, detail="Character not found")
+        raise HTTPException(status_code=404, detail="Ai Character not found")
 
     if character.embedding_model is None:
         # 首次：锁定 embedding 模型和维度
