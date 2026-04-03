@@ -8,6 +8,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.rust_candidate_write import CandidateWriteClientError
+
 
 def _scalar_result(value):
     result = MagicMock()
@@ -103,6 +105,68 @@ async def test_internal_candidate_message_content_updates_existing_message(
     assert message.thinking == "step 1"
     assert message.metadata_ == {"prompt_inspect": {"total_token_estimate": 3}}
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_message_content_materializes_rust_message_not_found_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    mock_db.execute = AsyncMock(return_value=_scalar_result(None))
+
+    with (
+        patch("app.routers.internal_candidate_write.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.internal_candidate_write.materialize_candidate_message_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Message not found"}),
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/message-content",
+            json={
+                "assistant_message_id": str(message_id),
+                "final_content": "updated content",
+            },
+        )
+
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Message not found"}
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_message_content_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    mock_db.execute = AsyncMock(return_value=_scalar_result(None))
+
+    with (
+        patch("app.routers.internal_candidate_write.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.internal_candidate_write.materialize_candidate_message_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "gateway timeout",
+                    status_code=502,
+                    body={"error": "gateway timeout"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/message-content",
+            json={
+                "assistant_message_id": str(message_id),
+                "final_content": "updated content",
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": "gateway timeout"}
+    mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -1032,3 +1096,105 @@ async def test_internal_candidate_chat_finalize_updates_message_and_usage(
     mock_record_usage.assert_awaited_once()
     mock_enqueue.assert_awaited_once()
     mock_db.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_chat_finalize_materializes_rust_message_not_found_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    mock_db.execute = AsyncMock(return_value=_scalar_result(None))
+
+    with (
+        patch("app.routers.internal_candidate_write.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.internal_candidate_write.materialize_candidate_message_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Message not found"}),
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/chat-finalize",
+            json={
+                "assistant_message_id": str(message_id),
+                "final_content": "final answer",
+                "thinking": None,
+                "metadata": None,
+                "plan": {
+                    "assistant_message_id": str(message_id),
+                    "token_usage": {
+                        "user_id": str(uuid.uuid4()),
+                        "conversation_id": str(uuid.uuid4()),
+                        "model_preset_id": None,
+                        "provider": "fake",
+                        "model": "fake-model",
+                        "task_type": "main_chat",
+                        "prompt_tokens": 12,
+                        "cache_write_prompt_tokens": 1,
+                        "cache_read_prompt_tokens": 2,
+                        "completion_tokens": 6,
+                        "total_tokens": 21,
+                        "estimated_cost": 0.42,
+                    },
+                    "memory_writeback": None,
+                },
+            },
+        )
+
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Message not found"}
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_internal_candidate_chat_finalize_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    message_id = uuid.uuid4()
+    mock_db.execute = AsyncMock(return_value=_scalar_result(None))
+
+    with (
+        patch("app.routers.internal_candidate_write.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.internal_candidate_write.materialize_candidate_message_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "gateway timeout",
+                    status_code=502,
+                    body={"error": "gateway timeout"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/_internal/candidate-write/chat-finalize",
+            json={
+                "assistant_message_id": str(message_id),
+                "final_content": "final answer",
+                "thinking": None,
+                "metadata": None,
+                "plan": {
+                    "assistant_message_id": str(message_id),
+                    "token_usage": {
+                        "user_id": str(uuid.uuid4()),
+                        "conversation_id": str(uuid.uuid4()),
+                        "model_preset_id": None,
+                        "provider": "fake",
+                        "model": "fake-model",
+                        "task_type": "main_chat",
+                        "prompt_tokens": 12,
+                        "cache_write_prompt_tokens": 1,
+                        "cache_read_prompt_tokens": 2,
+                        "completion_tokens": 6,
+                        "total_tokens": 21,
+                        "estimated_cost": 0.42,
+                    },
+                    "memory_writeback": None,
+                },
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": "gateway timeout"}
+    mock_db.commit.assert_not_awaited()
