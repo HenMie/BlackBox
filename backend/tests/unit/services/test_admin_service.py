@@ -51,7 +51,7 @@ async def test_get_model_preset_missing_keeps_legacy_detail_when_candidate_write
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("app.services.admin.rust_candidate_write_enabled", lambda: False)
-        with pytest.raises(NotFoundError, match="Model preset not found"):
+        with pytest.raises(NotFoundError, match="Model Preset not found"):
             await get_model_preset(mock_db, PRESET_ID)
 
 
