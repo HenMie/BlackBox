@@ -283,6 +283,19 @@ async def _raise_materialized_memory_http_error(
     raise HTTPException(status_code=status_code, detail=detail)
 
 
+async def _maybe_raise_table_fill_generate_not_found(detail: str) -> None:
+    if not rust_candidate_write_enabled():
+        return
+    if detail == "Character not found":
+        await _raise_materialized_memory_http_error(
+            _materialize_character_not_found_detail
+        )
+    elif detail == "Scheme not found":
+        await _raise_materialized_memory_http_error(
+            _materialize_memory_table_fill_scheme_not_found_detail
+        )
+
+
 # --- Vector Management ---
 
 
@@ -362,6 +375,7 @@ async def generate_table_fill(
         )
         return result
     except ValueError as e:
+        await _maybe_raise_table_fill_generate_not_found(str(e))
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception:
         logger.exception("Table fill generation failed")

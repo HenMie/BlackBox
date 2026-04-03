@@ -337,6 +337,96 @@ async def test_generate_table_fill_passes_scheme_and_prompt(client, mock_db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_detail", "materialize_patch", "expected_detail"),
+    [
+        (
+            "Character not found",
+            "app.routers.memory._materialize_character_not_found_detail",
+            "Ai Character not found",
+        ),
+        (
+            "Scheme not found",
+            "app.routers.memory._materialize_memory_table_fill_scheme_not_found_detail",
+            "Scheme not found",
+        ),
+    ],
+)
+async def test_generate_table_fill_materializes_rust_not_found_detail_when_candidate_write_enabled(
+    client,
+    mock_db,
+    error_detail,
+    materialize_patch,
+    expected_detail,
+):
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.generate_fill_instructions",
+            new=AsyncMock(side_effect=ValueError(error_detail)),
+        ),
+        patch(
+            materialize_patch,
+            new=AsyncMock(return_value=(404, expected_detail)),
+        ) as mock_materialize,
+    ):
+        resp = await client.post(
+            "/api/v1/memory/table-fill/generate",
+            json={"character_id": str(CHAR_ID)},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == expected_detail
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_detail", "materialize_patch"),
+    [
+        (
+            "Character not found",
+            "app.routers.memory._materialize_character_not_found_detail",
+        ),
+        (
+            "Scheme not found",
+            "app.routers.memory._materialize_memory_table_fill_scheme_not_found_detail",
+        ),
+    ],
+)
+async def test_generate_table_fill_maps_rust_control_plane_error_for_not_found_materializer(
+    client,
+    mock_db,
+    error_detail,
+    materialize_patch,
+):
+    with (
+        patch("app.routers.memory.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.memory.generate_fill_instructions",
+            new=AsyncMock(side_effect=ValueError(error_detail)),
+        ),
+        patch(
+            materialize_patch,
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/memory/table-fill/generate",
+            json={"character_id": str(CHAR_ID)},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_list_table_fill_schemes(client, mock_db):
     """GET /api/v1/memory/table-fill/schemes returns scheme list."""
     with patch("app.routers.memory.list_table_fill_schemes", new_callable=AsyncMock) as mock_list:
