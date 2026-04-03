@@ -983,9 +983,22 @@ async def download_export(
     db: AsyncSession = Depends(get_db),
 ):
     """Download a completed export file."""
-    job = await get_or_404_by(
-        db, AsyncJob, id=job_id, user_id=user.id, job_type=JobType.EXPORT,
-    )
+    try:
+        job = await get_or_404_by(
+            db,
+            AsyncJob,
+            id=job_id,
+            user_id=user.id,
+            job_type=JobType.EXPORT,
+        )
+    except HTTPException as err:
+        if err.status_code != status.HTTP_404_NOT_FOUND or not rust_candidate_write_enabled():
+            raise
+        try:
+            status_code, detail = await _materialize_backup_job_status_not_found_public_detail()
+        except CandidateWriteClientError as control_plane_err:
+            _raise_backup_control_plane_error(control_plane_err)
+        raise HTTPException(status_code=status_code, detail=detail) from err
     if job.status != JobStatus.COMPLETED:
         if rust_candidate_write_enabled():
             try:

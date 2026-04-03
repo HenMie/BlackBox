@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from app.models.token_usage import AsyncJob
 from app.schemas.backup import ExportHistoryItem
@@ -1401,6 +1402,66 @@ async def test_download_export_candidate_write_materializes_missing_file_detail(
 
 
 @pytest.mark.asyncio
+async def test_download_export_candidate_write_materializes_missing_job_detail(
+    client,
+    mock_db,
+    backup_materialize_mocks,
+):
+    missing_job_id = uuid.uuid4()
+
+    with patch(
+        "app.routers.backup.get_or_404_by",
+        AsyncMock(
+            side_effect=HTTPException(
+                status_code=404,
+                detail="Async Job not found",
+            )
+        ),
+    ), patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ):
+        resp = await client.get(f"/api/v1/data/export/{missing_job_id}/download")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Async Job not found"
+    backup_materialize_mocks["backup_job_status_not_found"].assert_awaited_once_with()
+    backup_materialize_mocks["export_download_not_ready"].assert_not_awaited()
+    backup_materialize_mocks["export_download_missing_file"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_download_export_missing_job_maps_materialize_control_plane_error(
+    client,
+    mock_db,
+):
+    with patch(
+        "app.routers.backup.get_or_404_by",
+        AsyncMock(
+            side_effect=HTTPException(
+                status_code=404,
+                detail="Async Job not found",
+            )
+        ),
+    ), patch(
+        "app.routers.backup.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.backup.materialize_candidate_backup_job_status_not_found_detail",
+        new_callable=AsyncMock,
+        side_effect=CandidateWriteClientError(
+            "boom",
+            status_code=502,
+            body={"error": "Rust control-plane request failed"},
+        ),
+    ):
+        resp = await client.get(f"/api/v1/data/export/{uuid.uuid4()}/download")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_trigger_import_invalid_archive(client, mock_db):
     resp = await client.post(
         "/api/v1/data/import",
@@ -2354,6 +2415,23 @@ async def test_download_export_not_ready_returns_parameterized_400(client, mock_
     assert resp.json()["detail"] == EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"][
         "detail_template"
     ].format(status="pending")
+
+
+@pytest.mark.asyncio
+async def test_download_export_missing_job_returns_async_job_not_found(client, mock_db):
+    with patch(
+        "app.routers.backup.get_or_404_by",
+        AsyncMock(
+            side_effect=HTTPException(
+                status_code=404,
+                detail="Async Job not found",
+            )
+        ),
+    ):
+        resp = await client.get(f"/api/v1/data/export/{uuid.uuid4()}/download")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Async Job not found"
 
 
 @pytest.mark.asyncio
