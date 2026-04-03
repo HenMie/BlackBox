@@ -3,15 +3,18 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.exceptions import ValidationError
+from app.exceptions import NotFoundError, ValidationError
 from app.models.model_task_default import AdminModelTaskDefault
 from app.models.provider import ModelPreset, UserModelProfile
 from app.services.model_config import (
     clear_custom_model_profile,
+    get_accessible_model_preset,
+    get_global_model_preset,
     list_effective_model_profiles,
     set_custom_model_profile,
     validate_preset_matches_task,
 )
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID
 
 
@@ -215,3 +218,118 @@ async def test_validate_preset_matches_task_raises_validation_error_from_rust_co
         )
         with pytest.raises(ValidationError, match="requires a embedding preset"):
             await validate_preset_matches_task("embedding", preset)
+
+
+@pytest.mark.asyncio
+async def test_get_accessible_model_preset_missing_keeps_legacy_detail_when_candidate_write_disabled(mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: False)
+        with pytest.raises(NotFoundError, match="Model preset not found"):
+            await get_accessible_model_preset(
+                mock_db,
+                user_id=USER_ID,
+                preset_id="00000000-0000-0000-0000-0000000000aa",
+            )
+
+
+@pytest.mark.asyncio
+async def test_get_accessible_model_preset_missing_uses_rust_detail_when_candidate_write_enabled(mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
+        mock_materialize = AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"})
+        mp.setattr(
+            "app.services.model_config.materialize_candidate_model_preset_not_found_detail",
+            mock_materialize,
+        )
+        with pytest.raises(NotFoundError, match="Model Preset not found"):
+            await get_accessible_model_preset(
+                mock_db,
+                user_id=USER_ID,
+                preset_id="00000000-0000-0000-0000-0000000000ab",
+            )
+
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_get_global_model_preset_missing_keeps_legacy_detail_when_candidate_write_disabled(mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: False)
+        with pytest.raises(NotFoundError, match="Global model preset not found"):
+            await get_global_model_preset(
+                mock_db,
+                preset_id="00000000-0000-0000-0000-0000000000ac",
+            )
+
+
+@pytest.mark.asyncio
+async def test_get_global_model_preset_missing_uses_rust_detail_when_candidate_write_enabled(mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
+        mock_materialize = AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"})
+        mp.setattr(
+            "app.services.model_config.materialize_candidate_model_preset_not_found_detail",
+            mock_materialize,
+        )
+        with pytest.raises(NotFoundError, match="Model Preset not found"):
+            await get_global_model_preset(
+                mock_db,
+                preset_id="00000000-0000-0000-0000-0000000000ad",
+            )
+
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_get_global_model_preset_missing_rejects_invalid_rust_payload(mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
+        mp.setattr(
+            "app.services.model_config.materialize_candidate_model_preset_not_found_detail",
+            AsyncMock(return_value={"status_code": None, "detail": 404}),
+        )
+        with pytest.raises(CandidateWriteClientError, match="Rust model preset not-found response validation failed"):
+            await get_global_model_preset(
+                mock_db,
+                preset_id="00000000-0000-0000-0000-0000000000ae",
+            )
+
+
+@pytest.mark.asyncio
+async def test_get_accessible_model_preset_missing_rejects_invalid_rust_payload(mock_db):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: True)
+        mp.setattr(
+            "app.services.model_config.materialize_candidate_model_preset_not_found_detail",
+            AsyncMock(return_value={"status_code": "404", "detail": None}),
+        )
+        with pytest.raises(CandidateWriteClientError, match="Rust model preset not-found response validation failed"):
+            await get_accessible_model_preset(
+                mock_db,
+                user_id=USER_ID,
+                preset_id="00000000-0000-0000-0000-0000000000ad",
+            )

@@ -13,6 +13,7 @@ from app.schemas.provider import ModelProfileResponse
 from app.services.model_preset import canonicalize_stored_preset_type
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    materialize_candidate_model_preset_not_found_detail,
     materialize_candidate_settings_model_preset_validation,
     rust_candidate_write_enabled,
 )
@@ -34,6 +35,30 @@ def expected_preset_type(task_type: str) -> str:
         return TASK_PRESET_TYPE_MAP[task_type]
     except KeyError as exc:
         raise ValidationError(f"Unsupported task_type: {task_type}") from exc
+
+
+def _validate_model_preset_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_model_preset_not_found_detail() -> str:
+    payload = await materialize_candidate_model_preset_not_found_detail()
+    return _validate_model_preset_http_error_detail(
+        payload,
+        error_message="Rust model preset not-found response validation failed",
+    )
 
 
 async def validate_preset_matches_task(task_type: str, preset: ModelPreset) -> None:
@@ -103,6 +128,9 @@ async def get_accessible_model_preset(
     )
     preset = result.scalar_one_or_none()
     if not preset:
+        if rust_candidate_write_enabled():
+            detail = await _materialize_model_preset_not_found_detail()
+            raise NotFoundError(detail)
         raise NotFoundError("Model preset not found")
     return preset
 
@@ -120,6 +148,9 @@ async def get_global_model_preset(
     )
     preset = result.scalar_one_or_none()
     if not preset:
+        if rust_candidate_write_enabled():
+            detail = await _materialize_model_preset_not_found_detail()
+            raise NotFoundError(detail)
         raise NotFoundError("Global model preset not found")
     return preset
 
