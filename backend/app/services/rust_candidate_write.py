@@ -621,6 +621,14 @@ async def materialize_candidate_prompt_template_not_found_detail() -> dict[str, 
     )
 
 
+async def materialize_candidate_prompt_scheme_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/prompts/error/scheme-not-found/materialize",
+        {},
+        "Rust prompt scheme not-found endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_create_payload(
     *,
     memory_recall_config: dict[str, Any] | None,

@@ -23,7 +23,11 @@ from app.services.prompt_defaults import (
     ensure_default_prompt_schemes,
     ensure_default_prompt_templates,
 )
-from app.services.rust_candidate_write import CandidateWriteClientError
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_prompt_scheme_not_found_detail,
+    rust_candidate_write_enabled,
+)
 
 router = APIRouter(prefix="/api/v1/prompt-schemes", tags=["prompt-schemes"])
 
@@ -36,6 +40,48 @@ def _raise_prompt_scheme_control_plane_error(err: CandidateWriteClientError) -> 
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
     )
+
+
+def _validate_prompt_scheme_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_prompt_scheme_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_prompt_scheme_not_found_detail()
+    return _validate_prompt_scheme_http_error_detail(
+        payload,
+        error_message="Rust prompt scheme not-found response validation failed",
+    )
+
+
+async def _get_owned_prompt_scheme_or_404(
+    db: AsyncSession,
+    *,
+    scheme_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> PromptScheme:
+    try:
+        return await get_or_404(db, PromptScheme, id=scheme_id, user_id=user_id)
+    except HTTPException as err:
+        if err.status_code != status.HTTP_404_NOT_FOUND or not rust_candidate_write_enabled():
+            raise
+        try:
+            status_code, detail = await _materialize_prompt_scheme_not_found_detail()
+        except CandidateWriteClientError as control_plane_err:
+            _raise_prompt_scheme_control_plane_error(control_plane_err)
+        raise HTTPException(status_code=status_code, detail=detail) from err
 
 
 _SCOPE_SCHEME_FIELD_MAP = {
@@ -143,7 +189,7 @@ async def get_prompt_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
+    scheme = await _get_owned_prompt_scheme_or_404(db, scheme_id=scheme_id, user_id=user.id)
     return await _build_scheme_response(db, user.id, scheme)
 
 
@@ -154,7 +200,7 @@ async def update_prompt_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
+    scheme = await _get_owned_prompt_scheme_or_404(db, scheme_id=scheme_id, user_id=user.id)
     try:
         check_scheme_not_default(scheme)
     except ValueError:
@@ -182,7 +228,7 @@ async def delete_prompt_scheme(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
+    scheme = await _get_owned_prompt_scheme_or_404(db, scheme_id=scheme_id, user_id=user.id)
     try:
         check_scheme_not_default(scheme)
     except ValueError:
@@ -213,7 +259,7 @@ async def get_bound_characters(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    scheme = await get_or_404(db, PromptScheme, id=scheme_id, user_id=user.id)
+    scheme = await _get_owned_prompt_scheme_or_404(db, scheme_id=scheme_id, user_id=user.id)
     scheme_field = _SCOPE_SCHEME_FIELD_MAP[scheme.scope]
     result = await db.execute(
         select(AICharacter).where(
@@ -222,4 +268,3 @@ async def get_bound_characters(
         )
     )
     return result.scalars().all()
-
