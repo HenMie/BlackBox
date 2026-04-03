@@ -42,6 +42,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     get_candidate_prompt_variable_catalog,
     materialize_candidate_prompt_block_not_found_detail,
+    materialize_candidate_prompt_template_not_found_detail,
     rust_candidate_write_enabled,
 )
 from app.services.prompt_defaults import (
@@ -91,9 +92,34 @@ async def _materialize_prompt_block_not_found_detail() -> tuple[int, str]:
     )
 
 
+async def _materialize_prompt_template_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_prompt_template_not_found_detail()
+    return _validate_prompt_http_error_detail(
+        payload,
+        error_message="Rust prompt template not-found response validation failed",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+async def _get_owned_template_or_404(
+    db: AsyncSession,
+    *,
+    template_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> PromptTemplate:
+    try:
+        return await get_or_404(db, PromptTemplate, id=template_id, user_id=user_id)
+    except HTTPException as err:
+        if err.status_code != status.HTTP_404_NOT_FOUND or not rust_candidate_write_enabled():
+            raise
+        try:
+            status_code, detail = await _materialize_prompt_template_not_found_detail()
+        except CandidateWriteClientError as control_plane_err:
+            _raise_prompts_control_plane_error(control_plane_err)
+        raise HTTPException(status_code=status_code, detail=detail) from err
 
 async def _get_block(
     db: AsyncSession, user_id: uuid.UUID, block_id: uuid.UUID,
@@ -316,7 +342,7 @@ async def get_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
 
     # Self-heal: repair drifted blocks on default templates
     try:
@@ -348,7 +374,7 @@ async def update_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     update_data = body.model_dump(exclude_unset=True)
 
     if tpl.is_default:
@@ -373,7 +399,7 @@ async def delete_template(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     try:
         check_template_not_default(tpl)
     except ValueError:
@@ -393,7 +419,7 @@ async def duplicate_template(
     db: AsyncSession = Depends(get_db),
 ):
     """Deep-copy a template and all its blocks."""
-    src = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    src = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     src_blocks = await _load_blocks(db, src.id)
 
     new_tpl = PromptTemplate(
@@ -449,7 +475,7 @@ async def get_bound_characters(
     db: AsyncSession = Depends(get_db),
 ):
     """Return all characters that have this template bound (any scope FK)."""
-    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     result = await db.execute(
         select(AICharacter).where(
             AICharacter.user_id == user.id,
@@ -499,7 +525,7 @@ async def create_block(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     try:
         check_template_not_default(tpl)
     except ValueError:
@@ -546,7 +572,7 @@ async def list_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     return await _load_blocks(db, template_id)
 
 
@@ -587,7 +613,7 @@ async def reorder_blocks(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await get_or_404(db, PromptTemplate, id=template_id, user_id=user.id)
+    tpl = await _get_owned_template_or_404(db, template_id=template_id, user_id=user.id)
     try:
         check_template_not_default(tpl)
     except ValueError:
@@ -617,7 +643,7 @@ async def render_preview(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    tpl = await get_or_404(db, PromptTemplate, id=body.template_id, user_id=user.id)
+    tpl = await _get_owned_template_or_404(db, template_id=body.template_id, user_id=user.id)
     blocks = await _load_blocks(db, tpl.id)
     context = await _build_preview_context(
         db=db,

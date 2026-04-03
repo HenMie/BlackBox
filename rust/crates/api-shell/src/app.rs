@@ -87,17 +87,17 @@ use crate::{
     materialize_memory_table_fill_block_not_found_error,
     materialize_memory_table_fill_scheme_not_found_error, materialize_model_preset_canonical_type,
     materialize_model_preset_not_found_error, materialize_model_preset_request_filter,
-    materialize_prompt_block_not_found_error, materialize_provider_credential_not_found_error,
-    materialize_provider_model_policy_lookup, materialize_provider_validation_plan,
-    materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
-    materialize_restore_start_response, materialize_settings_model_preset_validation,
-    memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
-    memory_table_fill_http_error_contracts, model_preset_contracts,
-    model_preset_http_error_contracts, prompt_default_scaffolding_contracts,
-    prompt_http_error_contracts, prompt_variable_catalog_contracts,
-    provider_credential_http_error_contracts, provider_model_policy_contracts,
-    provider_validation_contracts, restore_error_contracts, restore_start_contracts,
-    runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
+    materialize_prompt_block_not_found_error, materialize_prompt_template_not_found_error,
+    materialize_provider_credential_not_found_error, materialize_provider_model_policy_lookup,
+    materialize_provider_validation_plan, materialize_provider_validation_result,
+    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
+    materialize_settings_model_preset_validation, memory_rebuild_contract_catalog,
+    memory_rebuild_http_error_contracts, memory_table_fill_http_error_contracts,
+    model_preset_contracts, model_preset_http_error_contracts,
+    prompt_default_scaffolding_contracts, prompt_http_error_contracts,
+    prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
+    provider_model_policy_contracts, provider_validation_contracts, restore_error_contracts,
+    restore_start_contracts, runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
     validate_memory_rebuild_start_mode,
 };
@@ -483,6 +483,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/prompts/error/block-not-found/materialize",
             post(prompt_block_not_found_materialize),
+        )
+        .route(
+            "/_internal/prompts/error/template-not-found/materialize",
+            post(prompt_template_not_found_materialize),
         )
         .route(
             "/_internal/model-presets/request-filter",
@@ -1147,6 +1151,10 @@ async fn memory_table_fill_block_not_found_materialize() -> Json<Value> {
 
 async fn prompt_block_not_found_materialize() -> Json<Value> {
     Json(json!(materialize_prompt_block_not_found_error()))
+}
+
+async fn prompt_template_not_found_materialize() -> Json<Value> {
+    Json(json!(materialize_prompt_template_not_found_error()))
 }
 
 async fn model_preset_request_filter(
@@ -2351,6 +2359,13 @@ mod tests {
             "默认对话方案"
         );
         assert_eq!(
+            payload
+                .prompt_http_error_contracts
+                .template_not_found
+                .detail,
+            "Prompt Template not found"
+        );
+        assert_eq!(
             payload.prompt_http_error_contracts.block_not_found.detail,
             "Block not found"
         );
@@ -2597,6 +2612,10 @@ mod tests {
             "默认日记方案"
         );
         assert_eq!(
+            json["prompt_http_error_contracts"]["template_not_found"]["detail"],
+            "Prompt Template not found"
+        );
+        assert_eq!(
             json["prompt_http_error_contracts"]["block_not_found"]["detail"],
             "Block not found"
         );
@@ -2770,6 +2789,35 @@ mod tests {
             serde_json::json!({
                 "status_code": 404,
                 "detail": "Block not found"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_prompt_template_not_found_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/prompts/error/template-not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Prompt Template not found"
             })
         );
     }

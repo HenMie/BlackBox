@@ -8,16 +8,25 @@ pub struct PromptHttpErrorCase {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PromptHttpErrorContracts {
+    pub template_not_found: PromptHttpErrorCase,
     pub block_not_found: PromptHttpErrorCase,
 }
 
 pub fn prompt_http_error_contracts() -> PromptHttpErrorContracts {
     PromptHttpErrorContracts {
+        template_not_found: PromptHttpErrorCase {
+            status_code: 404,
+            detail: "Prompt Template not found".to_string(),
+        },
         block_not_found: PromptHttpErrorCase {
             status_code: 404,
             detail: "Block not found".to_string(),
         },
     }
+}
+
+pub fn materialize_prompt_template_not_found_error() -> PromptHttpErrorCase {
+    prompt_http_error_contracts().template_not_found
 }
 
 pub fn materialize_prompt_block_not_found_error() -> PromptHttpErrorCase {
@@ -32,7 +41,7 @@ mod tests {
 
     use super::{
         PromptHttpErrorContracts, materialize_prompt_block_not_found_error,
-        prompt_http_error_contracts,
+        materialize_prompt_template_not_found_error, prompt_http_error_contracts,
     };
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -52,8 +61,12 @@ mod tests {
     }
 
     #[test]
-    fn materialize_prompt_block_not_found_error_reuses_contract() {
+    fn materializers_reuse_contract() {
         let contracts = prompt_http_error_contracts();
+        assert_eq!(
+            materialize_prompt_template_not_found_error(),
+            contracts.template_not_found
+        );
         assert_eq!(
             materialize_prompt_block_not_found_error(),
             contracts.block_not_found

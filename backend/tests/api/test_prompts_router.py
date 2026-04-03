@@ -175,6 +175,92 @@ async def test_get_template_not_found(client, mock_db):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("get", f"/api/v1/prompts/templates/{TPL_ID}", None),
+        ("delete", f"/api/v1/prompts/templates/{TPL_ID}", None),
+        ("patch", f"/api/v1/prompts/templates/{TPL_ID}", {"name": "Renamed"}),
+        ("post", f"/api/v1/prompts/templates/{TPL_ID}/duplicate", None),
+        ("get", f"/api/v1/prompts/templates/{TPL_ID}/bound-characters", None),
+        (
+            "post",
+            f"/api/v1/prompts/templates/{TPL_ID}/blocks",
+            {"title": "New Block", "content": "Content", "role": "system"},
+        ),
+        ("get", f"/api/v1/prompts/templates/{TPL_ID}/blocks", None),
+        ("post", f"/api/v1/prompts/templates/{TPL_ID}/blocks/reorder", {"block_ids": [str(BLOCK_ID)]}),
+        ("post", "/api/v1/prompts/render-preview", {"template_id": str(TPL_ID)}),
+    ],
+)
+async def test_prompt_template_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.prompts.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.prompts.materialize_candidate_prompt_template_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Prompt Template not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Prompt Template not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("get", f"/api/v1/prompts/templates/{TPL_ID}", None),
+        ("post", "/api/v1/prompts/render-preview", {"template_id": str(TPL_ID)}),
+    ],
+)
+async def test_prompt_template_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.prompts.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.prompts.materialize_candidate_prompt_template_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
 async def test_get_template_maps_rust_default_scaffolding_error(client, mock_db):
     from app.services.rust_candidate_write import CandidateWriteClientError
 

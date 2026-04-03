@@ -207,7 +207,7 @@ pub use prompt_default_scaffolding::{
 };
 pub use prompt_http_errors::{
     PromptHttpErrorCase, PromptHttpErrorContracts, materialize_prompt_block_not_found_error,
-    prompt_http_error_contracts,
+    materialize_prompt_template_not_found_error, prompt_http_error_contracts,
 };
 pub use prompt_variable_catalog::{
     PromptVariableCatalogContracts, PromptVariableContract, PromptVariableNamespaceContract,

@@ -14,7 +14,19 @@ HTTP_ERROR_FIXTURE = json.loads(
 def _make_result(value):
     result = MagicMock()
     result.one_or_none = MagicMock(return_value=value)
+    result.scalar_one_or_none = MagicMock(return_value=value)
     return result
+
+
+@pytest.mark.asyncio
+async def test_prompt_template_get_not_found_http_error_contract(client, mock_db):
+    mock_db.execute = AsyncMock(return_value=_make_result(None))
+
+    resp = await client.get(f"/api/v1/prompts/templates/{uuid.uuid4()}")
+
+    expected = HTTP_ERROR_FIXTURE["template_not_found"]
+    assert resp.status_code == expected["status_code"]
+    assert resp.json()["detail"] == expected["detail"]
 
 
 @pytest.mark.asyncio
