@@ -396,6 +396,35 @@ def test_summarize_changed_services_tolerates_missing_service_snapshots():
     assert changed == ["blackbox-api", "blackbox-gateway"]
 
 
+def test_main_rejects_same_published_tag_for_baseline_and_rollback(monkeypatch, capsys):
+    module = _load_module()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            str(SCRIPT_PATH),
+            "--baseline-tag",
+            "v0.2.8",
+            "--rollback-tag",
+            "v0.2.8",
+        ],
+    )
+
+    try:
+        module.main()
+    except SystemExit as exc:
+        assert exc.code == 2
+    else:
+        raise AssertionError("expected argparse to reject identical published tags")
+
+    captured = capsys.readouterr()
+    assert (
+        "--baseline-tag and --rollback-tag must reference two distinct released tags"
+        in captured.err
+    )
+
+
 def test_main_derives_service_image_overrides_from_published_tags(tmp_path, monkeypatch, capsys):
     module = _load_module()
 
