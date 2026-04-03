@@ -13,7 +13,6 @@ from app.services.llm.openai_compat_adapter import OpenAICompatAdapter
 from app.services.llm.openai_compat_litellm_adapter import OpenAICompatLiteLLMAdapter
 from app.services.llm.openai_official_adapter import OfficialOpenAIAdapter
 from app.services.llm.gemini_adapter import GeminiAdapter
-from app.services.llm.claude_adapter import ClaudeAdapter
 from tests.conftest import USER_ID
 
 
@@ -84,7 +83,9 @@ class TestModelPolicyResolve:
         profile = _make_profile("openai", "gpt-4o", "main_chat")
         credential = _make_credential("openai")
         db = _build_db(profile, credential)
-        decrypt_fn = lambda x: f"decrypted-{x}"
+
+        def decrypt_fn(value: str) -> str:
+            return f"decrypted-{value}"
 
         adapter = await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=decrypt_fn)
 
@@ -284,6 +285,18 @@ class TestModelPolicyResolve:
         assert adapter.pricing.cache_write_input_price_per_million == 0.2
         assert adapter.pricing.cache_read_input_price_per_million == 0.0
         assert adapter.pricing.output_price_per_million == 4.8
+
+    @pytest.mark.asyncio
+    async def test_resolve_from_preset_missing_preset_keeps_legacy_detail_when_candidate_write_disabled(self):
+        missing_preset_id = uuid.uuid4()
+        db = AsyncMock()
+        result = MagicMock()
+        result.scalar_one_or_none.return_value = None
+        db.execute = AsyncMock(return_value=result)
+
+        with patch("app.services.llm.gateway.rust_candidate_write_enabled", return_value=False):
+            with pytest.raises(ValueError, match=rf"ModelPreset not found: {missing_preset_id}"):
+                await ModelPolicy.resolve_from_preset(db, missing_preset_id)
 
     @pytest.mark.asyncio
     async def test_resolve_uses_admin_default_when_user_profile_missing(self):

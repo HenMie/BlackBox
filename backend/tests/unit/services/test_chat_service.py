@@ -2,7 +2,6 @@
 
 import uuid
 import json
-from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -22,7 +21,7 @@ from app.services.llm.base import (
 from app.models.ai_character import AICharacter
 from app.models.conversation import Conversation
 
-from tests.conftest import USER_ID, CONV_ID, MSG_ID, make_message
+from tests.conftest import USER_ID, CONV_ID, make_message
 
 
 # ---------------------------------------------------------------------------

@@ -20,6 +20,7 @@ from app.services.llm.claude_adapter import ClaudeAdapter
 from app.services.llm.novelai_adapter import NovelAIAdapter
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    materialize_candidate_model_preset_not_found_detail,
     materialize_candidate_provider_model_policy_lookup,
     rust_candidate_write_enabled,
 )
@@ -144,6 +145,30 @@ async def _resolve_provider_model_policy(
     return normalized, adapter_cls
 
 
+def _validate_model_preset_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_model_preset_not_found_detail() -> str:
+    payload = await materialize_candidate_model_preset_not_found_detail()
+    return _validate_model_preset_http_error_detail(
+        payload,
+        error_message="Rust model preset not-found response validation failed",
+    )
+
+
 def _build_pricing(
     preset: ModelPreset,
     *,
@@ -214,7 +239,7 @@ class ModelPolicy:
             select(UserProviderCredential).where(
                 UserProviderCredential.user_id == user_id,
                 UserProviderCredential.provider == provider,
-                UserProviderCredential.is_valid == True,
+                UserProviderCredential.is_valid,
             )
         )
         credential = result.scalar_one_or_none()
@@ -265,6 +290,9 @@ class ModelPolicy:
         )
         preset = result.scalar_one_or_none()
         if not preset:
+            if rust_candidate_write_enabled():
+                detail = await _materialize_model_preset_not_found_detail()
+                raise ValueError(detail)
             raise ValueError(f"ModelPreset not found: {preset_id}")
         if task_type is not None:
             await validate_preset_matches_task(task_type, preset)

@@ -166,3 +166,50 @@ async def test_model_policy_resolve_from_preset_uses_rust_provider_policy(monkey
         openai_compat_litellm_enabled=False,
         task_type="main_chat",
     )
+
+
+@pytest.mark.asyncio
+async def test_model_policy_resolve_from_preset_uses_rust_missing_preset_detail(monkeypatch):
+    preset_id = "00000000-0000-0000-0000-0000000000d4"
+    db = AsyncMock()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    db.execute = AsyncMock(return_value=result)
+
+    monkeypatch.setattr("app.services.llm.gateway.rust_candidate_write_enabled", lambda: True)
+    materialize = AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"})
+    monkeypatch.setattr(
+        "app.services.llm.gateway.materialize_candidate_model_preset_not_found_detail",
+        materialize,
+    )
+
+    with pytest.raises(ValueError, match="Model Preset not found"):
+        await ModelPolicy.resolve_from_preset(
+            db,
+            preset_id,
+            task_type="main_chat",
+        )
+
+    materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_model_policy_resolve_from_preset_rejects_invalid_rust_missing_preset_payload(monkeypatch):
+    preset_id = "00000000-0000-0000-0000-0000000000d5"
+    db = AsyncMock()
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = None
+    db.execute = AsyncMock(return_value=result)
+
+    monkeypatch.setattr("app.services.llm.gateway.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.llm.gateway.materialize_candidate_model_preset_not_found_detail",
+        AsyncMock(return_value={"status_code": "404", "detail": None}),
+    )
+
+    with pytest.raises(CandidateWriteClientError, match="Rust model preset not-found response validation failed"):
+        await ModelPolicy.resolve_from_preset(
+            db,
+            preset_id,
+            task_type="main_chat",
+        )
