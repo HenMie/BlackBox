@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.rust_candidate_write import CandidateWriteClientError
 from app.models.prompt import PromptTemplate, PromptBlock
 from app.services.token_estimation import (
     PromptTokenCountService,
@@ -353,6 +354,81 @@ async def test_delete_block(client, mock_db):
     resp = await client.delete(f"/api/v1/prompts/blocks/{BLOCK_ID}")
 
     assert resp.status_code == 204
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("delete", f"/api/v1/prompts/blocks/{BLOCK_ID}", None),
+        ("patch", f"/api/v1/prompts/blocks/{BLOCK_ID}", {"title": "Renamed"}),
+    ],
+)
+async def test_prompt_block_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.prompts.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.prompts.materialize_candidate_prompt_block_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Block not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Block not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("delete", f"/api/v1/prompts/blocks/{BLOCK_ID}", None),
+        ("patch", f"/api/v1/prompts/blocks/{BLOCK_ID}", {"title": "Renamed"}),
+    ],
+)
+async def test_prompt_block_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.prompts.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.prompts.materialize_candidate_prompt_block_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
 
 
 @pytest.mark.asyncio

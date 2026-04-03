@@ -605,6 +605,14 @@ async def get_candidate_prompt_default_scaffolding() -> dict[str, Any]:
     )
 
 
+async def materialize_candidate_prompt_block_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/prompts/error/block-not-found/materialize",
+        {},
+        "Rust prompt block not-found endpoint returned non-object JSON",
+    )
+
+
 async def build_candidate_character_memory_recall_create_payload(
     *,
     memory_recall_config: dict[str, Any] | None,

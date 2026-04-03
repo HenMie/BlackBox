@@ -41,6 +41,7 @@ from app.services.prompt import (
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     get_candidate_prompt_variable_catalog,
+    materialize_candidate_prompt_block_not_found_detail,
     rust_candidate_write_enabled,
 )
 from app.services.prompt_defaults import (
@@ -66,6 +67,30 @@ def _raise_prompts_control_plane_error(err: CandidateWriteClientError) -> None:
     )
 
 
+def _validate_prompt_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_prompt_block_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_prompt_block_not_found_detail()
+    return _validate_prompt_http_error_detail(
+        payload,
+        error_message="Rust prompt block not-found response validation failed",
+    )
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -81,6 +106,12 @@ async def _get_block(
     )
     row = result.one_or_none()
     if not row:
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_prompt_block_not_found_detail()
+            except CandidateWriteClientError as err:
+                _raise_prompts_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Block not found")
     return row[0], row[1]
 
