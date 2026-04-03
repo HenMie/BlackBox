@@ -258,7 +258,7 @@ async def test_upsert_model_profile_missing_preset_returns_python_not_found_when
 ):
     with patch(
         "app.routers.model_config.get_accessible_model_preset",
-        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+        new=AsyncMock(side_effect=NotFoundError("Model Preset not found")),
     ), patch(
         "app.routers.model_config.validate_preset_matches_task",
         new=AsyncMock(),
@@ -272,7 +272,7 @@ async def test_upsert_model_profile_missing_preset_returns_python_not_found_when
         )
 
     assert resp.status_code == 404
-    assert resp.json()["detail"] == "Model preset not found"
+    assert resp.json()["detail"] == "Model Preset not found"
     mock_validate.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 

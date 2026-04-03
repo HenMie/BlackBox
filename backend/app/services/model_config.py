@@ -131,7 +131,7 @@ async def get_accessible_model_preset(
         if rust_candidate_write_enabled():
             detail = await _materialize_model_preset_not_found_detail()
             raise NotFoundError(detail)
-        raise NotFoundError("Model preset not found")
+        raise NotFoundError("Model Preset not found")
     return preset
 
 

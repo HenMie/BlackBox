@@ -228,7 +228,7 @@ async def test_get_accessible_model_preset_missing_keeps_legacy_detail_when_cand
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr("app.services.model_config.rust_candidate_write_enabled", lambda: False)
-        with pytest.raises(NotFoundError, match="Model preset not found"):
+        with pytest.raises(NotFoundError, match="Model Preset not found"):
             await get_accessible_model_preset(
                 mock_db,
                 user_id=USER_ID,
