@@ -255,6 +255,28 @@ class TestModelPolicyResolve:
             await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
 
     @pytest.mark.asyncio
+    async def test_missing_credential_keeps_legacy_detail_when_candidate_write_disabled(self):
+        profile = _make_profile("openai", "gpt-4o", "main_chat")
+        db = AsyncMock()
+        call_count = 0
+
+        async def _execute(stmt):
+            nonlocal call_count
+            call_count += 1
+            result = MagicMock()
+            if call_count == 1:
+                result.scalar_one_or_none.return_value = profile
+            else:
+                result.scalar_one_or_none.return_value = None
+            return result
+
+        db.execute = AsyncMock(side_effect=_execute)
+
+        with patch("app.services.llm.gateway.rust_candidate_write_enabled", return_value=False):
+            with pytest.raises(ValueError, match="No valid API key for provider=openai"):
+                await ModelPolicy.resolve(db, USER_ID, "main_chat", decrypt_fn=lambda x: x)
+
+    @pytest.mark.asyncio
     async def test_custom_base_url_from_config(self):
         """Custom base_url in profile.config overrides the default."""
         profile = _make_profile(

@@ -213,3 +213,76 @@ async def test_model_policy_resolve_from_preset_rejects_invalid_rust_missing_pre
             preset_id,
             task_type="main_chat",
         )
+
+
+@pytest.mark.asyncio
+async def test_model_policy_resolve_uses_rust_missing_provider_credential_detail(monkeypatch):
+    profile = MagicMock()
+    profile.provider = "openai"
+    profile.model = "gpt-4o"
+    profile.config = {}
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none.return_value = profile
+    missing_credential_result = MagicMock()
+    missing_credential_result.scalar_one_or_none.return_value = None
+    missing_preset_result = MagicMock()
+    missing_preset_result.scalar_one_or_none.return_value = None
+
+    db = AsyncMock()
+    db.execute = AsyncMock(
+        side_effect=[profile_result, missing_credential_result, missing_preset_result]
+    )
+
+    monkeypatch.setattr("app.services.llm.gateway.rust_candidate_write_enabled", lambda: True)
+    materialize = AsyncMock(
+        return_value={"status_code": 404, "detail": "User Provider Credential not found"}
+    )
+    monkeypatch.setattr(
+        "app.services.llm.gateway.materialize_candidate_provider_credential_not_found_detail",
+        materialize,
+    )
+
+    with pytest.raises(ValueError, match="User Provider Credential not found"):
+        await ModelPolicy.resolve(
+            db,
+            user_id="00000000-0000-0000-0000-0000000000e1",
+            task_type="main_chat",
+            decrypt_fn=lambda value: value,
+        )
+
+    materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_model_policy_resolve_rejects_invalid_rust_missing_provider_credential_payload(monkeypatch):
+    profile = MagicMock()
+    profile.provider = "openai"
+    profile.model = "gpt-4o"
+    profile.config = {}
+
+    profile_result = MagicMock()
+    profile_result.scalar_one_or_none.return_value = profile
+    missing_credential_result = MagicMock()
+    missing_credential_result.scalar_one_or_none.return_value = None
+    missing_preset_result = MagicMock()
+    missing_preset_result.scalar_one_or_none.return_value = None
+
+    db = AsyncMock()
+    db.execute = AsyncMock(
+        side_effect=[profile_result, missing_credential_result, missing_preset_result]
+    )
+
+    monkeypatch.setattr("app.services.llm.gateway.rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        "app.services.llm.gateway.materialize_candidate_provider_credential_not_found_detail",
+        AsyncMock(return_value={"status_code": None, "detail": 404}),
+    )
+
+    with pytest.raises(CandidateWriteClientError, match="Rust provider credential not-found response validation failed"):
+        await ModelPolicy.resolve(
+            db,
+            user_id="00000000-0000-0000-0000-0000000000e2",
+            task_type="main_chat",
+            decrypt_fn=lambda value: value,
+        )

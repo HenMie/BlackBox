@@ -21,6 +21,7 @@ from app.services.llm.novelai_adapter import NovelAIAdapter
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_model_preset_not_found_detail,
+    materialize_candidate_provider_credential_not_found_detail,
     materialize_candidate_provider_model_policy_lookup,
     rust_candidate_write_enabled,
 )
@@ -169,6 +170,30 @@ async def _materialize_model_preset_not_found_detail() -> str:
     )
 
 
+def _validate_provider_credential_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_provider_credential_not_found_detail() -> str:
+    payload = await materialize_candidate_provider_credential_not_found_detail()
+    return _validate_provider_credential_http_error_detail(
+        payload,
+        error_message="Rust provider credential not-found response validation failed",
+    )
+
+
 def _build_pricing(
     preset: ModelPreset,
     *,
@@ -260,6 +285,9 @@ class ModelPolicy:
                     preset.id,
                     include_pricing=False,
                 )
+            if rust_candidate_write_enabled():
+                detail = await _materialize_provider_credential_not_found_detail()
+                raise ValueError(detail)
             raise ValueError(f"No valid API key for provider={provider}")
 
         if decrypt_fn is None:
