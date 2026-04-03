@@ -354,7 +354,7 @@ def build_summary(
     requested_runtime_publication_compatible = all(
         item.compatible_with_requested_runtime_services for item in publication_plans
     )
-    compatible_local_release_tags_present = bool(compatible_local_release_tags)
+    compatible_local_release_tags_present = len(compatible_local_release_tags) >= 2
 
     if published_release_evidence_present and not requested_runtime_publication_compatible:
         incompatible_tags = [
@@ -388,6 +388,18 @@ def build_summary(
             "inspectable from the current operator environment; "
             "published-tag rollback remains unproven."
         )
+    elif (
+        published_release_evidence_present
+        and published_image_manifests_present
+        and requested_runtime_publication_compatible
+        and not compatible_local_release_tags_present
+    ):
+        conclusion = (
+            "The audited release tags are split-runtime compatible and their "
+            "published image manifests are inspectable, but the repo still lacks "
+            "two released tags from the split-runtime publication era to form a "
+            "truthful published-tag baseline/rollback pair."
+        )
     elif published_release_evidence_present and published_image_manifests_present:
         conclusion = (
             "Published release tags and per-unit Docker manifests are both "
@@ -415,6 +427,7 @@ def build_summary(
                 published_release_evidence_present
                 and requested_runtime_publication_compatible
                 and published_image_manifests_present
+                and compatible_local_release_tags_present
             ),
         },
         "conclusion": conclusion,

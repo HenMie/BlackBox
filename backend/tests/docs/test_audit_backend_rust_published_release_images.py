@@ -319,6 +319,80 @@ def test_build_summary_marks_ready_only_when_releases_and_manifests_both_exist()
     assert "both present for the audited set" in summary["conclusion"]
 
 
+def test_build_summary_keeps_published_tag_rollback_unready_without_split_runtime_tag_pair():
+    module = _load_module()
+
+    release_checks = [
+        module.ReleaseCheck(
+            tag="v0.2.10",
+            git_tag_present=True,
+            github_release_present=True,
+            github_release_url="https://example.invalid/v0.2.10",
+            workflow_run_present=True,
+            workflow_run_id="789",
+            workflow_conclusion="success",
+        )
+    ]
+    publication_plans = [
+        module.PublicationPlan(
+            tag="v0.2.10",
+            publication_mode="per_runtime_split",
+            compatible_with_requested_runtime_services=True,
+            compatibility_reason=None,
+            image_targets={
+                "blackbox-api": "chouann/blackbox-api",
+                "blackbox-rust-api": "chouann/blackbox-rust-api",
+                "blackbox-gateway": "chouann/blackbox-gateway",
+            },
+        )
+    ]
+    manifest_checks = [
+        module.ImageManifestCheck(
+            tag="v0.2.10",
+            target="blackbox-api",
+            image_ref="chouann/blackbox-api:0.2.10",
+            manifest_present=True,
+            error=None,
+        ),
+        module.ImageManifestCheck(
+            tag="v0.2.10",
+            target="blackbox-rust-api",
+            image_ref="chouann/blackbox-rust-api:0.2.10",
+            manifest_present=True,
+            error=None,
+        ),
+        module.ImageManifestCheck(
+            tag="v0.2.10",
+            target="blackbox-gateway",
+            image_ref="chouann/blackbox-gateway:0.2.10",
+            manifest_present=True,
+            error=None,
+        ),
+    ]
+
+    summary = module.build_summary(
+        ["v0.2.10"],
+        release_checks,
+        publication_plans,
+        manifest_checks,
+        {
+            "blackbox-api": "chouann/blackbox-api",
+            "blackbox-rust-api": "chouann/blackbox-rust-api",
+            "blackbox-gateway": "chouann/blackbox-gateway",
+        },
+        ["v0.2.10"],
+    )
+
+    assert summary["stop_line"] == {
+        "published_release_evidence_present": True,
+        "published_image_manifests_present": True,
+        "requested_runtime_publication_compatible": True,
+        "compatible_local_release_tags_present": False,
+        "published_tag_rollback_ready": False,
+    }
+    assert "still lacks two released tags" in summary["conclusion"]
+
+
 def test_main_writes_summary_json_with_expected_stop_line(tmp_path, monkeypatch, capsys):
     module = _load_module()
 
