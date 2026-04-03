@@ -15,7 +15,6 @@ from app.models.conversation import Conversation, Message, MessageMedia
 from app.models.media import MediaAsset, Sticker, StickerPack
 from app.models.user import User
 from app.models.user_profile import UserProfile
-from app.shortcuts import get_or_404
 from app.schemas.conversation import (
     BatchDeleteFromHere,
     BatchDeleteResult,
@@ -35,6 +34,11 @@ from app.services.memory import (
     delete_vectors_by_message_ids,
 )
 from app.services.memory_health import mark_memory_health_stale
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_conversation_not_found_detail,
+    rust_candidate_write_enabled,
+)
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 
@@ -44,6 +48,66 @@ STREAM_SEND_TIMEOUT_SECONDS = 240
 
 
 # ---- helpers ----
+
+def _raise_conversation_control_plane_error(err: CandidateWriteClientError) -> None:
+    detail = None
+    if isinstance(err.body, dict):
+        detail = err.body.get("error") or err.body.get("detail")
+    raise HTTPException(
+        status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
+        detail=detail or str(err),
+    )
+
+
+def _validate_conversation_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_conversation_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_conversation_not_found_detail()
+    return _validate_conversation_http_error_detail(
+        payload,
+        error_message="Rust conversation not-found response validation failed",
+    )
+
+
+async def _get_owned_conversation_or_404(
+    db: AsyncSession,
+    *,
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> Conversation:
+    result = await db.execute(
+        select(Conversation).where(
+            Conversation.id == conversation_id,
+            Conversation.user_id == user_id,
+        )
+    )
+    conversation = result.scalar_one_or_none()
+    if conversation is not None:
+        return conversation
+    if rust_candidate_write_enabled():
+        try:
+            status_code, detail = await _materialize_conversation_not_found_detail()
+        except CandidateWriteClientError as err:
+            _raise_conversation_control_plane_error(err)
+        raise HTTPException(status_code=status_code, detail=detail)
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Conversation not found",
+    )
 
 async def _get_user_message(
     db: AsyncSession, user_id: uuid.UUID, message_id: uuid.UUID
@@ -319,7 +383,11 @@ async def get_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
     count = await _get_message_count(db, conv.id)
     p_result = await db.execute(
         select(UserProfile.username).where(
@@ -350,7 +418,11 @@ async def update_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
     update_data = body.model_dump(exclude_unset=True, exclude={"user_profile_id"})
     for key, value in update_data.items():
         setattr(conv, key, value)
@@ -397,7 +469,11 @@ async def delete_conversation(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
     # Collect non-deleted message IDs for memory cleanup before CASCADE
     msg_result = await db.execute(
         select(Message.id).where(
@@ -450,7 +526,11 @@ async def list_messages(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
 
     query = (
         select(Message)
@@ -496,7 +576,11 @@ async def send_message(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
 
     if not body.content and not body.sticker_id and not body.media_asset_ids:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Either content, sticker_id, or media_asset_ids is required")
@@ -591,7 +675,11 @@ async def switch_branch(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
     msg = await _get_user_message(db, user.id, body.message_id)
 
     if msg.conversation_id != conversation_id:
@@ -614,7 +702,11 @@ async def list_branches(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
     query = select(Message).where(
         Message.conversation_id == conversation_id,
         Message.is_deleted == False,  # noqa: E712
@@ -641,7 +733,11 @@ async def regenerate_message(
     if original.role != MessageRole.ASSISTANT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Can only regenerate assistant messages")
 
-    conv = await get_or_404(db, Conversation, id=original.conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=original.conversation_id,
+        user_id=user.id,
+    )
 
     # Assign regen group
     regen_group = original.regen_group_id or uuid.uuid4()
@@ -705,7 +801,11 @@ async def delete_message(
 ):
     msg = await _get_user_message(db, user.id, message_id)
     # Get character_id for memory cleanup
-    conv = await get_or_404(db, Conversation, id=msg.conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=msg.conversation_id,
+        user_id=user.id,
+    )
     msg.is_deleted = True
     await db.commit()
     # Cleanup associated memory data (best-effort; deletion already committed)
@@ -735,7 +835,11 @@ async def delete_messages_from(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    conv = await get_or_404(db, Conversation, id=conversation_id, user_id=user.id)
+    conv = await _get_owned_conversation_or_404(
+        db,
+        conversation_id=conversation_id,
+        user_id=user.id,
+    )
     anchor = await _get_user_message(db, user.id, body.message_id)
     if anchor.conversation_id != conversation_id:
         raise HTTPException(

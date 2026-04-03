@@ -29,6 +29,7 @@ pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
 pub mod config;
+pub mod conversation_http_errors;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod memory_table_fill_http_errors;
 pub mod model_preset_contracts;
@@ -180,6 +181,10 @@ pub use character_http_errors::{
     materialize_character_not_found_error,
 };
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
+pub use conversation_http_errors::{
+    ConversationHttpErrorCase, ConversationHttpErrorContracts, conversation_http_error_contracts,
+    materialize_conversation_not_found_error,
+};
 pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
     hybrid_candidate_domain_owner_chain_contracts,

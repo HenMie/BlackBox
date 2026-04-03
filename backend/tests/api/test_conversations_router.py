@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import (
     USER_ID,
     CHAR_ID,
@@ -138,6 +139,200 @@ async def test_get_conversation_not_found(client, mock_db):
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Conversation not found"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("get", f"/api/v1/conversations/{CONV_ID}", None),
+        ("patch", f"/api/v1/conversations/{CONV_ID}", {"title": "Updated Title"}),
+        ("delete", f"/api/v1/conversations/{CONV_ID}", None),
+        ("get", f"/api/v1/conversations/{CONV_ID}/messages", None),
+        ("get", f"/api/v1/conversations/{CONV_ID}/branches", None),
+    ],
+)
+async def test_conversation_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.materialize_candidate_conversation_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Conversation not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Conversation not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("get", f"/api/v1/conversations/{CONV_ID}", None),
+        ("patch", f"/api/v1/conversations/{CONV_ID}", {"title": "Updated Title"}),
+    ],
+)
+async def test_conversation_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.materialize_candidate_conversation_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await request(path, **kwargs)
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "payload"),
+    [
+        (f"/api/v1/conversations/{CONV_ID}/messages", {"content": "hello"}),
+        (f"/api/v1/conversations/{CONV_ID}/branches/switch", {"message_id": str(MSG_ID)}),
+        (f"/api/v1/conversations/{CONV_ID}/messages/delete-from", {"message_id": str(MSG_ID)}),
+    ],
+)
+async def test_conversation_child_route_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+    path,
+    payload,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.materialize_candidate_conversation_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Conversation not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await client.post(path, json=payload)
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Conversation not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_regenerate_message_conversation_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    original = make_message(role="assistant", parent_id=uuid.uuid4())
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=original)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.materialize_candidate_conversation_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Conversation not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await client.post(f"/api/v1/conversations/messages/{MSG_ID}/regenerate")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Conversation not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_regenerate_message_conversation_not_found_maps_rust_control_plane_error_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    original = make_message(role="assistant", parent_id=uuid.uuid4())
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=original)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.materialize_candidate_conversation_not_found_detail",
+            new=AsyncMock(
+                side_effect=CandidateWriteClientError(
+                    "transport failed",
+                    status_code=502,
+                    body={"error": "Rust control-plane request failed"},
+                )
+            ),
+        ),
+    ):
+        resp = await client.post(f"/api/v1/conversations/messages/{MSG_ID}/regenerate")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust control-plane request failed"
+
+
+@pytest.mark.asyncio
+async def test_delete_message_conversation_not_found_materializes_rust_helper_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    msg = make_message()
+    result_msg = MagicMock()
+    result_msg.scalar_one_or_none = MagicMock(return_value=msg)
+    result_conv = MagicMock()
+    result_conv.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(side_effect=[result_msg, result_conv])
+
+    with (
+        patch("app.routers.conversations.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.conversations.materialize_candidate_conversation_not_found_detail",
+            new=AsyncMock(return_value={"status_code": 404, "detail": "Conversation not found"}),
+        ) as mock_materialize,
+    ):
+        resp = await client.delete(f"/api/v1/conversations/messages/{MSG_ID}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Conversation not found"
+    mock_materialize.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio

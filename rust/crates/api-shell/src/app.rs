@@ -40,18 +40,18 @@ use crate::{
     BackupListMaterializeRequest, BackupListResponseContract, CharacterHttpErrorCase,
     CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, ExportDownloadMissingFileContracts,
-    ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
-    ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
-    ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
-    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
-    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
-    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
-    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
-    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
-    MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
-    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    CharacterMemoryToggleState, ConversationHttpErrorCase, ConversationHttpErrorContracts,
+    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
+    ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
+    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
+    ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
+    ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
+    ImportSuccessMaterializeRequest, MemoryRebuildActiveLookupRequest,
+    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
+    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
+    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
+    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
+    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryTableFillHttpErrorContracts, ModelPresetCanonicalizeRequest, ModelPresetContracts,
     ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetRequestFilterRequest,
@@ -71,15 +71,17 @@ use crate::{
     build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
     build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
-    character_http_error_contracts, export_download_missing_file_contracts,
-    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
+    character_http_error_contracts, conversation_http_error_contracts,
+    export_download_missing_file_contracts, export_download_not_ready_contracts,
+    export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
     materialize_async_job_backup_status_not_found_error, materialize_character_not_found_error,
-    materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
-    materialize_export_history_response, materialize_export_start_response,
-    materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
-    materialize_import_success_response, materialize_memory_rebuild_cancel_not_found_error,
+    materialize_conversation_not_found_error, materialize_export_download_missing_file_detail,
+    materialize_export_download_not_ready_detail, materialize_export_history_response,
+    materialize_export_start_response, materialize_import_archive_too_large_detail,
+    materialize_import_invalid_archive_detail, materialize_import_success_response,
+    materialize_memory_rebuild_cancel_not_found_error,
     materialize_memory_rebuild_control_plane_response,
     materialize_memory_rebuild_start_conflict_error,
     materialize_memory_rebuild_start_enqueue_failure_error,
@@ -193,6 +195,7 @@ pub struct ParityContractsPayload {
     pub provider_credential_http_error_contracts: ProviderCredentialHttpErrorContracts,
     pub memory_table_fill_http_error_contracts: MemoryTableFillHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
+    pub conversation_http_error_contracts: ConversationHttpErrorContracts,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -251,6 +254,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         provider_credential_http_error_contracts: provider_credential_http_error_contracts(),
         memory_table_fill_http_error_contracts: memory_table_fill_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
+        conversation_http_error_contracts: conversation_http_error_contracts(),
     }
 }
 
@@ -528,6 +532,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/characters/error/not-found/materialize",
             post(character_not_found_materialize),
+        )
+        .route(
+            "/_internal/conversations/error/not-found/materialize",
+            post(conversation_not_found_materialize),
         )
         .route(
             "/_internal/parity-contracts",
@@ -1235,6 +1243,10 @@ async fn character_memory_toggle_apply(
 
 async fn character_not_found_materialize() -> Json<CharacterHttpErrorCase> {
     Json(materialize_character_not_found_error())
+}
+
+async fn conversation_not_found_materialize() -> Json<ConversationHttpErrorCase> {
+    Json(materialize_conversation_not_found_error())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -2383,6 +2395,10 @@ mod tests {
             "Block not found"
         );
         assert_eq!(
+            payload.conversation_http_error_contracts.not_found.detail,
+            "Conversation not found"
+        );
+        assert_eq!(
             payload.model_preset_contracts.request_filter_cases[0].expected,
             "image_generation"
         );
@@ -2651,6 +2667,10 @@ mod tests {
         assert_eq!(
             json["prompt_http_error_contracts"]["scheme_not_found"]["detail"],
             "Prompt Scheme not found"
+        );
+        assert_eq!(
+            json["conversation_http_error_contracts"]["not_found"]["detail"],
+            "Conversation not found"
         );
         assert_eq!(
             json["memory_table_fill_http_error_contracts"]["scheme_not_found"]["detail"],
@@ -3375,6 +3395,35 @@ mod tests {
             serde_json::json!({
                 "status_code": 404,
                 "detail": "Ai Character not found"
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_conversation_not_found_detail() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/conversations/error/not-found/materialize")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "status_code": 404,
+                "detail": "Conversation not found"
             })
         );
     }
