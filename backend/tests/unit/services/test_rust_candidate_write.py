@@ -28,6 +28,7 @@ from app.services.rust_candidate_write import (
     materialize_candidate_memory_table_fill_scheme_not_found_detail,
     materialize_candidate_character_not_found_detail,
     materialize_candidate_conversation_not_found_detail,
+    materialize_candidate_message_not_found_detail,
     materialize_candidate_import_archive_too_large_detail,
     materialize_candidate_import_invalid_archive_detail,
     materialize_candidate_prompt_block_not_found_detail,
@@ -730,6 +731,26 @@ async def test_conversation_not_found_materialize_calls_generic_control_plane_up
     assert payload == {"status_code": 404, "detail": "Conversation not found"}
     client.post.assert_awaited_once_with(
         "http://rust-control-plane.internal:58080/_internal/conversations/error/not-found/materialize",
+        json={},
+    )
+
+
+@pytest.mark.asyncio
+async def test_message_not_found_materialize_calls_generic_control_plane_upstream():
+    client = _successful_async_client({"status_code": 404, "detail": "Message not found"})
+
+    with patch(
+        "app.services.rust_candidate_write.httpx.AsyncClient",
+        return_value=client,
+    ), patch(
+        "app.services.rust_candidate_write.get_settings",
+        return_value=_settings(RUST_CANDIDATE_WRITE_BASE_URL="rust-control-plane.internal:58080"),
+    ):
+        payload = await materialize_candidate_message_not_found_detail()
+
+    assert payload == {"status_code": 404, "detail": "Message not found"}
+    client.post.assert_awaited_once_with(
+        "http://rust-control-plane.internal:58080/_internal/conversations/error/message-not-found/materialize",
         json={},
     )
 

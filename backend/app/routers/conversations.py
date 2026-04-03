@@ -37,6 +37,7 @@ from app.services.memory_health import mark_memory_health_stale
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     materialize_candidate_conversation_not_found_detail,
+    materialize_candidate_message_not_found_detail,
     rust_candidate_write_enabled,
 )
 
@@ -109,6 +110,15 @@ async def _get_owned_conversation_or_404(
         detail="Conversation not found",
     )
 
+
+async def _materialize_message_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_message_not_found_detail()
+    return _validate_conversation_http_error_detail(
+        payload,
+        error_message="Rust conversation message-not-found response validation failed",
+    )
+
+
 async def _get_user_message(
     db: AsyncSession, user_id: uuid.UUID, message_id: uuid.UUID
 ) -> Message:
@@ -123,6 +133,12 @@ async def _get_user_message(
     )
     msg = result.scalar_one_or_none()
     if not msg:
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_message_not_found_detail()
+            except CandidateWriteClientError as err:
+                _raise_conversation_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Message not found")
     return msg
 

@@ -9,6 +9,7 @@ pub struct ConversationHttpErrorCase {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConversationHttpErrorContracts {
     pub not_found: ConversationHttpErrorCase,
+    pub message_not_found: ConversationHttpErrorCase,
 }
 
 pub fn conversation_http_error_contracts() -> ConversationHttpErrorContracts {
@@ -17,11 +18,19 @@ pub fn conversation_http_error_contracts() -> ConversationHttpErrorContracts {
             status_code: 404,
             detail: "Conversation not found".to_string(),
         },
+        message_not_found: ConversationHttpErrorCase {
+            status_code: 404,
+            detail: "Message not found".to_string(),
+        },
     }
 }
 
 pub fn materialize_conversation_not_found_error() -> ConversationHttpErrorCase {
     conversation_http_error_contracts().not_found
+}
+
+pub fn materialize_conversation_message_not_found_error() -> ConversationHttpErrorCase {
+    conversation_http_error_contracts().message_not_found
 }
 
 #[cfg(test)]
@@ -32,7 +41,7 @@ mod tests {
 
     use super::{
         ConversationHttpErrorContracts, conversation_http_error_contracts,
-        materialize_conversation_not_found_error,
+        materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
     };
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -57,6 +66,10 @@ mod tests {
         assert_eq!(
             materialize_conversation_not_found_error(),
             contracts.not_found
+        );
+        assert_eq!(
+            materialize_conversation_message_not_found_error(),
+            contracts.message_not_found
         );
     }
 

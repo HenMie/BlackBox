@@ -561,6 +561,14 @@ async def materialize_candidate_conversation_not_found_detail() -> dict[str, Any
     )
 
 
+async def materialize_candidate_message_not_found_detail() -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/conversations/error/message-not-found/materialize",
+        {},
+        "Rust conversation message-not-found endpoint returned non-object JSON",
+    )
+
+
 async def materialize_candidate_settings_model_preset_validation(
     *,
     task_type: str,

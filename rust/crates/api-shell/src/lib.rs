@@ -183,7 +183,7 @@ pub use character_http_errors::{
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use conversation_http_errors::{
     ConversationHttpErrorCase, ConversationHttpErrorContracts, conversation_http_error_contracts,
-    materialize_conversation_not_found_error,
+    materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
 };
 pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,

@@ -51,3 +51,33 @@ async def test_conversation_route_not_found_http_error_contract(client, mock_db,
     expected = HTTP_ERROR_FIXTURE["not_found"]
     assert resp.status_code == expected["status_code"]
     assert resp.json()["detail"] == expected["detail"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "path", "payload", "mock_side_effect"),
+    [
+        ("post", "/api/v1/conversations/00000000-0000-0000-0000-000000000041/branches/switch", {"message_id": str(uuid.uuid4())}, [_make_scalar_result(object()), _make_scalar_result(None)]),
+        ("post", f"/api/v1/conversations/messages/{uuid.uuid4()}/regenerate", None, [_make_scalar_result(None)]),
+        ("patch", f"/api/v1/conversations/messages/{uuid.uuid4()}", {"content": "edited"}, [_make_scalar_result(None)]),
+        ("delete", f"/api/v1/conversations/messages/{uuid.uuid4()}", None, [_make_scalar_result(None)]),
+        ("post", "/api/v1/conversations/00000000-0000-0000-0000-000000000041/messages/delete-from", {"message_id": str(uuid.uuid4())}, [_make_scalar_result(object()), _make_scalar_result(None)]),
+    ],
+)
+async def test_message_route_not_found_http_error_contract(
+    client,
+    mock_db,
+    method,
+    path,
+    payload,
+    mock_side_effect,
+):
+    mock_db.execute = AsyncMock(side_effect=mock_side_effect)
+
+    request = getattr(client, method)
+    kwargs = {"json": payload} if payload is not None else {}
+    resp = await request(path, **kwargs)
+
+    expected = HTTP_ERROR_FIXTURE["message_not_found"]
+    assert resp.status_code == expected["status_code"]
+    assert resp.json()["detail"] == expected["detail"]
