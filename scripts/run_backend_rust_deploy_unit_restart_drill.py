@@ -648,9 +648,12 @@ def main() -> int:
     published_tag_mode = bool(args.baseline_tag or args.rollback_tag)
     if published_tag_mode and not (args.baseline_tag and args.rollback_tag):
         parser.error("--baseline-tag and --rollback-tag must be provided together")
-    if published_tag_mode and args.baseline_tag == args.rollback_tag:
+    if published_tag_mode and (
+        docker_tag_from_git_tag(args.baseline_tag)
+        == docker_tag_from_git_tag(args.rollback_tag)
+    ):
         parser.error(
-            "--baseline-tag and --rollback-tag must reference two distinct released tags"
+            "--baseline-tag and --rollback-tag must resolve to two distinct released versions"
         )
     if published_tag_mode and (
         explicit_baseline_service_image_overrides

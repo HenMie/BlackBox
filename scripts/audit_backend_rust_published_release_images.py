@@ -355,7 +355,9 @@ def build_summary(
         item.compatible_with_requested_runtime_services for item in publication_plans
     )
     compatible_local_release_tags_present = len(compatible_local_release_tags) >= 2
-    audited_distinct_release_tags_present = len(set(release_tags)) >= 2
+    audited_distinct_release_versions_present = (
+        len({version_from_tag(tag) for tag in release_tags}) >= 2
+    )
 
     if published_release_evidence_present and not requested_runtime_publication_compatible:
         incompatible_tags = [
@@ -393,12 +395,12 @@ def build_summary(
         published_release_evidence_present
         and published_image_manifests_present
         and requested_runtime_publication_compatible
-        and not audited_distinct_release_tags_present
+        and not audited_distinct_release_versions_present
     ):
         conclusion = (
             "The audited release set is split-runtime compatible and its "
             "published image manifests are inspectable, but the current audit "
-            "does not yet cover two distinct released tags needed to form a "
+            "does not yet cover two distinct released versions needed to form a "
             "truthful published-tag baseline/rollback pair."
         )
     elif (
@@ -436,13 +438,13 @@ def build_summary(
             "published_image_manifests_present": published_image_manifests_present,
             "requested_runtime_publication_compatible": requested_runtime_publication_compatible,
             "compatible_local_release_tags_present": compatible_local_release_tags_present,
-            "audited_distinct_release_tags_present": audited_distinct_release_tags_present,
+            "audited_distinct_release_versions_present": audited_distinct_release_versions_present,
             "published_tag_rollback_ready": (
                 published_release_evidence_present
                 and requested_runtime_publication_compatible
                 and published_image_manifests_present
                 and compatible_local_release_tags_present
-                and audited_distinct_release_tags_present
+                and audited_distinct_release_versions_present
             ),
         },
         "conclusion": conclusion,

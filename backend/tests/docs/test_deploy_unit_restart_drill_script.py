@@ -407,7 +407,7 @@ def test_main_rejects_same_published_tag_for_baseline_and_rollback(monkeypatch, 
             "--baseline-tag",
             "v0.2.8",
             "--rollback-tag",
-            "v0.2.8",
+            "0.2.8",
         ],
     )
 
@@ -420,7 +420,7 @@ def test_main_rejects_same_published_tag_for_baseline_and_rollback(monkeypatch, 
 
     captured = capsys.readouterr()
     assert (
-        "--baseline-tag and --rollback-tag must reference two distinct released tags"
+        "--baseline-tag and --rollback-tag must resolve to two distinct released versions"
         in captured.err
     )
 

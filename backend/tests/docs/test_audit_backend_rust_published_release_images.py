@@ -235,7 +235,7 @@ def test_build_summary_marks_monolith_release_tags_incompatible_with_requested_r
         "published_image_manifests_present": True,
         "requested_runtime_publication_compatible": False,
         "compatible_local_release_tags_present": False,
-        "audited_distinct_release_tags_present": True,
+        "audited_distinct_release_versions_present": True,
         "published_tag_rollback_ready": False,
     }
     assert "historical published image manifests are inspectable" in summary["conclusion"]
@@ -356,13 +356,13 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
         "published_image_manifests_present": True,
         "requested_runtime_publication_compatible": True,
         "compatible_local_release_tags_present": True,
-        "audited_distinct_release_tags_present": True,
+        "audited_distinct_release_versions_present": True,
         "published_tag_rollback_ready": True,
     }
     assert "both present for the audited set" in summary["conclusion"]
 
 
-def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_only_one_distinct_release_tag():
+def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_only_one_distinct_release_version():
     module = _load_module()
 
     release_checks = [
@@ -374,7 +374,16 @@ def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_on
             workflow_run_present=True,
             workflow_run_id="789",
             workflow_conclusion="success",
-        )
+        ),
+        module.ReleaseCheck(
+            tag="0.2.10",
+            git_tag_present=True,
+            github_release_present=True,
+            github_release_url="https://example.invalid/0.2.10",
+            workflow_run_present=True,
+            workflow_run_id="790",
+            workflow_conclusion="success",
+        ),
     ]
     publication_plans = [
         module.PublicationPlan(
@@ -387,7 +396,18 @@ def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_on
                 "blackbox-rust-api": "chouann/blackbox-rust-api",
                 "blackbox-gateway": "chouann/blackbox-gateway",
             },
-        )
+        ),
+        module.PublicationPlan(
+            tag="0.2.10",
+            publication_mode="per_runtime_split",
+            compatible_with_requested_runtime_services=True,
+            compatibility_reason=None,
+            image_targets={
+                "blackbox-api": "chouann/blackbox-api",
+                "blackbox-rust-api": "chouann/blackbox-rust-api",
+                "blackbox-gateway": "chouann/blackbox-gateway",
+            },
+        ),
     ]
     manifest_checks = [
         module.ImageManifestCheck(
@@ -411,10 +431,31 @@ def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_on
             manifest_present=True,
             error=None,
         ),
+        module.ImageManifestCheck(
+            tag="0.2.10",
+            target="blackbox-api",
+            image_ref="chouann/blackbox-api:0.2.10",
+            manifest_present=True,
+            error=None,
+        ),
+        module.ImageManifestCheck(
+            tag="0.2.10",
+            target="blackbox-rust-api",
+            image_ref="chouann/blackbox-rust-api:0.2.10",
+            manifest_present=True,
+            error=None,
+        ),
+        module.ImageManifestCheck(
+            tag="0.2.10",
+            target="blackbox-gateway",
+            image_ref="chouann/blackbox-gateway:0.2.10",
+            manifest_present=True,
+            error=None,
+        ),
     ]
 
     summary = module.build_summary(
-        ["v0.2.10"],
+        ["v0.2.10", "0.2.10"],
         release_checks,
         publication_plans,
         manifest_checks,
@@ -431,10 +472,10 @@ def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_on
         "published_image_manifests_present": True,
         "requested_runtime_publication_compatible": True,
         "compatible_local_release_tags_present": True,
-        "audited_distinct_release_tags_present": False,
+        "audited_distinct_release_versions_present": False,
         "published_tag_rollback_ready": False,
     }
-    assert "does not yet cover two distinct released tags" in summary["conclusion"]
+    assert "does not yet cover two distinct released versions" in summary["conclusion"]
 
 
 def test_build_summary_keeps_published_tag_rollback_unready_without_split_runtime_tag_pair():
@@ -506,10 +547,10 @@ def test_build_summary_keeps_published_tag_rollback_unready_without_split_runtim
         "published_image_manifests_present": True,
         "requested_runtime_publication_compatible": True,
         "compatible_local_release_tags_present": False,
-        "audited_distinct_release_tags_present": False,
+        "audited_distinct_release_versions_present": False,
         "published_tag_rollback_ready": False,
     }
-    assert "does not yet cover two distinct released tags" in summary["conclusion"]
+    assert "does not yet cover two distinct released versions" in summary["conclusion"]
 
 
 def test_main_writes_summary_json_with_expected_stop_line(tmp_path, monkeypatch, capsys):
@@ -572,5 +613,5 @@ def test_main_writes_summary_json_with_expected_stop_line(tmp_path, monkeypatch,
     assert summary["stop_line"]["published_image_manifests_present"] is True
     assert summary["stop_line"]["requested_runtime_publication_compatible"] is False
     assert summary["stop_line"]["compatible_local_release_tags_present"] is False
-    assert summary["stop_line"]["audited_distinct_release_tags_present"] is False
+    assert summary["stop_line"]["audited_distinct_release_versions_present"] is False
     assert summary["stop_line"]["published_tag_rollback_ready"] is False
