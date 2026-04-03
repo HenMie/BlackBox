@@ -8,6 +8,7 @@ import pytest
 
 from app.constants import UserRole
 from app.constants import TaskType
+from app.exceptions import NotFoundError
 from app.models.user import User
 from app.schemas.model_task_default import AdminModelTaskDefaultResponse
 from app.services.rust_candidate_write import CandidateWriteClientError
@@ -154,3 +155,73 @@ async def test_update_admin_model_task_default_maps_rust_control_plane_error(adm
 
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust settings-model bridge unavailable"
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default_missing_preset_returns_python_not_found(
+    admin_client,
+):
+    with patch(
+        "app.routers.admin_model_task_defaults.set_admin_model_task_default",
+        new=AsyncMock(side_effect=NotFoundError("Global model preset not found")),
+    ):
+        resp = await admin_client.patch(
+            "/api/v1/admin/model-task-defaults/embedding",
+            json={"model_preset_id": str(PRESET_ID)},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Global model preset not found"
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    admin_client,
+):
+    with patch(
+        "app.routers.admin_model_task_defaults.set_admin_model_task_default",
+        new=AsyncMock(side_effect=NotFoundError("Global model preset not found")),
+    ), patch(
+        "app.routers.admin_model_task_defaults.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_task_defaults.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize:
+        resp = await admin_client.patch(
+            "/api/v1/admin/model-task-defaults/embedding",
+            json={"model_preset_id": str(PRESET_ID)},
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_update_admin_model_task_default_missing_preset_maps_materialize_control_plane_error(
+    admin_client,
+):
+    with patch(
+        "app.routers.admin_model_task_defaults.set_admin_model_task_default",
+        new=AsyncMock(side_effect=NotFoundError("Global model preset not found")),
+    ), patch(
+        "app.routers.admin_model_task_defaults.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.admin_model_task_defaults.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ):
+        resp = await admin_client.patch(
+            "/api/v1/admin/model-task-defaults/embedding",
+            json={"model_preset_id": str(PRESET_ID)},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
