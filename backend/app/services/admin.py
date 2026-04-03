@@ -17,6 +17,11 @@ from app.services.model_preset import (
     canonicalize_stored_preset_type,
     resolve_request_preset_type,
 )
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_model_preset_not_found_detail,
+    rust_candidate_write_enabled,
+)
 from app.services.token_usage_pricing import reprice_model_preset_usage
 
 
@@ -42,6 +47,30 @@ async def _audit(
         ip_address=ip_address,
     )
     db.add(log)
+
+
+def _validate_model_preset_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_model_preset_not_found_detail() -> str:
+    payload = await materialize_candidate_model_preset_not_found_detail()
+    return _validate_model_preset_http_error_detail(
+        payload,
+        error_message="Rust model preset not-found response validation failed",
+    )
 
 
 # ── User Management ──────────────────────────────────────────────
@@ -265,6 +294,9 @@ async def get_model_preset(
     )
     preset = result.scalar_one_or_none()
     if not preset:
+        if rust_candidate_write_enabled():
+            detail = await _materialize_model_preset_not_found_detail()
+            raise NotFoundError(detail)
         raise NotFoundError("Model preset not found")
 
     preset.preset_type = await canonicalize_stored_preset_type(
