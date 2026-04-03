@@ -42,6 +42,11 @@ from app.models.user import User
 from app.models.user_profile import UserProfile
 from app.models.vector import ChatMemoryVector
 from app.config import get_settings
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_restore_backup_not_found_detail,
+    rust_candidate_write_enabled,
+)
 
 from .backup_catalog import RESTORABLE_USER_FIELDS, _backup_dir, _uploads_dir
 
@@ -53,6 +58,30 @@ settings = get_settings()
 class RebuildQueueResult:
     queued_jobs: list[dict]
     warnings: list[str]
+
+
+def _validate_restore_backup_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_restore_backup_not_found_detail() -> str:
+    payload = await materialize_candidate_restore_backup_not_found_detail()
+    return _validate_restore_backup_http_error_detail(
+        payload,
+        error_message="Rust restore backup-not-found response validation failed",
+    )
 
 
 _IMPORT_ORDER = [
@@ -392,6 +421,9 @@ async def restore_from_backup(
 ) -> dict:
     backup_path = _backup_dir(user_id) / filename
     if not backup_path.exists():
+        if rust_candidate_write_enabled():
+            detail = await _materialize_restore_backup_not_found_detail()
+            return {"status": "error", "error": detail}
         return {"status": "error", "error": "Backup file not found"}
 
     user_result = await db.execute(select(User).where(User.id == user_id))
