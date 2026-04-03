@@ -553,6 +553,59 @@ def test_build_summary_keeps_published_tag_rollback_unready_without_split_runtim
     assert "does not yet cover two distinct released versions" in summary["conclusion"]
 
 
+def test_main_deduplicates_compatible_local_tag_aliases_by_release_version(tmp_path, monkeypatch):
+    module = _load_module()
+
+    monkeypatch.setattr(module, "git_tag_present", lambda tag, *, log_path: True)
+    monkeypatch.setattr(
+        module,
+        "github_release_info",
+        lambda tag, *, log_path: (True, f"https://example.invalid/{tag}"),
+    )
+    monkeypatch.setattr(
+        module,
+        "workflow_run_info",
+        lambda tag, *, log_path: (True, f"run-{tag}", "success"),
+    )
+    monkeypatch.setattr(
+        module,
+        "list_local_tags",
+        lambda *, log_path: ["v0.2.10", "0.2.10"],
+    )
+    monkeypatch.setattr(
+        module,
+        "workflow_file_for_tag",
+        lambda tag, *, log_path: "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}",
+    )
+    monkeypatch.setattr(
+        module,
+        "check_manifest",
+        lambda image_ref, *, log_path: (True, None),
+    )
+
+    original_argv = sys.argv
+    try:
+        sys.argv = [
+            str(SCRIPT_PATH),
+            "--artifacts-dir",
+            str(tmp_path / "artifacts"),
+            "--release-tag",
+            "v0.2.10",
+            "--release-tag",
+            "0.2.10",
+        ]
+        rc = module.main()
+    finally:
+        sys.argv = original_argv
+
+    assert rc == 0
+    summary = json.loads((tmp_path / "artifacts" / "summary.json").read_text())
+    assert summary["compatible_local_release_tags"] == ["v0.2.10"]
+    assert summary["stop_line"]["compatible_local_release_tags_present"] is False
+    assert summary["stop_line"]["audited_distinct_release_versions_present"] is False
+    assert summary["stop_line"]["published_tag_rollback_ready"] is False
+
+
 def test_main_writes_summary_json_with_expected_stop_line(tmp_path, monkeypatch, capsys):
     module = _load_module()
 

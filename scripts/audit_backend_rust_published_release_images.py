@@ -505,6 +505,7 @@ def main() -> int:
     publication_plans: list[PublicationPlan] = []
     manifest_checks: list[ImageManifestCheck] = []
     compatible_local_release_tags: list[str] = []
+    compatible_local_release_versions_seen: set[str] = set()
 
     for tag in list_local_tags(log_path=log_path):
         workflow_text = workflow_file_for_tag(tag, log_path=log_path)
@@ -515,6 +516,10 @@ def main() -> int:
             image_namespace=args.image_namespace,
         )
         if publication_plan.compatible_with_requested_runtime_services:
+            normalized_version = version_from_tag(tag)
+            if normalized_version in compatible_local_release_versions_seen:
+                continue
+            compatible_local_release_versions_seen.add(normalized_version)
             compatible_local_release_tags.append(tag)
 
     for tag in release_tags:
