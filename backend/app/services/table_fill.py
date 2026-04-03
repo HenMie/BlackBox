@@ -27,6 +27,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     generate_candidate_text,
     materialize_candidate_character_not_found_detail,
+    materialize_candidate_memory_table_fill_scheme_not_found_detail,
     rust_candidate_write_enabled,
 )
 from app.services.token_usage_runtime import safe_record_usage
@@ -85,6 +86,14 @@ async def _materialize_character_not_found_detail() -> str:
     return _validate_character_http_error_detail(
         payload,
         error_message="Rust character not-found response validation failed",
+    )
+
+
+async def _materialize_table_fill_scheme_not_found_detail() -> str:
+    payload = await materialize_candidate_memory_table_fill_scheme_not_found_detail()
+    return _validate_character_http_error_detail(
+        payload,
+        error_message="Rust table-fill scheme not-found response validation failed",
     )
 
 
@@ -1428,6 +1437,9 @@ async def generate_fill_instructions(
     if scheme_id and not resolved_prompt_text:
         scheme = await get_table_fill_scheme(db, user_id, scheme_id)
         if not scheme:
+            if rust_candidate_write_enabled():
+                detail = await _materialize_table_fill_scheme_not_found_detail()
+                raise ValueError(detail)
             raise ValueError("Scheme not found")
 
         temperature = scheme.temperature

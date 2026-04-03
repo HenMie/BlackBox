@@ -364,3 +364,151 @@ async def test_generate_fill_instructions_missing_character_rejects_invalid_rust
             table_names=["tasks"],
             messages_override=[{"role": "user", "content": "帮我填表"}],
         )
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_missing_scheme_keeps_legacy_detail_when_candidate_write_disabled(
+    monkeypatch, mock_db
+):
+    character = make_message()
+    character.name = "Ava"
+    missing_scheme_id = uuid.uuid4()
+    scheme_record = MagicMock()
+    scheme_record.tables = {"tasks": {"columns": []}}
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    async def _fake_get_table_fill_scheme(*args, **kwargs):
+        return None
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(character),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(table_fill_module, "get_table_fill_scheme", _fake_get_table_fill_scheme)
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
+
+    with pytest.raises(ValueError, match="Scheme not found"):
+        await table_fill_module.generate_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            conversation_id=CONV_ID,
+            table_names=["tasks"],
+            scheme_id=missing_scheme_id,
+            messages_override=[{"role": "user", "content": "帮我填表"}],
+        )
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_missing_scheme_uses_rust_detail_when_candidate_write_enabled(
+    monkeypatch, mock_db
+):
+    character = make_message()
+    character.name = "Ava"
+    missing_scheme_id = uuid.uuid4()
+    scheme_record = MagicMock()
+    scheme_record.tables = {"tasks": {"columns": []}}
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    async def _fake_get_table_fill_scheme(*args, **kwargs):
+        return None
+
+    materialize = AsyncMock(return_value={"status_code": 404, "detail": "Scheme not found"})
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(character),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(table_fill_module, "get_table_fill_scheme", _fake_get_table_fill_scheme)
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        table_fill_module,
+        "materialize_candidate_memory_table_fill_scheme_not_found_detail",
+        materialize,
+    )
+
+    with pytest.raises(ValueError, match="Scheme not found"):
+        await table_fill_module.generate_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            conversation_id=CONV_ID,
+            table_names=["tasks"],
+            scheme_id=missing_scheme_id,
+            messages_override=[{"role": "user", "content": "帮我填表"}],
+        )
+
+    materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_missing_scheme_rejects_invalid_rust_payload(
+    monkeypatch, mock_db
+):
+    character = make_message()
+    character.name = "Ava"
+    missing_scheme_id = uuid.uuid4()
+    scheme_record = MagicMock()
+    scheme_record.tables = {"tasks": {"columns": []}}
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    async def _fake_get_table_fill_scheme(*args, **kwargs):
+        return None
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(character),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(table_fill_module, "get_table_fill_scheme", _fake_get_table_fill_scheme)
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        table_fill_module,
+        "materialize_candidate_memory_table_fill_scheme_not_found_detail",
+        AsyncMock(return_value={"status_code": "404", "detail": None}),
+    )
+
+    with pytest.raises(
+        table_fill_module.CandidateWriteClientError,
+        match="Rust table-fill scheme not-found response validation failed",
+    ):
+        await table_fill_module.generate_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            conversation_id=CONV_ID,
+            table_names=["tasks"],
+            scheme_id=missing_scheme_id,
+            messages_override=[{"role": "user", "content": "帮我填表"}],
+        )
