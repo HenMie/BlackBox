@@ -631,7 +631,7 @@ async def memory_rebuild_task(
         job = job_result.scalar_one_or_none()
         if not job:
             logger.error("Rebuild job %s not found", jid)
-            return {"status": "error", "error": "job_not_found"}
+            return {"status": "error", "error": "Job not found"}
 
         job.status = JobStatus.RUNNING
         job.attempts += 1

@@ -49,6 +49,33 @@ class TestGetRebuildEstimate:
         assert mock_db.execute.await_count == 3
 
 
+class TestMemoryRebuildTaskMissingJob:
+    @pytest.mark.asyncio
+    async def test_returns_public_not_found_error_when_job_missing(self):
+        mock_session = AsyncMock()
+        mock_session.commit = AsyncMock()
+        mock_session.rollback = AsyncMock()
+        mock_session.execute = AsyncMock(
+            return_value=MagicMock(
+                scalar_one_or_none=MagicMock(return_value=None),
+            )
+        )
+
+        with patch("app.services.memory_rebuild.async_session") as mock_async_session:
+            mock_async_session.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_async_session.return_value.__aexit__ = AsyncMock(return_value=False)
+
+            result = await memory_rebuild_task(
+                str(USER_ID),
+                str(CHAR_ID),
+                str(uuid.uuid4()),
+                "vectors",
+            )
+
+        assert result == {"status": "error", "error": "Job not found"}
+        mock_session.commit.assert_not_awaited()
+
+
 class TestBuildTableFillBatches:
     def test_includes_warmup_prefix_batches(self):
         """Warm-up batches should include (0,2) and (0,4) before full window fills."""
