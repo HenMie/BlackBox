@@ -240,3 +240,127 @@ async def test_generate_fill_instructions_candidate_write_uses_rust_text_generat
     assert len(result.instructions) == 1
     assert result.instructions[0].table == "tasks"
     assert result.instructions[0].op == "insert"
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_missing_character_keeps_legacy_detail_when_candidate_write_disabled(
+    monkeypatch, mock_db
+):
+    scheme_record = MagicMock()
+    scheme_record.tables = {"tasks": {"columns": []}}
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(None),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
+
+    with pytest.raises(ValueError, match="Character not found"):
+        await table_fill_module.generate_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            conversation_id=CONV_ID,
+            table_names=["tasks"],
+            messages_override=[{"role": "user", "content": "帮我填表"}],
+        )
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_missing_character_uses_rust_detail_when_candidate_write_enabled(
+    monkeypatch, mock_db
+):
+    scheme_record = MagicMock()
+    scheme_record.tables = {"tasks": {"columns": []}}
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    materialize = AsyncMock(return_value={"status_code": 404, "detail": "Ai Character not found"})
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(None),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        table_fill_module,
+        "materialize_candidate_character_not_found_detail",
+        materialize,
+    )
+
+    with pytest.raises(ValueError, match="Ai Character not found"):
+        await table_fill_module.generate_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            conversation_id=CONV_ID,
+            table_names=["tasks"],
+            messages_override=[{"role": "user", "content": "帮我填表"}],
+        )
+
+    materialize.assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_generate_fill_instructions_missing_character_rejects_invalid_rust_payload(
+    monkeypatch, mock_db
+):
+    scheme_record = MagicMock()
+    scheme_record.tables = {"tasks": {"columns": []}}
+    scheme_record.id = uuid.uuid4()
+
+    async def _fake_ensure_default_scheme(*args, **kwargs):
+        return scheme_record
+
+    async def _fake_list_records(*args, **kwargs):
+        return []
+
+    mock_db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_one_or_none_result(None),  # conversation user_profile_id lookup
+            _make_scalar_one_or_none_result(None),  # character lookup
+        ]
+    )
+
+    monkeypatch.setattr(table_fill_module, "ensure_default_scheme", _fake_ensure_default_scheme)
+    monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
+    monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: True)
+    monkeypatch.setattr(
+        table_fill_module,
+        "materialize_candidate_character_not_found_detail",
+        AsyncMock(return_value={"status_code": None, "detail": 404}),
+    )
+
+    with pytest.raises(
+        table_fill_module.CandidateWriteClientError,
+        match="Rust character not-found response validation failed",
+    ):
+        await table_fill_module.generate_fill_instructions(
+            mock_db,
+            USER_ID,
+            CHAR_ID,
+            conversation_id=CONV_ID,
+            table_names=["tasks"],
+            messages_override=[{"role": "user", "content": "帮我填表"}],
+        )

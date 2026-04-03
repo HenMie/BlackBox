@@ -24,7 +24,9 @@ from app.schemas.table_fill import (
 from app.services.llm.base import LLMMessage, UsageInfo
 from app.services.llm.gateway import ModelPolicy
 from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
     generate_candidate_text,
+    materialize_candidate_character_not_found_detail,
     rust_candidate_write_enabled,
 )
 from app.services.token_usage_runtime import safe_record_usage
@@ -60,6 +62,30 @@ DEFAULT_TABLE_FILL_SCHEME_NAME_MAP = {
 }
 
 DEFAULT_TABLE_FILL_CONFIG_PATH = Path(__file__).with_name("table_fill_default_scheme.json")
+
+
+def _validate_character_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> str:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return detail
+
+
+async def _materialize_character_not_found_detail() -> str:
+    payload = await materialize_candidate_character_not_found_detail()
+    return _validate_character_http_error_detail(
+        payload,
+        error_message="Rust character not-found response validation failed",
+    )
 
 
 def _normalize_default_block(block: dict, index: int) -> dict:
@@ -1385,6 +1411,9 @@ async def generate_fill_instructions(
     )
     character = char_result.scalar_one_or_none()
     if not character:
+        if rust_candidate_write_enabled():
+            detail = await _materialize_character_not_found_detail()
+            raise ValueError(detail)
         raise ValueError("Character not found")
 
     character_info = {
