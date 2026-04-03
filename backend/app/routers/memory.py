@@ -286,7 +286,7 @@ async def _raise_materialized_memory_http_error(
 async def _maybe_raise_table_fill_generate_not_found(detail: str) -> None:
     if not rust_candidate_write_enabled():
         return
-    if detail == "Character not found":
+    if detail in {"Character not found", "Ai Character not found"}:
         await _raise_materialized_memory_http_error(
             _materialize_character_not_found_detail
         )

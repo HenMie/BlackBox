@@ -346,6 +346,11 @@ async def test_generate_table_fill_passes_scheme_and_prompt(client, mock_db):
             "Ai Character not found",
         ),
         (
+            "Ai Character not found",
+            "app.routers.memory._materialize_character_not_found_detail",
+            "Ai Character not found",
+        ),
+        (
             "Scheme not found",
             "app.routers.memory._materialize_memory_table_fill_scheme_not_found_detail",
             "Scheme not found",
@@ -386,6 +391,10 @@ async def test_generate_table_fill_materializes_rust_not_found_detail_when_candi
     [
         (
             "Character not found",
+            "app.routers.memory._materialize_character_not_found_detail",
+        ),
+        (
+            "Ai Character not found",
             "app.routers.memory._materialize_character_not_found_detail",
         ),
         (
