@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.constants import TaskType
 from app.db import get_db
 from app.deps import get_current_user
-from app.exceptions import ValidationError
+from app.exceptions import NotFoundError, ValidationError
 from app.models.ai_character import AICharacter
 from app.models.user import User
 from app.schemas.provider import ModelProfileAssignmentUpdate, ModelProfileResponse
@@ -18,7 +18,11 @@ from app.services.model_config import (
     set_custom_model_profile,
     validate_preset_matches_task,
 )
-from app.services.rust_candidate_write import CandidateWriteClientError
+from app.services.rust_candidate_write import (
+    CandidateWriteClientError,
+    materialize_candidate_model_preset_not_found_detail,
+    rust_candidate_write_enabled,
+)
 
 router = APIRouter(prefix="/api/v1/settings/models", tags=["model-config"])
 
@@ -32,6 +36,30 @@ def _raise_model_config_control_plane_error(err: CandidateWriteClientError) -> N
     raise HTTPException(
         status_code=err.status_code or status.HTTP_502_BAD_GATEWAY,
         detail=detail or str(err),
+    )
+
+
+def _validate_model_preset_http_error_detail(
+    payload: dict[str, object],
+    *,
+    error_message: str,
+) -> tuple[int, str]:
+    status_code = payload.get("status_code")
+    detail = payload.get("detail")
+    if not isinstance(status_code, int) or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return status_code, detail
+
+
+async def _materialize_model_preset_not_found_detail() -> tuple[int, str]:
+    payload = await materialize_candidate_model_preset_not_found_detail()
+    return _validate_model_preset_http_error_detail(
+        payload,
+        error_message="Rust model preset not-found response validation failed",
     )
 
 
@@ -96,11 +124,20 @@ async def upsert_model_profile(
 
     if body.assignment_mode == "custom":
         try:
-            preset = await get_accessible_model_preset(
-                db,
-                user_id=user.id,
-                preset_id=body.model_preset_id,
-            )
+            try:
+                preset = await get_accessible_model_preset(
+                    db,
+                    user_id=user.id,
+                    preset_id=body.model_preset_id,
+                )
+            except NotFoundError as err:
+                if not rust_candidate_write_enabled():
+                    raise
+                try:
+                    status_code, detail = await _materialize_model_preset_not_found_detail()
+                except CandidateWriteClientError as control_plane_err:
+                    _raise_model_config_control_plane_error(control_plane_err)
+                raise HTTPException(status_code=status_code, detail=detail) from err
             await validate_preset_matches_task(task_type, preset)
             profile = await set_custom_model_profile(
                 db,

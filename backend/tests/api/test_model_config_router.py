@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.exceptions import NotFoundError
 from app.constants import AssignmentMode
 from app.schemas.provider import ModelProfileResponse
 from app.services.rust_candidate_write import CandidateWriteClientError
@@ -247,4 +248,101 @@ async def test_upsert_model_profile_maps_rust_control_plane_error(client, mock_d
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust settings-model bridge unavailable"
     mock_set.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upsert_model_profile_missing_preset_returns_python_not_found_when_candidate_write_disabled(
+    client,
+    mock_db,
+):
+    with patch(
+        "app.routers.model_config.get_accessible_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.model_config.validate_preset_matches_task",
+        new=AsyncMock(),
+    ) as mock_validate:
+        resp = await client.patch(
+            "/api/v1/settings/models/embedding",
+            json={
+                "assignment_mode": "custom",
+                "model_preset_id": str(PRESET_ID),
+            },
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model preset not found"
+    mock_validate.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upsert_model_profile_missing_preset_materializes_rust_detail_when_candidate_write_enabled(
+    client,
+    mock_db,
+):
+    with patch(
+        "app.routers.model_config.get_accessible_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.model_config.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.model_config.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(return_value={"status_code": 404, "detail": "Model Preset not found"}),
+    ) as mock_materialize, patch(
+        "app.routers.model_config.validate_preset_matches_task",
+        new=AsyncMock(),
+    ) as mock_validate:
+        resp = await client.patch(
+            "/api/v1/settings/models/embedding",
+            json={
+                "assignment_mode": "custom",
+                "model_preset_id": str(PRESET_ID),
+            },
+        )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Model Preset not found"
+    mock_materialize.assert_awaited_once_with()
+    mock_validate.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upsert_model_profile_missing_preset_maps_materialize_control_plane_error(
+    client,
+    mock_db,
+):
+    with patch(
+        "app.routers.model_config.get_accessible_model_preset",
+        new=AsyncMock(side_effect=NotFoundError("Model preset not found")),
+    ), patch(
+        "app.routers.model_config.rust_candidate_write_enabled",
+        return_value=True,
+    ), patch(
+        "app.routers.model_config.materialize_candidate_model_preset_not_found_detail",
+        new=AsyncMock(
+            side_effect=CandidateWriteClientError(
+                "rust failed",
+                status_code=502,
+                body={"error": "Rust model preset bridge unavailable"},
+            )
+        ),
+    ), patch(
+        "app.routers.model_config.validate_preset_matches_task",
+        new=AsyncMock(),
+    ) as mock_validate:
+        resp = await client.patch(
+            "/api/v1/settings/models/embedding",
+            json={
+                "assignment_mode": "custom",
+                "model_preset_id": str(PRESET_ID),
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust model preset bridge unavailable"
+    mock_validate.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
