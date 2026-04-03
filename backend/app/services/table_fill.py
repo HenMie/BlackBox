@@ -1423,7 +1423,7 @@ async def generate_fill_instructions(
         if rust_candidate_write_enabled():
             detail = await _materialize_character_not_found_detail()
             raise ValueError(detail)
-        raise ValueError("Character not found")
+        raise ValueError("Ai Character not found")
 
     character_info = {
         "name": character.name,

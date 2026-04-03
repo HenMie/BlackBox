@@ -267,7 +267,7 @@ async def test_generate_fill_instructions_missing_character_keeps_legacy_detail_
     monkeypatch.setattr(table_fill_module, "list_records", _fake_list_records)
     monkeypatch.setattr(table_fill_module, "rust_candidate_write_enabled", lambda: False)
 
-    with pytest.raises(ValueError, match="Character not found"):
+    with pytest.raises(ValueError, match="Ai Character not found"):
         await table_fill_module.generate_fill_instructions(
             mock_db,
             USER_ID,
