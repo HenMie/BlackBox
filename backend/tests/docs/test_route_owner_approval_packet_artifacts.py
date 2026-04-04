@@ -147,6 +147,12 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "public-auth-gateway-verification.md" in content
     assert (
+        "| `audit_backend_rust_auth_hybrid_truth.py` | repo-backed truth audit | "
+        "proves the current auth route-family hybrid still keeps the narrow gateway boundary, "
+        "`AUTH_API_UPSTREAM` / `DEFAULT_API_UPSTREAM` split, and Python rollback target |"
+    ) in content
+    assert "audit_backend_rust_auth_hybrid_truth.py" in content
+    assert (
         "| `route-owner-switch-dry-run-template.md` | dry-run template only | "
         "operator scaffold for the narrow switch surface |"
     ) in content
@@ -180,3 +186,20 @@ def test_route_owner_approval_packet_is_linked_from_summary_docs():
 
     assert "route-owner-approval-packet-20260328.md" in readme
     assert "route-owner-approval-packet-20260328.md" in deploy_review
+
+
+def test_route_owner_approval_packet_uses_auth_truth_audit_as_narrow_review_evidence():
+    content = _read(PACKET_PATH)
+    normalized = " ".join(content.split())
+
+    assert (
+        "`route-owner-manifest-v0.md`, `auth-compat-gate-notes.md`, "
+        "`public-auth-gateway-verification.md`, `control-plane-rollback-runbook.md`, "
+        "`audit_backend_rust_auth_hybrid_truth.py`,"
+        in content
+    )
+    assert (
+        "requests an explicit approve/block decision on the current auth hybrid boundary "
+        "without widening it into broad public `/api` cutover"
+        in normalized
+    )

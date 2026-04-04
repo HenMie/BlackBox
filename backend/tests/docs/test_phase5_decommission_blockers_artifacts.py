@@ -46,6 +46,7 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/storage-migration-adr-template.md",
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
+        "scripts/audit_backend_rust_auth_hybrid_truth.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
         "docs/backend-rust/shadow-mirror-policy.md",
         "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
@@ -88,4 +89,16 @@ def test_backend_rust_readme_links_exact_phase5_blocker_matrix():
     assert (
         "backup public-read shadow compare remains a Rust **internal control-plane only** surface"
         in normalized_readme
+    )
+
+
+def test_phase5_blocker_matrix_treats_auth_truth_audit_as_route_family_confidence_only():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "scripts/audit_backend_rust_auth_hybrid_truth.py" in content
+    assert (
+        "auth truth audit as route-family-specific confidence only, not as approval "
+        "for broader route-owner expansion or Phase 5 decommission."
+        in normalized
     )
