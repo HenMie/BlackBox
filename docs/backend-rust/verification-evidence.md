@@ -567,3 +567,22 @@ This verification maps backup shadow owner-boundary truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove backup/export/restore runtime ownership handoff
 - it does **not** prove Python retirement
+
+## Storage compatibility truth audit
+
+Run
+`python3 scripts/audit_backend_rust_storage_compatibility_truth.py --artifacts-dir .omx/artifacts/storage-compatibility-truth-audit`
+to confirm `storage-mixed-old-new-artifact-drill-20260331.md`,
+`storage-migration-adr-template.md`,
+`route-owner-approval-packet-20260328.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the mixed old/new
+storage drill grounded as compatibility-only support for the current
+Python-owned storage chain.
+
+This verification maps storage compatibility truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement

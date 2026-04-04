@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+STORAGE_MIXED_DRILL = (
+    REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+)
+STORAGE_MIGRATION_ADR = (
+    REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+)
+ROUTE_OWNER_APPROVAL_PACKET = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-storage-compatibility-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_storage_mixed_drill(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_drill_as_compatibility_only": _has_all(
+            normalized,
+            "Status: recorded repo-backed mixed old/new artifact compatibility drill",
+            "Scope: storage/artifact compatibility evidence only; **not** an owner handoff approval",
+            "This artifact does **not** approve any storage/artifact ownership transfer.",
+            "Cleanup authority remains singular and Python-owned during the drill.",
+        ),
+        "keeps_python_ownership_and_nonclaims_explicit": _has_all(
+            normalized,
+            "Python public `/api` traffic owner remains unchanged.",
+            "Python remains the only storage/artifact owner for backups, exports, restore, and cleanup.",
+            "The probe does **not** update Python DB/runtime ownership and does **not** introduce a second cleaner.",
+            "storage migration ADR is **not approved**",
+            "no artifact-class handoff is approved",
+            "no public `/api` cutover is implied",
+            "no Phase 5 decommission claim is unlocked",
+        ),
+    }
+
+
+def audit_storage_migration_adr(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    recorded = _normalize(
+        _section(content, "### Recorded mixed old/new artifact compatibility evidence")
+    )
+    return {
+        "keeps_mixed_drill_as_supporting_evidence_only": _has_all(
+            normalized,
+            "the compatibility portion of that drill is now repo-backed in `storage-mixed-old-new-artifact-drill-20260331.md`, while cleaner-handoff proof still remains pending",
+            "leader records the approver identity, keeps artifact-class handoff blocked until cleaner-handoff proof exists, and presents the new compatibility drill as supporting evidence rather than as an ownership claim",
+            "current reviewed scope: storage ownership mapping, compatibility rules, and mixed old/new compatibility evidence only; no artifact-class owner handoff is currently ready for sign-off",
+        ),
+        "keeps_cleaner_handoff_and_owner_transfer_blocked": _has_all(
+            recorded,
+            "What the drill intentionally does **not** prove yet:",
+            "the old cleaner is disabled before the new cleaner becomes authoritative",
+            "any storage/artifact owner transfer approval",
+        )
+        and _has_all(
+            normalized,
+            "keep cleanup authority excluded from any current sign-off until old-cleaner disablement and rollback discoverability proof are both recorded",
+            "cleaner-handoff / approver sign-off evidence still remain pending",
+        ),
+    }
+
+
+def audit_route_owner_packet(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    artifact_rows = _table_rows(content, "## Included artifacts")
+    storage_row = next(
+        row
+        for row in artifact_rows
+        if row["Artifact"] == "`storage-mixed-old-new-artifact-drill-20260331.md`"
+    )
+    readiness_rows = _table_rows(content, "## Current repo-side readiness summary")
+    storage_readiness = next(
+        row
+        for row in readiness_rows
+        if row["Decision area"] == "Storage migration ADR"
+    )
+    tracking_rows = _table_rows(content, "## Sign-off tracking scaffold")
+    storage_tracking = next(
+        row
+        for row in tracking_rows
+        if row["Decision item"] == "Storage migration ADR"
+    )
+    return {
+        "indexes_storage_drill_without_owner_transfer": _has_all(
+            storage_row["Current status"],
+            "recorded repo-backed compatibility drill",
+        )
+        and _has_all(
+            storage_row["Purpose"],
+            "Python discoverability/restore still work against Rust-compatible artifact layout",
+            "without implying owner transfer",
+        ),
+        "keeps_storage_signoff_pending_on_cleaner_handoff": _has_all(
+            storage_readiness["Remaining repo-side blocker"],
+            "mixed old/new artifact compatibility drill is now recorded",
+            "cleaner-handoff proof and external verdict are still missing",
+        )
+        and _has_all(
+            storage_tracking["Current status"],
+            "Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending",
+        )
+        and _has_all(
+            storage_tracking["Exact next action"],
+            "includes the new compatibility drill in the packet",
+            "keeps the ADR pending until cleaner-handoff proof exists",
+        )
+        and _has_all(
+            normalized,
+            "confirm that the storage migration ADR remains pending until cleaner-handoff proof exists",
+            "using the recorded mixed old/new compatibility drill as supporting evidence",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    storage_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Storage / artifact ownership still remains Python"
+    )
+    normalized = _normalize(content)
+    return {
+        "keeps_storage_blocker_python_owned": _has_all(
+            storage_row["Current ownership truth"],
+            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+        )
+        and _has_all(
+            storage_row["Why Phase 5 is still blocked"],
+            "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts; compatibility proof does not equal owner transfer",
+        ),
+        "keeps_storage_nonclaim_in_truthful_statement": _has_all(
+            normalized,
+            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "storage/artifact ownership handoff",
+            "completed Phase 5 Python decommission",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_storage_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_storage_compatibility_truth.py`",
+            "`storage-mixed-old-new-artifact-drill-20260331.md`",
+            "`storage-migration-adr-template.md`",
+            "`route-owner-approval-packet-20260328.md`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_storage_audit_nonclaims_explicit": _has_all(
+            normalized,
+            "The storage compatibility truth audit is **not** storage/artifact ownership handoff",
+            "**not** cleanup-handoff proof",
+            "**not** broad public `/api` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Storage compatibility truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_storage_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_storage_compatibility_truth.py --artifacts-dir .omx/artifacts/storage-compatibility-truth-audit",
+            "storage-mixed-old-new-artifact-drill-20260331.md",
+            "storage-migration-adr-template.md",
+            "route-owner-approval-packet-20260328.md",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_storage_truth_stop_line": _has_all(
+            section,
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove cleanup-handoff / old-cleaner-disablement proof",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    storage_mixed_drill: str,
+    storage_migration_adr: str,
+    route_owner_approval_packet: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    drill = audit_storage_mixed_drill(storage_mixed_drill)
+    storage_adr = audit_storage_migration_adr(storage_migration_adr)
+    approval_packet = audit_route_owner_packet(route_owner_approval_packet)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+    stop_line = {
+        "storage_mixed_drill_ready": all(drill.values()),
+        "storage_migration_adr_ready": all(storage_adr.values()),
+        "route_owner_approval_packet_ready": all(approval_packet.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["storage_compatibility_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "storage_compatibility_truth_ready" and not ok
+    ]
+    if stop_line["storage_compatibility_truth_ready"]:
+        conclusion = (
+            "Storage mixed old/new artifact compatibility truth is now explicit and executable "
+            "across the recorded drill, storage ADR, route-owner approval packet, "
+            "Phase 5 blocker matrix, README index, and verification map. The repo "
+            "keeps this evidence as compatibility-only support for a still-Python-owned "
+            "storage chain; cleanup-handoff, artifact owner transfer, broad public `/api` "
+            "cutover, Phase 5 decommission, and Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Storage mixed old/new artifact compatibility truth still drifts across "
+            "repo-facing artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
+            "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
+            "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "storage_mixed_drill": drill,
+            "storage_migration_adr": storage_adr,
+            "route_owner_approval_packet": approval_packet,
+            "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether storage mixed old/new artifact compatibility truth stays "
+            "explicit and non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
+        storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
+        route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[storage-compatibility-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["storage_compatibility_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

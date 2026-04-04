@@ -297,6 +297,14 @@ work:
    so the backup public-read shadow lane stays grounded as Rust internal
    control-plane only rather than drifting into public `/api/v1/data`,
    storage/artifact, or runtime ownership transfer claims.
+25. `audit_backend_rust_storage_compatibility_truth.py` now audits
+   `storage-mixed-old-new-artifact-drill-20260331.md`,
+   `storage-migration-adr-template.md`,
+   `route-owner-approval-packet-20260328.md`, and
+   `phase5-decommission-blockers-20260329.md` so the recorded mixed old/new
+   storage drill stays grounded as compatibility-only support for the current
+   Python-owned storage chain rather than drifting into cleanup-handoff,
+   artifact owner transfer, or decommission claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -420,3 +428,6 @@ work:
 - This audit is **not** full `memory_rebuild_runtime` domain handoff, **not**
   broad public `/api/v1/memory` cutover, **not** storage/artifact ownership
   handoff, and **not** Python retirement.
+- The storage compatibility truth audit is **not** storage/artifact ownership
+  handoff, **not** cleanup-handoff proof, **not** broad public `/api`
+  cutover, **not** Phase 5 decommission, and **not** Python retirement.
