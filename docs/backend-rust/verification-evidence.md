@@ -608,3 +608,21 @@ This verification maps narrow rollback/switch truth only:
 - it does **not** prove public SSE route ownership transfer
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+
+## Dry-run readiness truth audit
+
+Run
+`python3 scripts/audit_backend_rust_dry_run_readiness_truth.py --artifacts-dir .omx/artifacts/dry-run-readiness-truth-audit`
+to confirm `route-owner-switch-dry-run-template.md`,
+`rollback-drill-dry-run-template.md`,
+`control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
+`route-owner-approval-packet-20260328.md` still keep generated preparation
+artifacts grounded as not-approved / not-executed templates only.
+
+This verification maps dry-run readiness truth only:
+
+- it does **not** prove an approved route-owner / rollback-owner artifact
+- it does **not** prove a recorded rollback drill with real operator names and timestamps
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement

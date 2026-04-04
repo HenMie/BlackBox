@@ -316,6 +316,13 @@ work:
    evidence stays grounded as narrow operator-exercisable confidence only
    rather than drifting into broad public cutover, owner-transfer approval, or
    decommission claims.
+27. `audit_backend_rust_dry_run_readiness_truth.py` now audits
+   `route-owner-switch-dry-run-template.md`,
+   `rollback-drill-dry-run-template.md`,
+   `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
+   `route-owner-approval-packet-20260328.md` so generated preparation/readiness
+   artifacts stay grounded as not-approved / not-executed templates rather than
+   drifting into approved cutover or recorded-drill claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -444,5 +451,9 @@ work:
   cutover, **not** Phase 5 decommission, and **not** Python retirement.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact
+  ownership handoff, **not** Phase 5 decommission, and **not** Python
+  retirement.
+- The dry-run readiness truth audit is **not** an approved route-owner cutover
+  artifact, **not** a recorded rollback drill, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python
   retirement.
