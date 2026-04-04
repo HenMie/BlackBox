@@ -11,7 +11,7 @@ This checklist is **operational evidence**, not a substitute for Phase 5 formal 
 |------|--------|
 | Stack | `make dev` or full `docker compose` with API, Rust API, gateway, Postgres, Redis, and shared `SECRET_KEY` / `DATABASE_URL` as in `.env.example`. |
 | Gateway | Requests must hit the gateway listener (not only `curl` to `blackbox-api:8000`). Typical compose port is documented in `docker-compose.yml` for `blackbox-gateway`. |
-| Upstream | `docker-entrypoint.sh` exports `AUTH_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has `location /api/v1/auth/` → `proxy_pass http://${AUTH_API_UPSTREAM};`. |
+| Upstream | `docker-entrypoint.sh` exports `AUTH_API_UPSTREAM` (default: Rust API). Confirm `nginx.conf` has `location ^~ /api/v1/auth/` → `proxy_pass http://${AUTH_API_UPSTREAM};` while broader `location /api/` still points to `DEFAULT_API_UPSTREAM` (default Python API). |
 | Frontend dev | Local Next.js (`localhost:3000`) rewrites `/api/*` to `BACKEND_ORIGIN` (default Python `:8000`), **not** through nginx. To test gateway auth from a browser, point the client at the gateway base URL or run the optional E2E with `E2E_GATEWAY_ORIGIN` (see `e2e/tests/auth-gateway.spec.ts`). |
 
 ## Steps (happy path)
@@ -32,6 +32,20 @@ With the same database, compare **gateway → Rust** responses to **direct FastA
 ## Rollback drill pointer
 
 To send auth traffic back to the Python API at the gateway, set `AUTH_API_UPSTREAM` to the Python API upstream (e.g. `blackbox-api:8000` in compose) and recreate the gateway container. Full steps: `docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth: public `/api/v1/auth` gateway rollback**).
+
+## Truthful boundary
+
+This checklist verifies only the current auth route-family hybrid. It does
+**not** prove broad public `/api` cutover or Python retirement. Rolling auth
+back by changing `AUTH_API_UPSTREAM` should leave the broader
+`DEFAULT_API_UPSTREAM` public `/api/` default unchanged.
+
+## Repo-backed truth-source audit
+
+Run `python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit`
+to confirm `nginx.conf`, `route-owner-manifest-v0.md`, this checklist,
+`control-plane-rollback-runbook.md`, and `auth-compat-gate-notes.md` still
+agree on the narrow auth hybrid boundary.
 
 ## Automated opt-in smoke (pytest)
 

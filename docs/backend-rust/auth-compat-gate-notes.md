@@ -23,11 +23,13 @@ remain the semantic requirements checklist (bcrypt, JWT, Redis replay, AES-GCM).
 
 ## Current default gateway routing (operational)
 
-The gateway ships a more specific `location /api/v1/auth/` in `nginx.conf` that
-proxies to `AUTH_API_UPSTREAM` (defaults to the Rust API in
-`docker-entrypoint.sh`). That is **routing configuration**, not a replacement
-for the compatibility rules above. Operators can roll back to Python auth by
-pointing `AUTH_API_UPSTREAM` at the Python API service (see
+The gateway ships a more specific `location ^~ /api/v1/auth/` in `nginx.conf`
+that proxies to `AUTH_API_UPSTREAM` (defaults to the Rust API in
+`docker-entrypoint.sh`). The broader public `/api/` default still uses
+`DEFAULT_API_UPSTREAM`, so auth remains a route-family-specific exception, not
+broad public route-owner cutover. That is **routing configuration**, not a
+replacement for the compatibility rules above. Operators can roll back to
+Python auth by pointing `AUTH_API_UPSTREAM` at the Python API service (see
 `docs/backend-rust/control-plane-rollback-runbook.md`).
 
 ## Current Python auth truth

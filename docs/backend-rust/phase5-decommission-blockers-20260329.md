@@ -37,8 +37,10 @@ remaining stop-line into a vague “approval pending” summary.
      Python-owned.
 
 2. **Auth is now a hybrid route-family, but not a retired Python surface.**
-   - `nginx.conf` now sends `location /api/v1/auth/` to `AUTH_API_UPSTREAM`.
-   - `docker-entrypoint.sh` defaults `AUTH_API_UPSTREAM` to the Rust API.
+   - `nginx.conf` now sends `location ^~ /api/v1/auth/` to
+     `AUTH_API_UPSTREAM`.
+   - `docker-entrypoint.sh` defaults `AUTH_API_UPSTREAM` to the Rust API while
+     broader public `/api/` stays on `DEFAULT_API_UPSTREAM`.
    - `rust/crates/api-shell/src/public_api/auth.rs` implements Rust public auth
      handlers.
    - `backend/app/routers/auth.py` still exists as the Python rollback target,

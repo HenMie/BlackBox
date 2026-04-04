@@ -127,13 +127,14 @@ Current repo status:
 ## Auth: public `/api/v1/auth` gateway rollback
 
 When the gateway routes `/api/v1/auth/*` via `AUTH_API_UPSTREAM` (see
-`nginx.conf` `location /api/v1/auth/` and `docker-entrypoint.sh`), operators
+`nginx.conf` `location ^~ /api/v1/auth/` and `docker-entrypoint.sh`), operators
 can roll auth traffic back to the Python API **without rebuilding images**:
 
-1. Set `AUTH_API_UPSTREAM` to the Python API upstream used elsewhere for
-   default `/api/` (for example `blackbox-api:8000` in compose network, or the
-   host-mapped equivalent documented for your environment). The same variable is
-   listed in `.env.example` / `.env.dev.example` and substituted by
+1. Set `AUTH_API_UPSTREAM` to the Python API upstream used elsewhere for the
+   broader `DEFAULT_API_UPSTREAM`-backed `/api/` default (for example
+   `blackbox-api:8000` in compose network, or the host-mapped equivalent
+   documented for your environment). The same variable is listed in
+   `.env.example` / `.env.dev.example` and substituted by
    `docker-entrypoint.sh` into `nginx.conf`.
 2. Recreate only the gateway service, for example:
    `docker compose up -d --no-deps --force-recreate blackbox-gateway`
@@ -142,8 +143,11 @@ can roll auth traffic back to the Python API **without rebuilding images**:
    -H 'Content-Type: application/json' \
    -d '{"email":"known@example.com","password":"..."}'`
    Expect `200` and a token payload when credentials match the shared database.
-4. Record operator, timestamp, and previous/new upstream values in your change
-   ticket.
+4. Record operator, timestamp, previous/new `AUTH_API_UPSTREAM` values, and
+   confirm `DEFAULT_API_UPSTREAM` stayed unchanged in your change ticket. This
+   rollback is route-family-specific; the broader `/api/` default remains on
+   `DEFAULT_API_UPSTREAM`, so the exercise is not broad public `/api/` cutover
+   or Phase 5 proof.
 
 For a fuller manual checklist (register → login → refresh → `/me`), see
 `docs/backend-rust/public-auth-gateway-verification.md`.

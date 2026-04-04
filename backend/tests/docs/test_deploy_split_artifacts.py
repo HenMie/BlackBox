@@ -342,6 +342,7 @@ def test_published_release_image_audit_doc_keeps_gate_b5_claim_truthful():
 
 def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     content = _read(ROLLBACK_RUNBOOK)
+    normalized = " ".join(content.split())
 
     assert "Status: approval-ready draft grounded in current Python topology" in content
     assert "approval-ready draft for the current narrow candidate-write" in content
@@ -357,6 +358,10 @@ def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
     assert "readiness artifact, not an approved broader cutover" in content
     assert "gateway upstream env vars now provide a narrow executable switch surface" in content
     assert "recorded drill evidence" in content
+    assert "location ^~ /api/v1/auth/" in content
+    assert "DEFAULT_API_UPSTREAM" in content
+    assert "route-family-specific" in content
+    assert "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`" in normalized
 
 
 def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
@@ -468,16 +473,22 @@ def test_public_auth_gateway_verification_doc_tracks_happy_path_and_replay_guard
     content = _read(PUBLIC_AUTH_GATEWAY_VERIFICATION)
     normalized = " ".join(content.split())
 
+    assert "location ^~ /api/v1/auth/" in content
+    assert "DEFAULT_API_UPSTREAM" in content
     assert "GET {gateway}/api/v1/auth/register-status" in content
     assert "allow_public_registration" in content
     assert "If it is `false`, stop here" in content
     assert "register → login → refresh → `GET /me` → `PATCH /me`" in content
     assert "backend/tests/integration/test_rust_public_auth_contract.py" in content
     assert "e2e/tests/auth-gateway.spec.ts" in content
+    assert "audit_backend_rust_auth_hybrid_truth.py" in content
+    assert "This checklist verifies only the current auth route-family hybrid." in content
     assert "one-time refresh replay rejection (`401`, `Token has been revoked`)" in content
     assert (
         "unknown-email login rejection (`401` with JSON error detail)" in normalized
     )
+    assert "does **not** prove broad public `/api` cutover or Python retirement" in normalized
+    assert "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged" in normalized
 
 
 def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():

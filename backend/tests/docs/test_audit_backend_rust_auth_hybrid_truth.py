@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_auth_hybrid_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_auth_hybrid_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_repo_auth_hybrid_truth_audit_is_ready():
+    module = _load_module()
+
+    summary = module.build_summary(
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text(),
+        entrypoint=(REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        manifest=(REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
+        public_auth_verification=(
+            REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+        ).read_text(),
+        rollback_runbook=(
+            REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+        ).read_text(),
+        auth_compat_gate=(
+            REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"] == {
+        "gateway_auth_boundary_present": True,
+        "entrypoint_auth_defaults_present": True,
+        "manifest_auth_boundary_present": True,
+        "verification_doc_boundary_present": True,
+        "runbook_auth_rollback_present": True,
+        "auth_compat_boundary_present": True,
+        "auth_hybrid_truth_audit_ready": True,
+    }
+    assert "broader public `/api/` stays on `DEFAULT_API_UPSTREAM`" in summary[
+        "conclusion"
+    ]
+    assert "not broad public `/api` cutover or Python retirement" in summary[
+        "conclusion"
+    ]
+
+
+def test_manifest_drift_to_old_auth_location_fails_truth_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = module.build_summary(
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text(),
+        entrypoint=(REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        manifest=manifest.replace(
+            "location ^~ /api/v1/auth/",
+            "location /api/v1/auth/",
+        ),
+        public_auth_verification=(
+            REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+        ).read_text(),
+        rollback_runbook=(
+            REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+        ).read_text(),
+        auth_compat_gate=(
+            REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["manifest_auth_boundary_present"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+    assert "manifest_auth_boundary_present" in summary["conclusion"]
+
+
+def test_manifest_auth_rollback_target_drift_fails_truth_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = module.build_summary(
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text(),
+        entrypoint=(REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        manifest=manifest.replace(
+            "| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | production | hybrid (Rust public handlers; Python router still mounted) | Python | n/a | Python | Python |",
+            "| `/api/v1/auth` auth/session | hybrid (gateway default → Rust) | production | hybrid (Rust public handlers; Python router still mounted) | Python | n/a | Python | Rust |",
+        ),
+        public_auth_verification=(
+            REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+        ).read_text(),
+        rollback_runbook=(
+            REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+        ).read_text(),
+        auth_compat_gate=(
+            REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["manifest_auth_boundary_present"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+    assert "manifest_auth_boundary_present" in summary["conclusion"]
+
+
+def test_public_auth_doc_missing_default_public_api_guard_fails_truth_audit():
+    module = _load_module()
+    verification_doc = (
+        REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text(),
+        entrypoint=(REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        manifest=(REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
+        public_auth_verification=verification_doc.replace(
+            "`DEFAULT_API_UPSTREAM`",
+            "`REMOVED_DEFAULT_API_UPSTREAM`",
+        ),
+        rollback_runbook=(
+            REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+        ).read_text(),
+        auth_compat_gate=(
+            REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["verification_doc_boundary_present"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+    assert "verification_doc_boundary_present" in summary["conclusion"]
+
+
+def test_entrypoint_drift_breaks_truth_audit():
+    module = _load_module()
+    entrypoint = (REPO_ROOT / "docker-entrypoint.sh").read_text()
+
+    summary = module.build_summary(
+        nginx_conf=(REPO_ROOT / "nginx.conf").read_text(),
+        entrypoint=entrypoint.replace(
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$DEFAULT_API_UPSTREAM}"',
+        ),
+        manifest=(REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
+        public_auth_verification=(
+            REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+        ).read_text(),
+        rollback_runbook=(
+            REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+        ).read_text(),
+        auth_compat_gate=(
+            REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["entrypoint_auth_defaults_present"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+    assert "entrypoint_auth_defaults_present" in summary["conclusion"]

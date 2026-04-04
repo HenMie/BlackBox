@@ -71,7 +71,7 @@ any live shadow enablement beyond the current reviewed evidence set.
     `MEMORY_WRITEBACK_API_UPSTREAM`, `BACKUP_READ_API_UPSTREAM`, and
     `AUTH_API_UPSTREAM`
   - the default public `/api/` upstream still points to Python; public
-    `/api/v1/auth/*` is routed via the more specific `location /api/v1/auth/`
+    `/api/v1/auth/*` is routed via the more specific `location ^~ /api/v1/auth/`
     block to `AUTH_API_UPSTREAM` (defaults to the Rust API in
     `docker-entrypoint.sh`), while the current narrow candidate-write internals
     can still be routed independently

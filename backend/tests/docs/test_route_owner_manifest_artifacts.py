@@ -226,6 +226,28 @@ def test_manifest_owner_chain_rules_keep_rollback_emitter_and_storage_guards_exp
     )
 
 
+def test_auth_route_manifest_evidence_stays_specific_and_python_rollback_scoped():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    domain_rows = _table_rows(manifest, "## Domain manifest v0")
+    auth_row = next(
+        row
+        for row in domain_rows
+        if "/api/v1/auth" in row["Route prefix / domain"]
+    )
+
+    assert auth_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+    assert auth_row["Rollback target"] == "Python"
+    assert auth_row["DB write owner"] == "hybrid (Rust public handlers; Python router still mounted)"
+    assert "location ^~ /api/v1/auth/" in auth_row["Evidence"]
+    assert "AUTH_API_UPSTREAM" in auth_row["Evidence"]
+    assert "DEFAULT_API_UPSTREAM" in auth_row["Evidence"]
+    assert "location /api/" in auth_row["Evidence"]
+    assert "without widening auth hybrid into broad `/api` owner flip" in auth_row[
+        "Evidence"
+    ]
+    assert "backend/app/routers/auth.py" in auth_row["Evidence"]
+
+
 def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned():
     manifest = _read(ROUTE_OWNER_MANIFEST)
     readme = _read(BACKEND_RUST_README)
