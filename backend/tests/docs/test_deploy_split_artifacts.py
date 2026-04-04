@@ -469,9 +469,14 @@ def test_readme_tracks_auth_hybrid_as_route_family_specific_and_not_broad_cutove
     assert "AUTH_API_UPSTREAM" in readme
     assert "backend/tests/integration/test_rust_public_auth_contract.py" in readme
     assert "e2e/tests/auth-gateway.spec.ts" in readme
+    assert "audit_backend_rust_auth_review_evidence.py" in readme
     assert "backend/app/routers/auth.py` still remains mounted on the Python app" in readme
     assert (
         "the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover."
+        in normalized_readme
+    )
+    assert (
+        "The reviewer-facing auth packet/blocker audit is **not** broad public `/api` cutover, **not** live approver sign-off, and **not** Python retirement."
         in normalized_readme
     )
 
@@ -496,6 +501,23 @@ def test_public_auth_gateway_verification_doc_tracks_happy_path_and_replay_guard
     )
     assert "does **not** prove broad public `/api` cutover or Python retirement" in normalized
     assert "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged" in normalized
+
+
+def test_verification_evidence_indexes_reviewer_auth_audit_without_overclaim():
+    verification = _read(REPO_ROOT / "docs/backend-rust/verification-evidence.md")
+    normalized = " ".join(verification.split())
+
+    assert "## Reviewer-facing auth evidence audit" in verification
+    assert (
+        "python3 scripts/audit_backend_rust_auth_review_evidence.py --artifacts-dir .omx/artifacts/auth-review-evidence-audit"
+        in verification
+    )
+    assert "route-owner-approval-packet-20260328.md" in verification
+    assert "phase5-decommission-blockers-20260329.md" in verification
+    assert "audit_backend_rust_auth_hybrid_truth.py" in verification
+    assert "does **not** prove broad public `/api` cutover" in normalized
+    assert "does **not** prove live approver sign-off" in normalized
+    assert "does **not** prove Python retirement" in normalized
 
 
 def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():

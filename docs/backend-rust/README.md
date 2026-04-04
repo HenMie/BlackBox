@@ -246,6 +246,10 @@ work:
    `phase5-decommission-blockers-20260329.md` now explicitly treat auth as a
    gateway default → Rust hybrid route-family that still keeps Python rollback
    dependency, rather than as a future Python-only handoff.
+19. `audit_backend_rust_auth_review_evidence.py` now makes the reviewer-facing
+   auth packet/blocker audit executable, so README-level migration summaries
+   point back to a repo-backed check instead of narrating auth closeout from
+   prose alone.
 
 ## Recorded rollback drill evidence
 
@@ -327,5 +331,13 @@ work:
 - `public-auth-gateway-verification.md` records the operator/manual checklist,
   while `backend/tests/integration/test_rust_public_auth_contract.py` and
   `e2e/tests/auth-gateway.spec.ts` provide opt-in automated coverage.
+- `audit_backend_rust_auth_review_evidence.py` records the reviewer-facing auth
+  packet/blocker audit tying `route-owner-approval-packet-20260328.md` and
+  `phase5-decommission-blockers-20260329.md` back to executable repo truth.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
+- Treat the auth hybrid evidence as route-family-specific confidence only, not
+  as approval for broader route-owner expansion or broad public `/api`
+  cutover.
+- The reviewer-facing auth packet/blocker audit is **not** broad public `/api`
+  cutover, **not** live approver sign-off, and **not** Python retirement.

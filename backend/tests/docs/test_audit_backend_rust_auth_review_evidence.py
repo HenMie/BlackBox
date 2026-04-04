@@ -32,11 +32,17 @@ def test_repo_auth_review_evidence_audit_is_ready():
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
     )
 
     assert summary["stop_line"] == {
         "route_owner_approval_packet_ready": True,
         "phase5_blocker_matrix_ready": True,
+        "readme_index_ready": True,
+        "verification_evidence_ready": True,
         "auth_review_evidence_audit_ready": True,
     }
     assert "reviewer-facing auth evidence is now explicit and executable" in summary[
@@ -58,6 +64,10 @@ def test_route_owner_packet_missing_auth_truth_audit_fails_review_evidence_audit
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
     )
 
     assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
@@ -78,6 +88,10 @@ def test_phase5_blocker_missing_auth_truth_audit_fails_review_evidence_audit():
             "scripts/audit_backend_rust_auth_hybrid_truth.py",
             "removed_auth_truth_audit.py",
         ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
     )
 
     assert summary["stop_line"]["phase5_blocker_matrix_ready"] is False
@@ -97,6 +111,10 @@ def test_route_owner_packet_broad_cutover_wording_fails_review_evidence_audit():
         ),
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
     )
 
@@ -118,6 +136,10 @@ def test_route_owner_packet_missing_python_rollback_target_fails_review_evidence
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
     )
 
     assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
@@ -137,6 +159,10 @@ def test_route_owner_packet_missing_no_retirement_stop_line_fails_review_evidenc
         ),
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
     )
 
@@ -158,7 +184,59 @@ def test_phase5_blocker_missing_phase5_stop_line_fails_review_evidence_audit():
             "completed Phase 5 Python decommission",
             "completed backend replacement",
         ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
     )
 
     assert summary["stop_line"]["phase5_blocker_matrix_ready"] is False
+    assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
+
+
+def test_readme_missing_auth_review_evidence_index_fails_review_evidence_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_auth_review_evidence.py`",
+            "`removed_auth_review_evidence.py`",
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_index_ready"] is False
+    assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
+
+
+def test_verification_evidence_missing_no_overclaim_stop_line_fails_review_evidence_audit():
+    module = _load_module()
+    verification_evidence = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification_evidence.replace(
+            "does **not** prove Python retirement",
+            "does **not** prove backend completion",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False

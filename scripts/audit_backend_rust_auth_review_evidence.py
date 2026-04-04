@@ -14,6 +14,8 @@ ROUTE_OWNER_APPROVAL_PACKET = (
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 
 def now_utc_compact() -> str:
@@ -190,16 +192,73 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     }
 
 
+def audit_backend_rust_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    auth_status = _normalize(_section(content, "## Current auth route-family status"))
+    return {
+        "indexes_auth_review_evidence_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_auth_review_evidence.py`",
+            "`route-owner-approval-packet-20260328.md`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_auth_review_index_narrow": _has_all(
+            auth_status,
+            "`audit_backend_rust_auth_review_evidence.py`",
+            "reviewer-facing auth packet/blocker audit",
+            "broad public `/api` cutover",
+            "live approver sign-off",
+            "Python retirement",
+        )
+        and _has_all(
+            normalized,
+            "route-family-specific confidence only",
+            "not as approval for broader route-owner expansion or broad public `/api` cutover",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    reviewer_audit_section = _section(content, "## Reviewer-facing auth evidence audit")
+    reviewer_audit = _normalize(reviewer_audit_section)
+    return {
+        "tracks_auth_review_audit_command": _has_all(
+            reviewer_audit,
+            "python3 scripts/audit_backend_rust_auth_review_evidence.py --artifacts-dir .omx/artifacts/auth-review-evidence-audit",
+            "route-owner-approval-packet-20260328.md",
+            "phase5-decommission-blockers-20260329.md",
+            "audit_backend_rust_auth_hybrid_truth.py",
+        ),
+        "keeps_verification_stop_line_narrow": _has_all(
+            reviewer_audit,
+            "reviewer-facing auth evidence only",
+        )
+        and _has_all(
+            reviewer_audit_section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove live approver sign-off",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
 def build_summary(
     *,
     route_owner_approval_packet: str,
     phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
 ) -> dict[str, Any]:
     packet = audit_route_owner_approval_packet(route_owner_approval_packet)
     blockers = audit_phase5_blockers(phase5_blockers)
+    readme = audit_backend_rust_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
     stop_line = {
         "route_owner_approval_packet_ready": all(packet.values()),
         "phase5_blocker_matrix_ready": all(blockers.values()),
+        "readme_index_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
     }
     stop_line["auth_review_evidence_audit_ready"] = all(stop_line.values())
 
@@ -210,11 +269,11 @@ def build_summary(
     ]
     if stop_line["auth_review_evidence_audit_ready"]:
         conclusion = (
-            "Reviewer-facing auth evidence is now explicit and executable: both "
-            "the route-owner approval packet and the Phase 5 blocker matrix "
-            "name the auth hybrid truth audit as repo-backed evidence while "
-            "keeping auth review scope narrow, Python-roll-backable, and "
-            "distinct from broad public `/api` cutover or Python retirement."
+            "Reviewer-facing auth evidence is now explicit and executable "
+            "across the packet, blocker, README index, and verification map: "
+            "the auth hybrid truth audit stays narrow, Python-roll-backable, "
+            "and distinct from broad public `/api` cutover, live approver "
+            "sign-off, or Python retirement."
         )
     else:
         conclusion = (
@@ -226,10 +285,14 @@ def build_summary(
         "files": {
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "route_owner_approval_packet": packet,
             "phase5_blockers": blockers,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
         },
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -254,6 +317,8 @@ def main() -> int:
     summary = build_summary(
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

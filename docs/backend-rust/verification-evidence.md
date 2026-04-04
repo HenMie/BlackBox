@@ -455,3 +455,17 @@ Worker: worker-3
 For repeatable steps to validate `/api/v1/auth/*` through `blackbox-gateway`
 and `AUTH_API_UPSTREAM`, see
 `docs/backend-rust/public-auth-gateway-verification.md`.
+
+## Reviewer-facing auth evidence audit
+
+Run
+`python3 scripts/audit_backend_rust_auth_review_evidence.py --artifacts-dir .omx/artifacts/auth-review-evidence-audit`
+to confirm `route-owner-approval-packet-20260328.md` and
+`phase5-decommission-blockers-20260329.md` still name
+`audit_backend_rust_auth_hybrid_truth.py` as repo-backed auth hybrid evidence.
+
+This verification maps reviewer-facing auth evidence only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove live approver sign-off
+- it does **not** prove Python retirement
