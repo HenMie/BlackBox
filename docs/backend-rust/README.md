@@ -284,6 +284,13 @@ work:
    closeouts stay frozen as Rust internal-control-plane-only stop lines rather
    than being re-narrated as public `/api/v1/data` owner transfer or
    storage/runtime handoff.
+23. `audit_backend_rust_memory_rebuild_phase_c_truth.py` now audits the
+   vectors-only `memory_rebuild_runtime` Phase C cutover record
+   `memory-rebuild-runtime-phase-c-blockers-20260331.md` against
+   `route-owner-approval-packet-20260328.md`,
+   `job-semantics-adr-template.md`, and
+   `phase5-decommission-blockers-20260329.md` so summary layers cannot drift
+   back into either “full blocker” prose or full-domain handoff overclaim.
 
 ## Current Gate B.5 deploy split status
 
@@ -404,3 +411,6 @@ work:
 - This audit is **not** public `/api/v1/data` owner transfer, **not**
   storage/artifact ownership handoff, **not** backup/export/restore runtime
   ownership handoff, and **not** Python retirement.
+- This audit is **not** full `memory_rebuild_runtime` domain handoff, **not**
+  broad public `/api/v1/memory` cutover, **not** storage/artifact ownership
+  handoff, and **not** Python retirement.

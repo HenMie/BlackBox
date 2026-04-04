@@ -112,7 +112,7 @@ reviewers:
 
 Reviewers must therefore keep any **broader** `memory_rebuild_runtime` approval
 scope narrow: vectors-only runtime is repo-backed, but `table_fill` / `all` and
-broad memory route ownership are still excluded pending separate proof.
+broader memory route ownership are still excluded pending separate proof.
 
 ## Current reviewer ask
 

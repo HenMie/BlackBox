@@ -534,3 +534,20 @@ This verification maps backup public-read shadow closeouts only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove backup/export/restore runtime ownership handoff
 - it does **not** prove Python retirement
+
+## Memory rebuild Phase C truth audit
+
+Run
+`python3 scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py --artifacts-dir .omx/artifacts/memory-rebuild-phase-c-truth-audit`
+to confirm `memory-rebuild-runtime-phase-c-blockers-20260331.md` still keeps
+the vectors-only runtime cutover narrow across
+`route-owner-approval-packet-20260328.md`,
+`job-semantics-adr-template.md`, and
+`phase5-decommission-blockers-20260329.md`.
+
+This verification maps memory rebuild Phase C truth only:
+
+- it does **not** prove full `memory_rebuild_runtime` domain handoff
+- it does **not** prove broad public `/api/v1/memory` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
