@@ -114,8 +114,23 @@ def test_readme_missing_external_approver_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "**not** external approver review completion",
-            "**not** reviewer completion",
+            "external approver review completion",
+            "reviewer completion",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_readme_missing_phase5_decommission_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "**not** Phase 5 decommission",
+            "**not** decommission state",
         ),
     )
 
@@ -133,6 +148,23 @@ def test_verification_missing_live_shadow_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove live shadow enablement",
             "does **not** prove shadow state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_verification_missing_broad_public_cutover_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove route expansion",
         ),
     )
 
