@@ -92,6 +92,19 @@ def test_docs_reference_the_rendered_route_owner_switch_artifact():
     assert "route-owner-switch-live-exercise-20260328.md" in deploy_review
 
 
+def test_route_owner_switch_template_requires_auth_hybrid_truth_audit():
+    template = TEMPLATE_PATH.read_text()
+
+    assert "Auth hybrid truth audit: `scripts/audit_backend_rust_auth_hybrid_truth.py`" in template
+    assert (
+        "- [ ] auth hybrid truth audit still passes and confirms `/api/v1/auth/*` "
+        "stays on `AUTH_API_UPSTREAM` while broader `/api/` remains on "
+        "`DEFAULT_API_UPSTREAM`" in template
+    )
+    assert "python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit" in template
+    assert "auth hybrid truth audit artifact: `.omx/artifacts/auth-hybrid-truth-audit/summary.json`" in template
+
+
 def test_route_owner_switch_artifact_stays_preparation_only_until_live_drill():
     deploy_review = DEPLOY_REVIEW_PATH.read_text()
     template = TEMPLATE_PATH.read_text()

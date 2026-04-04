@@ -46,6 +46,7 @@ def render_bundle(candidate_domain: str) -> str:
         Rollback plan: `docs/backend-rust/rollback-drill-plan.md`
         Shadow policy: `docs/backend-rust/shadow-mirror-policy.md`
         Control-plane runbook: `docs/backend-rust/control-plane-rollback-runbook.md`
+        Auth hybrid truth audit: `scripts/audit_backend_rust_auth_hybrid_truth.py`
 
         ## Operator roles
 
@@ -70,6 +71,7 @@ def render_bundle(candidate_domain: str) -> str:
         - [ ] job semantics ADR approved
         - [ ] storage migration ADR approved
         - [ ] shadow / mirror policy approved for this candidate domain
+        - [ ] auth hybrid truth audit still passes so `/api/v1/auth/*` remains a narrow route-family exception instead of silent broad `/api/` drift
         - [ ] operator names, timestamps, and evidence output location chosen
 
         ## Baseline capture commands
@@ -78,6 +80,7 @@ def render_bundle(candidate_domain: str) -> str:
         nl -ba docs/backend-rust/route-owner-manifest-v0.md | sed -n '1,220p'
         nl -ba docs/backend-rust/shadow-mirror-policy.md | sed -n '1,220p'
         nl -ba docs/backend-rust/control-plane-rollback-runbook.md | sed -n '1,220p'
+        python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit
         BLACKBOX_ENV_FILE=.env.example docker compose --env-file .env.example -f docker-compose.yml config \
           | rg '{domain['switch_env']}|DEFAULT_API_UPSTREAM|RUST_API_UPSTREAM' -n
         ```
@@ -119,6 +122,7 @@ def render_bundle(candidate_domain: str) -> str:
         - rollback trigger used: `<fill-me>`
         - trigger timestamp: `<fill-me>`
         - rollback completion timestamp: `<fill-me>`
+        - auth hybrid truth audit artifact: `.omx/artifacts/auth-hybrid-truth-audit/summary.json`
         - healthcheck output links: `<fill-me>`
         - write-owner proof: `<fill-me>`
         - post-rollback request or replay proof: `<fill-me>`

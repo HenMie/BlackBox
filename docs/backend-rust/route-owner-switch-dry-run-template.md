@@ -7,6 +7,7 @@ Route-owner manifest: `docs/backend-rust/route-owner-manifest-v0.md`
 Control-plane runbook: `docs/backend-rust/control-plane-rollback-runbook.md`
 Rollback drill plan: `docs/backend-rust/rollback-drill-plan.md`
 Rollback drill bundle template: `docs/backend-rust/rollback-drill-dry-run-template.md`
+Auth hybrid truth audit: `scripts/audit_backend_rust_auth_hybrid_truth.py`
 
 ## Scope and stop line
 
@@ -23,6 +24,7 @@ Rollback drill bundle template: `docs/backend-rust/rollback-drill-dry-run-templa
 - [ ] deploy split artifacts reviewed
 - [ ] route-owner manifest still names Python as traffic owner and Python as rollback target for this domain
 - [ ] route-owner / rollback-owner runbook approval status checked
+- [ ] auth hybrid truth audit still passes and confirms `/api/v1/auth/*` stays on `AUTH_API_UPSTREAM` while broader `/api/` remains on `DEFAULT_API_UPSTREAM`
 - [ ] matching rollback drill bundle template prepared for this domain
 - [ ] operator names, env injection method, and evidence output location chosen
 
@@ -31,6 +33,7 @@ Rollback drill bundle template: `docs/backend-rust/rollback-drill-dry-run-templa
 ```bash
 nl -ba docs/backend-rust/route-owner-manifest-v0.md | sed -n '1,220p'
 nl -ba docs/backend-rust/control-plane-rollback-runbook.md | sed -n '1,220p'
+python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit
 BLACKBOX_ENV_FILE=.env.example docker compose --env-file .env.example -f docker-compose.yml config \
   | rg 'CHAT_API_UPSTREAM|DEFAULT_API_UPSTREAM|RUST_API_UPSTREAM' -n
 rg -n 'CHAT_API_UPSTREAM|/_internal/candidate-write/message-start' nginx.conf
@@ -55,6 +58,7 @@ rg -n 'CHAT_API_UPSTREAM|/_internal/candidate-write/message-start' nginx.conf
 
 - route-owner manifest revision: `<fill-me>`
 - control-plane change reference: `<fill-me>`
+- auth hybrid truth audit artifact: `.omx/artifacts/auth-hybrid-truth-audit/summary.json`
 - healthcheck output links: `<fill-me>`
 - parity or shadow verdict link: `<fill-me>`
 - active writer / emitter proof: `<fill-me>`

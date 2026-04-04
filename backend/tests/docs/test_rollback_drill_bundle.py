@@ -88,6 +88,19 @@ def test_docs_reference_the_rendered_rollback_bundle_artifact():
     assert "rollback drill evidence recorded" in deploy_review
 
 
+def test_rollback_drill_template_requires_auth_hybrid_truth_audit():
+    template = TEMPLATE_PATH.read_text()
+
+    assert "Auth hybrid truth audit: `scripts/audit_backend_rust_auth_hybrid_truth.py`" in template
+    assert (
+        "- [ ] auth hybrid truth audit still passes so `/api/v1/auth/*` remains "
+        "a narrow route-family exception instead of silent broad `/api/` drift"
+        in template
+    )
+    assert "python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit" in template
+    assert "auth hybrid truth audit artifact: `.omx/artifacts/auth-hybrid-truth-audit/summary.json`" in template
+
+
 def test_rollback_plan_stays_approval_ready_after_narrow_drill_is_recorded():
     rollback_plan = ROLLBACK_PLAN_PATH.read_text()
     template = TEMPLATE_PATH.read_text()

@@ -2,19 +2,31 @@
 from __future__ import annotations
 
 import argparse
-import sys
+import importlib.util
 from pathlib import Path
 from textwrap import dedent
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-if str(SCRIPT_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPT_DIR))
-
-from render_backend_rust_rollback_drill_bundle import CANDIDATE_DOMAINS
 
 RUST_UPSTREAM_VALUE = "blackbox-rust-api:${RUST_API_PORT:-8080}"
 REPO_ROOT = SCRIPT_DIR.parent
 ENV_EXAMPLE_PATH = REPO_ROOT / ".env.example"
+ROLLBACK_BUNDLE_SCRIPT = SCRIPT_DIR / "render_backend_rust_rollback_drill_bundle.py"
+
+
+def load_candidate_domains() -> dict[str, dict[str, str]]:
+    spec = importlib.util.spec_from_file_location(
+        "render_backend_rust_rollback_drill_bundle",
+        ROLLBACK_BUNDLE_SCRIPT,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.CANDIDATE_DOMAINS
+
+
+CANDIDATE_DOMAINS = load_candidate_domains()
 
 
 def load_env_defaults() -> dict[str, str]:
@@ -43,6 +55,7 @@ def render_bundle(candidate_domain: str) -> str:
         Control-plane runbook: `docs/backend-rust/control-plane-rollback-runbook.md`
         Rollback drill plan: `docs/backend-rust/rollback-drill-plan.md`
         Rollback drill bundle template: `docs/backend-rust/rollback-drill-dry-run-template.md`
+        Auth hybrid truth audit: `scripts/audit_backend_rust_auth_hybrid_truth.py`
 
         ## Scope and stop line
 
@@ -59,6 +72,7 @@ def render_bundle(candidate_domain: str) -> str:
         - [ ] deploy split artifacts reviewed
         - [ ] route-owner manifest still names Python as traffic owner and Python as rollback target for this domain
         - [ ] route-owner / rollback-owner runbook approval status checked
+        - [ ] auth hybrid truth audit still passes and confirms `/api/v1/auth/*` stays on `AUTH_API_UPSTREAM` while broader `/api/` remains on `DEFAULT_API_UPSTREAM`
         - [ ] matching rollback drill bundle template prepared for this domain
         - [ ] operator names, env injection method, and evidence output location chosen
 
@@ -67,6 +81,7 @@ def render_bundle(candidate_domain: str) -> str:
         ```bash
         nl -ba docs/backend-rust/route-owner-manifest-v0.md | sed -n '1,220p'
         nl -ba docs/backend-rust/control-plane-rollback-runbook.md | sed -n '1,220p'
+        python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit
         BLACKBOX_ENV_FILE=.env.example docker compose --env-file .env.example -f docker-compose.yml config \\
           | rg '{domain['switch_env']}|DEFAULT_API_UPSTREAM|RUST_API_UPSTREAM' -n
         rg -n '{domain['switch_env']}|{domain['internal_routes'].split(", ")[0]}' nginx.conf
@@ -91,6 +106,7 @@ def render_bundle(candidate_domain: str) -> str:
 
         - route-owner manifest revision: `<fill-me>`
         - control-plane change reference: `<fill-me>`
+        - auth hybrid truth audit artifact: `.omx/artifacts/auth-hybrid-truth-audit/summary.json`
         - healthcheck output links: `<fill-me>`
         - parity or shadow verdict link: `<fill-me>`
         - active writer / emitter proof: `<fill-me>`
