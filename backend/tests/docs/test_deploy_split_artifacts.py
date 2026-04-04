@@ -317,6 +317,8 @@ def test_backend_rust_readme_tracks_current_phase_boundary_truthfully():
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "published-release-image-audit-20260401.md" in content
     assert "public-auth-gateway-verification.md" in content
+    assert "## Current Gate B.5 deploy split status" in content
+    assert "audit_backend_rust_gate_b5_release_proof.py" in content
     assert "record a rollback drill with real operator evidence" in content
     assert "first-live-shadow-sample-set-packet-20260328.md" in content
     assert "The older “next planned increment is Phase 2a — Chat SSE shadow” boundary" in content
@@ -518,6 +520,21 @@ def test_verification_evidence_indexes_reviewer_auth_audit_without_overclaim():
     assert "does **not** prove broad public `/api` cutover" in normalized
     assert "does **not** prove live approver sign-off" in normalized
     assert "does **not** prove Python retirement" in normalized
+
+
+def test_verification_evidence_indexes_gate_b5_release_proof_without_overclaim():
+    verification = _read(REPO_ROOT / "docs/backend-rust/verification-evidence.md")
+    normalized = " ".join(verification.split())
+
+    assert "## Gate B.5 release-proof verification" in verification
+    assert "python3 scripts/audit_backend_rust_published_release_images.py" in verification
+    assert "python3 scripts/audit_backend_rust_gate_b5_release_proof.py --artifacts-dir .omx/artifacts/gate-b5-release-proof-audit" in verification
+    assert "deploy-unit-restart-drill-20260331.md" in verification
+    assert "published-release-image-audit-20260401.md" in verification
+    assert "does **not** prove a published-tag rollback rehearsal" in normalized
+    assert "does **not** prove broad public `/api` cutover" in normalized
+    assert "does **not** prove Python retirement" in normalized
+    assert "two released tags from the split-runtime publication era" in normalized
 
 
 def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():

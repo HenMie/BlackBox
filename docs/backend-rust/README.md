@@ -251,6 +251,23 @@ work:
    point back to a repo-backed check instead of narrating auth closeout from
    prose alone.
 
+## Current Gate B.5 deploy split status
+
+- `deploy-unit-restart-drill-20260331.md` now proves the split-runtime restart
+  baseline and also records one executed local distinct-image rollback artifact
+  for the auth-lane services.
+- `published-release-image-audit-20260401.md` now proves recent release tags,
+  workflow success, and historical monolith image manifest availability for the
+  audited tags.
+- `audit_backend_rust_gate_b5_release_proof.py` now audits those Gate B.5
+  release-proof docs together so summary/index layers cannot silently drift
+  away from the repo-backed stop-line.
+- The remaining Gate B.5 stop-line is now published-release availability for a
+  truthful split-runtime rollback pair, not missing deploy split baseline.
+- This Gate B.5 release-proof audit is **not** a published-tag rollback
+  rehearsal, **not** broad public `/api` cutover, and **not** Python
+  retirement.
+
 ## Recorded rollback drill evidence
 
 - `memory-writeback-rollback-drill-20260328.md` records one live

@@ -469,3 +469,20 @@ This verification maps reviewer-facing auth evidence only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove live approver sign-off
 - it does **not** prove Python retirement
+
+## Gate B.5 release-proof verification
+
+Run
+`python3 scripts/audit_backend_rust_published_release_images.py --release-tag v0.2.7 --release-tag v0.2.8 --artifacts-dir .omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z`
+to ground the published release image stop-line, then run
+`python3 scripts/audit_backend_rust_gate_b5_release_proof.py --artifacts-dir .omx/artifacts/gate-b5-release-proof-audit`
+to confirm the Gate B.5 summary docs still align with
+`docs/backend-rust/deploy-unit-restart-drill-20260331.md` and
+`docs/backend-rust/published-release-image-audit-20260401.md`.
+
+This verification maps Gate B.5 release-proof evidence only:
+
+- it does **not** prove a published-tag rollback rehearsal
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+- it still requires two released tags from the split-runtime publication era
