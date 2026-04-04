@@ -518,3 +518,19 @@ This verification maps Phase 5 blocker truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove external approver sign-off
 - it does **not** prove Python retirement
+
+## Backup public-read shadow closeout verification
+
+Run
+`python3 scripts/audit_backend_rust_backup_shadow_closeouts.py --artifacts-dir .omx/artifacts/backup-shadow-closeouts-audit`
+to confirm `backup-job-status-shadow-compare-closeout.md`,
+`export-history-shadow-compare-closeout.md`, and
+`backup-list-shadow-compare-closeout.md` still freeze those lanes as Rust
+internal-control-plane-only stop lines in the README and verification map.
+
+This verification maps backup public-read shadow closeouts only:
+
+- it does **not** prove public `/api/v1/data` owner transfer
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove Python retirement

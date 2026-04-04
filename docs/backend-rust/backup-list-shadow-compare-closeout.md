@@ -34,8 +34,10 @@ The following rules are still in force:
 - Python remains the public route owner for backup-list reads
 - Python remains the runtime and storage owner for backup-list reads in the
   current phase
-- Rust remains limited to internal lookup / parity / candidate-write shadow
+- Rust remains limited to internal control-plane lookup / parity / candidate-write shadow
   surfaces in this lane
+- This lane is **not** public `/api/v1/data` owner transfer, runtime handoff,
+  or storage/artifact handoff.
 
 ## Failure policy remains unchanged
 

@@ -47,6 +47,15 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed Phase C
   cutover record for the vectors-only `memory_rebuild_runtime` lane, including
   remaining stop-lines for `table_fill` / `all` and broader Phase 5 blockers
+- `backup-job-status-shadow-compare-closeout.md` — repo-backed stop line
+  freezing the current backup/export/restore job-status shadow lane as
+  internal-control-plane only, not public `/api/v1/data` owner transfer
+- `export-history-shadow-compare-closeout.md` — repo-backed stop line freezing
+  the current export-history shadow lane as internal-control-plane only, not
+  public `/api/v1/data` owner transfer
+- `backup-list-shadow-compare-closeout.md` — repo-backed stop line freezing the
+  current backup-list shadow lane as internal-control-plane only, not public
+  `/api/v1/data` owner transfer
 - `route-owner-approval-packet-20260328.md` — reviewer-facing packet that
   aggregates current approval-ready artifacts, recorded drills, and remaining
   sign-off blockers
@@ -213,8 +222,8 @@ work:
    lookups.
 12. The shared runtime ownership truth-source now also records that backup
    public-read shadow compare remains a Rust **internal control-plane only**
-   surface, while Python still owns public `/api/v1/data` traffic, storage,
-   and rollback.
+   surface, not as public `/api/v1/data` owner transfer, while Python still
+   owns public `/api/v1/data` traffic, storage, and rollback.
 13. `storage-mixed-old-new-artifact-drill-20260331.md` now records that Python
     backup discovery, export visibility, and upload extraction still work
     against Rust-compatible artifact layout under the current Python-owned
@@ -268,6 +277,13 @@ work:
    auth review, Phase A sign-off, and `audit_backend_rust_gate_b5_release_proof.py`
    Gate B.5 release-proof guards so Phase 5 blocker summaries cannot collapse
    back into vague pending prose.
+22. `audit_backend_rust_backup_shadow_closeouts.py` now audits
+   `backup-job-status-shadow-compare-closeout.md`,
+   `export-history-shadow-compare-closeout.md`, and
+   `backup-list-shadow-compare-closeout.md` so those backup public-read shadow
+   closeouts stay frozen as Rust internal-control-plane-only stop lines rather
+   than being re-narrated as public `/api/v1/data` owner transfer or
+   storage/runtime handoff.
 
 ## Current Gate B.5 deploy split status
 
@@ -385,3 +401,6 @@ work:
 - The Phase A sign-off scaffold audit is **not** external approver sign-off,
   **not** live shadow enablement, **not** broad public `/api` cutover, and
   **not** Python retirement.
+- This audit is **not** public `/api/v1/data` owner transfer, **not**
+  storage/artifact ownership handoff, **not** backup/export/restore runtime
+  ownership handoff, and **not** Python retirement.
