@@ -195,38 +195,47 @@ work:
    shadow-safe sample-set review packet, tied to the governing policy,
    reviewed fixture corpora, and current narrow-lane boundary evidence, while
    still marking approver review as pending.
-10. Python candidate-write client now consumes the same domain-scoped switch
+10. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits those pending
+    Phase A sign-off scaffolds directly across
+    `route-owner-approval-packet-20260328.md`,
+    `first-live-shadow-sample-set-packet-20260328.md`,
+    `job-semantics-adr-template.md`, and
+    `storage-migration-adr-template.md` so branch summaries cannot silently
+    describe them as approved, still marking sign-off as pending, still
+    marking approver review as pending, and does not convert Phase A artifacts
+    into approved cutover proof.
+11. Python candidate-write client now consumes the same domain-scoped switch
    envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
    `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
    while `BACKUP_READ_API_UPSTREAM` now scopes backup public-read shadow
    compare lookups separately and `RUST_CANDIDATE_WRITE_BASE_URL` remains the
    generic fallback for the remaining non-switch-scaffold internal control-plane
    lookups.
-11. The shared runtime ownership truth-source now also records that backup
+12. The shared runtime ownership truth-source now also records that backup
    public-read shadow compare remains a Rust **internal control-plane only**
    surface, while Python still owns public `/api/v1/data` traffic, storage,
    and rollback.
-12. `storage-mixed-old-new-artifact-drill-20260331.md` now records that Python
+13. `storage-mixed-old-new-artifact-drill-20260331.md` now records that Python
     backup discovery, export visibility, and upload extraction still work
     against Rust-compatible artifact layout under the current Python-owned
     storage contract, while still stopping short of any storage/artifact owner
     transfer claim.
-13. `memory-writeback-rollback-drill-20260328.md` now records one live
+14. `memory-writeback-rollback-drill-20260328.md` now records one live
   gateway-only rollback drill for the narrow `memory_writeback`
   candidate-write lane, including no-deps gateway flip/rollback evidence,
   probe parity, and queue-emitter proof, while still stopping short of any
   broad public `/api`, storage/artifact, or Phase 5 claim.
-14. `chat-message-stream-rollback-drill-20260328.md` now records one live
+15. `chat-message-stream-rollback-drill-20260328.md` now records one live
   gateway-only rollback drill for the narrow `chat_message_stream`
   candidate-write lane, including no-deps gateway rollback/restore evidence
   plus assistant-message persistence proof, while still stopping short of any
   public `/api/v1/conversations` cutover or broader SSE-ownership claim.
-15. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
+16. `token-usage-rollback-drill-20260328.md` now records one live gateway-only
   rollback drill for the narrow `token_usage_ledger` candidate-write lane,
   including no-deps gateway flip/rollback evidence plus Python/Rust ledger
   write proof, while still stopping short of any broad public `/api`,
    storage/artifact, or Phase 5 claim.
-16. `deploy-unit-restart-drill-20260331.md`
+17. `deploy-unit-restart-drill-20260331.md`
   now records one repo-local live deploy-split drill showing every current
   runtime unit (`blackbox-api`, `blackbox-worker`, `blackbox-scheduler`,
   `blackbox-frontend`, `blackbox-rust-api`,
@@ -250,6 +259,10 @@ work:
    auth packet/blocker audit executable, so README-level migration summaries
    point back to a repo-backed check instead of narrating auth closeout from
    prose alone.
+20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
+   Phase A sign-off metadata across the route-owner packet, first shadow review
+   packet, and job/storage ADRs so summary layers cannot silently drift into
+   approved-state narration.
 
 ## Current Gate B.5 deploy split status
 
@@ -351,6 +364,12 @@ work:
 - `audit_backend_rust_auth_review_evidence.py` records the reviewer-facing auth
   packet/blocker audit tying `route-owner-approval-packet-20260328.md` and
   `phase5-decommission-blockers-20260329.md` back to executable repo truth.
+- `audit_backend_rust_phase_a_signoff_scaffolds.py` records the remaining
+  Phase A sign-off scaffold audit tying
+  `route-owner-approval-packet-20260328.md`,
+  `first-live-shadow-sample-set-packet-20260328.md`,
+  `job-semantics-adr-template.md`, and
+  `storage-migration-adr-template.md` back to executable repo truth.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not
@@ -358,3 +377,6 @@ work:
   cutover.
 - The reviewer-facing auth packet/blocker audit is **not** broad public `/api`
   cutover, **not** live approver sign-off, and **not** Python retirement.
+- The Phase A sign-off scaffold audit is **not** external approver sign-off,
+  **not** live shadow enablement, **not** broad public `/api` cutover, and
+  **not** Python retirement.

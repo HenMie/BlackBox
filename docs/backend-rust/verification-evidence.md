@@ -486,3 +486,18 @@ This verification maps Gate B.5 release-proof evidence only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 - it still requires two released tags from the split-runtime publication era
+
+## Phase A sign-off scaffold verification
+
+Run
+`python3 scripts/audit_backend_rust_phase_a_signoff_scaffolds.py --artifacts-dir .omx/artifacts/phase-a-signoff-scaffolds`
+to confirm the route-owner packet, first shadow review packet, and job/storage
+ADR metadata still keep pending approver fields explicit instead of drifting
+into approved-state narration.
+
+This verification maps Phase A sign-off scaffolds only:
+
+- it does **not** prove external approver sign-off
+- it does **not** prove live shadow enablement
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement

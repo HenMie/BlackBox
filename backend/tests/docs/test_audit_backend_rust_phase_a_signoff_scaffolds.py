@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_phase_a_signoff_scaffolds.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_phase_a_signoff_scaffolds",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_repo_phase_a_signoff_scaffolds_audit_is_ready():
+    module = _load_module()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"] == {
+        "route_owner_packet_ready": True,
+        "shadow_packet_ready": True,
+        "job_semantics_adr_ready": True,
+        "storage_migration_adr_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "phase_a_signoff_scaffolds_ready": True,
+    }
+    assert "phase a sign-off scaffolds are now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_shadow_packet_missing_review_metadata_row_fails_audit():
+    module = _load_module()
+    shadow_packet = (
+        REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=shadow_packet.replace(
+            "| First live shadow sample-set review |",
+            "| Removed live shadow sample-set review |",
+        ),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["shadow_packet_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_job_adr_missing_scope_exclusion_fails_audit():
+    module = _load_module()
+    job_adr = (REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=job_adr.replace(
+            "keep broader `memory_rebuild_runtime` scope excluded",
+            "allow broader `memory_rebuild_runtime` scope now",
+        ),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["job_semantics_adr_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_storage_adr_missing_pending_cleaner_handoff_stop_line_fails_audit():
+    module = _load_module()
+    storage_adr = (
+        REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=storage_adr.replace(
+            "cleaner-handoff / approver sign-off evidence still remain\n  pending",
+            "artifact handoff is ready now",
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_verification_evidence_missing_no_overclaim_stop_line_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "does **not** prove external approver sign-off",
+            "does prove external approval",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False

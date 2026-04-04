@@ -60,3 +60,19 @@ def test_first_live_shadow_sample_set_packet_is_linked_from_summary_docs():
     assert "first-live-shadow-sample-set-packet-20260328.md" in deploy_review
     assert "first-live-shadow-sample-set-packet-20260328.md" in shadow_policy
     assert "first-live-shadow-sample-set-packet-20260328.md" in approval_packet
+
+
+def test_first_live_shadow_sample_set_packet_keeps_review_metadata_scaffold_explicit():
+    content = _read(PACKET_PATH)
+    normalized = " ".join(content.split())
+
+    assert "## Approver review metadata scaffold" in content
+    assert "External approver (name not yet recorded in repo)" in content
+    assert "Review-ready; external review pending" in content
+    assert "approver name, review date, verdict, accepted sample sets, blocked sample sets" in content
+    assert (
+        "Until that record exists, this packet must be described as **review-ready**,\n"
+        "not reviewed or approved."
+        in content
+    )
+    assert "the remaining blocker is now **approver review**, not missing reviewer-packet preparation" in normalized

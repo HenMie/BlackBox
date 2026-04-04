@@ -65,6 +65,25 @@ def test_storage_migration_adr_stays_approval_ready_until_signoff_exists():
     assert "job semantics ADR or storage migration ADR is still less than approval-ready" in execution_plan
 
 
+def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
+    job_adr = _read(JOB_SEMANTICS_ADR)
+    storage_adr = _read(STORAGE_MIGRATION_ADR)
+    normalized_job = " ".join(job_adr.split())
+    normalized_storage = " ".join(storage_adr.split())
+
+    assert "## Phase A approval metadata scaffold" in job_adr
+    assert "approval owner: external approver (name not yet recorded in repo)" in job_adr
+    assert "sign-off record to capture: approver name, verdict, date, approved job domains" in normalized_job
+    assert "current reviewed job-domain scope: the narrow `memory_writeback` candidate lane only" in normalized_job
+    assert "keep broader `memory_rebuild_runtime` scope excluded" in normalized_job
+
+    assert "## Phase A approval metadata scaffold" in storage_adr
+    assert "approval owner: external approver (name not yet recorded in repo)" in storage_adr
+    assert "cleaner-handoff / approver sign-off evidence still remain pending" in normalized_storage
+    assert "sign-off record to capture: approver name, verdict, date, approved artifact classes" in normalized_storage
+    assert "keep cleanup authority excluded from any current sign-off" in normalized_storage
+
+
 def test_execution_plan_keeps_phase3_prerequisite_start_state_and_hard_stops_explicit():
     execution_plan = _read(EXECUTION_PLAN)
 
