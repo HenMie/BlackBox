@@ -47,11 +47,14 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
         "scripts/audit_backend_rust_auth_hybrid_truth.py",
+        "scripts/audit_backend_rust_auth_review_evidence.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
         "docs/backend-rust/shadow-mirror-policy.md",
         "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
+        "scripts/audit_backend_rust_phase_a_signoff_scaffolds.py",
         "docs/backend-rust/deploy-split-review.md",
         "docs/backend-rust/published-release-image-audit-20260401.md",
+        "scripts/audit_backend_rust_gate_b5_release_proof.py",
         "docs/backend-rust/route-owner-switch-live-exercise-20260328.md",
         "docs/backend-rust/chat-message-stream-rollback-drill-20260328.md",
         "docs/backend-rust/token-usage-rollback-drill-20260328.md",
@@ -100,5 +103,18 @@ def test_phase5_blocker_matrix_treats_auth_truth_audit_as_route_family_confidenc
     assert (
         "auth truth audit as route-family-specific confidence only, not as approval "
         "for broader route-owner expansion or Phase 5 decommission."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_links_phase_a_and_gate_b5_executable_guards():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "scripts/audit_backend_rust_phase_a_signoff_scaffolds.py" in content
+    assert "scripts/audit_backend_rust_gate_b5_release_proof.py" in content
+    assert "scripts/audit_backend_rust_auth_review_evidence.py" in content
+    assert (
+        "approval/shadow-review, and broader expansion blockers now point back to executable repo-backed audits rather than prose-only summaries."
         in normalized
     )

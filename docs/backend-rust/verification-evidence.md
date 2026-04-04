@@ -501,3 +501,20 @@ This verification maps Phase A sign-off scaffolds only:
 - it does **not** prove live shadow enablement
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
+
+## Phase 5 blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_phase5_blocker_truth.py --artifacts-dir .omx/artifacts/phase5-blocker-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md` still grounds auth
+hybrid, approval/shadow-review, and broader expansion blockers in
+`audit_backend_rust_auth_review_evidence.py`,
+`audit_backend_rust_phase_a_signoff_scaffolds.py`, and
+`audit_backend_rust_gate_b5_release_proof.py`.
+
+This verification maps Phase 5 blocker truth only:
+
+- it does **not** prove Phase 5 decommission
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove external approver sign-off
+- it does **not** prove Python retirement

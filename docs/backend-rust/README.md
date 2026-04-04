@@ -263,6 +263,11 @@ work:
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs so summary layers cannot silently drift into
    approved-state narration.
+21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level
+   `phase5-decommission-blockers-20260329.md` matrix against the executable
+   auth review, Phase A sign-off, and `audit_backend_rust_gate_b5_release_proof.py`
+   Gate B.5 release-proof guards so Phase 5 blocker summaries cannot collapse
+   back into vague pending prose.
 
 ## Current Gate B.5 deploy split status
 
