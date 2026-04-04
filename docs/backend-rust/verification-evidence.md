@@ -586,3 +586,25 @@ This verification maps storage compatibility truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+
+## Narrow rollback/switch truth audit
+
+Run
+`python3 scripts/audit_backend_rust_narrow_rollback_truth.py --artifacts-dir .omx/artifacts/narrow-rollback-truth-audit`
+to confirm `route-owner-switch-live-exercise-20260328.md`,
+`chat-message-stream-rollback-drill-20260328.md`,
+`token-usage-rollback-drill-20260328.md`,
+`memory-writeback-rollback-drill-20260328.md`,
+`rollback-drill-plan.md`, `control-plane-rollback-runbook.md`,
+`route-owner-approval-packet-20260328.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the recorded switch and
+rollback evidence grounded as narrow operator-exercisable confidence only.
+
+This verification maps narrow rollback/switch truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove approved route-owner / rollback-owner sign-off
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove public SSE route ownership transfer
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement

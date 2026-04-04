@@ -305,6 +305,17 @@ work:
    storage drill stays grounded as compatibility-only support for the current
    Python-owned storage chain rather than drifting into cleanup-handoff,
    artifact owner transfer, or decommission claims.
+26. `audit_backend_rust_narrow_rollback_truth.py` now audits
+   `route-owner-switch-live-exercise-20260328.md`,
+   `chat-message-stream-rollback-drill-20260328.md`,
+   `token-usage-rollback-drill-20260328.md`,
+   `memory-writeback-rollback-drill-20260328.md`,
+   `rollback-drill-plan.md`, `control-plane-rollback-runbook.md`,
+   `route-owner-approval-packet-20260328.md`, and
+   `phase5-decommission-blockers-20260329.md` so the recorded switch/rollback
+   evidence stays grounded as narrow operator-exercisable confidence only
+   rather than drifting into broad public cutover, owner-transfer approval, or
+   decommission claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -431,3 +442,7 @@ work:
 - The storage compatibility truth audit is **not** storage/artifact ownership
   handoff, **not** cleanup-handoff proof, **not** broad public `/api`
   cutover, **not** Phase 5 decommission, and **not** Python retirement.
+- The narrow rollback/switch truth audit is **not** broad public `/api`
+  cutover, **not** approved route-owner sign-off, **not** storage/artifact
+  ownership handoff, **not** Phase 5 decommission, and **not** Python
+  retirement.
