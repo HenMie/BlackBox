@@ -291,6 +291,12 @@ work:
    `job-semantics-adr-template.md`, and
    `phase5-decommission-blockers-20260329.md` so summary layers cannot drift
    back into either “full blocker” prose or full-domain handoff overclaim.
+24. `audit_backend_rust_backup_shadow_owner_truth.py` now audits
+   `route-owner-manifest-v0.md`, `deploy-split-review.md`,
+   `deploy-unit-inventory.md`, and `phase5-decommission-blockers-20260329.md`
+   so the backup public-read shadow lane stays grounded as Rust internal
+   control-plane only rather than drifting into public `/api/v1/data`,
+   storage/artifact, or runtime ownership transfer claims.
 
 ## Current Gate B.5 deploy split status
 

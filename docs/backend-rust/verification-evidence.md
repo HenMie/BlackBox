@@ -551,3 +551,19 @@ This verification maps memory rebuild Phase C truth only:
 - it does **not** prove broad public `/api/v1/memory` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
+
+## Backup shadow owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_shadow_owner_truth.py --artifacts-dir .omx/artifacts/backup-shadow-owner-truth-audit`
+to confirm `route-owner-manifest-v0.md`, `deploy-split-review.md`,
+`deploy-unit-inventory.md`, and `phase5-decommission-blockers-20260329.md`
+still keep the backup public-read shadow lane grounded as Rust internal
+control-plane only.
+
+This verification maps backup shadow owner-boundary truth only:
+
+- it does **not** prove public `/api/v1/data` owner transfer
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove Python retirement

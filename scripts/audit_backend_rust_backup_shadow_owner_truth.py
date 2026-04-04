@@ -1,0 +1,312 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+DEPLOY_SPLIT_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+DEPLOY_UNIT_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-backup-shadow-owner-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    domain_rows = _table_rows(content, "## Domain manifest v0")
+    excluded_rows = _table_rows(content, "## Explicitly excluded from Phase 3")
+    backup_public_row = next(
+        row for row in domain_rows if "/api/v1/data" in row["Route prefix / domain"]
+    )
+    excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
+    return {
+        "backup_public_route_stays_python_owned": (
+            backup_public_row["Traffic owner"] == "Python"
+            and backup_public_row["DB write owner"] == "Python"
+            and backup_public_row["Job emitter owner"] == "Python"
+            and backup_public_row["Scheduler owner"] == "Python"
+            and backup_public_row["Storage / artifact owner"] == "Python"
+            and backup_public_row["Rollback target"] == "Python"
+        ),
+        "backup_shadow_boundary_stays_internal_only": _has_all(
+            normalized,
+            "vectors-only memory rebuild runtime is now a separate landed narrow runtime lane beneath Python public memory ingress",
+            "backup/export/restore | storage/artifact ownership remains Python until storage ADR approval",
+            "memory rebuild beyond vectors-only runtime",
+        ),
+        "backup_storage_handoff_stays_excluded": (
+            excluded_reasons["backup/export/restore"]
+            == "storage/artifact ownership remains Python until storage ADR approval"
+        ),
+    }
+
+
+def audit_deploy_split_review(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "tracks_backup_shadow_switch_separately": _has_all(
+            normalized,
+            "BACKUP_READ_API_UPSTREAM",
+            "backup public-read shadow compare lookups can now be steered separately",
+            "route-owner switch surface for the approved narrow candidate lanes is therefore executable end-to-end",
+        ),
+        "keeps_backup_shadow_nonclaim_explicit": _has_all(
+            normalized,
+            "default public `/api/` upstream still points to Python",
+            "storage is still shared across Python-owned runtime services, so deploy split does not by itself imply storage/artifact owner transfer",
+            "stop line: this is deploy-unit versioning infrastructure only, not evidence of broad route-owner transfer, storage/artifact handoff, or Python retirement",
+        ),
+    }
+
+
+def audit_deploy_unit_inventory(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "tracks_backup_shadow_control_plane_lane": _has_all(
+            normalized,
+            "backup public-read shadow lookup traffic is a separate internal control-plane lane",
+            "`BACKUP_READ_API_UPSTREAM`",
+            "without changing public `/api/v1/data` ownership or the Python runtime/storage owner chain",
+        ),
+        "keeps_backup_shadow_owner_boundary_narrow": _has_all(
+            normalized,
+            "`BACKUP_READ_API_UPSTREAM` is only a backup shadow-read control-plane switch",
+            "not a public backup/export/restore route-owner handoff",
+            "storage/artifact ownership is still intentionally Python-owned",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "tracks_backup_shadow_as_internal_only": _has_all(
+            normalized,
+            "backup public-read shadow lookup",
+            "`BACKUP_READ_API_UPSTREAM`",
+            "not as public `/api/v1/data` owner transfer",
+        ),
+        "keeps_backup_storage_runtime_python_owned": _has_all(
+            normalized,
+            "Storage / artifact ownership still remains Python",
+            "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_backup_shadow_owner_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_backup_shadow_owner_truth.py`",
+            "`route-owner-manifest-v0.md`",
+            "`deploy-split-review.md`",
+            "`deploy-unit-inventory.md`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_readme_backup_shadow_boundary_truthful": _has_all(
+            normalized,
+            "backup public-read shadow compare remains a Rust **internal control-plane only** surface",
+            "not as public `/api/v1/data` owner transfer",
+            "This audit is **not** public `/api/v1/data` owner transfer",
+            "**not** storage/artifact ownership handoff",
+            "**not** backup/export/restore runtime ownership handoff",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Backup shadow owner-boundary truth audit")
+    normalized = _normalize(section)
+    return {
+        "tracks_backup_shadow_owner_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_backup_shadow_owner_truth.py --artifacts-dir .omx/artifacts/backup-shadow-owner-truth-audit",
+            "route-owner-manifest-v0.md",
+            "deploy-split-review.md",
+            "deploy-unit-inventory.md",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_backup_shadow_owner_truth_stop_line": _has_all(
+            section,
+            "does **not** prove public `/api/v1/data` owner transfer",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove backup/export/restore runtime ownership handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    route_owner_manifest: str,
+    deploy_split_review: str,
+    deploy_unit_inventory: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    manifest = audit_route_owner_manifest(route_owner_manifest)
+    deploy_review = audit_deploy_split_review(deploy_split_review)
+    inventory = audit_deploy_unit_inventory(deploy_unit_inventory)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+    stop_line = {
+        "route_owner_manifest_ready": all(manifest.values()),
+        "deploy_split_review_ready": all(deploy_review.values()),
+        "deploy_unit_inventory_ready": all(inventory.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["backup_shadow_owner_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "backup_shadow_owner_truth_ready" and not ok
+    ]
+    if stop_line["backup_shadow_owner_truth_ready"]:
+        conclusion = (
+            "Backup shadow owner-boundary truth is now explicit and executable "
+            "across the route-owner manifest, deploy review, deploy inventory, "
+            "Phase 5 blocker matrix, README index, and verification map. The "
+            "repo keeps backup public-read shadow traffic as Rust internal "
+            "control-plane only, while public `/api/v1/data`, storage, runtime "
+            "ownership, and Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Backup shadow owner-boundary truth still drifts across repo-facing "
+            "artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "deploy_split_review": display_path(DEPLOY_SPLIT_REVIEW),
+            "deploy_unit_inventory": display_path(DEPLOY_UNIT_INVENTORY),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "route_owner_manifest": manifest,
+            "deploy_split_review": deploy_review,
+            "deploy_unit_inventory": inventory,
+            "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether backup public-read shadow owner-boundary truth "
+            "stays explicit and non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        deploy_split_review=_read(DEPLOY_SPLIT_REVIEW),
+        deploy_unit_inventory=_read(DEPLOY_UNIT_INVENTORY),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[backup-shadow-owner-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["backup_shadow_owner_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
