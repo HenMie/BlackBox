@@ -99,6 +99,7 @@ python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
 The aggregate summary is stored at:
 
 - `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/summary.json`
+- `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260331T212620Z/auth-hybrid-truth-audit/summary.json`
 
 ## Follow-up image-tag rollback path
 
@@ -146,7 +147,16 @@ What this adds:
 5. `summary.json.stop_line.image_tag_rollback_proof` turns `true` only when the
    drill was run with explicit per-service image overrides **and** every
    overridden runtime service actually changed image digest during the restart
-6. when `--baseline-tag` / `--rollback-tag` are used, the drill first runs
+6. before any restart steps run, the drill now also executes
+   `scripts/audit_backend_rust_auth_hybrid_truth.py` and stores the resulting
+   readiness artifact under `auth-hybrid-truth-audit/` inside the main drill
+   artifact bundle; the main drill `summary.json` also records
+   `auth_hybrid_truth_preflight_artifact_dir` plus
+   `auth_hybrid_truth_preflight_summary`, and keeps
+   `summary.json.stop_line.auth_hybrid_truth_audit_ready` truthful, so deploy
+   restart evidence cannot silently proceed once the narrow auth route-family
+   boundary drifts
+7. when `--baseline-tag` / `--rollback-tag` are used, the drill first runs
    `scripts/audit_backend_rust_published_release_images.py` and stores the
    resulting readiness artifact under `published-release-audit/` inside the
    main drill artifact bundle; the main drill `summary.json` also records
@@ -215,6 +225,9 @@ Important boundary:
 
 - this is **real local distinct-image rollback evidence**
 - it is **not yet** proof across two already-published release tags
+- it still depends on the auth hybrid truth audit staying green, which only
+  proves the narrow `/api/v1/auth/*` route-family boundary and Python rollback
+  target remain intact
 - it does **not** upgrade the repo to broad public `/api` cutover, storage
   ownership transfer, or Python retirement
 

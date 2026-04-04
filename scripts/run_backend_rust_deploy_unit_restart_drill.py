@@ -105,6 +105,34 @@ def audit_published_tag_rollout_readiness(
     return json.loads(summary_path.read_text()), display_path(audit_dir)
 
 
+def audit_auth_hybrid_truth_readiness(
+    *,
+    artifact_dir: Path,
+    env_file: str,
+    log_path: Path,
+) -> tuple[dict[str, Any], str]:
+    audit_dir = artifact_dir / "auth-hybrid-truth-audit"
+    audit_cmd = [
+        sys.executable,
+        str(REPO_ROOT / "scripts" / "audit_backend_rust_auth_hybrid_truth.py"),
+        "--artifacts-dir",
+        str(audit_dir),
+    ]
+    run_command(
+        audit_cmd,
+        env_file=env_file,
+        log_path=log_path,
+        check=False,
+    )
+    summary_path = audit_dir / "summary.json"
+    if not summary_path.exists():
+        raise RuntimeError(
+            "auth-hybrid truth audit did not write summary.json: "
+            f"{display_path(summary_path)}"
+        )
+    return json.loads(summary_path.read_text()), display_path(audit_dir)
+
+
 @dataclass
 class ServiceSnapshot:
     service: str
@@ -667,6 +695,28 @@ def main() -> int:
 
     published_tag_preflight_summary: dict[str, Any] | None = None
     published_tag_preflight_artifact_dir: str | None = None
+    auth_hybrid_truth_preflight_summary: dict[str, Any] | None = None
+    auth_hybrid_truth_preflight_artifact_dir: str | None = None
+    (
+        auth_hybrid_truth_preflight_summary,
+        auth_hybrid_truth_preflight_artifact_dir,
+    ) = audit_auth_hybrid_truth_readiness(
+        artifact_dir=artifact_dir,
+        env_file=args.env_file,
+        log_path=log_path,
+    )
+    if not auth_hybrid_truth_preflight_summary.get("stop_line", {}).get(
+        "auth_hybrid_truth_audit_ready",
+        False,
+    ):
+        raise RuntimeError(
+            "auth-hybrid truth preflight failed: "
+            + auth_hybrid_truth_preflight_summary.get(
+                "conclusion",
+                "unknown auth-hybrid truth audit failure",
+            )
+            + f" (artifact: {auth_hybrid_truth_preflight_artifact_dir})"
+        )
     if published_tag_mode:
         (
             published_tag_preflight_summary,
@@ -859,6 +909,8 @@ def main() -> int:
         "verified_rollback_service_images": verified_rollback_service_images,
         "changed_image_services": sorted(changed_image_services),
         "initial_snapshot_path": display_path(artifact_dir / "initial-ps.json"),
+        "auth_hybrid_truth_preflight_artifact_dir": auth_hybrid_truth_preflight_artifact_dir,
+        "auth_hybrid_truth_preflight_summary": auth_hybrid_truth_preflight_summary,
         "published_tag_preflight_artifact_dir": published_tag_preflight_artifact_dir,
         "published_tag_preflight_summary": published_tag_preflight_summary,
         "step_results": step_results,
@@ -866,6 +918,10 @@ def main() -> int:
             "broad_public_api_cutover": False,
             "storage_artifact_handoff": False,
             "python_retirement": False,
+            "auth_hybrid_truth_audit_ready": auth_hybrid_truth_preflight_summary.get(
+                "stop_line",
+                {},
+            ).get("auth_hybrid_truth_audit_ready", False),
             "image_tag_rollback_proof": image_tag_rollback_proof,
         },
         "keep_running": args.keep_running,

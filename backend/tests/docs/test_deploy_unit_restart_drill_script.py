@@ -199,6 +199,38 @@ def test_audit_published_tag_rollout_readiness_reads_summary_from_audit_script(t
     assert artifact_dir.endswith("published-release-audit")
 
 
+def test_audit_auth_hybrid_truth_readiness_reads_summary_from_audit_script(tmp_path):
+    module = _load_module()
+
+    original_run_command = module.run_command
+    try:
+        def fake_run_command(cmd, *, env_file: str, log_path, capture=True, check=True):  # type: ignore[override]
+            audit_dir = tmp_path / "artifacts" / "auth-hybrid-truth-audit"
+            audit_dir.mkdir(parents=True, exist_ok=True)
+            (audit_dir / "summary.json").write_text(
+                module.json.dumps(
+                    {
+                        "conclusion": "auth hybrid ready",
+                        "stop_line": {"auth_hybrid_truth_audit_ready": True},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            return module.subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        module.run_command = fake_run_command
+        summary, artifact_dir = module.audit_auth_hybrid_truth_readiness(
+            artifact_dir=tmp_path / "artifacts",
+            env_file=".env.dev",
+            log_path=tmp_path / "commands.log",
+        )
+    finally:
+        module.run_command = original_run_command
+
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is True
+    assert artifact_dir.endswith("auth-hybrid-truth-audit")
+
+
 def test_deprecated_service_image_alias_can_merge_with_explicit_rollback_overrides():
     module = _load_module()
 
@@ -429,6 +461,7 @@ def test_main_derives_service_image_overrides_from_published_tags(tmp_path, monk
     module = _load_module()
 
     original_audit = module.audit_published_tag_rollout_readiness
+    original_auth_audit = module.audit_auth_hybrid_truth_readiness
     original_materialize = module.materialize_effective_env
     original_verify = module.verify_service_image_overrides
     original_run_command = module.run_command
@@ -508,8 +541,18 @@ def test_main_derives_service_image_overrides_from_published_tags(tmp_path, monk
             ".omx/artifacts/fake-published-release-audit",
         )
 
+    def fake_auth_audit(**kwargs):  # type: ignore[override]
+        return (
+            {
+                "conclusion": "auth ready",
+                "stop_line": {"auth_hybrid_truth_audit_ready": True},
+            },
+            ".omx/artifacts/fake-auth-hybrid-truth-audit",
+        )
+
     try:
         module.audit_published_tag_rollout_readiness = fake_audit
+        module.audit_auth_hybrid_truth_readiness = fake_auth_audit
         module.materialize_effective_env = fake_materialize
         module.verify_service_image_overrides = fake_verify
         module.run_command = fake_run_command
@@ -535,6 +578,7 @@ def test_main_derives_service_image_overrides_from_published_tags(tmp_path, monk
         rc = module.main()
     finally:
         module.audit_published_tag_rollout_readiness = original_audit
+        module.audit_auth_hybrid_truth_readiness = original_auth_audit
         module.materialize_effective_env = original_materialize
         module.verify_service_image_overrides = original_verify
         module.run_command = original_run_command
@@ -548,4 +592,90 @@ def test_main_derives_service_image_overrides_from_published_tags(tmp_path, monk
         {"blackbox-api": "chouann/blackbox-api:0.2.8"},
     ]
     summary = capsys.readouterr().out
+    assert "auth_hybrid_truth_preflight_summary" in summary
     assert "published_tag_preflight_summary" in summary
+
+
+def test_main_stops_before_restart_when_auth_hybrid_truth_preflight_fails(
+    tmp_path, monkeypatch
+):
+    module = _load_module()
+
+    original_auth_audit = module.audit_auth_hybrid_truth_readiness
+    original_published_audit = module.audit_published_tag_rollout_readiness
+    original_materialize = module.materialize_effective_env
+    original_verify = module.verify_service_image_overrides
+    original_run_command = module.run_command
+    original_wait = module.wait_for_services_healthy
+
+    published_audit_called = False
+    run_command_called = False
+
+    def fake_auth_audit(**kwargs):  # type: ignore[override]
+        return (
+            {
+                "conclusion": "auth drift",
+                "stop_line": {"auth_hybrid_truth_audit_ready": False},
+            },
+            ".omx/artifacts/fake-auth-hybrid-truth-audit",
+        )
+
+    def fake_published_audit(**kwargs):  # type: ignore[override]
+        nonlocal published_audit_called
+        published_audit_called = True
+        return (
+            {
+                "conclusion": "should not run",
+                "stop_line": {"published_tag_rollback_ready": True},
+            },
+            ".omx/artifacts/fake-published-release-audit",
+        )
+
+    def fake_run_command(*args, **kwargs):  # type: ignore[override]
+        nonlocal run_command_called
+        run_command_called = True
+        raise AssertionError("restart drill should stop before any compose commands run")
+
+    try:
+        module.audit_auth_hybrid_truth_readiness = fake_auth_audit
+        module.audit_published_tag_rollout_readiness = fake_published_audit
+        module.materialize_effective_env = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("should not materialize env"))  # type: ignore[assignment]
+        module.verify_service_image_overrides = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("should not verify images"))  # type: ignore[assignment]
+        module.run_command = fake_run_command
+        module.wait_for_services_healthy = lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("should not wait for services"))  # type: ignore[assignment]
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                str(SCRIPT_PATH),
+                "--env-file",
+                ".env.dev",
+                "--artifacts-dir",
+                str(tmp_path / "artifacts"),
+                "--runtime-services",
+                "blackbox-api",
+                "--baseline-tag",
+                "v0.2.7",
+                "--rollback-tag",
+                "v0.2.8",
+            ],
+        )
+
+        try:
+            module.main()
+        except RuntimeError as exc:
+            assert "auth-hybrid truth preflight failed" in str(exc)
+            assert "auth drift" in str(exc)
+            assert ".omx/artifacts/fake-auth-hybrid-truth-audit" in str(exc)
+        else:
+            raise AssertionError("expected auth-hybrid preflight failure to stop the drill")
+    finally:
+        module.audit_auth_hybrid_truth_readiness = original_auth_audit
+        module.audit_published_tag_rollout_readiness = original_published_audit
+        module.materialize_effective_env = original_materialize
+        module.verify_service_image_overrides = original_verify
+        module.run_command = original_run_command
+        module.wait_for_services_healthy = original_wait
+
+    assert published_audit_called is False
+    assert run_command_called is False

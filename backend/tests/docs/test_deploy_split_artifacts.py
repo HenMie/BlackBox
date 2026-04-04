@@ -222,6 +222,7 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
 
 def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     content = _read(DEPLOY_UNIT_RESTART_DRILL)
+    normalized = " ".join(content.split())
 
     assert "Status: recorded live deploy-split restart drill" in content
     assert "scripts/run_backend_rust_deploy_unit_restart_drill.py" in content
@@ -252,6 +253,12 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "--rollback-tag v0.2.8" in content
     assert "published-release-audit/" in content
     assert "audit_backend_rust_published_release_images.py" in content
+    assert "auth-hybrid-truth-audit/" in content
+    assert "audit_backend_rust_auth_hybrid_truth.py" in content
+    assert "auth_hybrid_truth_preflight_artifact_dir" in content
+    assert "auth_hybrid_truth_preflight_summary" in content
+    assert "auth_hybrid_truth_audit_ready" in content
+    assert "deploy restart evidence cannot silently proceed once the narrow auth route-family boundary drifts" in normalized
     assert "published_tag_preflight_artifact_dir" in content
     assert "published_tag_preflight_summary" in content
     assert "2026-04-01 follow-up: recorded local distinct-image rollback proof" in content
