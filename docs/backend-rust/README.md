@@ -330,6 +330,12 @@ work:
    `phase5-decommission-blockers-20260329.md` so the shadow review lane stays
    grounded as review-ready + approver-pending only rather than drifting into
    live shadow enablement or broader cutover claims.
+29. `audit_backend_rust_deploy_unit_restartability_truth.py` now audits
+   `deploy-unit-restart-drill-20260331.md`,
+   `deploy-unit-inventory.md`, and `deploy-split-review.md` so the recorded
+   Gate B.5 deploy-unit drill stays grounded as service-scoped restartability
+   plus local distinct-image follow-up only rather than drifting into a
+   published-tag rollback rehearsal or broader cutover claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -467,3 +473,7 @@ work:
 - The shadow review truth audit is **not** live shadow enablement, **not**
   external approver review completion, **not** broad public `/api` cutover,
   **not** Phase 5 decommission, and **not** Python retirement.
+- The deploy-unit restartability truth audit is **not** a published-tag
+  rollback rehearsal, **not** broad public `/api` cutover, **not**
+  storage/artifact ownership handoff, **not** Phase 5 decommission, and
+  **not** Python retirement.

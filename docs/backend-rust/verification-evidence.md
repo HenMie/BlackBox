@@ -487,6 +487,23 @@ This verification maps Gate B.5 release-proof evidence only:
 - it does **not** prove Python retirement
 - it still requires two released tags from the split-runtime publication era
 
+## Deploy-unit restartability truth audit
+
+Run
+`python3 scripts/audit_backend_rust_deploy_unit_restartability_truth.py --artifacts-dir .omx/artifacts/deploy-unit-restartability-truth-audit`
+to confirm `deploy-unit-restart-drill-20260331.md`,
+`deploy-unit-inventory.md`, and `deploy-split-review.md` still keep the
+recorded Gate B.5 drill grounded as service-scoped runtime-unit restartability
+plus local distinct-image auth-lane follow-up only.
+
+This verification maps deploy-unit restartability truth only:
+
+- it does **not** prove a published-tag rollback rehearsal
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership transfer
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Phase A sign-off scaffold verification
 
 Run

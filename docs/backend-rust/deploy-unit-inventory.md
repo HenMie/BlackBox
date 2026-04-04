@@ -309,6 +309,8 @@ What it proved:
   Python runtime services or gateway
 - `blackbox-rust-memory-writeback-worker` can be restarted independently
   without changing the Python runtime services or gateway
+- `blackbox-rust-memory-rebuild-worker` can be restarted independently
+  without changing the Python runtime services or gateway
 - `blackbox-gateway` can be restarted independently without changing any API or
   worker lane
 - dependency services `postgres` and `redis` kept the same container ids across

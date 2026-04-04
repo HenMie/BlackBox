@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEPLOY_UNIT_RESTART_DRILL = (
+    REPO_ROOT / "docs/backend-rust/deploy-unit-restart-drill-20260331.md"
+)
+DEPLOY_UNIT_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+DEPLOY_SPLIT_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+EXPECTED_RUNTIME_SERVICES = [
+    "blackbox-api",
+    "blackbox-worker",
+    "blackbox-scheduler",
+    "blackbox-frontend",
+    "blackbox-rust-api",
+    "blackbox-rust-memory-writeback-worker",
+    "blackbox-rust-memory-rebuild-worker",
+    "blackbox-gateway",
+]
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-deploy-unit-restartability-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_restart_drill(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    result_rows = _table_rows(content, "## Result summary")
+    row_map = {row["Target service"].strip("`"): row for row in result_rows}
+    return {
+        "keeps_restartability_scope_narrow": _has_all(
+            normalized,
+            "Status: recorded live deploy-split restart drill",
+            "Scope: deploy-unit restartability evidence only; **not** a broad route-owner, storage/artifact, or Phase 5 approval",
+            "This drill does **not** prove:",
+            "broad public `/api` cutover",
+            "storage/artifact ownership transfer",
+            "Python retirement",
+            "rollback across two different published image tags",
+            "Gate B.5 now has repo-backed live evidence for **service-scoped runtime-unit restartability** across the current split topology.",
+            "image-tag rollback across two distinct published versions is still unproven",
+        ),
+        "records_all_runtime_units_as_independent_restarts": all(
+            row_map.get(service, {}).get("Changed runtime container ids")
+            == f"`{service}` only"
+            and row_map.get(service, {}).get("Dependency container ids changed?")
+            == "no"
+            for service in EXPECTED_RUNTIME_SERVICES
+        ),
+        "keeps_local_distinct_image_boundary_truthful": _has_all(
+            normalized,
+            "recorded local distinct-image rollback proof",
+            "this is **real local distinct-image rollback evidence**",
+            "it is **not yet** proof across two already-published release tags",
+            "this audit is **not** a published-tag rollback drill",
+            "it does **not** upgrade the repo to broad public `/api` cutover, storage ownership transfer, or Python retirement",
+        ),
+    }
+
+
+def audit_inventory(content: str) -> dict[str, bool]:
+    section = _section(content, "## Live restart drill evidence")
+    normalized = _normalize(section)
+    return {
+        "indexes_restartability_as_service_scoped_only": _has_all(
+            normalized,
+            "service-scoped runtime-unit restartability",
+            "`blackbox-rust-memory-rebuild-worker` can be restarted independently",
+            "dependency services `postgres` and `redis` kept the same container ids across every runtime-only restart step",
+        ),
+        "keeps_inventory_nonclaims_explicit": _has_all(
+            normalized,
+            "What it does **not** prove:",
+            "broad public `/api` route-owner cutover",
+            "storage/artifact ownership transfer",
+            "Python retirement",
+            "image-tag rollback from one published version to another published version",
+        ),
+    }
+
+
+def audit_deploy_split_review(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "tracks_restartability_and_local_image_followup": _has_all(
+            normalized,
+            "service-scoped `docker compose ... up -d --no-deps --force-recreate <service>` works for every runtime unit",
+            "executed local distinct-image",
+            "image_tag_rollback_proof",
+            "published-release-image-audit-20260401.md",
+        ),
+        "keeps_review_stop_line_truthful": _has_all(
+            normalized,
+            "still falls short of a published-tag rollback rehearsal across two distinct released versions",
+            "still not broad public route families",
+            "It is still not ready for broad Rust production-write ownership.",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_restartability_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_deploy_unit_restartability_truth.py`",
+            "`deploy-unit-restart-drill-20260331.md`",
+            "`deploy-unit-inventory.md`",
+            "`deploy-split-review.md`",
+        ),
+        "keeps_restartability_nonclaims_explicit": _has_all(
+            normalized,
+            "The deploy-unit restartability truth audit is **not** a published-tag rollback rehearsal",
+            "**not** broad public `/api` cutover",
+            "**not** storage/artifact ownership handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Deploy-unit restartability truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_restartability_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_deploy_unit_restartability_truth.py --artifacts-dir .omx/artifacts/deploy-unit-restartability-truth-audit",
+            "deploy-unit-restart-drill-20260331.md",
+            "deploy-unit-inventory.md",
+            "deploy-split-review.md",
+            "service-scoped runtime-unit restartability",
+            "local distinct-image",
+        ),
+        "keeps_restartability_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove a published-tag rollback rehearsal",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership transfer",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    deploy_unit_restart_drill: str,
+    deploy_unit_inventory: str,
+    deploy_split_review: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    restart_drill = audit_restart_drill(deploy_unit_restart_drill)
+    inventory = audit_inventory(deploy_unit_inventory)
+    review = audit_deploy_split_review(deploy_split_review)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "deploy_unit_restart_drill_ready": all(restart_drill.values()),
+        "deploy_unit_inventory_ready": all(inventory.values()),
+        "deploy_split_review_ready": all(review.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["deploy_unit_restartability_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "deploy_unit_restartability_truth_ready" and not ok
+    ]
+    if stop_line["deploy_unit_restartability_truth_ready"]:
+        conclusion = (
+            "Deploy-unit restartability truth is now explicit and executable across the recorded drill, "
+            "deploy-unit inventory, deploy review, README index, and verification map. The repo keeps this "
+            "evidence scoped to service-scoped restartability and local distinct-image auth-lane follow-up only; "
+            "published-tag rollback rehearsal, broad public cutover, storage/artifact handoff, Phase 5 decommission, "
+            "and Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Deploy-unit restartability truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "deploy_unit_restart_drill": display_path(DEPLOY_UNIT_RESTART_DRILL),
+            "deploy_unit_inventory": display_path(DEPLOY_UNIT_INVENTORY),
+            "deploy_split_review": display_path(DEPLOY_SPLIT_REVIEW),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "deploy_unit_restart_drill": restart_drill,
+            "deploy_unit_inventory": inventory,
+            "deploy_split_review": review,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether deploy-unit restartability evidence stays explicit and non-overclaiming "
+            "across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        deploy_unit_restart_drill=_read(DEPLOY_UNIT_RESTART_DRILL),
+        deploy_unit_inventory=_read(DEPLOY_UNIT_INVENTORY),
+        deploy_split_review=_read(DEPLOY_SPLIT_REVIEW),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[deploy-unit-restartability-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["deploy_unit_restartability_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
