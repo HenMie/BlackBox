@@ -1,0 +1,191 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_shadow_review_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_shadow_review_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "shadow_policy": (REPO_ROOT / "docs/backend-rust/shadow-mirror-policy.md").read_text(),
+        "shadow_packet": (
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        "route_owner_approval_packet": (
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_shadow_review_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "shadow_policy_ready": True,
+        "shadow_packet_ready": True,
+        "route_owner_approval_packet_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "shadow_review_truth_ready": True,
+    }
+    assert "shadow review readiness truth is now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_shadow_policy_missing_pending_approver_line_fails_audit():
+    module = _load_module()
+    content = (REPO_ROOT / "docs/backend-rust/shadow-mirror-policy.md").read_text()
+    summary = _summary(
+        module,
+        shadow_policy=content.replace(
+            "- [ ] first live shadow sample set reviewed by approver",
+            "- [x] first live shadow sample set reviewed by approver",
+        ),
+    )
+
+    assert summary["stop_line"]["shadow_policy_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_shadow_packet_missing_review_ready_stop_line_fails_audit():
+    module = _load_module()
+    content = (
+        REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        shadow_packet=content.replace(
+            "Status: review-ready packet (approver review pending)",
+            "Status: reviewed and approved",
+        ),
+    )
+
+    assert summary["stop_line"]["shadow_packet_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_readme_missing_shadow_review_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_shadow_review_truth.py`",
+            "`removed_shadow_review_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_readme_missing_external_approver_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "**not** external approver review completion",
+            "**not** reviewer completion",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_verification_missing_live_shadow_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove live shadow enablement",
+            "does **not** prove shadow state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_verification_missing_python_retirement_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove Python retirement",
+            "does **not** prove runtime cleanup",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_route_owner_packet_missing_pending_review_state_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "Review-ready packet; approver review pending",
+            "Reviewed and approved",
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_phase5_blockers_missing_shadow_review_gate_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "shadow sample review sign-offs are still unchecked",
+            "shadow sample review is already complete",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False

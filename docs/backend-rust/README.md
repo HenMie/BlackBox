@@ -323,6 +323,13 @@ work:
    `route-owner-approval-packet-20260328.md` so generated preparation/readiness
    artifacts stay grounded as not-approved / not-executed templates rather than
    drifting into approved cutover or recorded-drill claims.
+28. `audit_backend_rust_shadow_review_truth.py` now audits
+   `shadow-mirror-policy.md`,
+   `first-live-shadow-sample-set-packet-20260328.md`,
+   `route-owner-approval-packet-20260328.md`, and
+   `phase5-decommission-blockers-20260329.md` so the shadow review lane stays
+   grounded as review-ready + approver-pending only rather than drifting into
+   live shadow enablement or broader cutover claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -457,3 +464,6 @@ work:
   artifact, **not** a recorded rollback drill, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python
   retirement.
+- The shadow review truth audit is **not** live shadow enablement, **not**
+  external approver review completion, **not** broad public `/api` cutover,
+  **not** Phase 5 decommission, and **not** Python retirement.
