@@ -363,6 +363,13 @@ work:
    remaining-flow plan stays grounded as approval-first planning truth only
    rather than drifting into completed Phase A/B gates, Gate B.5 closure, or
    Python-retirement claims.
+33. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
+   `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
+   and the README/verification summary layers so the repo keeps prompt /
+   model-preset / settings-model / provider-policy Rust anchors grounded as
+   internal helper / control-plane truth only rather than drifting into
+   public route ownership transfer, admin/settings cutover, or
+   Python-retirement claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -524,3 +531,4 @@ work:
   closeout, **not** Gate B.5 remaining rollback/release-proof closure, **not**
   broad public `/api` cutover, **not** storage/artifact ownership handoff,
   and **not** Python retirement.
+- The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** broad public `/api` cutover, and **not** Python retirement.

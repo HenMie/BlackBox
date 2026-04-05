@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-prompt-model-provider-internal-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    rows = _table_rows(content, "## Domain manifest v0")
+    providers_row = next(
+        row
+        for row in rows
+        if "/api/v1/providers/credentials" in row["Route prefix / domain"]
+        and "provider credentials + validation" in row["Route prefix / domain"]
+    )
+    long_tail_row = next(
+        row
+        for row in rows
+        if "/api/v1/prompts" in row["Route prefix / domain"]
+    )
+    return {
+        "keeps_provider_surface_python_owned": _has_all(
+            providers_row["Traffic owner"],
+            "Python",
+        ) and _has_all(
+            providers_row["Evidence"],
+            "`backend/app/main.py:76`",
+            "`backend/app/routers/providers.py`",
+        ),
+        "keeps_prompt_model_surfaces_python_owned": _has_all(
+            long_tail_row["Traffic owner"],
+            "Python",
+        ) and _has_all(
+            long_tail_row["Evidence"],
+            "`backend/app/main.py:68-84`",
+        ),
+        "does_not_recast_internal_helpers_as_route_transfer": _has_all(
+            normalized,
+            "`/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python",
+            "`/api/v1/characters`, `/api/v1/calendar`, `/api/v1/stickers`, `/api/v1/user-profiles`, `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, `/api/v1/settings/models`, `/api/v1/error-reports` | Python | production | Python | Python",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    rows = _table_rows(content, "## Current blocker matrix")
+    candidate_row = next(
+        row
+        for row in rows
+        if row["Blocker"] == "Candidate-write routing is still narrow and hybrid"
+    )
+    return {
+        "keeps_candidate_write_narrow": _has_all(
+            candidate_row["Current ownership truth"],
+            "Rust only owns the reviewed internal candidate-write slice",
+            "public route and rollback target remain Python",
+        ) and _has_all(
+            candidate_row["Exact repo evidence"],
+            "`backend/app/services/rust_candidate_write.py`",
+            "`rust/crates/api-shell/src/runtime_domain_ownership.rs`",
+            "`docs/backend-rust/route-owner-manifest-v0.md`",
+        ),
+        "keeps_prompt_model_provider_helpers_out_of_retirement_claims": _has_all(
+            normalized,
+            "The current code proves a narrow hybrid cut, not full-route or full-runtime replacement",
+            "Broad public `/api` route ownership still lands on Python",
+            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    latest_phase3 = _normalize(_section(content, "## Latest Phase 3 candidate-write status"))
+    return {
+        "indexes_internal_helper_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_prompt_model_provider_internal_truth.py`",
+            "`route-owner-manifest-v0.md`",
+            "`phase5-decommission-blockers-20260329.md`",
+            "internal helper / control-plane truth only",
+            "public route ownership transfer",
+            "Python-retirement claims",
+        ),
+        "keeps_phase3_status_narrow": _has_all(
+            latest_phase3,
+            "Current ownership is still hybrid:",
+            "Python follow-up task now owns only `auto_filling` + final `done` shaping",
+        ),
+        "keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover",
+            "**not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover",
+            "**not** admin/settings route ownership transfer",
+            "**not** broad public `/api` cutover",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Prompt/model/provider internal-helper truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_truth_audit_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit",
+            "route-owner-manifest-v0.md",
+            "phase5-decommission-blockers-20260329.md",
+            "README execution addendum",
+        ),
+        "keeps_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove public `/api/v1/providers/credentials` cutover",
+            "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover",
+            "does **not** prove admin/settings route ownership transfer",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    route_owner_manifest: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    manifest = audit_route_owner_manifest(route_owner_manifest)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "route_owner_manifest_ready": all(manifest.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["prompt_model_provider_internal_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "prompt_model_provider_internal_truth_ready" and not ok
+    ]
+    if stop_line["prompt_model_provider_internal_truth_ready"]:
+        conclusion = (
+            "Prompt/model/provider internal-helper truth is now explicit and executable "
+            "across the route-owner manifest, Phase 5 blocker matrix, README index, "
+            "and verification map. The repo keeps this lane narrow: Rust owns reviewed "
+            "internal helper/control-plane contracts, while public providers/prompts/model "
+            "routes, admin/settings ownership transfer, broad public `/api` cutover, and "
+            "Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Prompt/model/provider internal-helper truth still drifts across repo-facing "
+            "artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "route_owner_manifest": manifest,
+        "phase5_blockers": phase5,
+        "readme": readme,
+        "verification_evidence": verification,
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether prompt/model/provider internal helper truth remains explicit "
+            "and non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        help="Optional artifact directory path.",
+    )
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[prompt-model-provider-internal-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["prompt_model_provider_internal_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

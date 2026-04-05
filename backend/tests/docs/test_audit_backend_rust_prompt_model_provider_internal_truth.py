@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_prompt_model_provider_internal_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_prompt_model_provider_internal_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_prompt_model_provider_internal_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "route_owner_manifest_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "prompt_model_provider_internal_truth_ready": True,
+    }
+    assert "prompt/model/provider internal-helper truth is now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_route_owner_manifest_missing_python_owned_provider_row_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/providers/credentials` provider credentials + validation | Python | production | Python | Python | n/a | Python | Python |",
+            "| `/api/v1/providers/credentials` provider credentials + validation | Rust | production | Rust | Rust | n/a | Rust | Python |",
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_phase5_missing_narrow_candidate_write_stop_line_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "Rust only owns the reviewed internal candidate-write slice; the public route and rollback target remain Python",
+            "Rust already owns the full public route and runtime",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_readme_missing_internal_helper_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover",
+            "The prompt/model/provider internal-helper truth audit is provider progress",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_verification_missing_python_retirement_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    target = """## Prompt/model/provider internal-helper truth audit
+
+Run
+`python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit`
+to confirm `route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and the README execution addendum
+still keep the prompt/model/provider Rust anchors grounded as internal helper
+/ control-plane only.
+
+This verification maps prompt/model/provider internal-helper truth only:
+
+- it does **not** prove public `/api/v1/providers/credentials` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove admin/settings route ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+"""
+    replacement = target.replace(
+        "- it does **not** prove Python retirement",
+        "- it does **not** prove internal helper movement",
+    )
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(target, replacement),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False

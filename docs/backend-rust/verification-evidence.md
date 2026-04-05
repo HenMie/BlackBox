@@ -696,6 +696,24 @@ This verification maps remaining-flow plan truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+
+## Prompt/model/provider internal-helper truth audit
+
+Run
+`python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit`
+to confirm `route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and the README execution addendum
+still keep the prompt/model/provider Rust anchors grounded as internal helper
+/ control-plane only.
+
+This verification maps prompt/model/provider internal-helper truth only:
+
+- it does **not** prove public `/api/v1/providers/credentials` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove admin/settings route ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
 ## Dry-run readiness truth audit
 
 Run
