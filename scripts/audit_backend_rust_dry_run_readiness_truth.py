@@ -245,7 +245,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rollback-drill-plan.md",
             "route-owner-approval-packet-20260328.md",
             "generated preparation/readiness artifacts",
-            "executable storage/artifact blocker decomposition",
+            "preparation/readiness artifacts stay grounded beneath the executable storage/artifact blocker decomposition only.",
         ),
         "keeps_dry_run_truth_stop_line": _has_all(
             section,
