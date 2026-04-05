@@ -166,10 +166,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_prompt_model_provider_internal_truth.py`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
-            "internal helper / control-plane truth only",
-            "storage/artifact blocker decomposition",
-            "public route ownership transfer",
-            "Python-retirement claims",
+            "internal helper / control-plane truth only beneath the executable storage/artifact blocker decomposition rather than drifting into public route ownership transfer, admin/settings cutover, storage/artifact ownership handoff, or Python-retirement claims.",
         ),
         "keeps_phase3_status_narrow": _has_all(
             latest_phase3,
@@ -192,8 +189,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
-            "storage/artifact blocker decomposition",
             "README execution addendum",
+            "still keep the prompt/model/provider Rust anchors grounded as internal helper / control-plane only beneath the executable storage/artifact blocker decomposition.",
         ),
         "keeps_stop_line_truthful": _has_all(
             section,

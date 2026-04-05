@@ -150,6 +150,22 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
 
 
+def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "internal helper / control-plane truth only beneath the executable\n   storage/artifact blocker decomposition rather than drifting into public\n   route ownership transfer, admin/settings cutover, storage/artifact\n   ownership handoff, or Python-retirement claims.",
+            "internal helper / control-plane truth only.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
 def test_verification_missing_python_retirement_nonclaim_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -175,6 +191,41 @@ This verification maps prompt/model/provider internal-helper truth only:
     replacement = target.replace(
         "- it does **not** prove Python retirement",
         "- it does **not** prove internal helper movement",
+    )
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(target, replacement),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_verification_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    target = """## Prompt/model/provider internal-helper truth audit
+
+Run
+`python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit`
+to confirm `route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and the README execution addendum
+still keep the prompt/model/provider Rust anchors grounded as internal helper
+/ control-plane only beneath the executable storage/artifact blocker
+decomposition.
+
+This verification maps prompt/model/provider internal-helper truth only:
+
+- it does **not** prove public `/api/v1/providers/credentials` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove admin/settings route ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+"""
+    replacement = target.replace(
+        "still keep the prompt/model/provider Rust anchors grounded as internal helper\n/ control-plane only beneath the executable storage/artifact blocker\ndecomposition.",
+        "still keep the prompt/model/provider Rust anchors grounded as internal helper only.",
     )
     summary = _summary(
         module,
