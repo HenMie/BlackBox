@@ -1544,6 +1544,49 @@ async def test_download_export_candidate_write_materializes_not_ready_detail(
 
 
 @pytest.mark.asyncio
+async def test_download_export_candidate_write_rejects_wrong_not_ready_status_code_payload(
+    client,
+    mock_db,
+):
+    job = _make_job(status="pending")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "pending",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": False,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_export_download_not_ready_detail",
+            new_callable=AsyncMock,
+            return_value={"status_code": 404, "detail": "Export not ready, status: pending"},
+        ),
+    ):
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export download not-ready response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_download_export_candidate_write_materializes_missing_file_detail(
     client,
     mock_db,
@@ -1589,6 +1632,56 @@ async def test_download_export_candidate_write_materializes_missing_file_detail(
     assert resp.json()["detail"] == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["detail"]
     mock_rust_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
     backup_materialize_mocks["export_download_missing_file"].assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_download_export_candidate_write_rejects_wrong_missing_file_status_code_payload(
+    client,
+    mock_db,
+):
+    job = _make_job(
+        result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
+    )
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": False,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+    with (
+        patch("app.routers.backup.export_file_path") as mock_path,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.services.backup_catalog.export_file_path") as mock_catalog_path,
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_export_download_missing_file_detail",
+            new_callable=AsyncMock,
+            return_value={"status_code": 400, "detail": "Export file not found on disk"},
+        ),
+    ):
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = False
+        mock_path.return_value = mock_file
+        mock_catalog_path.return_value = mock_file
+
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export download missing-file response validation failed"
 
 
 @pytest.mark.asyncio
@@ -1816,6 +1909,35 @@ async def test_trigger_import_too_large_candidate_write_rejects_invalid_material
             "app.routers.backup.materialize_candidate_import_archive_too_large_detail",
             new_callable=AsyncMock,
             return_value=["invalid-payload"],
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/data/import",
+            files={
+                "file": (
+                    "import.tar.gz",
+                    b"abcd",
+                    "application/gzip",
+                ),
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust import archive-too-large response validation failed"
+
+
+@pytest.mark.asyncio
+async def test_trigger_import_too_large_candidate_write_rejects_wrong_status_code_payload(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.MAX_IMPORT_SIZE_BYTES", 3),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_import_archive_too_large_detail",
+            new_callable=AsyncMock,
+            return_value={"status_code": 404, "detail": "Archive too large (max 500MB)"},
         ),
     ):
         resp = await client.post(

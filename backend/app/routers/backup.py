@@ -146,6 +146,7 @@ async def _materialize_backup_job_status_not_found_public_detail() -> tuple[int,
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust backup job-status not-found response validation failed",
+        expected_status_code=404,
     )
 
 
@@ -293,6 +294,7 @@ def _validate_export_download_materialized_detail(
     payload: object,
     *,
     error_message: str,
+    expected_status_code: int,
 ) -> tuple[int, str]:
     try:
         if not isinstance(payload, dict):
@@ -302,6 +304,8 @@ def _validate_export_download_materialized_detail(
             raise TypeError("status_code must be an integer")
         if not 400 <= status_code <= 599:
             raise ValueError("status_code must be a valid error HTTP status code")
+        if status_code != expected_status_code:
+            raise ValueError(f"status_code must equal {expected_status_code}")
         detail = payload["detail"]
         if not isinstance(detail, str):
             raise TypeError("detail must be a string")
@@ -319,6 +323,7 @@ async def _materialize_export_download_not_ready_public_detail(status_value: str
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust export download not-ready response validation failed",
+        expected_status_code=400,
     )
 
 
@@ -327,6 +332,7 @@ async def _materialize_export_download_missing_file_public_detail() -> tuple[int
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust export download missing-file response validation failed",
+        expected_status_code=404,
     )
 
 
@@ -335,6 +341,7 @@ async def _materialize_import_invalid_archive_public_detail() -> tuple[int, str]
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust import invalid-archive response validation failed",
+        expected_status_code=400,
     )
 
 
@@ -343,6 +350,7 @@ async def _materialize_import_archive_too_large_public_detail() -> tuple[int, st
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust import archive-too-large response validation failed",
+        expected_status_code=400,
     )
 
 
@@ -351,6 +359,7 @@ async def _materialize_restore_backup_not_found_public_detail() -> tuple[int, st
     return _validate_export_download_materialized_detail(
         payload,
         error_message="Rust restore backup-not-found response validation failed",
+        expected_status_code=404,
     )
 
 
