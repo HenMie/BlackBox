@@ -660,6 +660,23 @@ This verification maps route-owner artifact readiness truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Phase 3 execution-plan truth audit
+
+Run
+`python3 scripts/audit_backend_rust_phase3_execution_plan_truth.py --artifacts-dir .omx/artifacts/phase3-execution-plan-truth-audit`
+to confirm `phase3-prereq-execution-plan.md` plus the README execution addendum
+keep the main Phase 3 prerequisite ledger grounded as prerequisite ordering
+and blocker framing only.
+
+This verification maps Phase 3 execution-plan truth only:
+
+- it does **not** prove an approved Phase 3 cutover design review
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove approved route-owner / rollback-owner sign-off
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Dry-run readiness truth audit
 
 Run

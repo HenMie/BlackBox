@@ -350,6 +350,11 @@ work:
    rollback-owner artifact set stays grounded as approval-ready with external
    verdict pending rather than drifting into approved sign-off or broader
    cutover claims.
+31. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
+   `phase3-prereq-execution-plan.md` plus the README/verification summary
+   layers so the main execution addendum stays grounded as prerequisite
+   ordering and blocker framing only rather than drifting into approved Phase
+   3 cutover or Python-retirement claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -501,3 +506,8 @@ work:
   route-owner / rollback-owner sign-off, **not** broad public `/api` cutover,
   **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
   and **not** Python retirement.
+- The Phase 3 execution-plan truth audit is **not** an approved Phase 3
+  cutover design review, **not** broad public `/api` cutover, **not**
+  approved route-owner / rollback-owner sign-off, **not** storage/artifact
+  ownership handoff, **not** Phase 5 decommission, and **not** Python
+  retirement.

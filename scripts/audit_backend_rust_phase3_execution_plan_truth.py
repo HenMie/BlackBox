@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-phase3-execution-plan-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_sequence = _normalize(_section(content, "## Execution sequence"))
+    ready_gate = _normalize(_section(content, "## Definition of ready for Phase 3"))
+    return {
+        "keeps_addendum_as_prerequisite_ordering_only": _has_all(
+            normalized,
+            "This document is an execution-order and blocker-framing artifact only.",
+            "It is **not** an approved Phase 3 cutover design review.",
+            "It does **not** transfer broad public `/api` ownership, approved route-owner / rollback-owner sign-off, storage/artifact ownership, Phase 5 decommission status, or Python retirement.",
+            "every lane listed here remains prerequisite sequencing rather than cutover proof.",
+        ),
+        "keeps_hard_stop_rules_explicit": _has_all(
+            normalized,
+            "Do not allow any Rust production-write ownership if any statement below is true:",
+            "route owner, write owner, or rollback owner is ambiguous",
+            "Python and Rust can both enqueue the same production job domain",
+            "storage/artifact cleanup authority is ambiguous",
+            "job semantics ADR or storage migration ADR is still less than approval-ready",
+        ),
+        "keeps_design_review_after_prerequisites_only": _has_all(
+            execution_sequence,
+            "Finish A1 deploy unit inventory",
+            "Finish A2 route-owner manifest v0",
+            "Finish B1 job semantics ADR draft",
+            "Finish C1 storage migration ADR draft",
+            "Finish A3 shadow / mirror policy",
+            "Finish A4 rollback drill plan",
+            "Re-evaluate whether a live rollback drill can be run safely",
+            "Only then prepare a Phase 3 cutover design review",
+        )
+        and _has_all(
+            ready_gate,
+            "Phase 3 can start only if all items below are true:",
+            "deploy split artifacts exist and are reviewed",
+            "route-owner manifest v0 exists and names a single owner chain per migrated domain",
+            "job semantics ADR is approval-ready",
+            "storage migration ADR is approval-ready",
+            "auth compatibility gate remains accepted",
+            "rollback drill plan exists",
+            "truth-source corpus parity evidence remains green",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_phase3_execution_plan_truth_audit": _has_all(
+            normalized,
+            "`phase3-prereq-execution-plan.md` — ordered execution addendum for deploy split, ADRs, rollback, and Phase 3 readiness",
+        )
+        and _has_all(
+            execution_addendum,
+            "`phase3-prereq-execution-plan.md` defines the ordered deliverables required before any Rust production-write ownership.",
+            "`audit_backend_rust_phase3_execution_plan_truth.py`",
+            "main execution addendum stays grounded as prerequisite ordering and blocker framing only",
+            "approved Phase 3 cutover",
+            "Python-retirement claims",
+        ),
+        "keeps_phase3_execution_plan_nonclaims_explicit": _has_all(
+            normalized,
+            "The Phase 3 execution-plan truth audit is **not** an approved Phase 3 cutover design review",
+            "**not** broad public `/api` cutover",
+            "**not** approved route-owner / rollback-owner sign-off",
+            "**not** storage/artifact ownership handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Phase 3 execution-plan truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_phase3_execution_plan_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_phase3_execution_plan_truth.py --artifacts-dir .omx/artifacts/phase3-execution-plan-truth-audit",
+            "phase3-prereq-execution-plan.md",
+            "README execution addendum",
+            "prerequisite ordering",
+            "blocker framing only",
+        ),
+        "keeps_phase3_execution_plan_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove an approved Phase 3 cutover design review",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove approved route-owner / rollback-owner sign-off",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    phase3_execution_plan: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    execution_plan = audit_phase3_execution_plan(phase3_execution_plan)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "phase3_execution_plan_ready": all(execution_plan.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["phase3_execution_plan_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "phase3_execution_plan_truth_ready" and not ok
+    ]
+    if stop_line["phase3_execution_plan_truth_ready"]:
+        conclusion = (
+            "Phase 3 execution-plan truth is now explicit and executable across the main addendum, "
+            "README index, and verification map. The repo keeps this lane grounded as prerequisite "
+            "ordering and blocker framing only; approved Phase 3 cutover, broad public route transfer, "
+            "approved route-owner sign-off, storage/artifact handoff, Phase 5 decommission, and Python "
+            "retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Phase 3 execution-plan truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "phase3_execution_plan": execution_plan,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the Phase 3 prerequisite execution addendum stays explicit and "
+            "non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[phase3-execution-plan-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["phase3_execution_plan_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

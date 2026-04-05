@@ -21,6 +21,17 @@ ownership can begin.
 - Remaining blockers are deploy split, control-plane ownership artifacts, and
   approval-grade ADRs.
 
+## Scope guardrail for this addendum
+
+- This document is an execution-order and blocker-framing artifact only.
+- It is **not** an approved Phase 3 cutover design review.
+- It does **not** transfer broad public `/api` ownership, approved
+  route-owner / rollback-owner sign-off, storage/artifact ownership, Phase 5
+  decommission status, or Python retirement.
+- Until the readiness gate below is satisfied and a later design review records
+  explicit approval, every lane listed here remains prerequisite sequencing
+  rather than cutover proof.
+
 ## Hard stop rules
 
 Do not allow any Rust production-write ownership if any statement below is
