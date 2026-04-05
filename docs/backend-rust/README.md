@@ -303,8 +303,10 @@ work:
    `route-owner-manifest-v0.md`, `deploy-split-review.md`,
    `deploy-unit-inventory.md`, and `phase5-decommission-blockers-20260329.md`
    so the backup public-read shadow lane stays grounded as Rust internal
-   control-plane only rather than drifting into public `/api/v1/data`,
-   storage/artifact, or runtime ownership transfer claims.
+   control-plane only beneath the executable storage/artifact blocker
+   decomposition rather than drifting into public `/api/v1/data`,
+   storage/artifact, runtime ownership transfer, or Phase 5 decommission
+   claims.
 25. `audit_backend_rust_storage_compatibility_truth.py` now audits
    `storage-mixed-old-new-artifact-drill-20260331.md`,
    `storage-migration-adr-template.md`,
@@ -567,9 +569,10 @@ work:
 - The Phase A sign-off scaffold audit is **not** external approver sign-off,
   **not** live shadow enablement, **not** broad public `/api` cutover, and
   **not** Python retirement.
-- This audit is **not** public `/api/v1/data` owner transfer, **not**
-  storage/artifact ownership handoff, **not** backup/export/restore runtime
-  ownership handoff, and **not** Python retirement.
+- The backup shadow owner-boundary truth audit is **not** public
+  `/api/v1/data` owner transfer, **not** storage/artifact ownership handoff,
+  **not** backup/export/restore runtime ownership handoff, **not** Phase 5
+  decommission, and **not** Python retirement.
 - This audit is **not** full `memory_rebuild_runtime` domain handoff, **not**
   broad public `/api/v1/memory` cutover, **not** storage/artifact ownership
   handoff, and **not** Python retirement.

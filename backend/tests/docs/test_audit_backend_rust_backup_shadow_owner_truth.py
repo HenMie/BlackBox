@@ -146,6 +146,68 @@ def test_readme_missing_backup_shadow_owner_truth_index_fails_audit():
     assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
 
 
+def test_phase5_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        deploy_split_review=(
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        deploy_unit_inventory=(
+            REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "The storage/artifact blocker now points back to executable compatibility,\n  cleanup-authority, media/image, export/restore, and approval-readiness audits\n  instead of a single prose-only handoff summary.",
+            "The storage/artifact blocker stays summarized at a high level.",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
+
+
+def test_readme_missing_storage_handoff_or_phase5_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        deploy_split_review=(
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        deploy_unit_inventory=(
+            REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "The backup shadow owner-boundary truth audit is **not** public",
+            "This audit is **not** public",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
+
+
 def test_verification_missing_python_retirement_nonclaim_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -168,6 +230,39 @@ def test_verification_missing_python_retirement_nonclaim_fails_audit():
             "does **not** prove Python retirement",
             "does **not** prove backend completion",
         ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
+
+
+def test_verification_missing_storage_handoff_or_phase5_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Backup shadow owner-boundary truth audit")
+    section_end = verification.index("\n## ", section_start + 1)
+    section = verification[section_start:section_end]
+    broken_section = section.replace(
+        "- it does **not** prove public `/api/v1/data` owner transfer\n- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove backup/export/restore runtime ownership handoff\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n",
+        "- it does **not** prove public `/api/v1/data` owner transfer\n",
+        1,
+    )
+
+    summary = module.build_summary(
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        deploy_split_review=(
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        deploy_unit_inventory=(
+            REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(section, broken_section, 1),
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False

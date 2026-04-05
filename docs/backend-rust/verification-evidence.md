@@ -562,13 +562,15 @@ Run
 to confirm `backup-job-status-shadow-compare-closeout.md`,
 `export-history-shadow-compare-closeout.md`, and
 `backup-list-shadow-compare-closeout.md` still freeze those lanes as Rust
-internal-control-plane-only stop lines in the README and verification map.
+internal-control-plane-only stop lines beneath the executable storage/artifact
+blocker decomposition in the README and verification map.
 
 This verification maps backup public-read shadow closeouts only:
 
 - it does **not** prove public `/api/v1/data` owner transfer
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
 ## Memory rebuild Phase C truth audit
@@ -596,13 +598,15 @@ Run
 to confirm `route-owner-manifest-v0.md`, `deploy-split-review.md`,
 `deploy-unit-inventory.md`, and `phase5-decommission-blockers-20260329.md`
 still keep the backup public-read shadow lane grounded as Rust internal
-control-plane only.
+control-plane only beneath the executable storage/artifact blocker
+decomposition.
 
 This verification maps backup shadow owner-boundary truth only:
 
 - it does **not** prove public `/api/v1/data` owner transfer
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
 ## Storage compatibility truth audit

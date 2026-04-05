@@ -164,6 +164,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Storage / artifact ownership still remains Python",
             "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts",
         ),
+        "keeps_backup_shadow_below_storage_artifact_blocker_truth": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
     }
 
 
@@ -178,14 +184,16 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`deploy-split-review.md`",
             "`deploy-unit-inventory.md`",
             "`phase5-decommission-blockers-20260329.md`",
+            "storage/artifact blocker decomposition",
         ),
         "keeps_readme_backup_shadow_boundary_truthful": _has_all(
             normalized,
             "backup public-read shadow compare remains a Rust **internal control-plane only** surface",
             "not as public `/api/v1/data` owner transfer",
-            "This audit is **not** public `/api/v1/data` owner transfer",
+            "The backup shadow owner-boundary truth audit is **not** public `/api/v1/data` owner transfer",
             "**not** storage/artifact ownership handoff",
             "**not** backup/export/restore runtime ownership handoff",
+            "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
     }
@@ -202,12 +210,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "deploy-split-review.md",
             "deploy-unit-inventory.md",
             "phase5-decommission-blockers-20260329.md",
+            "storage/artifact blocker decomposition",
         ),
         "keeps_backup_shadow_owner_truth_stop_line": _has_all(
             section,
             "does **not** prove public `/api/v1/data` owner transfer",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove backup/export/restore runtime ownership handoff",
+            "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
     }
@@ -249,8 +259,11 @@ def build_summary(
             "across the route-owner manifest, deploy review, deploy inventory, "
             "Phase 5 blocker matrix, README index, and verification map. The "
             "repo keeps backup public-read shadow traffic as Rust internal "
-            "control-plane only, while public `/api/v1/data`, storage, runtime "
-            "ownership, and Python retirement remain outside the current scope."
+            "control-plane only while the Phase 5 blocker matrix still points "
+            "back to executable storage/artifact blocker decomposition rather "
+            "than implied handoff readiness. Public `/api/v1/data`, storage, "
+            "runtime ownership, Phase 5 decommission, and Python retirement "
+            "remain outside the current scope."
         )
     else:
         conclusion = (
