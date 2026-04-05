@@ -146,6 +146,7 @@ def test_phase_c_doc_missing_vectors_only_boundary_fails_audit():
         memory_rebuild_phase_c=phase_c.replace(
             "This artifact **does** claim Rust runtime ownership for the **vectors-only**\nmemory rebuild lane.",
             "This artifact claims full memory runtime ownership.",
+            1,
         ),
     )
 
