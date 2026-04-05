@@ -417,9 +417,10 @@ work:
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
    model-preset / settings-model / provider-policy Rust anchors grounded as
-   internal helper / control-plane truth only rather than drifting into
-   public route ownership transfer, admin/settings cutover, or
-   Python-retirement claims.
+   internal helper / control-plane truth only beneath the executable
+   storage/artifact blocker decomposition rather than drifting into public
+   route ownership transfer, admin/settings cutover, storage/artifact
+   ownership handoff, or Python-retirement claims.
 39. `audit_backend_rust_p0_p3_status_truth.py` now audits
    `route-owner-approval-packet-20260328.md`,
    `public-auth-gateway-verification.md`,
@@ -626,8 +627,8 @@ work:
 - The prompt/model/provider internal-helper truth audit is **not** public
   `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
   `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** broad public `/api` cutover, and **not** Python
-  retirement.
+  transfer, **not** broad public `/api` cutover, **not** storage/artifact
+  ownership handoff, and **not** Python retirement.
 - The P0-P3 repo-side status truth audit is **not** completed Phase A external
   sign-off, **not** completed Phase B auth retirement, **not** Gate B.5
   published-tag rollback closure, **not** broad public `/api` cutover, **not**

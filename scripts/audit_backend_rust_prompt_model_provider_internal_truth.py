@@ -147,6 +147,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Broad public `/api` route ownership still lands on Python",
             "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
         ),
+        "keeps_internal_helper_lane_below_storage_artifact_blocker_truth": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
     }
 
 
@@ -161,21 +167,18 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "internal helper / control-plane truth only",
+            "storage/artifact blocker decomposition",
             "public route ownership transfer",
             "Python-retirement claims",
         ),
         "keeps_phase3_status_narrow": _has_all(
             latest_phase3,
             "Current ownership is still hybrid:",
-            "Python follow-up task now owns only `auto_filling` + final `done` shaping",
+            "Python follow-up task now owns only `auto_filling` + final result shaping",
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover",
-            "**not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover",
-            "**not** admin/settings route ownership transfer",
-            "**not** broad public `/api` cutover",
-            "**not** Python retirement",
+            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -189,6 +192,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
+            "storage/artifact blocker decomposition",
             "README execution addendum",
         ),
         "keeps_stop_line_truthful": _has_all(
@@ -197,6 +201,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover",
             "does **not** prove admin/settings route ownership transfer",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
         ),
     }
@@ -232,9 +237,12 @@ def build_summary(
             "Prompt/model/provider internal-helper truth is now explicit and executable "
             "across the route-owner manifest, Phase 5 blocker matrix, README index, "
             "and verification map. The repo keeps this lane narrow: Rust owns reviewed "
-            "internal helper/control-plane contracts, while public providers/prompts/model "
-            "routes, admin/settings ownership transfer, broad public `/api` cutover, and "
-            "Python retirement remain outside the current scope."
+            "internal helper/control-plane contracts while the Phase 5 blocker matrix "
+            "still points back to executable storage/artifact blocker decomposition "
+            "rather than implied handoff readiness. Public providers/prompts/model "
+            "routes, admin/settings ownership transfer, broad public `/api` cutover, "
+            "storage/artifact ownership handoff, and Python retirement remain outside "
+            "the current scope."
         )
     else:
         conclusion = (
