@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+STORAGE_MIGRATION_ADR = (
+    REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+)
+ROUTE_OWNER_APPROVAL_PACKET = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-storage-approval-readiness-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_storage_adr(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "storage_adr_stays_approval_ready_only": _has_all(
+            normalized,
+            "Status: approval-ready draft",
+            "approval owner: external approver (name not yet recorded in repo)",
+            "current repo state: approval-ready draft for ownership mapping and compatibility rules",
+            "handoff blocked until cleaner-handoff proof exists",
+            "no artifact-class owner handoff is currently ready for sign-off",
+        ),
+    }
+
+
+def audit_approval_packet(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    readiness_rows = _table_rows(content, "## Current repo-side readiness summary")
+    storage_ready_row = next(
+        row for row in readiness_rows if row["Decision area"] == "Storage migration ADR"
+    )
+    signoff_rows = _table_rows(content, "## Sign-off tracking scaffold")
+    storage_signoff_row = next(
+        row for row in signoff_rows if row["Decision item"] == "Storage migration ADR"
+    )
+    return {
+        "approval_packet_keeps_storage_pending": _has_all(
+            storage_ready_row["Remaining repo-side blocker"],
+            "mixed old/new artifact compatibility drill is now recorded",
+            "cleaner-handoff proof and external verdict are still missing",
+        )
+        and _has_all(
+            storage_signoff_row["Current status"],
+            "Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending",
+        )
+        and _has_all(
+            storage_signoff_row["Exact next action"],
+            "keeps the ADR pending until cleaner-handoff proof exists",
+        )
+        and _has_all(
+            normalized,
+            "- [ ] storage migration ADR approved",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "phase5_keeps_storage_gate_open": _has_all(
+            normalized,
+            "Python retirement is also still blocked by open approval/review gates for the route-owner artifact set, job semantics ADR, storage migration ADR, and first live shadow sample-set review.",
+            "storage/artifact ownership handoff",
+            "completed Phase 5 Python decommission",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_storage_approval_readiness_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_storage_approval_readiness_truth.py`",
+            "`storage-migration-adr-template.md`",
+            "`route-owner-approval-packet-20260328.md`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_storage_approval_nonclaims_explicit": _has_all(
+            normalized,
+            "The storage approval-readiness truth audit is **not** storage/artifact ownership handoff",
+            "**not** external approver sign-off",
+            "**not** cleanup-handoff proof completion",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Storage approval-readiness truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_storage_approval_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit",
+            "storage-migration-adr-template.md",
+            "route-owner-approval-packet-20260328.md",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_storage_approval_truth_stop_line": _has_all(
+            section,
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove external approver sign-off",
+            "does **not** prove cleanup-handoff proof completion",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    storage_migration_adr: str,
+    route_owner_approval_packet: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    adr = audit_storage_adr(storage_migration_adr)
+    packet = audit_approval_packet(route_owner_approval_packet)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "storage_migration_adr_ready": all(adr.values()),
+        "route_owner_approval_packet_ready": all(packet.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["storage_approval_readiness_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "storage_approval_readiness_truth_ready" and not ok
+    ]
+    if stop_line["storage_approval_readiness_truth_ready"]:
+        conclusion = (
+            "Storage approval-readiness truth is now explicit and executable across the "
+            "storage ADR, route-owner approval packet, Phase 5 blocker matrix, README index, "
+            "and verification map. The repo keeps storage migration at approval-ready plus "
+            "approver-pending state rather than drifting into owner handoff or decommission claims."
+        )
+    else:
+        conclusion = (
+            "Storage approval-readiness truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
+            "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "storage_migration_adr": adr,
+            "route_owner_approval_packet": packet,
+            "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether storage approval-readiness truth stays explicit and "
+            "non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
+        route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[storage-approval-readiness-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["storage_approval_readiness_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

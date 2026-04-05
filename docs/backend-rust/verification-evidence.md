@@ -687,6 +687,24 @@ This verification maps export/restore owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Storage approval-readiness truth audit
+
+Run
+`python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit`
+to confirm `storage-migration-adr-template.md`,
+`route-owner-approval-packet-20260328.md`, and
+`phase5-decommission-blockers-20260329.md` still keep storage migration at
+approval-ready plus approver-pending state rather than drifting into handoff
+claims.
+
+This verification maps storage approval-readiness truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove external approver sign-off
+- it does **not** prove cleanup-handoff proof completion
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Narrow rollback/switch truth audit
 
 Run
