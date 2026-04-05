@@ -444,8 +444,11 @@ work:
     the default Python TaskIQ queue
   - Rust memory-writeback worker now owns dequeue + unified execute for the
     writeback consumer core
-  - Python follow-up task now owns only `auto_filling` + final `done` shaping
-    after Rust execute completes
+  - Rust now closes terminal skipped/error writeback statuses directly at the
+    worker boundary
+  - Python follow-up task now owns only `auto_filling` + final result shaping
+    for statuses that still need table-fill semantics after Rust execute
+    completes
   - Python writeback consumer now calls Rust for writeback embedding when
     `RUST_RUNTIME_MODE=candidate_write`
   - Python writeback consumer now calls Rust memory-writeback compression

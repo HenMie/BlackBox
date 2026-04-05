@@ -391,11 +391,12 @@ Worker: worker-3
   `execute_memory_writeback(...)` for this domain only.
 - PASS: Rust worker follow-up now explicitly re-enqueues a Python task
   `app.services.rag.writeback:memory_writeback_finalize_task` into the default
-  TaskIQ queue so Python retains table-fill / auto-fill ownership without
-  silently shrinking semantics.
+  TaskIQ queue only for the subset of statuses that still need Python
+  table-fill semantics; terminal skipped/error statuses now close directly in
+  the Rust worker without touching Python TaskIQ.
 - PASS: Python now exposes `memory_writeback_finalize_task(...)`, which owns:
   - `auto_filling` progress
-  - final `done` progress shaping
+  - final result shaping for statuses that still require auto-fill follow-up
   - final `auto_fill` result payload
 - PASS: finalize task preserves explicit old semantics:
   - skipped statuses go straight to `done/skipped`

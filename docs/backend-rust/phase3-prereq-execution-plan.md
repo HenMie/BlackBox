@@ -1892,10 +1892,12 @@ Latest closeout update:
   only, and this slice should close with a stop line rather than overclaim a
   full memory_writeback cutover”
 - current branch now has:
-  - Rust worker still handing post-execute payload back to the Python TaskIQ
-    finalize task instead of owning the finalize follow-up itself
+  - Rust worker now closes terminal skipped/error statuses directly and hands
+    only the remaining `ok` / `partial_error` follow-up subset back to Python
+    TaskIQ when table-fill semantics are still required
   - Python `memory_writeback_finalize_task(...)` remaining the owner of
-    `auto_filling` and final `done` / `partial_error` / `skipped` shaping
+    `auto_filling` and final result shaping for statuses that still require
+    Python-side auto-fill follow-up
   - `backend/app/services/rag/writeback.py` cleaned so the candidate-write
     early return no longer leaves dead Python fallback branches below it,
     making the owner boundary explicit in code instead of half-dead dual-path
@@ -2203,8 +2205,9 @@ Latest closeout update:
     writes in Python
   - explicit evidence that `memory_writeback_finalize_task(...)` still owns
     Python-side `auto_filling` progress, local `auto_fill_if_due(...)`
-    follow-up, and final `done` / `partial_error` / `skipped` shaping after
-    the Rust execute core returns
+    follow-up, and final result shaping only for the subset of execute results
+    that still require Python-side table-fill semantics after the Rust execute
+    core returns
   - a small owner-boundary cleanup in `table_fill.py` that moved the
     `datetime` import/annotation to module scope, removing a pre-existing
     focused `ruff` blocker without changing runtime behavior
@@ -2496,7 +2499,8 @@ Latest rollback-drill evidence update:
   `rust-memory-writeback` / `rust.memory_writeback.execute`
 - explicit stop line: Rust still re-enqueues
   `app.services.rag.writeback:memory_writeback_finalize_task` on Python
-  `taskiq`, so this drill does not prove full memory_writeback runtime
+  `taskiq` for the remaining auto-fill/result-shaping subset, so this drill
+  does not prove full memory_writeback runtime
   ownership transfer, broad public `/api` cutover, storage/artifact handoff,
   approved route-owner artifact status, or Phase 5 Python retirement
 

@@ -27,7 +27,7 @@ CANDIDATE_DOMAINS = {
         "switch_env": "MEMORY_WRITEBACK_API_UPSTREAM",
         "public_route": "/api/v1/memory",
         "internal_routes": "/_internal/candidate-write/memory-writeback*",
-        "owner_note": "Python still owns memory CRUD, rebuild runtime, and finalize follow-up; only the narrow writeback internals are switchable.",
+        "owner_note": "Python still owns memory CRUD, rebuild runtime, and the auto-fill/result-shaping follow-up subset; Rust already closes terminal skipped/error statuses directly, and only the narrow writeback internals are switchable.",
         "rollback_value": "blackbox-api:${BACKEND_PORT:-8000}",
     },
 }

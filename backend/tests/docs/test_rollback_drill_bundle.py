@@ -64,7 +64,7 @@ def test_renderer_supports_all_current_candidate_domains():
             "Candidate domain: memory writeback producer / consumer primitives",
             "`MEMORY_WRITEBACK_API_UPSTREAM`",
             "`/api/v1/memory`",
-            "Python still owns memory CRUD, rebuild runtime, and finalize follow-up; only the narrow writeback internals are switchable.",
+            "Python still owns memory CRUD, rebuild runtime, and the auto-fill/result-shaping follow-up subset; Rust already closes terminal skipped/error statuses directly, and only the narrow writeback internals are switchable.",
         ),
     }
 

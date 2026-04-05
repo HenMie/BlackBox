@@ -2023,6 +2023,51 @@ fn build_memory_writeback_finalize_payload(
     ))
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct MemoryWritebackTerminalProgressUpdate {
+    status: String,
+    detail: serde_json::Value,
+}
+
+fn memory_writeback_status_requires_python_finalize(status: &str) -> bool {
+    matches!(status, "ok" | "partial_error")
+}
+
+fn resolve_memory_writeback_progress_message_id(
+    command: &MemoryWritebackCommand,
+    execute_result: &CandidateMemoryWritebackExecuteResponse,
+) -> Option<Uuid> {
+    execute_result
+        .progress_message_id
+        .or_else(|| command.message_ids.last().copied())
+}
+
+fn build_memory_writeback_terminal_progress_update(
+    execute_result: &CandidateMemoryWritebackExecuteResponse,
+) -> Option<MemoryWritebackTerminalProgressUpdate> {
+    match execute_result.status.as_str() {
+        "skipped_rebuild_in_progress" | "no_messages" | "no_chunks" => {
+            Some(MemoryWritebackTerminalProgressUpdate {
+                status: "skipped".to_string(),
+                detail: json!({"reason": execute_result.status}),
+            })
+        }
+        "embedding_error" | "error" => {
+            let mut detail = json!({
+                "chunks_stored": execute_result.chunks_stored,
+            });
+            if let Some(error) = execute_result.error.as_deref() {
+                detail["error"] = json!(error);
+            }
+            Some(MemoryWritebackTerminalProgressUpdate {
+                status: "error".to_string(),
+                detail,
+            })
+        }
+        _ => None,
+    }
+}
+
 pub struct CandidateWriteService<R, Q> {
     gate: OwnershipGate,
     repo: R,
@@ -2176,6 +2221,32 @@ where
         })
         .await?;
         Ok(())
+    }
+
+    async fn close_memory_writeback_terminal_progress_if_possible(
+        &self,
+        command: &MemoryWritebackCommand,
+        execute_result: &CandidateMemoryWritebackExecuteResponse,
+    ) -> Result<bool, CandidateWriteError> {
+        if memory_writeback_status_requires_python_finalize(&execute_result.status) {
+            return Ok(false);
+        }
+
+        if let (Some(message_id), Some(update)) = (
+            resolve_memory_writeback_progress_message_id(command, execute_result),
+            build_memory_writeback_terminal_progress_update(execute_result),
+        ) {
+            self.write_progress_detail(
+                command.user_id,
+                message_id,
+                "done",
+                &update.status,
+                update.detail,
+            )
+            .await?;
+        }
+
+        Ok(true)
     }
 
     pub async fn create_message_start(
@@ -3154,6 +3225,13 @@ pub async fn run_memory_writeback_worker(
             })
             .await?;
 
+        if service
+            .close_memory_writeback_terminal_progress_if_possible(&command, &execute_result)
+            .await?
+        {
+            continue;
+        }
+
         if let Err(err) = queue
             .enqueue_memory_writeback_finalize(&command, &execute_result)
             .await
@@ -3602,6 +3680,73 @@ mod tests {
         assert_eq!(
             payload["kwargs"]["execute_result"]["chunks_stored"],
             execute_result.chunks_stored
+        );
+    }
+
+    #[test]
+    fn memory_writeback_terminal_statuses_skip_python_finalize() {
+        assert!(!memory_writeback_status_requires_python_finalize(
+            "skipped_rebuild_in_progress"
+        ));
+        assert!(!memory_writeback_status_requires_python_finalize(
+            "no_messages"
+        ));
+        assert!(!memory_writeback_status_requires_python_finalize(
+            "no_chunks"
+        ));
+        assert!(!memory_writeback_status_requires_python_finalize(
+            "embedding_error"
+        ));
+        assert!(!memory_writeback_status_requires_python_finalize("error"));
+        assert!(memory_writeback_status_requires_python_finalize("ok"));
+        assert!(memory_writeback_status_requires_python_finalize(
+            "partial_error"
+        ));
+    }
+
+    #[test]
+    fn memory_writeback_terminal_progress_update_maps_skip_statuses_to_done_skipped() {
+        let update = build_memory_writeback_terminal_progress_update(
+            &CandidateMemoryWritebackExecuteResponse {
+                progress_message_id: None,
+                user_profile_id: None,
+                status: "no_chunks".to_string(),
+                chunks_stored: 0,
+                compression: None,
+                error: None,
+            },
+        )
+        .expect("skip statuses should build terminal progress");
+
+        assert_eq!(
+            update,
+            MemoryWritebackTerminalProgressUpdate {
+                status: "skipped".to_string(),
+                detail: json!({"reason": "no_chunks"}),
+            }
+        );
+    }
+
+    #[test]
+    fn memory_writeback_terminal_progress_update_maps_error_statuses_to_done_error() {
+        let update = build_memory_writeback_terminal_progress_update(
+            &CandidateMemoryWritebackExecuteResponse {
+                progress_message_id: None,
+                user_profile_id: None,
+                status: "embedding_error".to_string(),
+                chunks_stored: 3,
+                compression: None,
+                error: Some("boom".to_string()),
+            },
+        )
+        .expect("error statuses should build terminal progress");
+
+        assert_eq!(
+            update,
+            MemoryWritebackTerminalProgressUpdate {
+                status: "error".to_string(),
+                detail: json!({"chunks_stored": 3, "error": "boom"}),
+            }
         );
     }
 
@@ -4054,5 +4199,105 @@ mod tests {
                 "compressing:completed".to_string(),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn close_memory_writeback_terminal_progress_skips_python_finalize_for_skipped_status() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
+        let message_id = Uuid::new_v4();
+        let command = MemoryWritebackCommand {
+            user_id: Uuid::new_v4(),
+            character_id: Uuid::new_v4(),
+            conversation_id: Uuid::new_v4(),
+            user_profile_id: None,
+            message_ids: vec![message_id],
+        };
+
+        let closed = service
+            .close_memory_writeback_terminal_progress_if_possible(
+                &command,
+                &CandidateMemoryWritebackExecuteResponse {
+                    progress_message_id: None,
+                    user_profile_id: None,
+                    status: "no_chunks".to_string(),
+                    chunks_stored: 0,
+                    compression: None,
+                    error: None,
+                },
+            )
+            .await
+            .expect("terminal skip progress close should succeed");
+
+        assert!(closed);
+        let progress = queue.progress_entries.lock().unwrap().clone();
+        assert_eq!(progress, vec!["done:skipped".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn close_memory_writeback_terminal_progress_skips_python_finalize_for_error_status() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
+        let command = MemoryWritebackCommand {
+            user_id: Uuid::new_v4(),
+            character_id: Uuid::new_v4(),
+            conversation_id: Uuid::new_v4(),
+            user_profile_id: None,
+            message_ids: vec![Uuid::new_v4()],
+        };
+
+        let closed = service
+            .close_memory_writeback_terminal_progress_if_possible(
+                &command,
+                &CandidateMemoryWritebackExecuteResponse {
+                    progress_message_id: None,
+                    user_profile_id: None,
+                    status: "error".to_string(),
+                    chunks_stored: 2,
+                    compression: None,
+                    error: Some("boom".to_string()),
+                },
+            )
+            .await
+            .expect("terminal error progress close should succeed");
+
+        assert!(closed);
+        let progress = queue.progress_entries.lock().unwrap().clone();
+        assert_eq!(progress, vec!["done:error".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn close_memory_writeback_terminal_progress_keeps_python_finalize_for_partial_error() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(RuntimeMode::CandidateWrite, repo, queue.clone());
+        let command = MemoryWritebackCommand {
+            user_id: Uuid::new_v4(),
+            character_id: Uuid::new_v4(),
+            conversation_id: Uuid::new_v4(),
+            user_profile_id: None,
+            message_ids: vec![Uuid::new_v4()],
+        };
+
+        let closed = service
+            .close_memory_writeback_terminal_progress_if_possible(
+                &command,
+                &CandidateMemoryWritebackExecuteResponse {
+                    progress_message_id: None,
+                    user_profile_id: None,
+                    status: "partial_error".to_string(),
+                    chunks_stored: 2,
+                    compression: None,
+                    error: Some("boom".to_string()),
+                },
+            )
+            .await
+            .expect("partial error should stay open for python finalize");
+
+        assert!(!closed);
+        let progress = queue.progress_entries.lock().unwrap().clone();
+        assert!(progress.is_empty());
     }
 }

@@ -44,7 +44,7 @@ pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainO
                 job_emitter_owner: "rust".to_string(),
                 scheduler_owner: "n/a".to_string(),
                 rollback_target: "python".to_string(),
-                notes: "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up and broader table-fill/auto-fill orchestration stays outside current approved Phase 3 scope".to_string(),
+                notes: "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics, and broader table-fill/auto-fill orchestration stays outside current approved Phase 3 scope".to_string(),
             },
         ],
     }

@@ -32,7 +32,7 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 domain: "memory_writeback".to_string(),
                 surface: "production_write".to_string(),
                 owner: "rust".to_string(),
-                notes: "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up".to_string(),
+                notes: "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics".to_string(),
             },
             RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_control_plane".to_string(),

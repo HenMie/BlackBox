@@ -64,3 +64,6 @@ def test_recorded_memory_writeback_drill_is_linked_from_summary_docs_and_plan():
     assert "memory-writeback-rollback-drill-20260328.md" in deploy_review
     assert "memory-writeback-rollback-drill-20260328.md" in runbook
     assert "memory_writeback narrow live rollback drill" in execution_plan
+    assert "Rust worker now closes terminal skipped/error statuses directly" in execution_plan
+    assert "local `auto_fill_if_due(...)`" in execution_plan
+    assert "remaining auto-fill/result-shaping subset" in execution_plan

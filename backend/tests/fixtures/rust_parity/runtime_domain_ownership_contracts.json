@@ -16,7 +16,7 @@
       "domain": "memory_writeback",
       "surface": "production_write",
       "owner": "rust",
-      "notes": "Rust owns enqueue plus dedicated dequeue/execute core; Python retains out-of-scope finalize follow-up"
+      "notes": "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics"
     },
     {
       "domain": "memory_rebuild_control_plane",

@@ -253,8 +253,9 @@ That coupling is too wide for a safe first write-owner handoff.
 - Enqueue proof changed from Python `LPUSH taskiq` /
   `app.services.rag.writeback:memory_writeback_task` to Rust
   `LPUSH rust-memory-writeback` / `rust.memory_writeback.execute`.
-- Stop line: Rust still hands finalize follow-up back to Python `taskiq`, so
-  this is not full Rust-only memory_writeback runtime proof.
+- Stop line: Rust still hands the auto-fill/result-shaping follow-up subset
+  back to Python `taskiq`, so this is not full Rust-only memory_writeback
+  runtime proof.
 - `docs/backend-rust/token-usage-rollback-drill-20260328.md` records one live
   gateway-only rollback/restore drill for the narrow `token_usage_ledger`
   candidate-write lane.

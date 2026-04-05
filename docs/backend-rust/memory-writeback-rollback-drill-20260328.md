@@ -21,8 +21,8 @@ It does **not** approve:
 - approved route-owner / rollback-owner sign-off
 - Phase 5 Python retirement
 
-The public `/api/v1/memory` surface, memory rebuild runtime, Python finalize
-follow-up, and table-fill / auto-fill orchestration remain Python-owned.
+The public `/api/v1/memory` surface, memory rebuild runtime, Python auto-fill
+follow-up subset, and table-fill / auto-fill orchestration remain Python-owned.
 
 ## Baseline
 
@@ -113,8 +113,9 @@ The same Rust monitor capture also shows:
 - `PUBLISH writeback_progress:...`
 
 This is the expected hybrid boundary, not unexpected dual-writer evidence:
-Rust owns the narrow execute queue for this lane, while Python still owns the
-out-of-scope finalize follow-up.
+Rust owns the narrow execute queue for this lane and now closes terminal
+skipped/error statuses directly, while Python still owns the out-of-scope
+auto-fill/result-shaping follow-up subset.
 
 ## Verdict
 
