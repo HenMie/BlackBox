@@ -186,7 +186,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "auth hybrid",
             "published-tag rollback still blocked",
             "vectors-only Phase C landed",
-            "storage/artifact blocker still decomposed into executable blocker truth",
+            "the Phase 5 storage/artifact blocker still grounded beneath the executable storage/artifact blocker decomposition rather than broad cutover, implied handoff readiness, or Python-retirement progress.",
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
@@ -207,6 +207,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "published-release-image-audit-20260401.md",
             "memory-rebuild-runtime-phase-c-blockers-20260331.md",
             "phase5-decommission-blockers-20260329.md",
+            "still keep the current P0-P3 repo-side status grounded beneath the executable storage/artifact blocker decomposition.",
         ),
         "keeps_stop_line_truthful": _has_all(
             section,

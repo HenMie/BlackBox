@@ -154,6 +154,22 @@ def test_phase5_blockers_missing_storage_decomposition_fails_audit():
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
 
 
+def test_readme_missing_storage_decomposition_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "still grounded beneath the executable storage/artifact blocker\n   decomposition rather than broad cutover",
+            "still grounded beneath the blocker summary rather than broad cutover",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
 def test_phase_c_doc_missing_vectors_only_boundary_fails_audit():
     module = _load_module()
     phase_c = (
@@ -197,6 +213,24 @@ def test_verification_missing_storage_handoff_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "- it does **not** prove Gate B.5 published-tag rollback closure\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove Python retirement",
             "- it does **not** prove Gate B.5 published-tag rollback closure\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove Python retirement",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_verification_missing_storage_decomposition_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "the current P0-P3 repo-side status grounded beneath the executable\nstorage/artifact blocker decomposition.",
+            "the current P0-P3 repo-side status truthful.",
             1,
         ),
     )

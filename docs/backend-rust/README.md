@@ -439,8 +439,9 @@ work:
    frozen as: Phase A **approval-ready / approver-pending**, Phase B **auth
    hybrid** but not retired, Gate B.5 **published-tag rollback still blocked**,
    **vectors-only Phase C landed**, and the Phase 5 storage/artifact blocker
-   still decomposed into executable blocker truth rather than broad cutover,
-   implied handoff readiness, or Python-retirement progress.
+   still grounded beneath the executable storage/artifact blocker
+   decomposition rather than broad cutover, implied handoff readiness, or
+   Python-retirement progress.
 
 ## Current Gate B.5 deploy split status
 

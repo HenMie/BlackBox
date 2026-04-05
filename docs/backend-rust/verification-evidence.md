@@ -844,7 +844,8 @@ to confirm `route-owner-approval-packet-20260328.md`,
 `published-release-image-audit-20260401.md`,
 `memory-rebuild-runtime-phase-c-blockers-20260331.md`,
 `phase5-decommission-blockers-20260329.md`, and the README execution addendum
-still keep the current P0-P3 repo-side status truthful.
+still keep the current P0-P3 repo-side status grounded beneath the executable
+storage/artifact blocker decomposition.
 
 This verification maps P0-P3 repo-side status truth only:
 
