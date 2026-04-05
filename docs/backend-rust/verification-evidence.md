@@ -667,6 +667,26 @@ This verification maps media/image owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Export/restore owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_export_restore_owner_truth.py --artifacts-dir .omx/artifacts/export-restore-owner-truth-audit`
+to confirm `backend/app/services/backup.py`,
+`backend/app/services/backup_catalog.py`,
+`backend/app/services/backup_restore.py`, and
+`phase5-decommission-blockers-20260329.md` still keep export/restore runtime,
+archive/storage visibility, and restore/import closeout grounded as Python-owned
+truth rather than drifting into handoff claims.
+
+This verification maps export/restore owner-boundary truth only:
+
+- it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove archive/storage ownership handoff
+- it does **not** prove restore/import status closeout handoff
+- it does **not** prove broad public `/api/v1/data` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Narrow rollback/switch truth audit
 
 Run

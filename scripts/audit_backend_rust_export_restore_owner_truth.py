@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
+BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
+BACKUP_RESTORE = REPO_ROOT / "backend/app/services/backup_restore.py"
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-export-restore-owner-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_export_restore_sources(
+    backup_service: str,
+    backup_catalog: str,
+    backup_restore: str,
+) -> dict[str, bool]:
+    normalized_service = _normalize(backup_service)
+    normalized_catalog = _normalize(backup_catalog)
+    normalized_restore = _normalize(backup_restore)
+    return {
+        "export_runtime_stays_python_owned": _has_all(
+            normalized_service,
+            "async def export_user_task(",
+            "job.status = \"running\"",
+            "archive_path = export_file_path(uid, jid)",
+            "size = await _write_archive(archive_path, payload, _uploads_dir(uid))",
+            "cleaned = cleanup_old_exports(uid)",
+            "job.status = \"completed\"",
+            "job.status = \"failed\"",
+        ),
+        "restore_runtime_and_closeout_stay_python_owned": _has_all(
+            normalized_service,
+            "async def restore_user_task(",
+            "result = await restore_from_backup(db, uid, filename)",
+            "job.status = \"completed\"",
+            "job.status = \"failed\"",
+        )
+        and _has_all(
+            normalized_restore,
+            "async def restore_from_backup(",
+            "with tarfile.open(str(backup_path), \"r:gz\") as tar:",
+            "await _wipe_and_import(db, user_id, backup_data, tar_opener)",
+            "_extract_upload_files(tar, _uploads_dir(user_id))",
+            "rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))",
+            "user.status = \"active\"",
+        ),
+        "archive_paths_visibility_and_cleanup_stay_python_owned": _has_all(
+            normalized_catalog,
+            "def export_file_path(",
+            "async def _write_archive(",
+            "def cleanup_old_exports(",
+            "file_exists = export_file_path(job.user_id, job.id).exists()",
+            "def public_job_result(",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    storage_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Storage / artifact ownership still remains Python"
+    )
+    normalized = _normalize(content)
+    return {
+        "phase5_keeps_export_restore_storage_python_owned": _has_all(
+            storage_row["Current ownership truth"],
+            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
+        )
+        and _has_all(
+            storage_row["Why Phase 5 is still blocked"],
+            "discoverability, archive layout, restore safety, and cleanup",
+        )
+        and _has_all(
+            normalized,
+            "backend/app/services/backup_restore.py",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_export_restore_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_export_restore_owner_truth.py`",
+            "`backend/app/services/backup.py`",
+            "`backend/app/services/backup_catalog.py`",
+            "`backend/app/services/backup_restore.py`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_export_restore_truth_nonclaims_explicit": _has_all(
+            normalized,
+            "The export/restore owner-boundary truth audit is **not** backup/export/restore runtime ownership handoff",
+            "**not** archive/storage ownership handoff",
+            "**not** restore/import status closeout handoff",
+            "**not** broad public `/api/v1/data` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Export/restore owner-boundary truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_export_restore_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_export_restore_owner_truth.py --artifacts-dir .omx/artifacts/export-restore-owner-truth-audit",
+            "backend/app/services/backup.py",
+            "backend/app/services/backup_catalog.py",
+            "backend/app/services/backup_restore.py",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_export_restore_truth_stop_line": _has_all(
+            section,
+            "does **not** prove backup/export/restore runtime ownership handoff",
+            "does **not** prove archive/storage ownership handoff",
+            "does **not** prove restore/import status closeout handoff",
+            "does **not** prove broad public `/api/v1/data` cutover",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    backup_service: str,
+    backup_catalog: str,
+    backup_restore: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    sources = audit_export_restore_sources(backup_service, backup_catalog, backup_restore)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+    stop_line = {
+        "export_restore_sources_ready": all(sources.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["export_restore_owner_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "export_restore_owner_truth_ready" and not ok
+    ]
+    if stop_line["export_restore_owner_truth_ready"]:
+        conclusion = (
+            "Export/restore owner-boundary truth is now explicit and executable "
+            "across the Python runtime tasks, archive/storage helpers, restore closeout "
+            "path, Phase 5 blocker matrix, README index, and verification map. The repo "
+            "keeps backup/export/restore runtime, archive/storage visibility, and restore/import "
+            "status closeout on Python while broader handoff remains out of scope."
+        )
+    else:
+        conclusion = (
+            "Export/restore owner-boundary truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "backup_service": display_path(BACKUP_SERVICE),
+            "backup_catalog": display_path(BACKUP_CATALOG),
+            "backup_restore": display_path(BACKUP_RESTORE),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "export_restore_sources": sources,
+            "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether export/restore owner-boundary truth stays explicit and "
+            "non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        backup_service=_read(BACKUP_SERVICE),
+        backup_catalog=_read(BACKUP_CATALOG),
+        backup_restore=_read(BACKUP_RESTORE),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[export-restore-owner-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["export_restore_owner_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
