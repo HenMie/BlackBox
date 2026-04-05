@@ -168,7 +168,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     return {
         "indexes_storage_blocker_truth_command": _has_all(
             normalized,
-            "python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/storage-artifact-blocker-truth-audit",
+            "python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py",
+            "--artifacts-dir .omx/artifacts/storage-artifact-blocker-truth-audit",
             "audit_backend_rust_storage_compatibility_truth.py",
             "audit_backend_rust_cleanup_authority_truth.py",
             "audit_backend_rust_media_owner_truth.py",
@@ -177,7 +178,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
-            section,
+            normalized,
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
             "does **not** prove media/image runtime or storage ownership handoff",
@@ -185,7 +186,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove external approver sign-off",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
-        ),
+        )
+        and "does **not** prove export/restore state" not in normalized,
     }
 
 

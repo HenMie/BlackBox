@@ -117,6 +117,16 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
             "scripts/audit_backend_rust_phase_a_signoff_scaffolds.py",
         ),
+        "indexes_storage_artifact_blocker_evidence": _has_all(
+            normalized,
+            "scripts/audit_backend_rust_storage_artifact_blocker_truth.py",
+            "scripts/audit_backend_rust_storage_compatibility_truth.py",
+            "scripts/audit_backend_rust_cleanup_authority_truth.py",
+            "scripts/audit_backend_rust_media_owner_truth.py",
+            "scripts/audit_backend_rust_export_restore_owner_truth.py",
+            "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
+            "storage/artifact blocker now points back to executable compatibility, cleanup-authority, media/image, export/restore, and approval-readiness audits",
+        ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],
             "docs/backend-rust/deploy-split-review.md",
@@ -164,6 +174,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase5-decommission-blockers-20260329.md`",
             "`audit_backend_rust_auth_review_evidence.py`",
             "`audit_backend_rust_phase_a_signoff_scaffolds.py`",
+            "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_gate_b5_release_proof.py`",
         ),
         "keeps_phase5_index_truthful": _has_all(
@@ -171,6 +182,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Phase 5 decommission is still blocked.",
             "route-family-specific confidence only",
             "The Phase A sign-off scaffold audit is **not** external approver sign-off",
+            "The storage/artifact blocker truth audit is **not** storage/artifact",
             "This Gate B.5 release-proof audit is **not** a published-tag rollback rehearsal",
         ),
     }
@@ -186,6 +198,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "audit_backend_rust_auth_review_evidence.py",
             "audit_backend_rust_phase_a_signoff_scaffolds.py",
+            "audit_backend_rust_storage_artifact_blocker_truth.py",
             "audit_backend_rust_gate_b5_release_proof.py",
         ),
         "keeps_phase5_verification_stop_line_truthful": _has_all(
@@ -193,6 +206,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove Phase 5 decommission",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove external approver sign-off",
+            "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
         ),
     }
@@ -223,9 +237,10 @@ def build_summary(
         conclusion = (
             "Phase 5 blocker truth is now explicit and executable across the "
             "blocker matrix, README index, and verification map: auth hybrid, "
-            "Phase A approval scaffolds, and Gate B.5 release-proof remain "
-            "grounded without overstating decommission, broad public `/api` "
-            "cutover, external approver sign-off, or Python retirement."
+            "Phase A approval scaffolds, storage/artifact blocker decomposition, "
+            "and Gate B.5 release-proof remain grounded without overstating "
+            "decommission, broad public `/api` cutover, storage/artifact "
+            "ownership handoff, external approver sign-off, or Python retirement."
         )
     else:
         conclusion = (

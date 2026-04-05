@@ -110,8 +110,8 @@ def test_verification_missing_storage_blocker_nonclaim_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove backup/export/restore runtime or archive/storage ownership handoff",
-            "does **not** prove export/restore state",
+            "does **not** prove backup/export/restore runtime or archive/storage\n  ownership handoff",
+            "export/restore state",
         ),
     )
 

@@ -280,9 +280,10 @@ work:
    approved-state narration.
 21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level
    `phase5-decommission-blockers-20260329.md` matrix against the executable
-   auth review, Phase A sign-off, and `audit_backend_rust_gate_b5_release_proof.py`
-   Gate B.5 release-proof guards so Phase 5 blocker summaries cannot collapse
-   back into vague pending prose.
+   auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`
+   storage/artifact blocker decomposition, and
+   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards
+   so Phase 5 blocker summaries cannot collapse back into vague pending prose.
 22. `audit_backend_rust_backup_shadow_closeouts.py` now audits
    `backup-job-status-shadow-compare-closeout.md`,
    `export-history-shadow-compare-closeout.md`, and
@@ -620,5 +621,12 @@ work:
   closeout, **not** Gate B.5 remaining rollback/release-proof closure, **not**
   broad public `/api` cutover, **not** storage/artifact ownership handoff,
   and **not** Python retirement.
-- The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** broad public `/api` cutover, and **not** Python retirement.
-- The P0-P3 repo-side status truth audit is **not** completed Phase A external sign-off, **not** completed Phase B auth retirement, **not** Gate B.5 published-tag rollback closure, **not** broad public `/api` cutover, and **not** Python retirement.
+- The prompt/model/provider internal-helper truth audit is **not** public
+  `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
+  `/api/v1/model-presets` cutover, **not** admin/settings route ownership
+  transfer, **not** broad public `/api` cutover, and **not** Python
+  retirement.
+- The P0-P3 repo-side status truth audit is **not** completed Phase A external
+  sign-off, **not** completed Phase B auth retirement, **not** Gate B.5
+  published-tag rollback closure, **not** broad public `/api` cutover, and
+  **not** Python retirement.
