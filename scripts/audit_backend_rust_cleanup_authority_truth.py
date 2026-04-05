@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
+BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
+STORAGE_MIGRATION_ADR = (
+    REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+)
+STORAGE_MIXED_DRILL = (
+    REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+)
+ROUTE_OWNER_APPROVAL_PACKET = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+ROLLBACK_DRY_RUN_TEMPLATE = (
+    REPO_ROOT / "docs/backend-rust/rollback-drill-dry-run-template.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-cleanup-authority-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> dict[str, bool]:
+    normalized_service = _normalize(backup_service)
+    normalized_catalog = _normalize(backup_catalog)
+    return {
+        "python_runtime_calls_python_cleanup_helpers": _has_all(
+            normalized_service,
+            "cleanup_old_backups = _backup_catalog.cleanup_old_backups",
+            "cleanup_old_exports = _backup_catalog.cleanup_old_exports",
+            "cleaned = cleanup_old_backups(uid)",
+            "cleaned = cleanup_old_backups(user.id)",
+            "cleaned = cleanup_old_exports(uid)",
+        ),
+        "python_cleanup_helpers_are_live_delete_paths": _has_all(
+            normalized_catalog,
+            "def cleanup_old_backups(",
+            "file_path.unlink()",
+            "def cleanup_old_exports(",
+            "file_path.unlink(missing_ok=True)",
+        ),
+    }
+
+
+def audit_storage_migration_adr(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "cleanup_handoff_rule_stays_single_owner": _has_all(
+            normalized,
+            "**Cleanup handoff requires positive disablement of the old cleaner.** No dual cleanup window is allowed.",
+            "**Decision:** cleanup owner must move last, never first.",
+            "the old cleanup path is disabled",
+            "keep cleanup authority excluded from any current sign-off until old-cleaner disablement and rollback discoverability proof are both recorded",
+        ),
+    }
+
+
+def audit_storage_mixed_drill(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "drill_keeps_cleanup_python_only_and_proof_missing": _has_all(
+            normalized,
+            "The drill does **not** enable any Rust cleanup path.",
+            "Cleanup ownership remains Python-only",
+            "This closes only the mixed old/new compatibility proof, not the cleanup disablement proof.",
+            "cleanup owner is still Python",
+            "any future cleanup-handoff / old-cleaner-disablement proof",
+        ),
+    }
+
+
+def audit_route_owner_packet(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    readiness_rows = _table_rows(content, "## Current repo-side readiness summary")
+    storage_readiness = next(
+        row
+        for row in readiness_rows
+        if row["Decision area"] == "Storage migration ADR"
+    )
+    tracking_rows = _table_rows(content, "## Sign-off tracking scaffold")
+    storage_tracking = next(
+        row
+        for row in tracking_rows
+        if row["Decision item"] == "Storage migration ADR"
+    )
+    return {
+        "packet_keeps_cleanup_proof_pending": _has_all(
+            storage_readiness["Remaining repo-side blocker"],
+            "cleaner-handoff proof and external verdict are still missing",
+        )
+        and _has_all(
+            storage_tracking["Current status"],
+            "cleaner-handoff proof and final external verdict still pending",
+        )
+        and _has_all(
+            storage_tracking["Exact next action"],
+            "keeps the ADR pending until cleaner-handoff proof exists",
+        )
+        and _has_all(
+            normalized,
+            "confirm that the storage migration ADR remains pending until cleaner-handoff proof exists",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    storage_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Storage / artifact ownership still remains Python"
+    )
+    normalized = _normalize(content)
+    return {
+        "phase5_keeps_cleanup_authority_python_owned": _has_all(
+            storage_row["Current ownership truth"],
+            "cleanup authority are still Python-owned",
+        )
+        and _has_all(
+            storage_row["Why Phase 5 is still blocked"],
+            "restore safety, and cleanup for storage-backed artifacts",
+        )
+        and _has_all(
+            normalized,
+            "Python still owns storage and artifact safety boundaries.",
+        ),
+    }
+
+
+def audit_rollback_artifacts(runbook: str, template: str) -> dict[str, bool]:
+    normalized_runbook = _normalize(runbook)
+    normalized_template = _normalize(template)
+    return {
+        "rollback_artifacts_keep_cleanup_singularity_check": _has_all(
+            normalized_runbook,
+            "verify storage/artifact cleanup authority is singular",
+        )
+        and _has_all(
+            normalized_template,
+            "storage or cleanup authority ambiguity",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_cleanup_authority_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_cleanup_authority_truth.py`",
+            "`backend/app/services/backup.py`",
+            "`backend/app/services/backup_catalog.py`",
+            "`storage-migration-adr-template.md`",
+            "`storage-mixed-old-new-artifact-drill-20260331.md`",
+            "`route-owner-approval-packet-20260328.md`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_cleanup_truth_nonclaims_explicit": _has_all(
+            normalized,
+            "The cleanup-authority truth audit is **not** storage/artifact ownership handoff",
+            "**not** cleanup-handoff / old-cleaner-disablement proof completion",
+            "**not** broad public `/api` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Cleanup-authority truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_cleanup_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_cleanup_authority_truth.py --artifacts-dir .omx/artifacts/cleanup-authority-truth-audit",
+            "backend/app/services/backup.py",
+            "backend/app/services/backup_catalog.py",
+            "storage-migration-adr-template.md",
+            "storage-mixed-old-new-artifact-drill-20260331.md",
+            "route-owner-approval-packet-20260328.md",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_cleanup_truth_stop_line": _has_all(
+            section,
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    backup_service: str,
+    backup_catalog: str,
+    storage_migration_adr: str,
+    storage_mixed_drill: str,
+    route_owner_approval_packet: str,
+    phase5_blockers: str,
+    rollback_runbook: str,
+    rollback_dry_run_template: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    python_sources = audit_python_cleanup_sources(backup_service, backup_catalog)
+    storage_adr = audit_storage_migration_adr(storage_migration_adr)
+    mixed_drill = audit_storage_mixed_drill(storage_mixed_drill)
+    packet = audit_route_owner_packet(route_owner_approval_packet)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    rollback = audit_rollback_artifacts(rollback_runbook, rollback_dry_run_template)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+    stop_line = {
+        "python_cleanup_sources_ready": all(python_sources.values()),
+        "storage_migration_adr_ready": all(storage_adr.values()),
+        "storage_mixed_drill_ready": all(mixed_drill.values()),
+        "route_owner_approval_packet_ready": all(packet.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "rollback_artifacts_ready": all(rollback.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["cleanup_authority_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "cleanup_authority_truth_ready" and not ok
+    ]
+    if stop_line["cleanup_authority_truth_ready"]:
+        conclusion = (
+            "Cleanup-authority truth is now explicit and executable across the "
+            "live Python cleanup call sites, storage ADR, mixed old/new storage drill, "
+            "route-owner approval packet, Phase 5 blocker matrix, rollback artifacts, "
+            "README index, and verification map. The repo keeps cleanup authority "
+            "Python-only and still treats old-cleaner disablement as a missing future "
+            "proof rather than a completed handoff."
+        )
+    else:
+        conclusion = (
+            "Cleanup-authority truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "backup_service": display_path(BACKUP_SERVICE),
+            "backup_catalog": display_path(BACKUP_CATALOG),
+            "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
+            "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
+            "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "rollback_runbook": display_path(ROLLBACK_RUNBOOK),
+            "rollback_dry_run_template": display_path(ROLLBACK_DRY_RUN_TEMPLATE),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "python_cleanup_sources": python_sources,
+            "storage_migration_adr": storage_adr,
+            "storage_mixed_drill": mixed_drill,
+            "route_owner_approval_packet": packet,
+            "phase5_blockers": phase5,
+            "rollback_artifacts": rollback,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether cleanup-authority truth stays explicit and non-overclaiming "
+            "across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        backup_service=_read(BACKUP_SERVICE),
+        backup_catalog=_read(BACKUP_CATALOG),
+        storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
+        storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
+        route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        rollback_runbook=_read(ROLLBACK_RUNBOOK),
+        rollback_dry_run_template=_read(ROLLBACK_DRY_RUN_TEMPLATE),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[cleanup-authority-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["cleanup_authority_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

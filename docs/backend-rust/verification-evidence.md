@@ -621,6 +621,29 @@ This verification maps storage compatibility truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Cleanup-authority truth audit
+
+Run
+`python3 scripts/audit_backend_rust_cleanup_authority_truth.py --artifacts-dir .omx/artifacts/cleanup-authority-truth-audit`
+to confirm `backend/app/services/backup.py`,
+`backend/app/services/backup_catalog.py`,
+`storage-migration-adr-template.md`,
+`storage-mixed-old-new-artifact-drill-20260331.md`,
+`route-owner-approval-packet-20260328.md`,
+`phase5-decommission-blockers-20260329.md`,
+`control-plane-rollback-runbook.md`, and
+`rollback-drill-dry-run-template.md` still keep cleanup authority grounded as a
+Python-only stop line while old-cleaner disablement remains a missing future
+proof.
+
+This verification maps cleanup-authority truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Narrow rollback/switch truth audit
 
 Run
