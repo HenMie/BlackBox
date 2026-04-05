@@ -833,8 +833,9 @@ Run
 to confirm `route-owner-approval-packet-20260328.md`,
 `public-auth-gateway-verification.md`,
 `published-release-image-audit-20260401.md`,
-`memory-rebuild-runtime-phase-c-blockers-20260331.md`, and the README execution
-addendum still keep the current P0-P3 repo-side status truthful.
+`memory-rebuild-runtime-phase-c-blockers-20260331.md`,
+`phase5-decommission-blockers-20260329.md`, and the README execution addendum
+still keep the current P0-P3 repo-side status truthful.
 
 This verification maps P0-P3 repo-side status truth only:
 
@@ -842,6 +843,7 @@ This verification maps P0-P3 repo-side status truth only:
 - it does **not** prove completed Phase B auth retirement
 - it does **not** prove Gate B.5 published-tag rollback closure
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
 ## Dry-run readiness truth audit

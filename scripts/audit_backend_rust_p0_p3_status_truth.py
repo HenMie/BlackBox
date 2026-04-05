@@ -165,6 +165,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "| Broader expansion beyond the reviewed narrow lanes is still unapproved |",
             "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
         ),
+        "keeps_storage_artifact_blocker_decomposed": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
     }
 
 
@@ -175,18 +181,16 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_p0_p3_status_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_p0_p3_status_truth.py`",
+            "`phase5-decommission-blockers-20260329.md`",
             "approval-ready / approver-pending",
             "auth hybrid",
             "published-tag rollback still blocked",
             "vectors-only Phase C landed",
+            "storage/artifact blocker still decomposed into executable blocker truth",
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The P0-P3 repo-side status truth audit is **not** completed Phase A external sign-off",
-            "**not** completed Phase B auth retirement",
-            "**not** Gate B.5 published-tag rollback closure",
-            "**not** broad public `/api` cutover",
-            "**not** Python retirement",
+            "The P0-P3 repo-side status truth audit is **not** completed Phase A external sign-off, **not** completed Phase B auth retirement, **not** Gate B.5 published-tag rollback closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -202,6 +206,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "public-auth-gateway-verification.md",
             "published-release-image-audit-20260401.md",
             "memory-rebuild-runtime-phase-c-blockers-20260331.md",
+            "phase5-decommission-blockers-20260329.md",
         ),
         "keeps_stop_line_truthful": _has_all(
             section,
@@ -209,6 +214,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove completed Phase B auth retirement",
             "does **not** prove Gate B.5 published-tag rollback closure",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
         ),
     }
@@ -248,7 +254,7 @@ def build_summary(
     ]
     if stop_line["p0_p3_status_truth_ready"]:
         conclusion = (
-            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 stays blocked on split-runtime-era released tag pairs for truthful published-tag rollback, and Phase C stays landed only for the vectors-only memory-rebuild lane. Broad public `/api` cutover and Python retirement remain outside the current scope."
+            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 stays blocked on split-runtime-era released tag pairs for truthful published-tag rollback, Phase C stays landed only for the vectors-only memory-rebuild lane, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Broad public `/api` cutover, storage/artifact ownership handoff, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (
