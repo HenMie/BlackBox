@@ -315,8 +315,37 @@ def test_verification_missing_storage_blocker_decomposition_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "storage/artifact blocker decomposition",
-            "phase5 status summary",
+            "still keeps\nthe vectors-only runtime cutover narrow across\n`route-owner-approval-packet-20260328.md`,\n`job-semantics-adr-template.md`, and\n`phase5-decommission-blockers-20260329.md` beneath the executable\nstorage/artifact blocker decomposition.",
+            "still keeps the vectors-only runtime cutover narrow within the phase-c summary.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["memory_rebuild_phase_c_truth_ready"] is False
+
+
+def test_verification_missing_explicit_phase_c_binding_sentence_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        phase_c_blockers=(
+            REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+        ).read_text(),
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "the vectors-only runtime cutover narrow across\n`route-owner-approval-packet-20260328.md`,\n`job-semantics-adr-template.md`, and\n`phase5-decommission-blockers-20260329.md` beneath the executable\nstorage/artifact blocker decomposition.",
+            "the vectors-only runtime cutover narrow within the current phase-c summary.",
             1,
         ),
     )

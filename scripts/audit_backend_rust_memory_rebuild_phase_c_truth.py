@@ -258,7 +258,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-approval-packet-20260328.md",
             "job-semantics-adr-template.md",
             "phase5-decommission-blockers-20260329.md",
-            "storage/artifact blocker decomposition",
+            "still keeps the vectors-only runtime cutover narrow across `route-owner-approval-packet-20260328.md`, `job-semantics-adr-template.md`, and `phase5-decommission-blockers-20260329.md` beneath the executable storage/artifact blocker decomposition.",
         ),
         "keeps_phase_c_verification_stop_line_truthful": _has_all(
             phase_c_section,
