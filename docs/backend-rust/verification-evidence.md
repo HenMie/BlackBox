@@ -861,8 +861,9 @@ Run
 to confirm `route-owner-switch-dry-run-template.md`,
 `rollback-drill-dry-run-template.md`,
 `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
-`route-owner-approval-packet-20260328.md` still keep generated preparation
-artifacts grounded as not-approved / not-executed templates only.
+`route-owner-approval-packet-20260328.md` still keep generated
+preparation/readiness artifacts stay grounded beneath the executable
+storage/artifact blocker decomposition only.
 
 This verification maps dry-run readiness truth only:
 

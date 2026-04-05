@@ -380,8 +380,9 @@ work:
    `rollback-drill-dry-run-template.md`,
    `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
    `route-owner-approval-packet-20260328.md` so generated preparation/readiness
-   artifacts stay grounded as not-approved / not-executed templates rather than
-   drifting into approved cutover or recorded-drill claims.
+   artifacts stay grounded beneath the executable storage/artifact blocker
+   decomposition as not-approved / not-executed templates rather than drifting
+   into approved cutover or recorded-drill claims.
 33. `audit_backend_rust_shadow_review_truth.py` now audits
    `shadow-mirror-policy.md`,
    `first-live-shadow-sample-set-packet-20260328.md`,
