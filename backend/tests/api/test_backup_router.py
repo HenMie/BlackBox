@@ -1256,15 +1256,123 @@ async def test_trigger_restore_backup_not_found_candidate_write_materializes_det
     mock_db,
     backup_materialize_mocks,
 ):
-    with patch("app.routers.backup.list_backups", return_value=[]), patch(
-        "app.routers.backup.rust_candidate_write_enabled",
-        return_value=True,
+    with (
+        patch("app.routers.backup.list_backups", return_value=[]),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={"backups": []},
+        ),
     ):
         resp = await client.post("/api/v1/data/restore", json={"filename": "nonexistent.tar.gz"})
 
     assert resp.status_code == RESTORE_ERROR_FIXTURE["backup_not_found"]["status_code"]
     assert resp.json()["detail"] == RESTORE_ERROR_FIXTURE["backup_not_found"]["detail"]
     backup_materialize_mocks["restore_backup_not_found"].assert_awaited_once_with()
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_candidate_write_shadow_compare_surfaces_backup_list_transport_error(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.list_backups", return_value=[]),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.logger.warning") as mock_warning,
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        resp = await client.post("/api/v1/data/restore", json={"filename": "nonexistent.tar.gz"})
+
+    assert resp.status_code == 502
+    public_detail = resp.json()["detail"]
+    assert public_detail == {
+        "message": "Rust backup list shadow read failed",
+        "reason_code": "rust_shadow_transport_error",
+    }
+    mock_warning.assert_called_once_with(
+        "Rust backup list shadow compare failed",
+        extra={
+            "shadow_event": {
+                "event_name": "backup_list_shadow_compare_failed",
+                "schema_version": 1,
+                "user_id": str(USER_ID),
+                "reason_code": "rust_shadow_transport_error",
+                "public_detail": public_detail,
+                "internal_detail": {
+                    "message": "Rust backup list shadow read failed",
+                    "reason_code": "rust_shadow_transport_error",
+                    "rust_status_code": 502,
+                    "rust_error": "Rust control-plane request failed",
+                },
+            }
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_candidate_write_shadow_compare_surfaces_backup_list_mismatch(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.list_backups",
+            return_value=[
+                {
+                    "filename": "backup-2026.tar.gz",
+                    "date": "2026-02-09",
+                    "size_bytes": 1024,
+                    "size_human": "1.0 KB",
+                }
+            ],
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.logger.warning") as mock_warning,
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={"backups": []},
+        ),
+    ):
+        resp = await client.post("/api/v1/data/restore", json={"filename": "backup-2026.tar.gz"})
+
+    assert resp.status_code == 502
+    public_detail = resp.json()["detail"]
+    assert public_detail == {
+        "message": "Rust backup list shadow mismatch",
+        "reason_code": "rust_shadow_mismatch",
+        "mismatch_count": 1,
+        "mismatched_fields_truncated": False,
+    }
+    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
+    assert shadow_event["event_name"] == "backup_list_shadow_compare_failed"
+    assert shadow_event["public_detail"] == public_detail
+    assert shadow_event["internal_detail"] == {
+        "message": "Rust backup list shadow mismatch",
+        "reason_code": "rust_shadow_mismatch",
+        "mismatch_count": 1,
+        "mismatched_fields_truncated": False,
+        "mismatched_fields": [
+            {
+                "path": "backups[0]",
+                "python": (
+                    '{"date": "2026-02-09", "filename": "backup-2026.tar.gz", '
+                    '"size_bytes": 1024, "size_human": "1.0 KB"}'
+                ),
+                "rust": "<missing>",
+            },
+        ],
+    }
 
 
 @pytest.mark.asyncio
@@ -1279,7 +1387,21 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
 
     with patch("app.routers.backup.list_backups") as mock_list, \
          patch("app.routers.backup.restore_user_task") as mock_task, \
-         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True):
+         patch("app.routers.backup.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.backup.get_candidate_backup_list",
+             new_callable=AsyncMock,
+             return_value={
+                 "backups": [
+                     {
+                         "filename": "backup-2026.tar.gz",
+                         "date": "2026-02-09",
+                         "size_bytes": 1024,
+                         "size_human": "1.0 KB",
+                     }
+                 ]
+             },
+         ):
         mock_list.return_value = [
             {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
         ]

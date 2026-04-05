@@ -829,17 +829,16 @@ def _assert_backup_list_shadow_matches(
         )
 
 
-@router.get("/backups", response_model=BackupListResponse)
-async def get_backup_list(
-    user: User = Depends(get_current_user),
-):
-    """List available backups for the current user."""
-    backups = list_backups(user.id)
+async def _load_backup_list_with_candidate_shadow(
+    *,
+    user_id: uuid.UUID,
+) -> tuple[list[dict], BackupListResponse]:
+    backups = list_backups(user_id)
     response = BackupListResponse(backups=backups)
     if rust_candidate_write_enabled():
-        shadow_context = _build_backup_list_shadow_context(user_id=user.id)
+        shadow_context = _build_backup_list_shadow_context(user_id=user_id)
         try:
-            rust_payload = await get_candidate_backup_list(user_id=user.id)
+            rust_payload = await get_candidate_backup_list(user_id=user_id)
         except CandidateWriteClientError as err:
             _raise_backup_list_shadow_read_error(
                 err,
@@ -850,6 +849,16 @@ async def get_backup_list(
             expected=response,
             rust_payload=rust_payload,
         )
+    return backups, response
+
+
+@router.get("/backups", response_model=BackupListResponse)
+async def get_backup_list(
+    user: User = Depends(get_current_user),
+):
+    """List available backups for the current user."""
+    backups, response = await _load_backup_list_with_candidate_shadow(user_id=user.id)
+    if rust_candidate_write_enabled():
         try:
             return await _materialize_backup_list_response(backups)
         except CandidateWriteClientError as err:
@@ -865,7 +874,7 @@ async def trigger_restore(
 ):
     """Restore user data from a backup. Creates an async job."""
     # Validate backup exists
-    backups = list_backups(user.id)
+    backups, _ = await _load_backup_list_with_candidate_shadow(user_id=user.id)
     if not any(b["filename"] == body.filename for b in backups):
         if rust_candidate_write_enabled():
             try:
