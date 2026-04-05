@@ -61,6 +61,50 @@ class RebuildQueueResult:
     warnings: list[str]
 
 
+def _validate_backup_restore_rebuild_queue_result(
+    payload: object,
+    *,
+    error_message: str,
+) -> RebuildQueueResult:
+    def invalid_payload() -> CandidateWriteClientError:
+        return CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+
+    if not isinstance(payload, dict):
+        raise invalid_payload()
+
+    queued_jobs_raw = payload.get("queued_jobs")
+    warnings_raw = payload.get("warnings")
+    if not isinstance(queued_jobs_raw, list) or not isinstance(warnings_raw, list):
+        raise invalid_payload()
+
+    queued_jobs: list[dict[str, str]] = []
+    for item in queued_jobs_raw:
+        if not isinstance(item, dict):
+            raise invalid_payload()
+        character_id = item.get("character_id")
+        job_id = item.get("job_id")
+        if not isinstance(character_id, str) or not isinstance(job_id, str):
+            raise invalid_payload()
+        queued_jobs.append(
+            {
+                "character_id": character_id,
+                "job_id": job_id,
+            }
+        )
+
+    warnings: list[str] = []
+    for warning in warnings_raw:
+        if not isinstance(warning, str):
+            raise invalid_payload()
+        warnings.append(warning)
+
+    return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
+
+
 def _validate_restore_backup_http_error_detail(
     payload: dict[str, object],
     *,
@@ -372,9 +416,9 @@ async def enqueue_vector_rebuilds(
             user_id=user_id,
             character_ids=unique_character_ids,
         )
-        return RebuildQueueResult(
-            queued_jobs=list(payload.get("queued_jobs", [])),
-            warnings=list(payload.get("warnings", [])),
+        return _validate_backup_restore_rebuild_queue_result(
+            payload,
+            error_message="Rust backup-restore vector rebuild enqueue response validation failed",
         )
 
     from app.services.memory_rebuild import memory_rebuild_task

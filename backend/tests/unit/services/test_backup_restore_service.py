@@ -138,6 +138,33 @@ async def test_enqueue_vector_rebuilds_candidate_write_uses_batch_rust_followup(
 
 
 @pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_candidate_write_rejects_invalid_rust_followup_payload(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        AsyncMock(
+            return_value={
+                "queued_jobs": [{"character_id": "00000000-0000-0000-0000-000000000010"}],
+                "warnings": ["warn"],
+            }
+        ),
+    )
+
+    with pytest.raises(
+        CandidateWriteClientError,
+        match="Rust backup-restore vector rebuild enqueue response validation failed",
+    ):
+        await enqueue_vector_rebuilds(
+            mock_db,
+            USER_ID,
+            [uuid.UUID("00000000-0000-0000-0000-000000000010")],
+        )
+
+
+@pytest.mark.asyncio
 async def test_enqueue_vector_rebuilds_returns_empty_without_characters(mock_db, monkeypatch):
     monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
     rust_enqueue = AsyncMock()
