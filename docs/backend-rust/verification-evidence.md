@@ -747,7 +747,8 @@ to confirm `route-owner-switch-live-exercise-20260328.md`,
 `rollback-drill-plan.md`, `control-plane-rollback-runbook.md`,
 `route-owner-approval-packet-20260328.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the recorded switch and
-rollback evidence grounded as narrow operator-exercisable confidence only.
+rollback evidence grounded as narrow operator-exercisable confidence beneath
+the executable storage/artifact blocker decomposition only.
 
 This verification maps narrow rollback/switch truth only:
 

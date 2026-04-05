@@ -143,6 +143,47 @@ def test_readme_missing_narrow_rollback_truth_index_fails_audit():
     assert summary["stop_line"]["narrow_rollback_truth_ready"] is False
 
 
+def test_phase5_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "The storage/artifact blocker now points back to executable compatibility,\n  cleanup-authority, media/image, export/restore, and approval-readiness audits\n  instead of a single prose-only handoff summary.",
+            "The storage/artifact blocker stays summarized at a high level.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is False
+
+
+def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    start = readme.index("31. `audit_backend_rust_narrow_rollback_truth.py` now audits")
+    end = readme.index("32. `audit_backend_rust_dry_run_readiness_truth.py` now audits")
+    section = readme[start:end]
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            section,
+            section.replace(
+                "the executable storage/artifact blocker decomposition",
+                "the blocker summary",
+                1,
+            ),
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is False
+
+
 def test_verification_missing_phase5_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -153,6 +194,24 @@ def test_verification_missing_phase5_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove Phase 5 decommission",
             "does **not** prove deployment state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["narrow_rollback_truth_ready"] is False
+
+
+def test_verification_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "the executable storage/artifact blocker decomposition only.",
+            "the blocker summary only.",
+            1,
         ),
     )
 

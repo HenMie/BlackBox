@@ -372,9 +372,9 @@ work:
    `rollback-drill-plan.md`, `control-plane-rollback-runbook.md`,
    `route-owner-approval-packet-20260328.md`, and
    `phase5-decommission-blockers-20260329.md` so the recorded switch/rollback
-   evidence stays grounded as narrow operator-exercisable confidence only
-   rather than drifting into broad public cutover, owner-transfer approval, or
-   decommission claims.
+   evidence stays grounded as narrow operator-exercisable confidence beneath
+   the executable storage/artifact blocker decomposition rather than drifting
+   into broad public cutover, owner-transfer approval, or decommission claims.
 32. `audit_backend_rust_dry_run_readiness_truth.py` now audits
    `route-owner-switch-dry-run-template.md`,
    `rollback-drill-dry-run-template.md`,

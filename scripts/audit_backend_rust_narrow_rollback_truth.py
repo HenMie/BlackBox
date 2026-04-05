@@ -283,6 +283,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "broad public `/api` cutover to Rust",
             "completed Phase 5 Python decommission",
         ),
+        "keeps_narrow_rollback_below_storage_artifact_blocker_truth": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
     }
 
 
@@ -309,6 +315,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`control-plane-rollback-runbook.md`",
             "`route-owner-approval-packet-20260328.md`",
             "`phase5-decommission-blockers-20260329.md`",
+            "narrow operator-exercisable confidence beneath the executable storage/artifact blocker decomposition",
         ),
         "keeps_readme_nonclaims_explicit": _has_all(
             normalized,
@@ -336,6 +343,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "control-plane-rollback-runbook.md",
             "route-owner-approval-packet-20260328.md",
             "phase5-decommission-blockers-20260329.md",
+            "narrow operator-exercisable confidence beneath the executable storage/artifact blocker decomposition only.",
         ),
         "keeps_narrow_rollback_truth_stop_line": _has_all(
             section,
@@ -394,8 +402,10 @@ def build_summary(
             "Narrow rollback/switch evidence is now explicit and executable across the switch-live summary, "
             "three recorded rollback drills, rollback plan, rollback runbook, route-owner approval packet, "
             "Phase 5 blocker matrix, README index, and verification map. The repo keeps these artifacts as "
-            "operator-exercisable narrow rollback/switch confidence only; broad public cutover, owner-transfer approval, "
-            "storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."
+            "operator-exercisable narrow rollback/switch confidence only while the Phase 5 blocker matrix still points "
+            "back to executable storage/artifact blocker decomposition rather than implied handoff readiness; broad public "
+            "cutover, owner-transfer approval, storage/artifact handoff, Phase 5 decommission, and Python retirement "
+            "remain outside the current scope."
         )
     else:
         conclusion = (
