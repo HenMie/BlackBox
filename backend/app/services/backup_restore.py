@@ -112,7 +112,7 @@ def _validate_restore_backup_http_error_detail(
 ) -> str:
     status_code = payload.get("status_code")
     detail = payload.get("detail")
-    if not isinstance(status_code, int) or not isinstance(detail, str):
+    if type(status_code) is not int or not isinstance(detail, str):
         raise CandidateWriteClientError(
             error_message,
             status_code=502,
