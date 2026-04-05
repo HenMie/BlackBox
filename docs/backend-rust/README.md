@@ -396,8 +396,9 @@ work:
    `deploy-unit-restart-drill-20260331.md`,
    `deploy-unit-inventory.md`, and `deploy-split-review.md` so the recorded
    Gate B.5 deploy-unit drill stays grounded as service-scoped restartability
-   plus local distinct-image follow-up only rather than drifting into a
-   published-tag rollback rehearsal or broader cutover claims.
+   beneath the executable storage/artifact blocker decomposition plus local
+   distinct-image follow-up only rather than drifting into a published-tag
+   rollback rehearsal or broader cutover claims.
 35. `audit_backend_rust_route_owner_artifact_readiness_truth.py` now audits
    `route-owner-approval-packet-20260328.md`,
    `control-plane-rollback-runbook.md`,

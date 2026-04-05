@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "deploy_split_review": (
             REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
         ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -52,6 +55,7 @@ def test_repo_deploy_unit_restartability_truth_audit_is_ready():
         "deploy_unit_restart_drill_ready": True,
         "deploy_unit_inventory_ready": True,
         "deploy_split_review_ready": True,
+        "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "deploy_unit_restartability_truth_ready": True,
@@ -124,6 +128,40 @@ def test_readme_missing_restartability_truth_index_fails_audit():
     assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
 
 
+def test_phase5_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "The storage/artifact blocker now points back to executable compatibility,\n  cleanup-authority, media/image, export/restore, and approval-readiness audits\n  instead of a single prose-only handoff summary.",
+            "The storage/artifact blocker stays summarized at a high level.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
+
+
+def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "service-scoped restartability\n   beneath the executable storage/artifact blocker decomposition plus local",
+            "service-scoped restartability plus local",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
+
+
 def test_verification_missing_storage_handoff_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -134,6 +172,24 @@ def test_verification_missing_storage_handoff_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove storage/artifact ownership transfer",
             "does **not** prove ownership state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
+
+
+def test_verification_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "service-scoped runtime-unit restartability\nbeneath the executable storage/artifact blocker decomposition plus local",
+            "service-scoped runtime-unit restartability plus local",
+            1,
         ),
     )
 

@@ -13,6 +13,9 @@ DEPLOY_UNIT_RESTART_DRILL = (
 )
 DEPLOY_UNIT_INVENTORY = REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
 DEPLOY_SPLIT_REVIEW = REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 EXPECTED_RUNTIME_SERVICES = [
@@ -168,6 +171,33 @@ def audit_deploy_split_review(content: str) -> dict[str, bool]:
     }
 
 
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    broader_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Broader expansion beyond the reviewed narrow lanes is still unapproved"
+    )
+    return {
+        "keeps_restartability_below_phase5_blockers": _has_all(
+            broader_row["Current ownership truth"],
+            "Recorded drills now cover both service-scoped runtime-unit restarts",
+            "but not broad public route families",
+        )
+        and _has_all(
+            broader_row["Why Phase 5 is still blocked"],
+            "still not broad public cutover or Python shutdown proof",
+        ),
+        "keeps_restartability_below_storage_artifact_blocker_truth": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -178,6 +208,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`deploy-unit-restart-drill-20260331.md`",
             "`deploy-unit-inventory.md`",
             "`deploy-split-review.md`",
+            "service-scoped restartability beneath the executable storage/artifact blocker decomposition",
         ),
         "keeps_restartability_nonclaims_explicit": _has_all(
             normalized,
@@ -202,6 +233,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "deploy-split-review.md",
             "service-scoped runtime-unit restartability",
             "local distinct-image",
+            "executable storage/artifact blocker decomposition",
         ),
         "keeps_restartability_stop_line_truthful": _has_all(
             section,
@@ -219,12 +251,14 @@ def build_summary(
     deploy_unit_restart_drill: str,
     deploy_unit_inventory: str,
     deploy_split_review: str,
+    phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
     restart_drill = audit_restart_drill(deploy_unit_restart_drill)
     inventory = audit_inventory(deploy_unit_inventory)
     review = audit_deploy_split_review(deploy_split_review)
+    phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -232,6 +266,7 @@ def build_summary(
         "deploy_unit_restart_drill_ready": all(restart_drill.values()),
         "deploy_unit_inventory_ready": all(inventory.values()),
         "deploy_split_review_ready": all(review.values()),
+        "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -245,10 +280,12 @@ def build_summary(
     if stop_line["deploy_unit_restartability_truth_ready"]:
         conclusion = (
             "Deploy-unit restartability truth is now explicit and executable across the recorded drill, "
-            "deploy-unit inventory, deploy review, README index, and verification map. The repo keeps this "
-            "evidence scoped to service-scoped restartability and local distinct-image auth-lane follow-up only; "
-            "published-tag rollback rehearsal, broad public cutover, storage/artifact handoff, Phase 5 decommission, "
-            "and Python retirement remain outside the current scope."
+            "deploy-unit inventory, deploy review, Phase 5 blocker matrix, README index, and verification map. "
+            "The repo keeps this evidence scoped to service-scoped restartability and local distinct-image auth-lane "
+            "follow-up only while the Phase 5 blocker matrix still points back to executable storage/artifact blocker "
+            "decomposition rather than implied handoff readiness; published-tag rollback rehearsal, broad public "
+            "cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the "
+            "current scope."
         )
     else:
         conclusion = (
@@ -262,6 +299,7 @@ def build_summary(
             "deploy_unit_restart_drill": display_path(DEPLOY_UNIT_RESTART_DRILL),
             "deploy_unit_inventory": display_path(DEPLOY_UNIT_INVENTORY),
             "deploy_split_review": display_path(DEPLOY_SPLIT_REVIEW),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -269,6 +307,7 @@ def build_summary(
             "deploy_unit_restart_drill": restart_drill,
             "deploy_unit_inventory": inventory,
             "deploy_split_review": review,
+            "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -292,6 +331,7 @@ def main() -> int:
         deploy_unit_restart_drill=_read(DEPLOY_UNIT_RESTART_DRILL),
         deploy_unit_inventory=_read(DEPLOY_UNIT_INVENTORY),
         deploy_split_review=_read(DEPLOY_SPLIT_REVIEW),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

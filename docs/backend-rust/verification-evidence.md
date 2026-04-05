@@ -511,7 +511,8 @@ Run
 to confirm `deploy-unit-restart-drill-20260331.md`,
 `deploy-unit-inventory.md`, and `deploy-split-review.md` still keep the
 recorded Gate B.5 drill grounded as service-scoped runtime-unit restartability
-plus local distinct-image auth-lane follow-up only.
+beneath the executable storage/artifact blocker decomposition plus local
+distinct-image auth-lane follow-up only.
 
 This verification maps deploy-unit restartability truth only:
 
