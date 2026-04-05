@@ -2584,6 +2584,19 @@ async def test_download_export_missing_job_returns_async_job_not_found(client, m
 
 
 @pytest.mark.asyncio
+async def test_download_export_non_export_job_returns_async_job_not_found(client, mock_db):
+    job = _make_job(job_type="restore", result={"status": "ok"})
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Async Job not found"
+
+
+@pytest.mark.asyncio
 async def test_download_export_candidate_write_shadow_compare_surfaces_job_status_transport_error(
     client,
     mock_db,

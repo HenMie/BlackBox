@@ -245,6 +245,7 @@ async def _load_backup_job_with_candidate_shadow(
     user_id: uuid.UUID,
     job_id: uuid.UUID,
     db: AsyncSession,
+    expected_job_type: str | None = None,
 ) -> tuple[AsyncJob, JobStatusResponse]:
     result = await db.execute(
         select(AsyncJob).where(AsyncJob.id == job_id, AsyncJob.user_id == user_id)
@@ -257,6 +258,9 @@ async def _load_backup_job_with_candidate_shadow(
             except CandidateWriteClientError as err:
                 _raise_backup_control_plane_error(err)
             raise HTTPException(status_code=status_code, detail=detail)
+        raise HTTPException(status_code=404, detail="Async Job not found")
+
+    if expected_job_type is not None and job.job_type != expected_job_type:
         raise HTTPException(status_code=404, detail="Async Job not found")
 
     response = _build_job_status_response(job)
@@ -1040,9 +1044,8 @@ async def download_export(
         user_id=user.id,
         job_id=job_id,
         db=db,
+        expected_job_type=JobType.EXPORT,
     )
-    if job.job_type != JobType.EXPORT:
-        raise HTTPException(status_code=404, detail="Async Job not found")
     if job.status != JobStatus.COMPLETED:
         if rust_candidate_write_enabled():
             try:
