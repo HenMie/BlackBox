@@ -103,9 +103,8 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         ),
         "backup_shadow_boundary_stays_internal_only": _has_all(
             normalized,
-            "vectors-only memory rebuild runtime is now a separate landed narrow runtime lane beneath Python public memory ingress",
-            "backup/export/restore | storage/artifact ownership remains Python until storage ADR approval",
-            "memory rebuild beyond vectors-only runtime",
+            "| `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python |",
+            "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
         "backup_storage_handoff_stays_excluded": (
             excluded_reasons["backup/export/restore"]
@@ -184,7 +183,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`deploy-split-review.md`",
             "`deploy-unit-inventory.md`",
             "`phase5-decommission-blockers-20260329.md`",
-            "storage/artifact blocker decomposition",
+            "so the backup public-read shadow lane stays grounded as Rust internal control-plane only beneath the executable storage/artifact blocker decomposition rather than drifting into public `/api/v1/data`, storage/artifact, runtime ownership transfer, or Phase 5 decommission claims.",
         ),
         "keeps_readme_backup_shadow_boundary_truthful": _has_all(
             normalized,
@@ -210,7 +209,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "deploy-split-review.md",
             "deploy-unit-inventory.md",
             "phase5-decommission-blockers-20260329.md",
-            "storage/artifact blocker decomposition",
+            "still keep the backup public-read shadow lane grounded as Rust internal control-plane only beneath the executable storage/artifact blocker decomposition.",
         ),
         "keeps_backup_shadow_owner_truth_stop_line": _has_all(
             section,
