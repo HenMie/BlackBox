@@ -111,6 +111,15 @@ def audit_remaining_flow_ralplan(content: str) -> dict[str, bool]:
             "cleanup authority handoff",
             "final Python retirement decision / removal sequence",
         ),
+        "keeps_phase_e_bound_to_current_storage_blockers": _has_all(
+            normalized,
+            "### Phase E — Storage / artifact ownership handoff",
+            "storage ADR 至少 approval-ready，最好已 sign-off",
+            "mixed old/new artifact drill 已记录",
+            "Python rollback 后仍能发现、读取、下载、恢复 Rust-produced artifacts。",
+            "old cleaner disablement proof 完整。",
+            "cleanup authority 单链明确。",
+        ),
     }
 
 
@@ -158,6 +167,12 @@ def audit_remaining_flow_test_spec(content: str) -> dict[str, bool]:
             normalized,
             "若某阶段的完成定义明确依赖外部 approver review/sign-off，且当前 session 无法代办，则该阶段在仓库侧收口到“approval-ready + state preserved”，并将该外部依赖显式报告为 blocker。",
         ),
+        "keeps_phase_e_as_future_acceptance_not_current_state": _has_all(
+            normalized,
+            "每个 runtime/storage/public route handoff 都有：owner chain、rollback target、verification evidence",
+            "最终 Phase G 完成时：Python backend / TaskIQ runtime / auth fallback / cleanup authority 全部退役",
+            "它不证明 broad public `/api` cutover、storage/artifact ownership handoff、或 Python retirement 已发生。",
+        ),
     }
 
 
@@ -184,6 +199,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
             "**not** Python retirement",
+            "The storage/artifact blocker truth audit is **not** storage/artifact",
         ),
     }
 
@@ -208,6 +224,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
+        ),
+        "keeps_phase_e_planning_bound_to_blocker_suite": _has_all(
+            normalized,
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Python retirement",
+            "approval-first planning truth only",
         ),
     }
 

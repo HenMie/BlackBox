@@ -96,6 +96,24 @@ def test_prd_missing_gate_b5_nonclaim_fails_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
+def test_ralplan_missing_phase_e_blocker_exit_condition_fails_audit():
+    module = _load_module()
+    ralplan = (
+        REPO_ROOT
+        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        remaining_flow_ralplan=ralplan.replace(
+            "old cleaner disablement proof 完整。",
+            "cleanup handoff can proceed after compatibility-only review。",
+        ),
+    )
+
+    assert summary["stop_line"]["remaining_flow_ralplan_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_test_spec_missing_overclaim_guard_fails_audit():
     module = _load_module()
     test_spec = (
@@ -143,4 +161,19 @@ def test_verification_missing_phase_b_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_readme_missing_storage_blocker_nonclaim_fails_remaining_flow_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "The storage/artifact blocker truth audit is **not** storage/artifact",
+            "The storage blocker audit is not artifact",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
