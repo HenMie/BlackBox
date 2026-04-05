@@ -21,6 +21,7 @@ _MEMORY_WRITEBACK_CANDIDATE_WRITE_PATHS = {
     "/_internal/candidate-write/memory-writeback",
     "/_internal/candidate-write/memory-rebuild-runtime/start",
     "/_internal/candidate-write/memory-rebuild-runtime/cancel",
+    "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
     "/_internal/candidate-write/memory-writeback-prepare",
     "/_internal/candidate-write/memory-writeback-store",
     "/_internal/candidate-write/memory-writeback-embed",
@@ -765,6 +766,21 @@ async def orchestrate_candidate_memory_rebuild_cancel(
             "discard": discard,
         },
         "Rust memory rebuild cancel-orchestration endpoint returned non-object JSON",
+    )
+
+
+async def enqueue_candidate_backup_restore_vector_rebuilds(
+    *,
+    user_id: uuid.UUID,
+    character_ids: list[uuid.UUID],
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
+        {
+            "user_id": str(user_id),
+            "character_ids": [str(character_id) for character_id in character_ids],
+        },
+        "Rust backup restore vector rebuild enqueue endpoint returned non-object JSON",
     )
 
 

@@ -1,9 +1,10 @@
 from pathlib import Path
+import uuid
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.services.backup_restore import restore_from_backup
+from app.services.backup_restore import enqueue_vector_rebuilds, restore_from_backup
 from app.services.rust_candidate_write import CandidateWriteClientError
 from tests.conftest import USER_ID
 
@@ -77,3 +78,76 @@ async def test_restore_from_backup_missing_file_rejects_invalid_rust_payload(
         match="Rust restore backup-not-found response validation failed",
     ):
         await restore_from_backup(mock_db, USER_ID, "missing.tar.gz")
+
+
+@pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_candidate_write_uses_batch_rust_followup(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    rust_enqueue = AsyncMock(
+        return_value={
+            "queued_jobs": [
+                {
+                    "character_id": "00000000-0000-0000-0000-000000000010",
+                    "job_id": "00000000-0000-0000-0000-000000000110",
+                },
+                {
+                    "character_id": "00000000-0000-0000-0000-000000000011",
+                    "job_id": "00000000-0000-0000-0000-000000000111",
+                },
+            ],
+            "warnings": ["warn"],
+        }
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        rust_enqueue,
+    )
+
+    result = await enqueue_vector_rebuilds(
+        mock_db,
+        USER_ID,
+        [
+            uuid.UUID("00000000-0000-0000-0000-000000000010"),
+            uuid.UUID("00000000-0000-0000-0000-000000000010"),
+            uuid.UUID("00000000-0000-0000-0000-000000000011"),
+        ],
+    )
+
+    rust_enqueue.assert_awaited_once_with(
+        user_id=USER_ID,
+        character_ids=[
+            uuid.UUID("00000000-0000-0000-0000-000000000010"),
+            uuid.UUID("00000000-0000-0000-0000-000000000011"),
+        ],
+    )
+    assert result.queued_jobs == [
+        {
+            "character_id": "00000000-0000-0000-0000-000000000010",
+            "job_id": "00000000-0000-0000-0000-000000000110",
+        },
+        {
+            "character_id": "00000000-0000-0000-0000-000000000011",
+            "job_id": "00000000-0000-0000-0000-000000000111",
+        },
+    ]
+    assert result.warnings == ["warn"]
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_enqueue_vector_rebuilds_returns_empty_without_characters(mock_db, monkeypatch):
+    monkeypatch.setattr("app.services.backup_restore.settings.RUST_RUNTIME_MODE", "candidate_write")
+    rust_enqueue = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+        rust_enqueue,
+    )
+
+    result = await enqueue_vector_rebuilds(mock_db, USER_ID, [])
+
+    assert result.queued_jobs == []
+    assert result.warnings == []
+    rust_enqueue.assert_not_awaited()

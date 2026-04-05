@@ -543,6 +543,76 @@ class TestImportUserData:
         assert user.status == "active"
 
     @pytest.mark.asyncio
+    async def test_import_replace_uses_batch_rust_rebuild_followup_when_candidate_write_enabled(self, mock_db):
+        work_dir = Path("tmp") / f"backup-import-rust-followup-{uuid.uuid4().hex}"
+        work_dir.mkdir(parents=True, exist_ok=True)
+        tar_path = work_dir / "import.tar.gz"
+        payload = {
+            "user": {"username": "Recovered", "timezone": "Asia/Shanghai"},
+            "ai_characters": [
+                {"id": "00000000-0000-0000-0000-000000000010"},
+                {"id": "00000000-0000-0000-0000-000000000010"},
+                {"id": "00000000-0000-0000-0000-000000000011"},
+            ],
+        }
+        with tarfile.open(tar_path, "w:gz") as tar:
+            encoded = json.dumps(payload).encode("utf-8")
+            info = tarfile.TarInfo(name="data.json")
+            info.size = len(encoded)
+            tar.addfile(info, io.BytesIO(encoded))
+
+        user = MagicMock()
+        user.status = "active"
+        result = MagicMock()
+        result.scalar_one = MagicMock(return_value=user)
+        mock_db.execute = AsyncMock(return_value=result)
+
+        with patch("app.services.backup_restore._wipe_and_import", new_callable=AsyncMock), patch(
+            "app.services.backup_restore.settings.RUST_RUNTIME_MODE",
+            "candidate_write",
+        ), patch(
+            "app.services.backup_restore.enqueue_candidate_backup_restore_vector_rebuilds",
+            new_callable=AsyncMock,
+            return_value={
+                "queued_jobs": [
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000010",
+                        "job_id": "00000000-0000-0000-0000-000000000110",
+                    },
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000011",
+                        "job_id": "00000000-0000-0000-0000-000000000111",
+                    },
+                ],
+                "warnings": ["warn"],
+            },
+        ) as rust_enqueue:
+            response = await import_user_data(mock_db, USER_ID, str(tar_path), mode="replace")
+
+        rust_enqueue.assert_awaited_once_with(
+            user_id=USER_ID,
+            character_ids=[
+                uuid.UUID("00000000-0000-0000-0000-000000000010"),
+                uuid.UUID("00000000-0000-0000-0000-000000000011"),
+            ],
+        )
+        assert response == {
+            "status": "ok",
+            "message": "Import (replace) completed",
+            "queued_rebuild_jobs": [
+                {
+                    "character_id": "00000000-0000-0000-0000-000000000010",
+                    "job_id": "00000000-0000-0000-0000-000000000110",
+                },
+                {
+                    "character_id": "00000000-0000-0000-0000-000000000011",
+                    "job_id": "00000000-0000-0000-0000-000000000111",
+                },
+            ],
+            "warnings": ["warn"],
+        }
+
+    @pytest.mark.asyncio
     async def test_returns_rebuild_warning_when_queue_fails(self, mock_db):
         work_dir = Path("tmp") / f"backup-import-warning-{uuid.uuid4().hex}"
         work_dir.mkdir(parents=True, exist_ok=True)

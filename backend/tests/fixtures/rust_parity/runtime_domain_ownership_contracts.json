@@ -31,6 +31,12 @@
       "notes": "backup job-status, export-history, and backup-list shadow lookup helpers run through Rust internal endpoints while Python keeps public /api/v1/data traffic, storage ownership, and rollback target"
     },
     {
+      "domain": "backup_restore_vector_rebuild_followup",
+      "surface": "internal_control_plane",
+      "owner": "rust",
+      "notes": "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns public /api/v1/data traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback"
+    },
+    {
       "domain": "memory_rebuild_runtime",
       "surface": "job_runtime",
       "owner": "rust",

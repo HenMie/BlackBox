@@ -47,6 +47,12 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 notes: "backup job-status, export-history, and backup-list shadow lookup helpers run through Rust internal endpoints while Python keeps public /api/v1/data traffic, storage ownership, and rollback target".to_string(),
             },
             RuntimeDomainOwnershipSurface {
+                domain: "backup_restore_vector_rebuild_followup".to_string(),
+                surface: "internal_control_plane".to_string(),
+                owner: "rust".to_string(),
+                notes: "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns public /api/v1/data traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_runtime".to_string(),
                 surface: "job_runtime".to_string(),
                 owner: "rust".to_string(),
@@ -101,6 +107,12 @@ pub fn runtime_state_ownership_surfaces(
             surface: "internal_control_plane".to_string(),
             owner: "python".to_string(),
             notes: "candidate_write disabled; Python keeps backup shadow-read lookup orchestration local because the Rust internal control-plane is not active".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "backup_restore_vector_rebuild_followup".to_string(),
+            surface: "internal_control_plane".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python keeps restore/import post-processing and vectors-mode rebuild follow-up local after archive/import execution".to_string(),
         },
         RuntimeDomainOwnershipSurface {
             domain: "memory_rebuild_runtime".to_string(),

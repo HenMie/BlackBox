@@ -158,7 +158,10 @@ pub use backup_list_lookup::{
     FsBackupListLookupService, build_backup_list_lookup_service,
 };
 pub use candidate_write::{
-    CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
+    CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    CandidateBackupRestoreVectorRebuildEnqueueResponse,
+    CandidateBackupRestoreVectorRebuildQueuedJob, CandidateChatFinalizeRequest,
+    CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
     CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
     CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,

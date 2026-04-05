@@ -248,6 +248,34 @@ def test_auth_route_manifest_evidence_stays_specific_and_python_rollback_scoped(
     assert "backend/app/routers/auth.py" in auth_row["Evidence"]
 
 
+def test_backup_restore_followup_guard_keeps_public_data_routes_python_owned():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    runtime_fixture = json.loads(_read(RUNTIME_DOMAIN_OWNERSHIP_FIXTURE))
+    domain_rows = _table_rows(manifest, "## Domain manifest v0")
+
+    backup_public_row = next(
+        row
+        for row in domain_rows
+        if "/api/v1/data" in row["Route prefix / domain"]
+    )
+    assert backup_public_row["Traffic owner"] == "Python"
+    assert backup_public_row["DB write owner"] == "Python"
+    assert backup_public_row["Job emitter owner"] == "Python"
+    assert backup_public_row["Scheduler owner"] == "Python"
+    assert backup_public_row["Storage / artifact owner"] == "Python"
+    assert backup_public_row["Rollback target"] == "Python"
+
+    followup_surface = next(
+        item
+        for item in runtime_fixture["ownership_surfaces"]
+        if item["domain"] == "backup_restore_vector_rebuild_followup"
+    )
+    assert followup_surface["surface"] == "internal_control_plane"
+    assert followup_surface["owner"] == "rust"
+    assert "warning aggregation" in followup_surface["notes"]
+    assert "storage/artifact rollback" in followup_surface["notes"]
+
+
 def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned():
     manifest = _read(ROUTE_OWNER_MANIFEST)
     readme = _read(BACKEND_RUST_README)

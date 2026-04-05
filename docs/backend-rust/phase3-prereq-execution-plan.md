@@ -1981,8 +1981,9 @@ Latest closeout update:
 - architect verdict: APPROVED for “export/restore runtime and
   storage/artifact boundaries remain explicitly Python-owned: Python still owns
   broker-task runtime, archive write/read, uploads extraction, cleanup,
-  artifact visibility, and rebuild handoff, so this slice should close with a
-  stop line rather than overclaim a Rust runtime/storage owner handoff”
+  artifact visibility, and restore/import status closeout, while the narrow
+  post-import vectors-only rebuild follow-up can still be reduced separately
+  without overclaiming a Rust runtime/storage owner handoff”
 - current branch now has:
   - explicit evidence that `export_user_task` / `restore_user_task` still own
     runtime status transitions and are the only live runtime bridge into export
@@ -1990,6 +1991,9 @@ Latest closeout update:
   - explicit evidence that archive path resolution, archive write/read, uploads
     extraction, cleanup, and artifact visibility all remain in Python helpers
     and are still tied to the storage/artifact Python owner chain
+  - a later narrow follow-up may still reduce the post-import vectors-only
+    rebuild enqueue loop without changing archive/storage ownership, public
+    `/api/v1/data`, or restore/import status closeout ownership
   - a smaller `backup.py` compatibility surface that preserves legacy
     symbol imports for routers/tests while making its real ownership boundary
     easier to inspect
@@ -1997,6 +2001,48 @@ Latest closeout update:
   - no export/restore runtime migration to Rust
   - no artifact/storage owner handoff
   - no trigger-layer or public route cutover
+
+Next selected executable slice after this closeout:
+
+- **backup/restore post-import vectors-only rebuild follow-up owner reduction**
+- goal: move only the post-import / post-restore vectors-only rebuild enqueue
+  loop and warning aggregation behind `enqueue_vector_rebuilds(...)` to a Rust
+  internal helper, while keeping archive/storage ownership, public
+  `/api/v1/data`, restore/import status closeout, and broader backup/export/restore
+  runtime ownership explicitly Python-owned
+- still out of scope: archive read/write ownership, uploads extraction, import
+  or restore job closeout migration, backup cron ownership, public route
+  cutover, or any storage/artifact handoff
+
+Latest closeout update:
+
+- **backup/restore post-import vectors-only rebuild follow-up owner reduction**
+  is now treated as landed
+- fresh verification:
+  - `python -m py_compile backend/app/services/backup_restore.py backend/app/services/rust_candidate_write.py backend/tests/unit/services/test_backup_restore_service.py backend/tests/unit/services/test_backup_service.py backend/tests/contracts/test_runtime_domain_ownership_contracts.py`
+  - `cd backend && uvx ruff check app/services/backup_restore.py app/services/rust_candidate_write.py tests/unit/services/test_backup_restore_service.py tests/unit/services/test_backup_service.py tests/contracts/test_runtime_domain_ownership_contracts.py`
+  - `cd backend && .venv/bin/pytest tests/unit/services/test_backup_restore_service.py tests/unit/services/test_backup_service.py tests/contracts/test_runtime_domain_ownership_contracts.py -q`
+  - `cd rust && cargo check -p blackbox-api-shell --quiet`
+  - `cd rust && cargo test -p blackbox-api-shell enqueue_backup_restore_vector_rebuilds --quiet`
+  - `cd rust && cargo test -p blackbox-api-shell backup_restore_vector_rebuilds --quiet`
+  - `git diff --check`
+- current branch now has:
+  - `backend/app/services/backup_restore.py` no longer loops per character
+    through Python-side candidate-write orchestration when `candidate_write` is
+    enabled; it now delegates the deduplicated vectors-only rebuild enqueue and
+    warning aggregation to a single Rust internal helper
+  - `rust/crates/api-shell/src/candidate_write.rs` now owns the narrow
+    batch enqueue semantics for this post-import / post-restore follow-up by
+    reusing the existing vectors-mode `memory_rebuild_runtime` Rust anchor
+  - ownership truth now records this as `backup_restore_vector_rebuild_followup`
+    only; archive read/write, uploads extraction, restore/import status
+    closeout, public `/api/v1/data`, and storage/artifact rollback all remain
+    Python-owned
+- this slice remains narrow and non-claiming:
+  - no backup/export/restore runtime handoff
+  - no storage/artifact ownership handoff
+  - no public `/api/v1/data` cutover
+  - no Python retirement
 
 Next selected executable slice after this closeout:
 

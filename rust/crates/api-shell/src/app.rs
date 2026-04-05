@@ -16,7 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
-    CandidateChatFinalizeRequest, CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
+    CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateChatFinalizeRequest,
+    CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
     CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
     CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
@@ -315,6 +317,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/candidate-write/memory-rebuild-runtime/cancel",
             post(candidate_write_memory_rebuild_runtime_cancel),
+        )
+        .route(
+            "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue",
+            post(candidate_write_backup_restore_vector_rebuilds_enqueue),
         )
         .route(
             "/_internal/candidate-write/memory-writeback-prepare",
@@ -751,6 +757,24 @@ async fn candidate_write_memory_rebuild_runtime_cancel(
         .ok_or_else(|| internal_error("candidate write service is not configured"))?;
     service
         .cancel_memory_rebuild_runtime(&request)
+        .await
+        .map(Json)
+        .map_err(map_candidate_write_error)
+}
+
+async fn candidate_write_backup_restore_vector_rebuilds_enqueue(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateBackupRestoreVectorRebuildEnqueueRequest>,
+) -> Result<
+    Json<CandidateBackupRestoreVectorRebuildEnqueueResponse>,
+    (StatusCode, Json<ErrorPayload>),
+> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    service
+        .enqueue_backup_restore_vector_rebuilds(&request)
         .await
         .map(Json)
         .map_err(map_candidate_write_error)
@@ -1440,21 +1464,23 @@ mod tests {
         AppState, build_router, health_payload, parity_contracts_payload, runtime_state_payload,
     };
     use crate::candidate_write::{
-        CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-        CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
-        CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
-        CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
-        CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
-        CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
-        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
-        CandidateMessageContentResponse, CandidateMessageStartRequest,
-        CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
-        CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteError,
-        CandidateWritePort,
+        CandidateBackupRestoreVectorRebuildEnqueueRequest,
+        CandidateBackupRestoreVectorRebuildEnqueueResponse,
+        CandidateBackupRestoreVectorRebuildQueuedJob, CandidateChatFinalizeRequest,
+        CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
+        CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
+        CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
+        CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
+        CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
+        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+        CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackExecuteRequest,
+        CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
+        CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
+        CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
+        CandidateMessageContentRequest, CandidateMessageContentResponse,
+        CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateTextGenerateRequest,
+        CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateTokenUsageEvent,
+        CandidateWriteError, CandidateWritePort,
     };
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -1683,6 +1709,28 @@ mod tests {
             Ok(CandidateMemoryRebuildRuntimeCancelResponse {
                 ok: true,
                 discard: request.discard,
+            })
+        }
+
+        async fn enqueue_backup_restore_vector_rebuilds(
+            &self,
+            request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
+        ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>
+        {
+            let mut seen = std::collections::HashSet::new();
+            Ok(CandidateBackupRestoreVectorRebuildEnqueueResponse {
+                queued_jobs: request
+                    .character_ids
+                    .iter()
+                    .filter(|character_id| seen.insert(**character_id))
+                    .map(
+                        |character_id| CandidateBackupRestoreVectorRebuildQueuedJob {
+                            character_id: character_id.to_string(),
+                            job_id: "00000000-0000-0000-0000-000000000010".to_string(),
+                        },
+                    )
+                    .collect(),
+                warnings: vec![],
             })
         }
     }
@@ -1967,12 +2015,17 @@ mod tests {
                 "memory_writeback",
             ]
         );
-        assert_eq!(payload.ownership_surfaces.len(), 6);
+        assert_eq!(payload.ownership_surfaces.len(), 7);
         let backup_shadow = payload
             .ownership_surfaces
             .iter()
             .find(|surface| surface.domain == "backup_public_read_shadow_control_plane")
             .expect("backup_public_read_shadow_control_plane ownership should exist");
+        let backup_restore_followup = payload
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
+            .expect("backup_restore_vector_rebuild_followup ownership should exist");
         let memory_rebuild_runtime = payload
             .ownership_surfaces
             .iter()
@@ -1980,6 +2033,7 @@ mod tests {
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(payload.ownership_surfaces[0].owner, "python");
         assert_eq!(backup_shadow.owner, "python");
+        assert_eq!(backup_restore_followup.owner, "python");
         assert_eq!(memory_rebuild_runtime.owner, "python");
     }
 
@@ -1989,6 +2043,11 @@ mod tests {
         assert_eq!(payload.runtime_mode, "candidate_write");
         assert_eq!(payload.write_owner, "hybrid");
         assert!(payload.production_write_allowed);
+        let backup_restore_followup = payload
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
+            .expect("backup_restore_vector_rebuild_followup ownership should exist");
         let memory_rebuild_runtime = payload
             .ownership_surfaces
             .iter()
@@ -1999,6 +2058,7 @@ mod tests {
             .iter()
             .find(|surface| surface.domain == "chat_message_stream")
             .expect("chat_message_stream ownership should exist");
+        assert_eq!(backup_restore_followup.owner, "rust");
         assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(chat_write.owner, "rust");
     }
@@ -2098,6 +2158,12 @@ mod tests {
                         "surface": "internal_control_plane",
                         "owner": "python",
                         "notes": "candidate_write disabled; Python keeps backup shadow-read lookup orchestration local because the Rust internal control-plane is not active"
+                    },
+                    {
+                        "domain": "backup_restore_vector_rebuild_followup",
+                        "surface": "internal_control_plane",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python keeps restore/import post-processing and vectors-mode rebuild follow-up local after archive/import execution"
                     },
                     {
                         "domain": "memory_rebuild_runtime",
@@ -2204,7 +2270,7 @@ mod tests {
                 .job_emitter_owner,
             "rust"
         );
-        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 6);
+        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 7);
         let memory_rebuild_control_plane = payload
             .runtime_domain_ownership
             .ownership_surfaces
@@ -2217,6 +2283,12 @@ mod tests {
             .iter()
             .find(|surface| surface.domain == "backup_public_read_shadow_control_plane")
             .expect("backup_public_read_shadow_control_plane ownership should exist");
+        let backup_restore_followup = payload
+            .runtime_domain_ownership
+            .ownership_surfaces
+            .iter()
+            .find(|surface| surface.domain == "backup_restore_vector_rebuild_followup")
+            .expect("backup_restore_vector_rebuild_followup ownership should exist");
         let memory_rebuild_runtime = payload
             .runtime_domain_ownership
             .ownership_surfaces
@@ -2225,6 +2297,7 @@ mod tests {
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(memory_rebuild_control_plane.owner, "rust");
         assert_eq!(backup_shadow.owner, "rust");
+        assert_eq!(backup_restore_followup.owner, "rust");
         assert_eq!(memory_rebuild_runtime.owner, "rust");
         assert_eq!(
             payload
@@ -2526,12 +2599,17 @@ mod tests {
             .iter()
             .find(|surface| surface["domain"] == "backup_public_read_shadow_control_plane")
             .expect("backup_public_read_shadow_control_plane ownership should exist");
+        let backup_restore_followup = runtime_ownership
+            .iter()
+            .find(|surface| surface["domain"] == "backup_restore_vector_rebuild_followup")
+            .expect("backup_restore_vector_rebuild_followup ownership should exist");
         let memory_rebuild_runtime = runtime_ownership
             .iter()
             .find(|surface| surface["domain"] == "memory_rebuild_runtime")
             .expect("memory_rebuild_runtime ownership should exist");
         assert_eq!(memory_rebuild_control_plane["owner"], "rust");
         assert_eq!(backup_shadow["owner"], "rust");
+        assert_eq!(backup_restore_followup["owner"], "rust");
         assert_eq!(memory_rebuild_runtime["owner"], "rust");
         assert_eq!(
             json["backup_list_contracts"]["response_contract"]["backups"][0]["filename"],
@@ -4970,6 +5048,57 @@ mod tests {
             serde_json::json!({
                 "ok": true,
                 "discard": true
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_enqueues_backup_restore_vector_rebuilds() {
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "character_ids": [
+                "00000000-0000-0000-0000-000000000222",
+                "00000000-0000-0000-0000-000000000222",
+                "00000000-0000-0000-0000-000000000333"
+            ]
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "queued_jobs": [
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000222",
+                        "job_id": "00000000-0000-0000-0000-000000000010"
+                    },
+                    {
+                        "character_id": "00000000-0000-0000-0000-000000000333",
+                        "job_id": "00000000-0000-0000-0000-000000000010"
+                    }
+                ],
+                "warnings": []
             })
         );
     }

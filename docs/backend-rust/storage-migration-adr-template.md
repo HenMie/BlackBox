@@ -124,15 +124,18 @@ Current evidence:
 - restore jobs are started by `backend/app/routers/backup.py:63-93`
 - worker execution resolves the archive from `_backup_dir(user_id) / filename`
   and marks the user `restoring`: `backend/app/services/backup_restore.py:371-406`
-- restore performs DB wipe/import plus upload extraction and then enqueues
-  vector rebuild jobs: `backend/app/services/backup_restore.py:401-414`
+- restore performs DB wipe/import plus upload extraction and then calls the
+  narrow Rust-backed vectors-only rebuild follow-up helper after the Python
+  restore/import execution completes: `backend/app/services/backup_restore.py:401-414`,
+  `backend/app/services/rust_candidate_write.py`, `rust/crates/api-shell/src/candidate_write.rs`
 - non-read requests are blocked during restore by `backend/app/deps.py:55-60`
 
 **Current owner:** Python restore worker.
 
 **Migration rule:** restore stays Python-owned in Phase 3. It is too wide to
 share because it spans DB state, filesystem replacement, user availability, and
-follow-up rebuild jobs.
+restore/import status closeout. The new Rust-backed vectors-only rebuild
+follow-up is still a narrow post-import helper, not a restore owner transfer.
 
 ### 5. Cleanup authority
 

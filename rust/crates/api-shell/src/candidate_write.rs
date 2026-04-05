@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use blackbox_memory_rag::{
@@ -114,6 +114,24 @@ pub struct CandidateMemoryRebuildRuntimeCancelRequest {
 pub struct CandidateMemoryRebuildRuntimeCancelResponse {
     pub ok: bool,
     pub discard: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateBackupRestoreVectorRebuildEnqueueRequest {
+    pub user_id: Uuid,
+    pub character_ids: Vec<Uuid>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateBackupRestoreVectorRebuildQueuedJob {
+    pub character_id: String,
+    pub job_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateBackupRestoreVectorRebuildEnqueueResponse {
+    pub queued_jobs: Vec<CandidateBackupRestoreVectorRebuildQueuedJob>,
+    pub warnings: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2148,6 +2166,11 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &CandidateMemoryRebuildRuntimeCancelRequest,
     ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError>;
+
+    async fn enqueue_backup_restore_vector_rebuilds(
+        &self,
+        request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -2816,6 +2839,48 @@ where
             .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
         self.repo.cancel_memory_rebuild_runtime(request).await
     }
+
+    pub async fn enqueue_backup_restore_vector_rebuilds(
+        &self,
+        request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("backup restore vector rebuild follow-up")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+
+        let mut queued_jobs = Vec::new();
+        let mut warnings = Vec::new();
+        let mut seen_character_ids = HashSet::new();
+        let unique_character_ids: Vec<Uuid> = request
+            .character_ids
+            .iter()
+            .copied()
+            .filter(|character_id| seen_character_ids.insert(*character_id))
+            .collect();
+
+        for character_id in unique_character_ids {
+            let start_request = CandidateMemoryRebuildRuntimeStartRequest {
+                user_id: request.user_id,
+                character_id,
+                mode: "vectors".to_string(),
+                start_from: Some(0),
+            };
+            match self.start_memory_rebuild_runtime(&start_request).await {
+                Ok(response) => queued_jobs.push(CandidateBackupRestoreVectorRebuildQueuedJob {
+                    character_id: character_id.to_string(),
+                    job_id: response.job_id,
+                }),
+                Err(err) => warnings.push(format!(
+                    "Failed to queue vector rebuild for character {character_id}: {err}"
+                )),
+            }
+        }
+
+        Ok(CandidateBackupRestoreVectorRebuildEnqueueResponse {
+            queued_jobs,
+            warnings,
+        })
+    }
 }
 
 #[async_trait]
@@ -2921,6 +2986,13 @@ where
         request: &CandidateMemoryRebuildRuntimeCancelRequest,
     ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
         CandidateWriteService::cancel_memory_rebuild_runtime(self, request).await
+    }
+
+    async fn enqueue_backup_restore_vector_rebuilds(
+        &self,
+        request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
+    ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError> {
+        CandidateWriteService::enqueue_backup_restore_vector_rebuilds(self, request).await
     }
 }
 
@@ -3473,6 +3545,35 @@ mod tests {
                 .push(format!("embedding_lock:{embedding_model}:{embedding_dim}"));
             Ok(())
         }
+
+        async fn begin_memory_rebuild_runtime(
+            &self,
+            request: &CandidateMemoryRebuildRuntimeStartRequest,
+        ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "memory_rebuild_start:{}:{}",
+                request.character_id, request.mode
+            ));
+            Ok(CandidateMemoryRebuildRuntimeStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000123".to_string(),
+                status: "pending".to_string(),
+                mode: request.mode.clone(),
+            })
+        }
+
+        async fn cancel_memory_rebuild_runtime(
+            &self,
+            request: &CandidateMemoryRebuildRuntimeCancelRequest,
+        ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "memory_rebuild_cancel:{}:{}",
+                request.job_id, request.discard
+            ));
+            Ok(CandidateMemoryRebuildRuntimeCancelResponse {
+                ok: true,
+                discard: request.discard,
+            })
+        }
     }
 
     #[derive(Clone, Default)]
@@ -3591,6 +3692,224 @@ mod tests {
             .await
             .expect_err("shadow mode should reject writes");
         assert!(err.to_string().contains("ownership gate violation"));
+    }
+
+    #[tokio::test]
+    async fn enqueue_backup_restore_vector_rebuilds_deduplicates_successes() {
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            StubRepository::default(),
+            queue.clone(),
+        );
+        let user_id = Uuid::new_v4();
+        let character_a = Uuid::new_v4();
+        let character_b = Uuid::new_v4();
+
+        let response = service
+            .enqueue_backup_restore_vector_rebuilds(
+                &CandidateBackupRestoreVectorRebuildEnqueueRequest {
+                    user_id,
+                    character_ids: vec![character_a, character_a, character_b],
+                },
+            )
+            .await
+            .expect("batch enqueue should succeed");
+
+        assert_eq!(
+            response.queued_jobs,
+            vec![
+                CandidateBackupRestoreVectorRebuildQueuedJob {
+                    character_id: character_a.to_string(),
+                    job_id: "00000000-0000-0000-0000-000000000123".to_string(),
+                },
+                CandidateBackupRestoreVectorRebuildQueuedJob {
+                    character_id: character_b.to_string(),
+                    job_id: "00000000-0000-0000-0000-000000000123".to_string(),
+                },
+            ]
+        );
+        assert!(response.warnings.is_empty());
+        assert_eq!(queue.memory_rebuild_entries.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn enqueue_backup_restore_vector_rebuilds_collects_partial_failures() {
+        #[derive(Clone, Default)]
+        struct ConflictRepository {
+            inner: StubRepository,
+            blocked_character_id: Arc<Mutex<Option<Uuid>>>,
+        }
+
+        #[async_trait]
+        impl CandidateWriteRepository for ConflictRepository {
+            async fn insert_assistant_message(
+                &self,
+                request: &CandidateMessageStartRequest,
+            ) -> Result<CandidateMessageRecord, CandidateWriteError> {
+                self.inner.insert_assistant_message(request).await
+            }
+
+            async fn finalize_chat_message(
+                &self,
+                request: &CandidateChatFinalizeRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.finalize_chat_message(request).await
+            }
+
+            async fn update_chat_message_content(
+                &self,
+                request: &CandidateMessageContentRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.update_chat_message_content(request).await
+            }
+
+            async fn insert_token_usage_entry(
+                &self,
+                plan: &ChatStreamWritePlan,
+            ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
+                self.inner.insert_token_usage_entry(plan).await
+            }
+
+            async fn insert_token_usage_write(
+                &self,
+                usage: &TokenUsageLedgerWrite,
+            ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
+                self.inner.insert_token_usage_write(usage).await
+            }
+
+            async fn insert_memory_vector_records(
+                &self,
+                request: &CandidateMemoryVectorStoreRequest,
+            ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
+                self.inner.insert_memory_vector_records(request).await
+            }
+
+            async fn prepare_memory_writeback_context(
+                &self,
+                request: &CandidateMemoryWritebackPrepareRequest,
+            ) -> Result<CandidateMemoryWritebackPreparedContext, CandidateWriteError> {
+                self.inner.prepare_memory_writeback_context(request).await
+            }
+
+            async fn validate_and_lock_embedding_dim(
+                &self,
+                character_id: Uuid,
+                embedding_dim: usize,
+                embedding_model: &str,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner
+                    .validate_and_lock_embedding_dim(character_id, embedding_dim, embedding_model)
+                    .await
+            }
+
+            async fn load_world_anchor_recent_life_track(
+                &self,
+                user_id: Uuid,
+                character_id: Uuid,
+            ) -> Result<Option<String>, CandidateWriteError> {
+                self.inner
+                    .load_world_anchor_recent_life_track(user_id, character_id)
+                    .await
+            }
+
+            async fn update_world_anchor_recent_life_track(
+                &self,
+                user_id: Uuid,
+                character_id: Uuid,
+                recent_life_track: &str,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner
+                    .update_world_anchor_recent_life_track(user_id, character_id, recent_life_track)
+                    .await
+            }
+
+            async fn list_character_dynamics_for_compression(
+                &self,
+                user_id: Uuid,
+                character_id: Uuid,
+            ) -> Result<Vec<CandidateCharacterDynamicsRecord>, CandidateWriteError> {
+                self.inner
+                    .list_character_dynamics_for_compression(user_id, character_id)
+                    .await
+            }
+
+            async fn update_character_recent_dynamics(
+                &self,
+                record_id: Uuid,
+                recent_dynamics: &str,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner
+                    .update_character_recent_dynamics(record_id, recent_dynamics)
+                    .await
+            }
+
+            async fn begin_memory_rebuild_runtime(
+                &self,
+                request: &CandidateMemoryRebuildRuntimeStartRequest,
+            ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError>
+            {
+                if self
+                    .blocked_character_id
+                    .lock()
+                    .unwrap()
+                    .is_some_and(|blocked| blocked == request.character_id)
+                {
+                    return Err(CandidateWriteError::OwnershipGate(
+                        "A rebuild job is already active for this character".to_string(),
+                    ));
+                }
+                self.inner.begin_memory_rebuild_runtime(request).await
+            }
+
+            async fn cancel_memory_rebuild_runtime(
+                &self,
+                request: &CandidateMemoryRebuildRuntimeCancelRequest,
+            ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError>
+            {
+                self.inner.cancel_memory_rebuild_runtime(request).await
+            }
+
+            async fn mark_memory_rebuild_runtime_failed(
+                &self,
+                job_id: Uuid,
+                error_message: &str,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner
+                    .mark_memory_rebuild_runtime_failed(job_id, error_message)
+                    .await
+            }
+        }
+
+        let blocked_character = Uuid::new_v4();
+        let ok_character = Uuid::new_v4();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            ConflictRepository {
+                inner: StubRepository::default(),
+                blocked_character_id: Arc::new(Mutex::new(Some(blocked_character))),
+            },
+            StubQueue::default(),
+        );
+
+        let response = service
+            .enqueue_backup_restore_vector_rebuilds(
+                &CandidateBackupRestoreVectorRebuildEnqueueRequest {
+                    user_id: Uuid::new_v4(),
+                    character_ids: vec![blocked_character, ok_character],
+                },
+            )
+            .await
+            .expect("batch enqueue should still succeed with warning");
+
+        assert_eq!(response.queued_jobs.len(), 1);
+        assert_eq!(
+            response.queued_jobs[0].character_id,
+            ok_character.to_string()
+        );
+        assert_eq!(response.warnings.len(), 1);
+        assert!(response.warnings[0].contains(&blocked_character.to_string()));
+        assert!(response.warnings[0].contains("ownership gate violation"));
     }
 
     #[tokio::test]

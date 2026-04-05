@@ -76,7 +76,8 @@ remaining stop-line into a vague “approval pending” summary.
    - `backend/app/services/backup_catalog.py` still defines the live backup,
      export, and uploads directory helpers plus export visibility rules.
    - `backend/app/services/backup_restore.py` still owns restore extraction,
-     stage-and-swap safety, and rebuild follow-up.
+     stage-and-swap safety, and import/restore status closeout; only the
+     narrow post-import vectors-only rebuild follow-up is now delegated to Rust.
    - `backend/app/services/media.py` still owns upload path generation and
      filesystem boundary enforcement.
 

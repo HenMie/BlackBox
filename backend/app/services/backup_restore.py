@@ -44,6 +44,7 @@ from app.models.vector import ChatMemoryVector
 from app.config import get_settings
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
+    enqueue_candidate_backup_restore_vector_rebuilds,
     materialize_candidate_restore_backup_not_found_detail,
     rust_candidate_write_enabled,
 )
@@ -366,46 +367,41 @@ async def enqueue_vector_rebuilds(
     if not unique_character_ids:
         return RebuildQueueResult(queued_jobs=queued_jobs, warnings=warnings)
 
+    if settings.RUST_RUNTIME_MODE == "candidate_write":
+        payload = await enqueue_candidate_backup_restore_vector_rebuilds(
+            user_id=user_id,
+            character_ids=unique_character_ids,
+        )
+        return RebuildQueueResult(
+            queued_jobs=list(payload.get("queued_jobs", [])),
+            warnings=list(payload.get("warnings", [])),
+        )
+
     from app.services.memory_rebuild import memory_rebuild_task
-    from app.services.rust_candidate_write import orchestrate_candidate_memory_rebuild_start
 
     for character_id in unique_character_ids:
         try:
-            if settings.RUST_RUNTIME_MODE == "candidate_write":
-                payload = await orchestrate_candidate_memory_rebuild_start(
-                    user_id=user_id,
-                    character_id=character_id,
-                    mode=MemoryRebuildMode.VECTORS,
-                    start_from=0,
-                )
-                queued_jobs.append(
-                    {
-                        "character_id": str(character_id),
-                        "job_id": str(payload["job_id"]),
-                    }
-                )
-            else:
-                job = AsyncJob(
-                    user_id=user_id,
-                    job_type=JobType.MEMORY_REBUILD,
-                    status=JobStatus.PENDING,
-                    payload={
-                        "character_id": str(character_id),
-                        "mode": MemoryRebuildMode.VECTORS,
-                        "start_from": 0,
-                    },
-                )
-                db.add(job)
-                await db.commit()
-                await db.refresh(job)
-                await memory_rebuild_task.kiq(
-                    user_id=str(user_id),
-                    character_id=str(character_id),
-                    job_id=str(job.id),
-                    mode=MemoryRebuildMode.VECTORS,
-                    start_from=0,
-                )
-                queued_jobs.append({"character_id": str(character_id), "job_id": str(job.id)})
+            job = AsyncJob(
+                user_id=user_id,
+                job_type=JobType.MEMORY_REBUILD,
+                status=JobStatus.PENDING,
+                payload={
+                    "character_id": str(character_id),
+                    "mode": MemoryRebuildMode.VECTORS,
+                    "start_from": 0,
+                },
+            )
+            db.add(job)
+            await db.commit()
+            await db.refresh(job)
+            await memory_rebuild_task.kiq(
+                user_id=str(user_id),
+                character_id=str(character_id),
+                job_id=str(job.id),
+                mode=MemoryRebuildMode.VECTORS,
+                start_from=0,
+            )
+            queued_jobs.append({"character_id": str(character_id), "job_id": str(job.id)})
         except Exception as exc:
             await db.rollback()
             warnings.append(f"Failed to queue vector rebuild for character {character_id}: {exc}")
