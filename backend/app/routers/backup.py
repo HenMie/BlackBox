@@ -297,7 +297,9 @@ def _validate_export_download_materialized_detail(
     try:
         if not isinstance(payload, dict):
             raise TypeError("payload must be an object")
-        status_code = int(payload["status_code"])
+        status_code = payload["status_code"]
+        if type(status_code) is not int:
+            raise TypeError("status_code must be an integer")
         detail = payload["detail"]
         if not isinstance(detail, str):
             raise TypeError("detail must be a string")

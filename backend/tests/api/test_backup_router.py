@@ -1661,7 +1661,35 @@ async def test_trigger_import_invalid_archive_candidate_write_rejects_invalid_ma
         patch(
             "app.routers.backup.materialize_candidate_import_invalid_archive_detail",
             new_callable=AsyncMock,
-            return_value={"status_code": None, "detail": {"bad": "shape"}},
+            return_value={"status_code": 400, "detail": {"bad": "shape"}},
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/data/import",
+            files={
+                "file": (
+                    "import.txt",
+                    b"not a tarball",
+                    "text/plain",
+                ),
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust import invalid-archive response validation failed"
+
+
+@pytest.mark.asyncio
+async def test_trigger_import_invalid_archive_candidate_write_rejects_bool_status_code_payload(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_import_invalid_archive_detail",
+            new_callable=AsyncMock,
+            return_value={"status_code": True, "detail": "bad"},
         ),
     ):
         resp = await client.post(
@@ -1734,7 +1762,7 @@ async def test_trigger_import_too_large_candidate_write_rejects_invalid_material
         patch(
             "app.routers.backup.materialize_candidate_import_archive_too_large_detail",
             new_callable=AsyncMock,
-            return_value={"status_code": "oops"},
+            return_value=["invalid-payload"],
         ),
     ):
         resp = await client.post(
