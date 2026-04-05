@@ -290,13 +290,17 @@ async def _load_backup_job_with_candidate_shadow(
 
 
 def _validate_export_download_materialized_detail(
-    payload: dict,
+    payload: object,
     *,
     error_message: str,
 ) -> tuple[int, str]:
     try:
+        if not isinstance(payload, dict):
+            raise TypeError("payload must be an object")
         status_code = int(payload["status_code"])
-        detail = str(payload["detail"])
+        detail = payload["detail"]
+        if not isinstance(detail, str):
+            raise TypeError("detail must be a string")
     except (KeyError, TypeError, ValueError) as exc:
         raise CandidateWriteClientError(
             error_message,
