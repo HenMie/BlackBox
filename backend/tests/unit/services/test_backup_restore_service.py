@@ -156,6 +156,31 @@ async def test_restore_from_backup_missing_file_rejects_out_of_range_status_code
 
 
 @pytest.mark.asyncio
+async def test_restore_from_backup_missing_file_rejects_success_status_code_rust_payload(
+    mock_db,
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "app.services.backup_restore._backup_dir",
+        lambda user_id: Path("/tmp/blackbox-backup-restore-missing-success"),
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore.rust_candidate_write_enabled",
+        lambda: True,
+    )
+    monkeypatch.setattr(
+        "app.services.backup_restore.materialize_candidate_restore_backup_not_found_detail",
+        AsyncMock(return_value={"status_code": 200, "detail": "Backup not found"}),
+    )
+
+    with pytest.raises(
+        CandidateWriteClientError,
+        match="Rust restore backup-not-found response validation failed",
+    ):
+        await restore_from_backup(mock_db, USER_ID, "missing.tar.gz")
+
+
+@pytest.mark.asyncio
 async def test_enqueue_vector_rebuilds_candidate_write_uses_batch_rust_followup(
     mock_db,
     monkeypatch,

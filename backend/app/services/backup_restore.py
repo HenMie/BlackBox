@@ -124,7 +124,7 @@ def _validate_restore_backup_http_error_detail(
             status_code=502,
             body={"error": error_message},
         )
-    if not 100 <= status_code <= 599:
+    if not 400 <= status_code <= 599:
         raise CandidateWriteClientError(
             error_message,
             status_code=502,

@@ -1272,6 +1272,31 @@ async def test_trigger_restore_backup_not_found_candidate_write_materializes_det
 
 
 @pytest.mark.asyncio
+async def test_trigger_restore_backup_not_found_candidate_write_rejects_non_error_status_code_payload(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.list_backups", return_value=[]),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={"backups": []},
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_restore_backup_not_found_detail",
+            new_callable=AsyncMock,
+            return_value={"status_code": 200, "detail": "Backup not found"},
+        ),
+    ):
+        resp = await client.post("/api/v1/data/restore", json={"filename": "nonexistent.tar.gz"})
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust restore backup-not-found response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_trigger_restore_candidate_write_shadow_compare_surfaces_backup_list_transport_error(
     client,
     mock_db,
@@ -2861,6 +2886,26 @@ async def test_get_job_status_candidate_write_materializes_not_found_detail(
     assert resp.json()["detail"] == "Async Job not found"
     backup_materialize_mocks["backup_job_status_not_found"].assert_awaited_once_with()
     backup_materialize_mocks["backup_job_status"].assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_job_status_candidate_write_rejects_non_error_status_code_payload(
+    client,
+    mock_db,
+):
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.backup.rust_candidate_write_enabled", return_value=True), patch(
+        "app.routers.backup.materialize_candidate_backup_job_status_not_found_detail",
+        new_callable=AsyncMock,
+        return_value={"status_code": 302, "detail": "Async Job not found"},
+    ):
+        resp = await client.get(f"/api/v1/data/jobs/{uuid.uuid4()}")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup job-status not-found response validation failed"
 
 
 @pytest.mark.asyncio
