@@ -300,6 +300,8 @@ def _validate_export_download_materialized_detail(
         status_code = payload["status_code"]
         if type(status_code) is not int:
             raise TypeError("status_code must be an integer")
+        if not 100 <= status_code <= 599:
+            raise ValueError("status_code must be a valid HTTP status code")
         detail = payload["detail"]
         if not isinstance(detail, str):
             raise TypeError("detail must be a string")

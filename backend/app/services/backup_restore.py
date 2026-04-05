@@ -106,13 +106,25 @@ def _validate_backup_restore_rebuild_queue_result(
 
 
 def _validate_restore_backup_http_error_detail(
-    payload: dict[str, object],
+    payload: object,
     *,
     error_message: str,
 ) -> str:
+    if not isinstance(payload, dict):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
     status_code = payload.get("status_code")
     detail = payload.get("detail")
     if type(status_code) is not int or not isinstance(detail, str):
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    if not 100 <= status_code <= 599:
         raise CandidateWriteClientError(
             error_message,
             status_code=502,

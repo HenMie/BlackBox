@@ -1708,6 +1708,34 @@ async def test_trigger_import_invalid_archive_candidate_write_rejects_bool_statu
 
 
 @pytest.mark.asyncio
+async def test_trigger_import_invalid_archive_candidate_write_rejects_out_of_range_status_code_payload(
+    client,
+    mock_db,
+):
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_import_invalid_archive_detail",
+            new_callable=AsyncMock,
+            return_value={"status_code": 42, "detail": "bad"},
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/data/import",
+            files={
+                "file": (
+                    "import.txt",
+                    b"not a tarball",
+                    "text/plain",
+                ),
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust import invalid-archive response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_trigger_import_too_large(client, mock_db):
     with patch("app.routers.backup.MAX_IMPORT_SIZE_BYTES", 3):
         resp = await client.post(
