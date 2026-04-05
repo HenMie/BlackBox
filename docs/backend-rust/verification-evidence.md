@@ -579,7 +579,8 @@ to confirm `memory-rebuild-runtime-phase-c-blockers-20260331.md` still keeps
 the vectors-only runtime cutover narrow across
 `route-owner-approval-packet-20260328.md`,
 `job-semantics-adr-template.md`, and
-`phase5-decommission-blockers-20260329.md`.
+`phase5-decommission-blockers-20260329.md` beneath the executable
+storage/artifact blocker decomposition.
 
 This verification maps memory rebuild Phase C truth only:
 

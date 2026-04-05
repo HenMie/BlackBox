@@ -176,6 +176,37 @@ def test_phase5_blocker_missing_vectors_lane_boundary_fails_audit():
     assert summary["stop_line"]["memory_rebuild_phase_c_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase_c_blockers=(
+            REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+        ).read_text(),
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        phase5_blockers=phase5.replace(
+            "The storage/artifact blocker now points back to executable compatibility,\n  cleanup-authority, media/image, export/restore, and approval-readiness audits\n  instead of a single prose-only handoff summary.",
+            "The storage/artifact blocker stays summarized at a high level.",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["memory_rebuild_phase_c_truth_ready"] is False
+
+
 def test_readme_missing_phase_c_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -196,6 +227,37 @@ def test_readme_missing_phase_c_truth_audit_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_memory_rebuild_phase_c_truth.py`",
             "`removed_memory_rebuild_phase_c_truth.py`",
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["memory_rebuild_phase_c_truth_ready"] is False
+
+
+def test_readme_missing_storage_blocker_decomposition_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase_c_blockers=(
+            REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+        ).read_text(),
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "the executable storage/artifact blocker decomposition instead of drifting\n   back into either “full blocker” prose or full-domain handoff overclaim.",
+            "the broad phase5 status note.",
+            1,
         ),
         verification_evidence=(
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -227,6 +289,35 @@ def test_verification_missing_no_overclaim_stop_line_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove broad public `/api/v1/memory` cutover",
             "does **not** prove memory progress",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["memory_rebuild_phase_c_truth_ready"] is False
+
+
+def test_verification_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        phase_c_blockers=(
+            REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+        ).read_text(),
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "storage/artifact blocker decomposition",
+            "phase5 status summary",
+            1,
         ),
     )
 

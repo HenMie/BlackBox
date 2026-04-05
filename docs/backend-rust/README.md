@@ -296,7 +296,8 @@ work:
    `memory-rebuild-runtime-phase-c-blockers-20260331.md` against
    `route-owner-approval-packet-20260328.md`,
    `job-semantics-adr-template.md`, and
-   `phase5-decommission-blockers-20260329.md` so summary layers cannot drift
+   `phase5-decommission-blockers-20260329.md` so summary layers stay beneath
+   the executable storage/artifact blocker decomposition instead of drifting
    back into either “full blocker” prose or full-domain handoff overclaim.
 24. `audit_backend_rust_backup_shadow_owner_truth.py` now audits
    `route-owner-manifest-v0.md`, `deploy-split-review.md`,

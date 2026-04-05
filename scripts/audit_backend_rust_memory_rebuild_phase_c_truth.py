@@ -208,6 +208,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "`docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`",
             "still keep `memory_rebuild_runtime` on Python for advisory lock, active-job conflict check, `AsyncJob` create/update, TaskIQ enqueue, and worker execution",
         ),
+        "keeps_phase_c_below_storage_artifact_blocker_decomposition": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
     }
 
 
@@ -229,6 +235,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-approval-packet-20260328.md`",
             "`job-semantics-adr-template.md`",
             "`phase5-decommission-blockers-20260329.md`",
+            "summary layers stay beneath the executable storage/artifact blocker decomposition instead of drifting back into either “full blocker” prose or full-domain handoff overclaim.",
         ),
         "keeps_phase_c_index_truthful": _has_all(
             normalized,
@@ -251,6 +258,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-approval-packet-20260328.md",
             "job-semantics-adr-template.md",
             "phase5-decommission-blockers-20260329.md",
+            "storage/artifact blocker decomposition",
         ),
         "keeps_phase_c_verification_stop_line_truthful": _has_all(
             phase_c_section,
@@ -299,7 +307,9 @@ def build_summary(
             "the vectors-only cutover record, route-owner packet, job "
             "semantics ADR, Phase 5 blocker matrix, README index, and "
             "verification map. The repo keeps this lane narrow: vectors-only "
-            "runtime ownership is landed, while full `memory_rebuild_runtime` "
+            "runtime ownership is landed while the Phase 5 blocker matrix still "
+            "points back to executable storage/artifact blocker decomposition "
+            "rather than implied handoff readiness. Full `memory_rebuild_runtime` "
             "handoff, broad public `/api/v1/memory` cutover, storage/artifact "
             "handoff, and Python retirement remain outside the current scope."
         )
