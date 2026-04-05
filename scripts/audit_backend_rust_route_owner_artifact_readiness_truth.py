@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ROUTE_OWNER_APPROVAL_PACKET = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+CONTROL_PLANE_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+ROLLBACK_DRILL_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
+ROUTE_OWNER_SWITCH_LIVE_EXERCISE = (
+    REPO_ROOT / "docs/backend-rust/route-owner-switch-live-exercise-20260328.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-route-owner-artifact-readiness-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_route_owner_packet(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    readiness_rows = _table_rows(content, "## Current repo-side readiness summary")
+    route_owner_ready_row = next(
+        row
+        for row in readiness_rows
+        if row["Decision area"] == "Route-owner / rollback-owner artifact set"
+    )
+    signoff_rows = _table_rows(content, "## Sign-off tracking scaffold")
+    route_owner_signoff_row = next(
+        row
+        for row in signoff_rows
+        if row["Decision item"] == "Route-owner / rollback-owner artifact set"
+    )
+    return {
+        "tracks_route_owner_artifact_set_as_pending_only": _has_all(
+            normalized,
+            "Status: approval-ready packet (external sign-off pending)",
+            "This packet is **not** the approval itself.",
+            "- [ ] route-owner / rollback-owner artifact approved",
+            "Until the sign-off fields above are filled with a real approver name, verdict, and date, this packet is only **approval-ready**. It must not be described as approved.",
+        )
+        and _has_all(
+            route_owner_ready_row["Remaining repo-side blocker"],
+            "external approver identity and verdict are still missing",
+            "auth gateway hybrid now also needs to be explicitly frozen into the reviewed scope",
+        )
+        and _has_all(
+            route_owner_ready_row["Why this still matters in Phase A"],
+            "must not mark anything broadly approved yet",
+        ),
+        "tracks_route_owner_evidence_bundle_and_next_action": _has_all(
+            route_owner_signoff_row["Repo-side evidence bundle"],
+            "`route-owner-manifest-v0.md`",
+            "`control-plane-rollback-runbook.md`",
+            "`rollback-drill-plan.md`",
+            "`route-owner-switch-live-exercise-20260328.md`",
+        )
+        and _has_all(
+            route_owner_signoff_row["Current status"],
+            "Approval-ready",
+            "external verdict pending",
+        )
+        and _has_all(
+            route_owner_signoff_row["Exact next action"],
+            "explicit approve/block decision",
+            "current narrow candidate-write artifact set",
+        ),
+    }
+
+
+def audit_control_plane_runbook(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_runbook_as_approval_ready_only": _has_all(
+            normalized,
+            "Status: approval-ready draft grounded in current Python topology",
+            "This runbook is an approval-ready draft for the current narrow candidate-write domains only.",
+            "It does **not** by itself approve broad public `/api/` cutover, storage/artifact ownership transfer, or Phase 5 Python retirement.",
+            "the remaining gap is approved route-owner / rollback-owner artifact status and broader domain/public-route rollback coverage",
+        ),
+    }
+
+
+def audit_rollback_drill_plan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    current_execution = _normalize(_section(content, "## Current recorded execution"))
+    return {
+        "keeps_rollback_plan_as_readiness_plus_recorded_narrow_drills": _has_all(
+            normalized,
+            "Status: approval-ready draft",
+            "This generated file is a preparation artifact only.",
+        )
+        and _has_all(
+            current_execution,
+            "Those recorded executions prove rollback without image rebuild for these internal candidate lanes only;",
+            "they do **not** prove broad public `/api` cutover, storage/artifact ownership transfer, approved route-owner artifact status, or Phase 5 Python retirement.",
+        ),
+    }
+
+
+def audit_switch_live_exercise(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_live_exercise_operator_exercisable_but_not_approved": _has_all(
+            normalized,
+            "This document is **not** an approved cutover artifact.",
+            "The remaining gap is the **approval status** of the route-owner / rollback-owner artifact",
+            "approved route-owner / rollback-owner sign-off",
+            "The scaffold remains a **draft narrow candidate-write scaffold** even though it has now been exercised live.",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_route_owner_artifact_readiness_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
+            "`route-owner-approval-packet-20260328.md`",
+            "`control-plane-rollback-runbook.md`",
+            "`rollback-drill-plan.md`",
+            "`route-owner-switch-live-exercise-20260328.md`",
+        ),
+        "keeps_route_owner_readiness_nonclaims_explicit": _has_all(
+            normalized,
+            "The route-owner artifact readiness truth audit is **not** approved route-owner / rollback-owner sign-off",
+            "**not** broad public `/api` cutover",
+            "**not** storage/artifact ownership handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Route-owner artifact readiness truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_route_owner_readiness_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py --artifacts-dir .omx/artifacts/route-owner-artifact-readiness-truth-audit",
+            "route-owner-approval-packet-20260328.md",
+            "control-plane-rollback-runbook.md",
+            "rollback-drill-plan.md",
+            "route-owner-switch-live-exercise-20260328.md",
+        ),
+        "keeps_route_owner_readiness_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove approved route-owner / rollback-owner sign-off",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    route_owner_approval_packet: str,
+    control_plane_runbook: str,
+    rollback_drill_plan: str,
+    route_owner_switch_live_exercise: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    packet = audit_route_owner_packet(route_owner_approval_packet)
+    runbook = audit_control_plane_runbook(control_plane_runbook)
+    plan = audit_rollback_drill_plan(rollback_drill_plan)
+    live_exercise = audit_switch_live_exercise(route_owner_switch_live_exercise)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "route_owner_packet_ready": all(packet.values()),
+        "control_plane_runbook_ready": all(runbook.values()),
+        "rollback_drill_plan_ready": all(plan.values()),
+        "route_owner_switch_live_exercise_ready": all(live_exercise.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["route_owner_artifact_readiness_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "route_owner_artifact_readiness_truth_ready" and not ok
+    ]
+    if stop_line["route_owner_artifact_readiness_truth_ready"]:
+        conclusion = (
+            "Route-owner artifact readiness truth is now explicit and executable across the approval packet, "
+            "runbook, rollback plan, live switch exercise, README index, and verification map. The repo keeps "
+            "this lane grounded as approval-ready with external verdict pending only; approved sign-off, broad "
+            "public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Route-owner artifact readiness truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "control_plane_runbook": display_path(CONTROL_PLANE_RUNBOOK),
+            "rollback_drill_plan": display_path(ROLLBACK_DRILL_PLAN),
+            "route_owner_switch_live_exercise": display_path(ROUTE_OWNER_SWITCH_LIVE_EXERCISE),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "route_owner_approval_packet": packet,
+            "control_plane_runbook": runbook,
+            "rollback_drill_plan": plan,
+            "route_owner_switch_live_exercise": live_exercise,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether route-owner / rollback-owner readiness stays explicit and non-overclaiming "
+            "across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        control_plane_runbook=_read(CONTROL_PLANE_RUNBOOK),
+        rollback_drill_plan=_read(ROLLBACK_DRILL_PLAN),
+        route_owner_switch_live_exercise=_read(ROUTE_OWNER_SWITCH_LIVE_EXERCISE),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[route-owner-artifact-readiness-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

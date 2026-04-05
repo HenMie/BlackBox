@@ -642,6 +642,24 @@ This verification maps narrow rollback/switch truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Route-owner artifact readiness truth audit
+
+Run
+`python3 scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py --artifacts-dir .omx/artifacts/route-owner-artifact-readiness-truth-audit`
+to confirm `route-owner-approval-packet-20260328.md`,
+`control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
+`route-owner-switch-live-exercise-20260328.md` still keep the route-owner /
+rollback-owner artifact set grounded as approval-ready with external verdict
+pending only.
+
+This verification maps route-owner artifact readiness truth only:
+
+- it does **not** prove approved route-owner / rollback-owner sign-off
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Dry-run readiness truth audit
 
 Run

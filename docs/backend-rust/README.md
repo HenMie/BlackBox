@@ -342,6 +342,14 @@ work:
    Gate B.5 deploy-unit drill stays grounded as service-scoped restartability
    plus local distinct-image follow-up only rather than drifting into a
    published-tag rollback rehearsal or broader cutover claims.
+30. `audit_backend_rust_route_owner_artifact_readiness_truth.py` now audits
+   `route-owner-approval-packet-20260328.md`,
+   `control-plane-rollback-runbook.md`,
+   `rollback-drill-plan.md`, and
+   `route-owner-switch-live-exercise-20260328.md` so the route-owner /
+   rollback-owner artifact set stays grounded as approval-ready with external
+   verdict pending rather than drifting into approved sign-off or broader
+   cutover claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -489,3 +497,7 @@ work:
   rollback rehearsal, **not** broad public `/api` cutover, **not**
   storage/artifact ownership handoff, **not** Phase 5 decommission, and
   **not** Python retirement.
+- The route-owner artifact readiness truth audit is **not** approved
+  route-owner / rollback-owner sign-off, **not** broad public `/api` cutover,
+  **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
+  and **not** Python retirement.
