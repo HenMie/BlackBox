@@ -875,12 +875,14 @@ to confirm `shadow-mirror-policy.md`,
 `first-live-shadow-sample-set-packet-20260328.md`,
 `route-owner-approval-packet-20260328.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the shadow review lane
-grounded as review-ready and approver-pending only.
+grounded as review-ready and approver-pending only beneath the executable
+storage/artifact blocker decomposition.
 
 This verification maps shadow review truth only:
 
 - it does **not** prove live shadow enablement
 - it does **not** prove external approver review completion
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement

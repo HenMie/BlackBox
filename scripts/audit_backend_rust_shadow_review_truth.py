@@ -200,6 +200,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Python retirement is also still blocked by open approval/review gates",
             "completed Phase 5 Python decommission",
         ),
+        "keeps_shadow_review_below_storage_artifact_blocker_truth": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
     }
 
 
@@ -214,14 +220,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`first-live-shadow-sample-set-packet-20260328.md`",
             "`route-owner-approval-packet-20260328.md`",
             "`phase5-decommission-blockers-20260329.md`",
+            "storage/artifact blocker decomposition",
         ),
         "keeps_shadow_review_nonclaims_explicit": _has_all(
             normalized,
-            "The shadow review truth audit is **not** live shadow enablement",
-            "**not** external approver review completion",
-            "**not** broad public `/api` cutover",
-            "**not** Phase 5 decommission",
-            "**not** Python retirement",
+            "The shadow review truth audit is **not** live shadow enablement, **not** external approver review completion, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, **not** Phase 5 decommission, and **not** Python retirement.",
         ),
     }
 
@@ -237,14 +240,17 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "first-live-shadow-sample-set-packet-20260328.md",
             "route-owner-approval-packet-20260328.md",
             "phase5-decommission-blockers-20260329.md",
+            "storage/artifact blocker decomposition",
         ),
         "keeps_shadow_review_truth_stop_line": _has_all(
-            section,
+            normalized,
             "does **not** prove live shadow enablement",
             "does **not** prove external approver review completion",
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
+            "does **not** prove broad public `/api` cutover - it does **not** prove storage/artifact ownership handoff - it does **not** prove Phase 5 decommission",
         ),
     }
 
@@ -281,7 +287,9 @@ def build_summary(
         conclusion = (
             "Shadow review readiness truth is now explicit and executable across the shadow policy, first live shadow packet, "
             "route-owner approval packet, Phase 5 blocker matrix, README index, and verification map. The repo keeps these artifacts "
-            "as review-ready and pending approver review only; live shadow enablement, broad public cutover, Phase 5 decommission, and Python retirement remain outside the current scope."
+            "as review-ready and pending approver review only while the Phase 5 blocker matrix still points back to executable "
+            "storage/artifact blocker decomposition rather than implied handoff readiness. Live shadow enablement, broad public cutover, "
+            "storage/artifact ownership handoff, Phase 5 decommission, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

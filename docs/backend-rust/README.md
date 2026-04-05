@@ -385,8 +385,10 @@ work:
    `first-live-shadow-sample-set-packet-20260328.md`,
    `route-owner-approval-packet-20260328.md`, and
    `phase5-decommission-blockers-20260329.md` so the shadow review lane stays
-   grounded as review-ready + approver-pending only rather than drifting into
-   live shadow enablement or broader cutover claims.
+   grounded as review-ready + approver-pending only beneath the executable
+   storage/artifact blocker decomposition rather than drifting into live
+   shadow enablement, storage/artifact ownership handoff, or broader cutover
+   claims.
 34. `audit_backend_rust_deploy_unit_restartability_truth.py` now audits
    `deploy-unit-restart-drill-20260331.md`,
    `deploy-unit-inventory.md`, and `deploy-split-review.md` so the recorded
@@ -606,7 +608,8 @@ work:
   retirement.
 - The shadow review truth audit is **not** live shadow enablement, **not**
   external approver review completion, **not** broad public `/api` cutover,
-  **not** Phase 5 decommission, and **not** Python retirement.
+  **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
+  and **not** Python retirement.
 - The deploy-unit restartability truth audit is **not** a published-tag
   rollback rehearsal, **not** broad public `/api` cutover, **not**
   storage/artifact ownership handoff, **not** Phase 5 decommission, and

@@ -221,3 +221,99 @@ def test_phase5_blockers_missing_shadow_review_gate_fails_audit():
 
     assert summary["stop_line"]["phase5_blockers_ready"] is False
     assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_phase5_blockers_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "The storage/artifact blocker now points back to executable compatibility,\n  cleanup-authority, media/image, export/restore, and approval-readiness audits\n  instead of a single prose-only handoff summary.",
+            "The storage/artifact blocker stays summarized at a high level.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_readme_missing_storage_handoff_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    target = """- The shadow review truth audit is **not** live shadow enablement, **not**
+  external approver review completion, **not** broad public `/api` cutover,
+  **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
+  and **not** Python retirement."""
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            target,
+            """- The shadow review truth audit is **not** live shadow enablement, **not**
+  external approver review completion, **not** broad public `/api` cutover,
+  **not** Phase 5 decommission, and **not** Python retirement.""",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_verification_missing_storage_handoff_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    target = """## Shadow review truth audit
+
+Run
+`python3 scripts/audit_backend_rust_shadow_review_truth.py --artifacts-dir .omx/artifacts/shadow-review-truth-audit`
+to confirm `shadow-mirror-policy.md`,
+`first-live-shadow-sample-set-packet-20260328.md`,
+`route-owner-approval-packet-20260328.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the shadow review lane
+grounded as review-ready and approver-pending only beneath the executable
+storage/artifact blocker decomposition.
+
+This verification maps shadow review truth only:
+
+- it does **not** prove live shadow enablement
+- it does **not** prove external approver review completion
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+"""
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            target,
+            """## Shadow review truth audit
+
+Run
+`python3 scripts/audit_backend_rust_shadow_review_truth.py --artifacts-dir .omx/artifacts/shadow-review-truth-audit`
+to confirm `shadow-mirror-policy.md`,
+`first-live-shadow-sample-set-packet-20260328.md`,
+`route-owner-approval-packet-20260328.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the shadow review lane
+grounded as review-ready and approver-pending only beneath the executable
+storage/artifact blocker decomposition.
+
+This verification maps shadow review truth only:
+
+- it does **not** prove live shadow enablement
+- it does **not** prove external approver review completion
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+""",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
