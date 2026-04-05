@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REMAINING_FLOW_RALPLAN = (
+    REPO_ROOT / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+)
+REMAINING_FLOW_PRD = (
+    REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+)
+REMAINING_FLOW_TEST_SPEC = (
+    REPO_ROOT
+    / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-remaining-flow-plan-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_remaining_flow_ralplan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    strategy = _normalize(_section(content, "## Recommended Strategy"))
+    leader_team = _normalize(_section(content, "## What should be leader-driven vs team-splittable"))
+    return {
+        "keeps_remaining_flow_as_approval_first_planning_only": _has_all(
+            normalized,
+            "采用 **approval-first + auth-aware domain-batched replacement**。",
+            "这份 remaining-flow 计划是执行顺序、owner 边界、team staffing 的真相源，不是已完成状态记录。",
+            "它不是 Phase A approval/review closeout 已完成，不是 Phase B auth/session hybrid closeout 已完成，也不是 Gate B.5 remaining rollback/release proof 已闭合。",
+            "它不证明 broad public `/api` cutover、storage/artifact ownership handoff、或 Python retirement 已发生。",
+            "各阶段都只能被引用为 blocker-burn-down sequencing，而不能被叙述为已完成迁移进度。",
+        )
+        and _has_all(
+            strategy,
+            "approval-first + auth-aware domain-batched replacement",
+            "auth 已 landed",
+            "deploy split 基线已前进",
+            "approval + remaining owners + broader rollback proof",
+        ),
+        "keeps_phase_order_and_leader_boundaries_explicit": _has_all(
+            normalized,
+            "**P0：Phase A approval / review closeout**",
+            "**P1：Phase B auth/session hybrid closeout**",
+            "**P2：Gate B.5 remaining rollback/release proof**",
+            "**P3：Phase C remaining public read + control-plane internalization**",
+            "**P4：Phase D Python job runtime replacement by domain**",
+            "**P5：Phase E storage / artifact ownership handoff**",
+            "**P6：Phase F remaining public route-family migration + broad `/api` cutover**",
+            "**P7：Phase G Python retirement**",
+        )
+        and _has_all(
+            leader_team,
+            "approval packet 最终 scope freeze",
+            "auth hybrid 的最终 owner-scope freeze",
+            "broad public `/api` cutover",
+            "cleanup authority handoff",
+            "final Python retirement decision / removal sequence",
+        ),
+    }
+
+
+def audit_remaining_flow_prd(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_prd_as_goal_and_hard_stop_truth_only": _has_all(
+            normalized,
+            "这份 PRD 只定义 remaining-flow 的执行目标与顺序，不是阶段完成记录。",
+            "它不是 Phase A approval/review closeout 已完成，不是 Phase B auth/session hybrid closeout 已完成，也不是 Gate B.5 remaining rollback/release proof 已闭合。",
+            "它不证明 broad public `/api` cutover、storage / artifact ownership handoff、或 Python retirement 已经发生。",
+            "从“narrow candidate-write + auth public-route hybrid + open approval/review gates”持续推进到 broad public `/api` cutover 与 Python retirement",
+        )
+        and _has_all(
+            normalized,
+            "不得把 auth hybrid 夸大为 broad public `/api` cutover 或 Python retirement",
+            "Python 持有任一生产写路径时，Alembic 仍是唯一 schema migration author",
+            "broad public `/api` cutover 前，必须先完成 approval closeout、auth hybrid closeout、Gate B.5 剩余 proof、route-family batch approval",
+            "任何 domain owner flip 必须由 leader 串行控制",
+            "approval-ready + state preserved",
+        ),
+    }
+
+
+def audit_remaining_flow_test_spec(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    verification_policy = _normalize(_section(content, "## Verification policy"))
+    return {
+        "keeps_test_spec_as_future_acceptance_only": _has_all(
+            normalized,
+            "这份 test spec 只定义 remaining-flow 后续执行必须满足的验收条件，不是阶段完成证明。",
+            "它不是 Phase A approval/review closeout 已完成，不是 Phase B auth/session hybrid closeout 已完成，也不是 Gate B.5 remaining rollback/release proof 已闭合。",
+            "它不证明 broad public `/api` cutover、storage/artifact ownership handoff、或 Python retirement 已发生。",
+            "最终 Phase G 完成时：Python backend / TaskIQ runtime / auth fallback / cleanup authority 全部退役",
+        ),
+        "keeps_verification_and_external_blocker_rules_explicit": _has_all(
+            verification_policy,
+            "docs-only phase：markdown truth alignment + checklist state + cross-doc consistency",
+            "auth closeout phase：Rust auth unit tests + opt-in integration smoke + optional gateway E2E + rollback runbook consistency",
+            "code/runtime phase：targeted pytest + cargo test/check/clippy + relevant e2e/rollback drills",
+            "team phase：每 lane 必须提交 exact changed files + exact verification commands + PASS evidence",
+            "leader 收口前必须再次确认：无 overclaim、no pending blocker hidden by docs-only movement",
+        )
+        and _has_all(
+            normalized,
+            "若某阶段的完成定义明确依赖外部 approver review/sign-off，且当前 session 无法代办，则该阶段在仓库侧收口到“approval-ready + state preserved”，并将该外部依赖显式报告为 blocker。",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_remaining_flow_plan_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_remaining_flow_plan_truth.py`",
+            "`.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`",
+            "`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`",
+            "`.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`",
+            "approval-first planning truth only",
+            "completed Phase A/B gates",
+            "Gate B.5 closure",
+            "Python-retirement claims",
+        ),
+        "keeps_remaining_flow_plan_nonclaims_explicit": _has_all(
+            normalized,
+            "The remaining-flow plan truth audit is **not** completed Phase A approval/review closeout",
+            "**not** completed Phase B auth/session hybrid closeout",
+            "**not** Gate B.5 remaining rollback/release-proof closure",
+            "**not** broad public `/api` cutover",
+            "**not** storage/artifact ownership handoff",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Remaining-flow plan truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_remaining_flow_plan_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_remaining_flow_plan_truth.py --artifacts-dir .omx/artifacts/remaining-flow-plan-truth-audit",
+            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md",
+            ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md",
+            ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md",
+            "approval-first planning truth only",
+        ),
+        "keeps_remaining_flow_plan_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove completed Phase A approval/review closeout",
+            "does **not** prove completed Phase B auth/session hybrid closeout",
+            "does **not** prove Gate B.5 remaining rollback/release-proof closure",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    remaining_flow_ralplan: str,
+    remaining_flow_prd: str,
+    remaining_flow_test_spec: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
+    prd = audit_remaining_flow_prd(remaining_flow_prd)
+    test_spec = audit_remaining_flow_test_spec(remaining_flow_test_spec)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "remaining_flow_ralplan_ready": all(ralplan.values()),
+        "remaining_flow_prd_ready": all(prd.values()),
+        "remaining_flow_test_spec_ready": all(test_spec.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["remaining_flow_plan_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "remaining_flow_plan_truth_ready" and not ok
+    ]
+    if stop_line["remaining_flow_plan_truth_ready"]:
+        conclusion = (
+            "Remaining-flow plan truth is now explicit and executable across the ralplan, PRD, "
+            "test spec, README index, and verification map. The repo keeps this lane grounded as "
+            "approval-first planning truth only; completed Phase A/B gates, Gate B.5 closure, "
+            "broad public route transfer, storage/artifact handoff, and Python retirement remain "
+            "outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Remaining-flow plan truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "remaining_flow_ralplan": display_path(REMAINING_FLOW_RALPLAN),
+            "remaining_flow_prd": display_path(REMAINING_FLOW_PRD),
+            "remaining_flow_test_spec": display_path(REMAINING_FLOW_TEST_SPEC),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "remaining_flow_ralplan": ralplan,
+            "remaining_flow_prd": prd,
+            "remaining_flow_test_spec": test_spec,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the backend-rust remaining-flow plan stays explicit and "
+            "non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        remaining_flow_ralplan=_read(REMAINING_FLOW_RALPLAN),
+        remaining_flow_prd=_read(REMAINING_FLOW_PRD),
+        remaining_flow_test_spec=_read(REMAINING_FLOW_TEST_SPEC),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[remaining-flow-plan-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["remaining_flow_plan_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -677,6 +677,25 @@ This verification maps Phase 3 execution-plan truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Remaining-flow plan truth audit
+
+Run
+`python3 scripts/audit_backend_rust_remaining_flow_plan_truth.py --artifacts-dir .omx/artifacts/remaining-flow-plan-truth-audit`
+to confirm `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
+`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
+and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`
+plus the README execution addendum stay grounded as approval-first planning
+truth only.
+
+This verification maps remaining-flow plan truth only:
+
+- it does **not** prove completed Phase A approval/review closeout
+- it does **not** prove completed Phase B auth/session hybrid closeout
+- it does **not** prove Gate B.5 remaining rollback/release-proof closure
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+
 ## Dry-run readiness truth audit
 
 Run

@@ -355,6 +355,14 @@ work:
    layers so the main execution addendum stays grounded as prerequisite
    ordering and blocker framing only rather than drifting into approved Phase
    3 cutover or Python-retirement claims.
+32. `audit_backend_rust_remaining_flow_plan_truth.py` now audits
+   `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
+   `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
+   and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`
+   plus the README/verification summary layers so the full replacement
+   remaining-flow plan stays grounded as approval-first planning truth only
+   rather than drifting into completed Phase A/B gates, Gate B.5 closure, or
+   Python-retirement claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -511,3 +519,8 @@ work:
   approved route-owner / rollback-owner sign-off, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python
   retirement.
+- The remaining-flow plan truth audit is **not** completed Phase A
+  approval/review closeout, **not** completed Phase B auth/session hybrid
+  closeout, **not** Gate B.5 remaining rollback/release-proof closure, **not**
+  broad public `/api` cutover, **not** storage/artifact ownership handoff,
+  and **not** Python retirement.
