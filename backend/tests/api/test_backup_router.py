@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException
 
 from app.models.token_usage import AsyncJob
 from app.schemas.backup import ExportHistoryItem
@@ -1481,10 +1480,31 @@ async def test_download_export_candidate_write_materializes_not_ready_detail(
     backup_materialize_mocks,
 ):
     job = _make_job(status="pending")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
 
-    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
-        "app.routers.backup.rust_candidate_write_enabled",
-        return_value=True,
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "pending",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": False,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ) as mock_rust_status,
     ):
         resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
 
@@ -1492,6 +1512,7 @@ async def test_download_export_candidate_write_materializes_not_ready_detail(
     assert resp.json()["detail"] == EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"][
         "detail_template"
     ].format(status="pending")
+    mock_rust_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
     backup_materialize_mocks["export_download_not_ready"].assert_awaited_once_with(
         status="pending"
     )
@@ -1506,20 +1527,42 @@ async def test_download_export_candidate_write_materializes_missing_file_detail(
     job = _make_job(
         result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
     )
-    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
-        "app.routers.backup.export_file_path"
-    ) as mock_path, patch(
-        "app.routers.backup.rust_candidate_write_enabled",
-        return_value=True,
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": False,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+    with (
+        patch("app.routers.backup.export_file_path") as mock_path,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.services.backup_catalog.export_file_path") as mock_catalog_path,
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ) as mock_rust_status,
     ):
         mock_file = MagicMock(spec=Path)
         mock_file.exists.return_value = False
         mock_path.return_value = mock_file
+        mock_catalog_path.return_value = mock_file
 
         resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
 
     assert resp.status_code == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["status_code"]
     assert resp.json()["detail"] == EXPORT_DOWNLOAD_MISSING_FILE_FIXTURE["missing_file"]["detail"]
+    mock_rust_status.assert_awaited_once_with(user_id=USER_ID, job_id=JOB_ID)
     backup_materialize_mocks["export_download_missing_file"].assert_awaited_once_with()
 
 
@@ -1530,19 +1573,11 @@ async def test_download_export_candidate_write_materializes_missing_job_detail(
     backup_materialize_mocks,
 ):
     missing_job_id = uuid.uuid4()
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
 
-    with patch(
-        "app.routers.backup.get_or_404_by",
-        AsyncMock(
-            side_effect=HTTPException(
-                status_code=404,
-                detail="Async Job not found",
-            )
-        ),
-    ), patch(
-        "app.routers.backup.rust_candidate_write_enabled",
-        return_value=True,
-    ):
+    with patch("app.routers.backup.rust_candidate_write_enabled", return_value=True):
         resp = await client.get(f"/api/v1/data/export/{missing_job_id}/download")
 
     assert resp.status_code == 404
@@ -1557,18 +1592,11 @@ async def test_download_export_missing_job_maps_materialize_control_plane_error(
     client,
     mock_db,
 ):
-    with patch(
-        "app.routers.backup.get_or_404_by",
-        AsyncMock(
-            side_effect=HTTPException(
-                status_code=404,
-                detail="Async Job not found",
-            )
-        ),
-    ), patch(
-        "app.routers.backup.rust_candidate_write_enabled",
-        return_value=True,
-    ), patch(
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with patch("app.routers.backup.rust_candidate_write_enabled", return_value=True), patch(
         "app.routers.backup.materialize_candidate_backup_job_status_not_found_detail",
         new_callable=AsyncMock,
         side_effect=CandidateWriteClientError(
@@ -2494,9 +2522,11 @@ async def test_download_export_uses_safe_path(client, mock_db):
     )
     export_path = Path("/tmp") / f"{JOB_ID}.tar.gz"
     export_path.write_bytes(b"test")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
     try:
-        with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
-            "app.routers.backup.export_file_path",
+        with patch("app.routers.backup.export_file_path",
             return_value=export_path,
         ) as mock_path:
             resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
@@ -2513,9 +2543,10 @@ async def test_download_export_missing_file_returns_404(client, mock_db):
     job = _make_job(
         result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024},
     )
-    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)), patch(
-        "app.routers.backup.export_file_path"
-    ) as mock_path:
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+    with patch("app.routers.backup.export_file_path") as mock_path:
         mock_file = MagicMock(spec=Path)
         mock_file.exists.return_value = False
         mock_path.return_value = mock_file
@@ -2529,9 +2560,11 @@ async def test_download_export_missing_file_returns_404(client, mock_db):
 @pytest.mark.asyncio
 async def test_download_export_not_ready_returns_parameterized_400(client, mock_db):
     job = _make_job(status="pending")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
 
-    with patch("app.routers.backup.get_or_404_by", AsyncMock(return_value=job)):
-        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+    resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
 
     assert resp.status_code == EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"]["status_code"]
     assert resp.json()["detail"] == EXPORT_DOWNLOAD_NOT_READY_FIXTURE["not_ready"][
@@ -2541,19 +2574,133 @@ async def test_download_export_not_ready_returns_parameterized_400(client, mock_
 
 @pytest.mark.asyncio
 async def test_download_export_missing_job_returns_async_job_not_found(client, mock_db):
-    with patch(
-        "app.routers.backup.get_or_404_by",
-        AsyncMock(
-            side_effect=HTTPException(
-                status_code=404,
-                detail="Async Job not found",
-            )
-        ),
-    ):
-        resp = await client.get(f"/api/v1/data/export/{uuid.uuid4()}/download")
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=None)
+    mock_db.execute = AsyncMock(return_value=result)
+    resp = await client.get(f"/api/v1/data/export/{uuid.uuid4()}/download")
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Async Job not found"
+
+
+@pytest.mark.asyncio
+async def test_download_export_candidate_write_shadow_compare_surfaces_job_status_transport_error(
+    client,
+    mock_db,
+):
+    job = _make_job(result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024})
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    with (
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.logger.warning") as mock_warning,
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            side_effect=CandidateWriteClientError(
+                "boom",
+                status_code=502,
+                body={"error": "Rust control-plane request failed"},
+            ),
+        ),
+    ):
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == 502
+    public_detail = resp.json()["detail"]
+    assert public_detail == {
+        "message": "Rust backup job-status shadow read failed",
+        "reason_code": "rust_shadow_transport_error",
+    }
+    mock_warning.assert_called_once_with(
+        "Rust backup job-status shadow compare failed",
+        extra={
+            "shadow_event": {
+                "event_name": "backup_job_status_shadow_compare_failed",
+                "schema_version": 1,
+                "user_id": str(USER_ID),
+                "job_id": str(JOB_ID),
+                "job_type": "export",
+                "reason_code": "rust_shadow_transport_error",
+                "public_detail": public_detail,
+                "internal_detail": {
+                    "message": "Rust backup job-status shadow read failed",
+                    "reason_code": "rust_shadow_transport_error",
+                    "rust_status_code": 502,
+                    "rust_error": "Rust control-plane request failed",
+                },
+            }
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_download_export_candidate_write_shadow_compare_surfaces_job_status_mismatch(
+    client,
+    mock_db,
+):
+    job = _make_job(result={"filename": f"{JOB_ID}.tar.gz", "size_bytes": 1024})
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    rust_payload = {
+        "id": str(JOB_ID),
+        "job_type": "export",
+        "status": "completed",
+        "result": {
+            "filename": f"{JOB_ID}.tar.gz",
+            "size_bytes": 1024,
+            "download_ready": False,
+        },
+        "error_message": None,
+        "created_at": "2026-02-09T00:00:00Z",
+        "updated_at": "2026-02-09T00:00:00Z",
+    }
+
+    with (
+        patch("app.routers.backup.export_file_path") as mock_path,
+        patch("app.services.backup_catalog.export_file_path") as mock_catalog_path,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch("app.routers.backup.logger.warning") as mock_warning,
+        patch(
+            "app.routers.backup.get_candidate_backup_job_status",
+            new_callable=AsyncMock,
+            return_value=rust_payload,
+        ),
+    ):
+        mock_file = MagicMock(spec=Path)
+        mock_file.exists.return_value = True
+        mock_path.return_value = mock_file
+        mock_catalog_path.return_value = mock_file
+        resp = await client.get(f"/api/v1/data/export/{JOB_ID}/download")
+
+    assert resp.status_code == 502
+    public_detail = resp.json()["detail"]
+    assert public_detail == {
+        "message": "Rust backup job-status shadow mismatch",
+        "reason_code": "rust_shadow_mismatch",
+        "mismatch_count": 1,
+        "mismatched_fields_truncated": False,
+    }
+    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
+    assert shadow_event["event_name"] == "backup_job_status_shadow_compare_failed"
+    assert shadow_event["public_detail"] == public_detail
+    assert shadow_event["internal_detail"] == {
+        "message": "Rust backup job-status shadow mismatch",
+        "reason_code": "rust_shadow_mismatch",
+        "mismatch_count": 1,
+        "mismatched_fields_truncated": False,
+        "mismatched_fields": [
+            {
+                "path": "result.download_ready",
+                "python": True,
+                "rust": False,
+            }
+        ],
+    }
 
 
 @pytest.mark.asyncio

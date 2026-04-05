@@ -25,7 +25,6 @@ from app.schemas.backup import (
     RestoreRequest,
     RestoreResponse,
 )
-from app.shortcuts import get_or_404_by
 from app.services.backup import (
     export_file_path,
     list_export_records,
@@ -239,6 +238,51 @@ async def _materialize_import_success_public_response(
             status_code=502,
             body={"error": "Rust import success materialize response validation failed"},
         ) from exc
+
+
+async def _load_backup_job_with_candidate_shadow(
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    db: AsyncSession,
+) -> tuple[AsyncJob, JobStatusResponse]:
+    result = await db.execute(
+        select(AsyncJob).where(AsyncJob.id == job_id, AsyncJob.user_id == user_id)
+    )
+    job = result.scalar_one_or_none()
+    if job is None:
+        if rust_candidate_write_enabled():
+            try:
+                status_code, detail = await _materialize_backup_job_status_not_found_public_detail()
+            except CandidateWriteClientError as err:
+                _raise_backup_control_plane_error(err)
+            raise HTTPException(status_code=status_code, detail=detail)
+        raise HTTPException(status_code=404, detail="Async Job not found")
+
+    response = _build_job_status_response(job)
+    if rust_candidate_write_enabled() and job.job_type in _SHADOW_COMPARE_JOB_TYPES:
+        shadow_context = _build_backup_job_status_shadow_context(
+            user_id=user_id,
+            job_id=job.id,
+            job_type=job.job_type,
+        )
+        try:
+            rust_payload = await get_candidate_backup_job_status(
+                user_id=user_id,
+                job_id=job_id,
+            )
+        except CandidateWriteClientError as err:
+            _raise_backup_job_status_shadow_read_error(
+                err,
+                shadow_context=shadow_context,
+            )
+        _assert_backup_job_status_shadow_matches(
+            shadow_context=shadow_context,
+            expected=response,
+            rust_payload=rust_payload,
+        )
+
+    return job, response
 
 
 def _validate_export_download_materialized_detail(
@@ -992,22 +1036,13 @@ async def download_export(
     db: AsyncSession = Depends(get_db),
 ):
     """Download a completed export file."""
-    try:
-        job = await get_or_404_by(
-            db,
-            AsyncJob,
-            id=job_id,
-            user_id=user.id,
-            job_type=JobType.EXPORT,
-        )
-    except HTTPException as err:
-        if err.status_code != status.HTTP_404_NOT_FOUND or not rust_candidate_write_enabled():
-            raise
-        try:
-            status_code, detail = await _materialize_backup_job_status_not_found_public_detail()
-        except CandidateWriteClientError as control_plane_err:
-            _raise_backup_control_plane_error(control_plane_err)
-        raise HTTPException(status_code=status_code, detail=detail) from err
+    job, _ = await _load_backup_job_with_candidate_shadow(
+        user_id=user.id,
+        job_id=job_id,
+        db=db,
+    )
+    if job.job_type != JobType.EXPORT:
+        raise HTTPException(status_code=404, detail="Async Job not found")
     if job.status != JobStatus.COMPLETED:
         if rust_candidate_write_enabled():
             try:
@@ -1140,41 +1175,12 @@ async def get_job_status(
 ):
     """Check the status of a backup/export/import job."""
     candidate_write_enabled = rust_candidate_write_enabled()
-    result = await db.execute(
-        select(AsyncJob).where(AsyncJob.id == job_id, AsyncJob.user_id == user.id)
-    )
-    job = result.scalar_one_or_none()
-    if job is None:
-        if candidate_write_enabled:
-            try:
-                status_code, detail = await _materialize_backup_job_status_not_found_public_detail()
-            except CandidateWriteClientError as err:
-                _raise_backup_control_plane_error(err)
-            raise HTTPException(status_code=status_code, detail=detail)
-        raise HTTPException(status_code=404, detail="Async Job not found")
-
-    response = _build_job_status_response(job)
-    shadow_context = _build_backup_job_status_shadow_context(
+    job, response = await _load_backup_job_with_candidate_shadow(
         user_id=user.id,
-        job_id=job.id,
-        job_type=job.job_type,
+        job_id=job_id,
+        db=db,
     )
     if candidate_write_enabled and job.job_type in _SHADOW_COMPARE_JOB_TYPES:
-        try:
-            rust_payload = await get_candidate_backup_job_status(
-                user_id=user.id,
-                job_id=job_id,
-            )
-        except CandidateWriteClientError as err:
-            _raise_backup_job_status_shadow_read_error(
-                err,
-                shadow_context=shadow_context,
-            )
-        _assert_backup_job_status_shadow_matches(
-            shadow_context=shadow_context,
-            expected=response,
-            rust_payload=rust_payload,
-        )
         try:
             return await _materialize_backup_job_status_response(job)
         except CandidateWriteClientError as err:
