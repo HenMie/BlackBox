@@ -1,0 +1,309 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ROUTE_OWNER_APPROVAL_PACKET = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+PUBLIC_AUTH_GATEWAY_VERIFICATION = (
+    REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+)
+PUBLISHED_RELEASE_IMAGE_AUDIT = (
+    REPO_ROOT / "docs/backend-rust/published-release-image-audit-20260401.md"
+)
+MEMORY_REBUILD_PHASE_C = (
+    REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+)
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT / ".omx" / "artifacts" / f"backend-rust-p0-p3-status-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_phase_a_packet(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_phase_a_as_approval_ready_not_signed_off": _has_all(
+            normalized,
+            "Status: approval-ready packet (external sign-off pending)",
+            "This packet is **not** the approval itself.",
+            "- [ ] route-owner / rollback-owner artifact approved",
+            "- [ ] auth route-family hybrid scope explicitly reviewed / approved",
+            "- [ ] job semantics ADR approved",
+            "- [ ] storage migration ADR approved",
+            "- [ ] first live shadow sample set reviewed by approver",
+        ),
+        "keeps_external_approver_blocker_explicit": _has_all(
+            normalized,
+            "External approver (name not yet recorded in repo)",
+            "Approval-ready; external verdict pending",
+            "Until the sign-off fields above are filled with a real approver name, verdict, and date, this packet is only **approval-ready**. It must not be described as approved.",
+        ),
+    }
+
+
+def audit_phase_b_auth(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_auth_as_hybrid_not_broad_cutover": _has_all(
+            normalized,
+            "This checklist verifies only the current auth route-family hybrid.",
+            "**not** prove broad public `/api` cutover or Python retirement.",
+            "Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
+        ),
+        "keeps_auth_as_repo_side_evidence_not_final_retirement": _has_all(
+            normalized,
+            "## Repo-backed truth-source audit",
+            "audit_backend_rust_auth_hybrid_truth.py",
+            "narrow auth hybrid boundary",
+        ),
+    }
+
+
+def audit_gate_b5_release_proof(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_gate_b5_as_release_shape_blocker_not_closed": _has_all(
+            normalized,
+            "Status: recorded Gate B.5 release-proof blocker audit",
+            "published-tag rollback remains unproven for the audited release set",
+            "the repo still needs **two released tags from the split-runtime publication workflow era** before a truthful published-tag baseline/rollback pair exists",
+            "Gate B.5 still does **not** have:",
+        ),
+        "keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "This audit does **not** prove:",
+            "a published-tag rollback drill across two distinct released versions",
+            "broad public `/api` cutover readiness",
+            "Python retirement",
+        ),
+    }
+
+
+def audit_phase_c_vectors(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_phase_c_as_vectors_only_landed": _has_all(
+            normalized,
+            "Status: repo-backed vectors-only cutover record",
+            "This artifact **does** claim Rust runtime ownership for the **vectors-only** memory rebuild lane.",
+            "It does **not** claim full memory-domain migration, `table_fill` / `all` migration, broad public `/api/v1/memory` cutover, or Phase 5 Python retirement.",
+            "- The `vectors` mode of `memory_rebuild_runtime` is now Rust-owned.",
+        ),
+        "keeps_remaining_stop_lines_explicit": _has_all(
+            normalized,
+            "The following remain explicitly outside this cutover:",
+            "1. `table_fill` runtime ownership",
+            "2. `all` runtime ownership",
+            "3. broad public `/api/v1/memory` route ownership",
+            "6. Phase 5 Python retirement",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_repo_side_p0_p3_blocker_truth_explicit": _has_all(
+            normalized,
+            "| Auth route-family is hybrid, not retired |",
+            "| Candidate-write routing is still narrow and hybrid |",
+            "| Broader expansion beyond the reviewed narrow lanes is still unapproved |",
+            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_p0_p3_status_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_p0_p3_status_truth.py`",
+            "approval-ready / approver-pending",
+            "auth hybrid",
+            "published-tag rollback still blocked",
+            "vectors-only Phase C landed",
+        ),
+        "keeps_nonclaims_explicit": _has_all(
+            normalized,
+            "The P0-P3 repo-side status truth audit is **not** completed Phase A external sign-off",
+            "**not** completed Phase B auth retirement",
+            "**not** Gate B.5 published-tag rollback closure",
+            "**not** broad public `/api` cutover",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## P0-P3 repo-side status truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_truth_audit_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_p0_p3_status_truth.py --artifacts-dir .omx/artifacts/p0-p3-status-truth-audit",
+            "route-owner-approval-packet-20260328.md",
+            "public-auth-gateway-verification.md",
+            "published-release-image-audit-20260401.md",
+            "memory-rebuild-runtime-phase-c-blockers-20260331.md",
+        ),
+        "keeps_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove completed Phase A external sign-off",
+            "does **not** prove completed Phase B auth retirement",
+            "does **not** prove Gate B.5 published-tag rollback closure",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    route_owner_approval_packet: str,
+    public_auth_gateway_verification: str,
+    published_release_image_audit: str,
+    memory_rebuild_phase_c: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    phase_a = audit_phase_a_packet(route_owner_approval_packet)
+    phase_b = audit_phase_b_auth(public_auth_gateway_verification)
+    gate_b5 = audit_gate_b5_release_proof(published_release_image_audit)
+    phase_c = audit_phase_c_vectors(memory_rebuild_phase_c)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "phase_a_ready": all(phase_a.values()),
+        "phase_b_ready": all(phase_b.values()),
+        "gate_b5_ready": all(gate_b5.values()),
+        "phase_c_ready": all(phase_c.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["p0_p3_status_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name for name, ok in stop_line.items() if name != "p0_p3_status_truth_ready" and not ok
+    ]
+    if stop_line["p0_p3_status_truth_ready"]:
+        conclusion = (
+            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 stays blocked on split-runtime-era released tag pairs for truthful published-tag rollback, and Phase C stays landed only for the vectors-only memory-rebuild lane. Broad public `/api` cutover and Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "P0-P3 repo-side status truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+            "public_auth_gateway_verification": display_path(PUBLIC_AUTH_GATEWAY_VERIFICATION),
+            "published_release_image_audit": display_path(PUBLISHED_RELEASE_IMAGE_AUDIT),
+            "memory_rebuild_phase_c": display_path(MEMORY_REBUILD_PHASE_C),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "phase_a": phase_a,
+        "phase_b": phase_b,
+        "gate_b5": gate_b5,
+        "phase_c": phase_c,
+        "phase5_blockers": phase5,
+        "readme": readme,
+        "verification_evidence": verification,
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Audit whether P0-P3 repo-side status stays truthful without overclaiming closure."
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+        public_auth_gateway_verification=_read(PUBLIC_AUTH_GATEWAY_VERIFICATION),
+        published_release_image_audit=_read(PUBLISHED_RELEASE_IMAGE_AUDIT),
+        memory_rebuild_phase_c=_read(MEMORY_REBUILD_PHASE_C),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[p0-p3-status-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["p0_p3_status_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

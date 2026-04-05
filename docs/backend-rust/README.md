@@ -370,6 +370,27 @@ work:
    internal helper / control-plane truth only rather than drifting into
    public route ownership transfer, admin/settings cutover, or
    Python-retirement claims.
+34. `audit_backend_rust_p0_p3_status_truth.py` now audits the Phase A
+   approval packet, Phase 5 blocker matrix, Gate B.5 release-proof audit,
+   Phase C vectors-only cutover record, and the README/verification summary
+   layers so repo-facing status summaries can truthfully say “approval-ready /
+   partial / blocked” for P0-P3 without drifting into fake completion claims.
+34. `audit_backend_rust_p0_p3_status_truth.py` now audits
+   `route-owner-approval-packet-20260328.md`,
+   `published-release-image-audit-20260401.md`,
+   `phase5-decommission-blockers-20260329.md`, and
+   `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`
+   so P0-P3 summary layers stay frozen as Phase A approval/review closeout as
+   repo-ready but external-sign-off blocked, Gate B.5 as deploy-split-ready
+   but split-runtime released-tag-pair blocked, and partial-P3-landed truth
+   rather than drifting into “P3 and earlier fully complete” claims.
+34. `audit_backend_rust_p0_p3_status_truth.py` now audits
+   `route-owner-approval-packet-20260328.md`,
+   `published-release-image-audit-20260401.md`,
+   `phase5-decommission-blockers-20260329.md`, and the remaining-flow plan so
+   P0-P3 summary layers stay frozen as repo-ready / externally blocked /
+   release-proof blocked / partial-P3-landed truth rather than drifting into
+   "P3 and earlier fully complete" claims.
 
 ## Current Gate B.5 deploy split status
 
@@ -532,3 +553,6 @@ work:
   broad public `/api` cutover, **not** storage/artifact ownership handoff,
   and **not** Python retirement.
 - The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** broad public `/api` cutover, and **not** Python retirement.
+- The P0-P3 repo-side status truth audit is **not** completed Phase A external sign-off, **not** completed Phase B auth retirement, **not** Gate B.5 published-tag rollback closure, **not** broad public `/api` cutover, and **not** Python retirement.
+- The P0-P3 status truth audit is **not** completed external Phase A sign-off, **not** completed Phase B auth/session hybrid closeout, **not** Gate B.5 rollback/release-proof closure, **not** full Phase C domain handoff, **not** broad public `/api` cutover, and **not** Python retirement.
+- The P0-P3 status truth audit is **not** external approver sign-off, **not** Gate B.5 published-tag rollback closure, **not** broad public `/api` cutover, and **not** Python retirement.

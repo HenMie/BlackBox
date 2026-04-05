@@ -697,6 +697,30 @@ This verification maps remaining-flow plan truth only:
 - it does **not** prove Python retirement
 
 
+
+## P0-P3 status truth audit
+
+Run
+`python3 scripts/audit_backend_rust_p0_p3_status_truth.py --artifacts-dir .omx/artifacts/p0-p3-status-truth-audit`
+to confirm Phase A remains repo-ready but external-sign-off blocked, Gate B.5
+remains split-runtime release-pair blocked, and current P3 progress remains
+partial repo-backed internalization rather than full closure.
+
+This verification maps P0-P3 status truth only:
+
+- it does **not** prove external approver sign-off
+- it does **not** prove Gate B.5 published-tag rollback closure
+- it does **not** prove full P3 closure across all remaining domains
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+This audit cross-checks:
+
+- `route-owner-approval-packet-20260328.md`
+- `published-release-image-audit-20260401.md`
+- `phase5-decommission-blockers-20260329.md`
+- `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`
+
 ## Prompt/model/provider internal-helper truth audit
 
 Run
@@ -711,6 +735,42 @@ This verification maps prompt/model/provider internal-helper truth only:
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
 - it does **not** prove admin/settings route ownership transfer
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## P0-P3 status truth audit
+
+Run
+`python3 scripts/audit_backend_rust_p0_p3_status_truth.py --artifacts-dir .omx/artifacts/p0-p3-status-truth-audit`
+to confirm the Phase A approval packet, Phase 5 blocker matrix, Gate B.5
+release-proof audit, Phase C vectors-only cutover record, and the
+README/verification summary layers still keep P0-P3 described as
+approval-ready / partial / blocked only.
+
+This verification maps P0-P3 repo-side status truth only:
+
+- it does **not** prove completed external Phase A sign-off
+- it does **not** prove completed Phase B auth/session hybrid closeout
+- it does **not** prove Gate B.5 rollback/release-proof closure
+- it does **not** prove full Phase C domain handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Python retirement
+
+## P0-P3 repo-side status truth audit
+
+Run
+`python3 scripts/audit_backend_rust_p0_p3_status_truth.py --artifacts-dir .omx/artifacts/p0-p3-status-truth-audit`
+to confirm `route-owner-approval-packet-20260328.md`,
+`public-auth-gateway-verification.md`,
+`published-release-image-audit-20260401.md`,
+`memory-rebuild-runtime-phase-c-blockers-20260331.md`, and the README execution
+addendum still keep the current P0-P3 repo-side status truthful.
+
+This verification maps P0-P3 repo-side status truth only:
+
+- it does **not** prove completed Phase A external sign-off
+- it does **not** prove completed Phase B auth retirement
+- it does **not** prove Gate B.5 published-tag rollback closure
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
 
