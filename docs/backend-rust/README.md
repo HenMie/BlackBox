@@ -349,7 +349,18 @@ work:
    grounded as approval-ready plus approver-pending state rather than
    drifting into owner handoff, completed cleanup proof, or decommission
    claims.
-30. `audit_backend_rust_narrow_rollback_truth.py` now audits
+   The related top-level guard
+   `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
+   `phase5-decommission-blockers-20260329.md` against
+   `audit_backend_rust_storage_compatibility_truth.py`,
+   `audit_backend_rust_cleanup_authority_truth.py`,
+   `audit_backend_rust_media_owner_truth.py`,
+   `audit_backend_rust_export_restore_owner_truth.py`, and
+   `audit_backend_rust_storage_approval_readiness_truth.py` so the
+   storage/artifact blocker stays decomposed into executable Python-owned stop
+   lines rather than collapsing back into prose-only owner-transfer or
+   decommission narration.
+31. `audit_backend_rust_narrow_rollback_truth.py` now audits
    `route-owner-switch-live-exercise-20260328.md`,
    `chat-message-stream-rollback-drill-20260328.md`,
    `token-usage-rollback-drill-20260328.md`,
@@ -360,27 +371,27 @@ work:
    evidence stays grounded as narrow operator-exercisable confidence only
    rather than drifting into broad public cutover, owner-transfer approval, or
    decommission claims.
-31. `audit_backend_rust_dry_run_readiness_truth.py` now audits
+32. `audit_backend_rust_dry_run_readiness_truth.py` now audits
    `route-owner-switch-dry-run-template.md`,
    `rollback-drill-dry-run-template.md`,
    `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
    `route-owner-approval-packet-20260328.md` so generated preparation/readiness
    artifacts stay grounded as not-approved / not-executed templates rather than
    drifting into approved cutover or recorded-drill claims.
-32. `audit_backend_rust_shadow_review_truth.py` now audits
+33. `audit_backend_rust_shadow_review_truth.py` now audits
    `shadow-mirror-policy.md`,
    `first-live-shadow-sample-set-packet-20260328.md`,
    `route-owner-approval-packet-20260328.md`, and
    `phase5-decommission-blockers-20260329.md` so the shadow review lane stays
    grounded as review-ready + approver-pending only rather than drifting into
    live shadow enablement or broader cutover claims.
-33. `audit_backend_rust_deploy_unit_restartability_truth.py` now audits
+34. `audit_backend_rust_deploy_unit_restartability_truth.py` now audits
    `deploy-unit-restart-drill-20260331.md`,
    `deploy-unit-inventory.md`, and `deploy-split-review.md` so the recorded
    Gate B.5 deploy-unit drill stays grounded as service-scoped restartability
    plus local distinct-image follow-up only rather than drifting into a
    published-tag rollback rehearsal or broader cutover claims.
-34. `audit_backend_rust_route_owner_artifact_readiness_truth.py` now audits
+35. `audit_backend_rust_route_owner_artifact_readiness_truth.py` now audits
    `route-owner-approval-packet-20260328.md`,
    `control-plane-rollback-runbook.md`,
    `rollback-drill-plan.md`, and
@@ -388,12 +399,12 @@ work:
    rollback-owner artifact set stays grounded as approval-ready with external
    verdict pending rather than drifting into approved sign-off or broader
    cutover claims.
-35. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
+36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
    layers so the main execution addendum stays grounded as prerequisite
    ordering and blocker framing only rather than drifting into approved Phase
    3 cutover or Python-retirement claims.
-36. `audit_backend_rust_remaining_flow_plan_truth.py` now audits
+37. `audit_backend_rust_remaining_flow_plan_truth.py` now audits
    `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
    `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
    and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`
@@ -401,14 +412,14 @@ work:
    remaining-flow plan stays grounded as approval-first planning truth only
    rather than drifting into completed Phase A/B gates, Gate B.5 closure, or
    Python-retirement claims.
-33. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
+38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
    model-preset / settings-model / provider-policy Rust anchors grounded as
    internal helper / control-plane truth only rather than drifting into
    public route ownership transfer, admin/settings cutover, or
    Python-retirement claims.
-34. `audit_backend_rust_p0_p3_status_truth.py` now audits
+39. `audit_backend_rust_p0_p3_status_truth.py` now audits
    `route-owner-approval-packet-20260328.md`,
    `public-auth-gateway-verification.md`,
    `published-release-image-audit-20260401.md`,
@@ -531,6 +542,11 @@ work:
   `first-live-shadow-sample-set-packet-20260328.md`,
   `job-semantics-adr-template.md`, and
   `storage-migration-adr-template.md` back to executable repo truth.
+- `audit_backend_rust_storage_artifact_blocker_truth.py` records the top-level
+  Phase 5 storage/artifact blocker audit tying
+  `phase5-decommission-blockers-20260329.md` back to the executable
+  compatibility, cleanup-authority, media/image, export/restore, and
+  approval-readiness stop lines.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not
@@ -570,6 +586,11 @@ work:
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**
   Python retirement.
+- The storage/artifact blocker truth audit is **not** storage/artifact
+  ownership handoff, **not** cleanup-handoff / old-cleaner-disablement proof
+  completion, **not** media/image runtime or storage ownership handoff, **not**
+  backup/export/restore runtime or archive/storage ownership handoff, **not**
+  Phase 5 decommission, and **not** Python retirement.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python

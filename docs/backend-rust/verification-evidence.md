@@ -705,6 +705,28 @@ This verification maps storage approval-readiness truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Storage/artifact blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir .omx/artifacts/storage-artifact-blocker-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md` plus
+`audit_backend_rust_storage_compatibility_truth.py`,
+`audit_backend_rust_cleanup_authority_truth.py`,
+`audit_backend_rust_media_owner_truth.py`,
+`audit_backend_rust_export_restore_owner_truth.py`, and
+`audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
+storage/artifact blocker decomposed into executable Python-owned stop lines.
+
+This verification maps storage/artifact blocker truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove media/image runtime or storage ownership handoff
+- it does **not** prove backup/export/restore runtime or archive/storage ownership handoff
+- it does **not** prove external approver sign-off
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Narrow rollback/switch truth audit
 
 Run
