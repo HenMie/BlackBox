@@ -38,6 +38,9 @@ def _summary(module, **overrides):
         "route_owner_switch_live_exercise": (
             REPO_ROOT / "docs/backend-rust/route-owner-switch-live-exercise-20260328.md"
         ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -56,6 +59,7 @@ def test_repo_route_owner_artifact_readiness_truth_audit_is_ready():
         "control_plane_runbook_ready": True,
         "rollback_drill_plan_ready": True,
         "route_owner_switch_live_exercise_ready": True,
+        "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "route_owner_artifact_readiness_truth_ready": True,
@@ -146,6 +150,40 @@ def test_readme_missing_route_owner_readiness_truth_index_fails_audit():
     assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
 
 
+def test_phase5_missing_storage_blocker_decomposition_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "The storage/artifact blocker now points back to executable compatibility,\n  cleanup-authority, media/image, export/restore, and approval-readiness audits\n  instead of a single prose-only handoff summary.",
+            "The storage/artifact blocker stays summarized at a high level.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
+def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "approval-ready with external\n   verdict pending beneath the executable storage/artifact blocker\n   decomposition",
+            "approval-ready with external verdict pending",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
 def test_verification_missing_approved_signoff_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -156,6 +194,24 @@ def test_verification_missing_approved_signoff_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove approved route-owner / rollback-owner sign-off",
             "does **not** prove approval state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
+def test_verification_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "approval-ready with external verdict\npending beneath the executable storage/artifact blocker decomposition only.",
+            "approval-ready with external verdict pending only.",
+            1,
         ),
     )
 

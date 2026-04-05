@@ -16,6 +16,9 @@ ROLLBACK_DRILL_PLAN = REPO_ROOT / "docs/backend-rust/rollback-drill-plan.md"
 ROUTE_OWNER_SWITCH_LIVE_EXERCISE = (
     REPO_ROOT / "docs/backend-rust/route-owner-switch-live-exercise-20260328.md"
 )
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -180,6 +183,24 @@ def audit_switch_live_exercise(content: str) -> dict[str, bool]:
     }
 
 
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_route_owner_readiness_below_phase5_blockers": _has_all(
+            normalized,
+            "Approval and shadow-review gates remain open",
+            "Required route-owner, job/runtime, storage, and shadow sample review sign-offs are still unchecked",
+            "Even the current narrow candidate-write evidence is not yet fully approved for broader handoff decisions",
+        ),
+        "keeps_route_owner_readiness_below_storage_artifact_blocker_truth": _has_all(
+            normalized,
+            "The storage/artifact blocker now points back to executable compatibility,",
+            "cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "instead of a single prose-only handoff summary.",
+        ),
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -191,6 +212,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`control-plane-rollback-runbook.md`",
             "`rollback-drill-plan.md`",
             "`route-owner-switch-live-exercise-20260328.md`",
+            "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition",
         ),
         "keeps_route_owner_readiness_nonclaims_explicit": _has_all(
             normalized,
@@ -214,6 +236,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "control-plane-rollback-runbook.md",
             "rollback-drill-plan.md",
             "route-owner-switch-live-exercise-20260328.md",
+            "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition only.",
         ),
         "keeps_route_owner_readiness_stop_line_truthful": _has_all(
             section,
@@ -232,6 +255,7 @@ def build_summary(
     control_plane_runbook: str,
     rollback_drill_plan: str,
     route_owner_switch_live_exercise: str,
+    phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
@@ -239,6 +263,7 @@ def build_summary(
     runbook = audit_control_plane_runbook(control_plane_runbook)
     plan = audit_rollback_drill_plan(rollback_drill_plan)
     live_exercise = audit_switch_live_exercise(route_owner_switch_live_exercise)
+    phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -247,6 +272,7 @@ def build_summary(
         "control_plane_runbook_ready": all(runbook.values()),
         "rollback_drill_plan_ready": all(plan.values()),
         "route_owner_switch_live_exercise_ready": all(live_exercise.values()),
+        "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -260,9 +286,11 @@ def build_summary(
     if stop_line["route_owner_artifact_readiness_truth_ready"]:
         conclusion = (
             "Route-owner artifact readiness truth is now explicit and executable across the approval packet, "
-            "runbook, rollback plan, live switch exercise, README index, and verification map. The repo keeps "
-            "this lane grounded as approval-ready with external verdict pending only; approved sign-off, broad "
-            "public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."
+            "runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. "
+            "The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 "
+            "blocker matrix still points back to executable storage/artifact blocker decomposition rather than implied "
+            "handoff readiness; approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission, "
+            "and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (
@@ -277,6 +305,7 @@ def build_summary(
             "control_plane_runbook": display_path(CONTROL_PLANE_RUNBOOK),
             "rollback_drill_plan": display_path(ROLLBACK_DRILL_PLAN),
             "route_owner_switch_live_exercise": display_path(ROUTE_OWNER_SWITCH_LIVE_EXERCISE),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -285,6 +314,7 @@ def build_summary(
             "control_plane_runbook": runbook,
             "rollback_drill_plan": plan,
             "route_owner_switch_live_exercise": live_exercise,
+            "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -309,6 +339,7 @@ def main() -> int:
         control_plane_runbook=_read(CONTROL_PLANE_RUNBOOK),
         rollback_drill_plan=_read(ROLLBACK_DRILL_PLAN),
         route_owner_switch_live_exercise=_read(ROUTE_OWNER_SWITCH_LIVE_EXERCISE),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

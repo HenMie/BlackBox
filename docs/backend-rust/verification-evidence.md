@@ -767,7 +767,7 @@ to confirm `route-owner-approval-packet-20260328.md`,
 `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
 `route-owner-switch-live-exercise-20260328.md` still keep the route-owner /
 rollback-owner artifact set grounded as approval-ready with external verdict
-pending only.
+pending beneath the executable storage/artifact blocker decomposition only.
 
 This verification maps route-owner artifact readiness truth only:
 
