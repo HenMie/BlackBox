@@ -110,6 +110,7 @@ def _validate_restore_backup_http_error_detail(
     *,
     error_message: str,
     expected_status_code: int,
+    expected_detail: str,
 ) -> str:
     if not isinstance(payload, dict):
         raise CandidateWriteClientError(
@@ -137,6 +138,12 @@ def _validate_restore_backup_http_error_detail(
             status_code=502,
             body={"error": error_message},
         )
+    if detail != expected_detail:
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
     return detail
 
 
@@ -146,6 +153,7 @@ async def _materialize_restore_backup_not_found_detail() -> str:
         payload,
         error_message="Rust restore backup-not-found response validation failed",
         expected_status_code=404,
+        expected_detail="Backup not found",
     )
 
 
