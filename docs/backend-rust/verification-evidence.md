@@ -644,6 +644,29 @@ This verification maps cleanup-authority truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Media/image owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_media_owner_truth.py --artifacts-dir .omx/artifacts/media-owner-truth-audit`
+to confirm `backend/app/services/chat.py`,
+`backend/app/services/image_gen.py`,
+`backend/app/routers/media.py`,
+`backend/app/services/media.py`,
+`backend/app/models/media.py`,
+`route-owner-manifest-v0.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the media/image pipeline
+grounded as Python-owned runtime + storage truth rather than drifting into
+owner-transfer claims.
+
+This verification maps media/image owner-boundary truth only:
+
+- it does **not** prove image job runtime ownership handoff
+- it does **not** prove `MediaAsset` / `MessageMedia` ownership handoff
+- it does **not** prove generated-image storage ownership transfer
+- it does **not** prove public media route cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Narrow rollback/switch truth audit
 
 Run

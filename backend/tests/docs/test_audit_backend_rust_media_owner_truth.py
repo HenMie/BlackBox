@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_media_owner_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_media_owner_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_repo_media_owner_truth_audit_is_ready():
+    module = _load_module()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"] == {
+        "runtime_sources_ready": True,
+        "media_route_sources_ready": True,
+        "route_owner_manifest_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "media_owner_truth_ready": True,
+    }
+    assert "media/image owner-boundary truth is now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_chat_service_missing_candidate_write_stop_line_fails_audit():
+    module = _load_module()
+    chat_service = (REPO_ROOT / "backend/app/services/chat.py").read_text()
+
+    summary = module.build_summary(
+        chat_service=chat_service.replace(
+            "content_write_delegated = candidate_write_active and not matched_stickers and not image_jobs",
+            "content_write_delegated = candidate_write_active and not matched_stickers",
+        ),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["runtime_sources_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_route_manifest_missing_media_python_owner_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/media` media/image pipeline | Python | production | Python | Python | n/a | Python | Python |",
+            "| `/api/v1/media` media/image pipeline | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+        ),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_readme_missing_media_truth_audit_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_media_owner_truth.py`",
+            "`removed_media_owner_truth.py`",
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_verification_missing_media_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "does **not** prove public media route cutover",
+            "does **not** prove media state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
