@@ -220,7 +220,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`first-live-shadow-sample-set-packet-20260328.md`",
             "`route-owner-approval-packet-20260328.md`",
             "`phase5-decommission-blockers-20260329.md`",
-            "storage/artifact blocker decomposition",
+            "grounded as review-ready + approver-pending only beneath the executable storage/artifact blocker decomposition rather than drifting into live shadow enablement, storage/artifact ownership handoff, or broader cutover claims.",
         ),
         "keeps_shadow_review_nonclaims_explicit": _has_all(
             normalized,
@@ -240,7 +240,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "first-live-shadow-sample-set-packet-20260328.md",
             "route-owner-approval-packet-20260328.md",
             "phase5-decommission-blockers-20260329.md",
-            "storage/artifact blocker decomposition",
+            "still keep the shadow review lane grounded as review-ready and approver-pending only beneath the executable storage/artifact blocker decomposition.",
         ),
         "keeps_shadow_review_truth_stop_line": _has_all(
             normalized,

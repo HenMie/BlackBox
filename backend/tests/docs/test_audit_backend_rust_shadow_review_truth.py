@@ -241,6 +241,22 @@ def test_phase5_blockers_missing_storage_blocker_decomposition_fails_audit():
     assert summary["stop_line"]["shadow_review_truth_ready"] is False
 
 
+def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "grounded as review-ready + approver-pending only beneath the executable\n   storage/artifact blocker decomposition rather than drifting into live\n   shadow enablement, storage/artifact ownership handoff, or broader cutover\n   claims.",
+            "grounded as review-ready only.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
 def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -260,6 +276,24 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["shadow_review_truth_ready"] is False
+
+
+def test_verification_missing_storage_blocker_decomposition_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "still keep the shadow review lane\ngrounded as review-ready and approver-pending only beneath the executable\nstorage/artifact blocker decomposition.",
+            "still keep the shadow review lane grounded as review-ready only.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["shadow_review_truth_ready"] is False
 
 
