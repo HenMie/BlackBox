@@ -456,6 +456,22 @@ For repeatable steps to validate `/api/v1/auth/*` through `blackbox-gateway`
 and `AUTH_API_UPSTREAM`, see
 `docs/backend-rust/public-auth-gateway-verification.md`.
 
+## Auth hybrid truth audit
+
+Run
+`python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit`
+to confirm `nginx.conf`, `docker-entrypoint.sh`,
+`route-owner-manifest-v0.md`, `public-auth-gateway-verification.md`,
+`control-plane-rollback-runbook.md`, and `auth-compat-gate-notes.md` still
+agree on the narrow auth route-family hybrid.
+
+This verification maps auth hybrid truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove live approver sign-off
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Reviewer-facing auth evidence audit
 
 Run

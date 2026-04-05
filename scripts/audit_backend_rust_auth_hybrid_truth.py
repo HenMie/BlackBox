@@ -16,6 +16,8 @@ PUBLIC_AUTH_GATEWAY_VERIFICATION = (
 )
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 
 def now_utc_compact() -> str:
@@ -55,6 +57,17 @@ def _normalize(content: str) -> str:
 
 def _has_all(content: str, *snippets: str) -> bool:
     return all(snippet in content for snippet in snippets)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
 
 
 def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
@@ -190,6 +203,52 @@ def audit_auth_compat_gate(content: str) -> dict[str, bool]:
     }
 
 
+def audit_readme(content: str) -> dict[str, bool]:
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    auth_status = _normalize(_section(content, "## Current auth route-family status"))
+    return {
+        "indexes_auth_hybrid_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_auth_hybrid_truth.py`",
+            "`public-auth-gateway-verification.md`",
+            "`auth-compat-gate-notes.md`",
+        ),
+        "keeps_auth_summary_stop_line_narrow": _has_all(
+            auth_status,
+            "`audit_backend_rust_auth_hybrid_truth.py`",
+            "route-family-specific confidence only",
+            "broad public `/api` cutover",
+            "live approver sign-off",
+            "Phase 5 decommission",
+            "Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Auth hybrid truth audit")
+    normalized = _normalize(section)
+    return {
+        "tracks_auth_hybrid_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_auth_hybrid_truth.py --artifacts-dir .omx/artifacts/auth-hybrid-truth-audit",
+            "nginx.conf",
+            "docker-entrypoint.sh",
+            "route-owner-manifest-v0.md",
+            "public-auth-gateway-verification.md",
+            "control-plane-rollback-runbook.md",
+            "auth-compat-gate-notes.md",
+        ),
+        "keeps_auth_hybrid_verification_stop_line": _has_all(
+            section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove live approver sign-off",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
 def build_summary(
     *,
     nginx_conf: str,
@@ -198,6 +257,8 @@ def build_summary(
     public_auth_verification: str,
     rollback_runbook: str,
     auth_compat_gate: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
 ) -> dict[str, Any]:
     gateway = audit_gateway(nginx_conf)
     entrypoint_audit = audit_entrypoint(entrypoint)
@@ -205,6 +266,8 @@ def build_summary(
     verification = audit_public_auth_verification(public_auth_verification)
     runbook = audit_runbook(rollback_runbook)
     auth_gate = audit_auth_compat_gate(auth_compat_gate)
+    readme = audit_readme(backend_rust_readme)
+    verification_map = audit_verification_evidence(verification_evidence)
 
     stop_line = {
         "gateway_auth_boundary_present": all(gateway.values()),
@@ -213,6 +276,8 @@ def build_summary(
         "verification_doc_boundary_present": all(verification.values()),
         "runbook_auth_rollback_present": all(runbook.values()),
         "auth_compat_boundary_present": all(auth_gate.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification_map.values()),
     }
     stop_line["auth_hybrid_truth_audit_ready"] = all(stop_line.values())
 
@@ -225,8 +290,9 @@ def build_summary(
             "route-family boundary: nginx keeps `/api/v1/auth/*` on "
             "`AUTH_API_UPSTREAM`, broader public `/api/` stays on "
             "`DEFAULT_API_UPSTREAM`, rollback still targets Python, and the "
-            "operator docs keep the explicit stop line that this is not broad "
-            "public `/api` cutover or Python retirement."
+            "repo-facing docs keep the explicit stop line that this is not "
+            "broad public `/api` cutover, live approver sign-off, Phase 5 "
+            "decommission, or Python retirement."
         )
     else:
         conclusion = (
@@ -246,6 +312,8 @@ def build_summary(
             ),
             "rollback_runbook": display_path(ROLLBACK_RUNBOOK),
             "auth_compat_gate": display_path(AUTH_COMPAT_GATE),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
             "gateway": gateway,
@@ -254,6 +322,8 @@ def build_summary(
             "public_auth_gateway_verification": verification,
             "rollback_runbook": runbook,
             "auth_compat_gate": auth_gate,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification_map,
         },
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -282,6 +352,8 @@ def main() -> int:
         public_auth_verification=_read(PUBLIC_AUTH_GATEWAY_VERIFICATION),
         rollback_runbook=_read(ROLLBACK_RUNBOOK),
         auth_compat_gate=_read(AUTH_COMPAT_GATE),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
