@@ -175,6 +175,37 @@ def test_manifest_missing_backup_storage_exclusion_row_fails_audit():
     assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
 
 
+def test_phase5_missing_helper_materializer_stop_line_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        deploy_split_review=(
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        deploy_unit_inventory=(
+            REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "Rust only materializes exact helper contracts behind that route",
+            "Rust exposes helper state there",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
+
+
 def test_phase5_missing_storage_blocker_decomposition_fails_audit():
     module = _load_module()
     blockers = (

@@ -161,13 +161,14 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_backup_storage_runtime_python_owned": _has_all(
             normalized,
             "Storage / artifact ownership still remains Python",
-            "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
         ),
         "keeps_backup_shadow_below_storage_artifact_blocker_truth": _has_all(
             normalized,
             "The storage/artifact blocker now points back to executable compatibility,",
             "cleanup-authority, media/image, export/restore, and approval-readiness audits",
             "instead of a single prose-only handoff summary.",
+            "Rust only materializes exact helper contracts behind that route",
         ),
     }
 
