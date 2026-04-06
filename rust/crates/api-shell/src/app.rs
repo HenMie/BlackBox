@@ -2176,6 +2176,46 @@ mod tests {
         );
     }
 
+    async fn assert_public_backup_read_route_is_registered(path: &str) {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(path)
+                    .body(axum::body::Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_backup_list_route() {
+        assert_public_backup_read_route_is_registered("/api/v1/data/backups").await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_export_history_route() {
+        assert_public_backup_read_route_is_registered("/api/v1/data/exports").await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_backup_job_status_route() {
+        assert_public_backup_read_route_is_registered(
+            "/api/v1/data/jobs/00000000-0000-0000-0000-000000000099",
+        )
+        .await;
+    }
+
     #[tokio::test]
     async fn health_rejects_non_get_methods() {
         let app = build_router(AppState::test_stub(RuntimeMode::Shadow));

@@ -28,6 +28,12 @@ def _summary(module, **overrides):
         "rust_candidate_write": (
             REPO_ROOT / "backend/app/services/rust_candidate_write.py"
         ).read_text(),
+        "rust_public_backup_api": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+        ).read_text(),
+        "rust_public_api_mod": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text(),
         "route_owner_manifest": (
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
@@ -76,6 +82,7 @@ def test_repo_backup_public_helper_truth_audit_is_ready():
         "backup_router_ready": True,
         "rust_candidate_write_ready": True,
         "rust_contracts_ready": True,
+        "rust_public_api_ready": True,
         "route_owner_manifest_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
@@ -116,6 +123,23 @@ def test_rust_candidate_write_missing_restore_start_endpoint_fails_audit():
     )
 
     assert summary["stop_line"]["rust_candidate_write_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_rust_public_api_missing_backup_read_route_registration_fails_audit():
+    module = _load_module()
+    public_api_mod = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_api_mod.replace(
+            '.route("/api/v1/data/backups", get(backup::get_backup_list))',
+            "",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_public_api_ready"] is False
     assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
 
 

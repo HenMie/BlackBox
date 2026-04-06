@@ -29,6 +29,8 @@ RUST_CONTRACT_FILES = {
     "import_error": REPO_ROOT / "rust/crates/api-shell/src/async_job_import_error.rs",
     "restore_error": REPO_ROOT / "rust/crates/api-shell/src/async_job_restore_error.rs",
 }
+RUST_PUBLIC_BACKUP_API = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 
 
 def now_utc_compact() -> str:
@@ -206,6 +208,30 @@ def audit_rust_contracts(contract_texts: dict[str, str]) -> dict[str, bool]:
     }
 
 
+def audit_rust_public_api(backup_api: str, public_api_mod: str) -> dict[str, bool]:
+    backup_api_normalized = _normalize(backup_api)
+    public_api_mod_normalized = _normalize(public_api_mod)
+    return {
+        "rust_public_api_registers_unrouted_backup_read_handlers": _has_all(
+            backup_api_normalized,
+            "pub async fn get_backup_list(",
+            "pub async fn get_export_history(",
+            "pub async fn get_job_status(",
+            "materialize_backup_list_response(&backups)",
+            "materialize_export_history_response(&exports)",
+            "materialize_async_job_backup_status(&job)",
+            "backup job status lookup service is not configured",
+        )
+        and _has_all(
+            public_api_mod_normalized,
+            "pub mod backup;",
+            ".route(\"/api/v1/data/backups\", get(backup::get_backup_list))",
+            ".route(\"/api/v1/data/exports\", get(backup::get_export_history))",
+            ".route(\"/api/v1/data/jobs/{job_id}\", get(backup::get_job_status))",
+        ),
+    }
+
+
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     domain_rows = _table_rows(content, "## Domain manifest v0")
     data_row = next(
@@ -233,8 +259,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "phase5_keeps_backup_public_helper_truth_narrow": _has_all(
             truthful_statement,
-            "Python still serves the public `/api/v1/data` backup/export/restore route family while Rust only materializes exact helper contracts behind that route",
-            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
+            "Python still serves the public `/api/v1/data` backup/export/restore route family while Rust now exposes exact helper materializers plus unrouted public-read handlers for that route family",
+            "not public route-owner transfer, runtime handoff, file-serving, or storage/artifact ownership transfer",
         ),
     }
 
@@ -265,8 +291,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         )
         and _has_all(
             normalized,
-            "Rust only materializes exact helper contracts behind that route",
-            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
+            "Rust now exposes exact helper materializers plus unrouted backup public-read handlers for that route family",
+            "not public route-owner transfer, runtime handoff, file-serving, or storage/artifact ownership transfer",
         ),
     }
 
@@ -280,6 +306,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/backup-public-helper-truth-audit",
             "backend/app/routers/backup.py",
             "backend/app/services/rust_candidate_write.py",
+            "rust/crates/api-shell/src/public_api/backup.rs",
+            "rust/crates/api-shell/src/public_api/mod.rs",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
         ),
@@ -299,6 +327,8 @@ def build_summary(
     *,
     backup_router: str,
     rust_candidate_write: str,
+    rust_public_backup_api: str,
+    rust_public_api_mod: str,
     route_owner_manifest: str,
     phase5_blockers: str,
     backend_rust_readme: str,
@@ -308,6 +338,7 @@ def build_summary(
     router = audit_backup_router(backup_router)
     rust_client = audit_rust_candidate_write(rust_candidate_write)
     rust_contracts = audit_rust_contracts(rust_contract_texts)
+    rust_public_api = audit_rust_public_api(rust_public_backup_api, rust_public_api_mod)
     route_owner_manifest_audit = audit_route_owner_manifest(route_owner_manifest)
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
@@ -317,6 +348,7 @@ def build_summary(
         "backup_router_ready": all(router.values()),
         "rust_candidate_write_ready": all(rust_client.values()),
         "rust_contracts_ready": all(rust_contracts.values()),
+        "rust_public_api_ready": all(rust_public_api.values()),
         "route_owner_manifest_ready": all(route_owner_manifest_audit.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
@@ -333,10 +365,11 @@ def build_summary(
         conclusion = (
             "Backup public-helper truth is now explicit and executable across "
             "the Python `/api/v1/data` router, Rust candidate-write helper "
-            "client, Rust contract catalogs, route-owner manifest, Phase 5 "
-            "blocker matrix, README index, and verification map. The repo keeps "
-            "these helpers grounded as exact response materializers only while "
-            "public route ownership, backup/export/restore runtime ownership, "
+            "client, Rust contract catalogs, Rust public backup-read route "
+            "capability, route-owner manifest, Phase 5 blocker matrix, README "
+            "index, and verification map. The repo keeps these helpers and the "
+            "unrouted public-read handlers grounded beneath Python-owned ingress "
+            "while public route ownership, backup/export/restore runtime ownership, "
             "file-serving or archive/storage ownership, restore/import execution, "
             "and Python retirement remain outside the current scope."
         )
@@ -351,6 +384,8 @@ def build_summary(
         "files": {
             "backup_router": display_path(BACKUP_ROUTER),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "rust_public_backup_api": display_path(RUST_PUBLIC_BACKUP_API),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -363,6 +398,7 @@ def build_summary(
             "backup_router": router,
             "rust_candidate_write": rust_client,
             "rust_contracts": rust_contracts,
+            "rust_public_api": rust_public_api,
             "route_owner_manifest": route_owner_manifest_audit,
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
@@ -391,6 +427,8 @@ def main() -> int:
     summary = build_summary(
         backup_router=_read(BACKUP_ROUTER),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        rust_public_backup_api=_read(RUST_PUBLIC_BACKUP_API),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),

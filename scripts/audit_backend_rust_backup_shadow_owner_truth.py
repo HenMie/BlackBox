@@ -168,7 +168,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "The storage/artifact blocker now points back to executable compatibility,",
             "cleanup-authority, media/image, export/restore, and approval-readiness audits",
             "instead of a single prose-only handoff summary.",
-            "Rust only materializes exact helper contracts behind that route",
+            "Rust now exposes exact helper materializers plus unrouted public-read handlers for that route family",
         ),
     }
 

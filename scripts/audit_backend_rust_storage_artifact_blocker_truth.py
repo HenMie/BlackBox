@@ -121,7 +121,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "prose-only handoff summary",
             "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
             "storage/artifact rollback handoff",
-            "Rust only materializes exact helper contracts behind that route",
+            "Rust now exposes exact helper materializers plus unrouted public-read handlers for that route family",
             "Python retirement is still blocked",
             "storage/artifact ownership handoff",
         )

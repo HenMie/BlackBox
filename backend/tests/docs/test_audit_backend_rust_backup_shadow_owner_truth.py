@@ -192,7 +192,7 @@ def test_phase5_missing_helper_materializer_stop_line_fails_audit():
             REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Rust only materializes exact helper contracts behind that route",
+            "Rust now exposes exact helper materializers plus unrouted\n  public-read handlers for that route family",
             "Rust exposes helper state there",
             1,
         ),

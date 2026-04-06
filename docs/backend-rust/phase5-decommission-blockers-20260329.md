@@ -117,9 +117,9 @@ remaining stop-line into a vague “approval pending” summary.
   is an internal follow-up reduction only, not public `/api/v1/data` cutover or
   storage/artifact rollback handoff.
 - Python still serves the public `/api/v1/data` backup/export/restore route
-  family while Rust only materializes exact helper contracts behind that route,
-  not public route, runtime, file-serving, or storage/artifact ownership
-  transfer.
+  family while Rust now exposes exact helper materializers plus unrouted
+  public-read handlers for that route family, not public route-owner transfer,
+  runtime handoff, file-serving, or storage/artifact ownership transfer.
 - The Phase 4 review/approval packet set is materially prepared.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.

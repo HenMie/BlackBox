@@ -729,11 +729,13 @@ Run
 `python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/backup-public-helper-truth-audit`
 to confirm `backend/app/routers/backup.py`,
 `backend/app/services/rust_candidate_write.py`,
+`rust/crates/api-shell/src/public_api/backup.rs`,
+`rust/crates/api-shell/src/public_api/mod.rs`,
 `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and the Rust
 backup helper contract catalogs still keep the backup public helper family
-grounded as exact response materializers behind Python-owned `/api/v1/data`
-routes.
+grounded as exact response materializers plus unrouted public-read handlers
+behind Python-owned `/api/v1/data` routes.
 
 This verification maps backup public-helper truth only:
 

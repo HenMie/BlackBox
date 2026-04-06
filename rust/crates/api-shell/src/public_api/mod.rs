@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod backup;
 pub mod error;
 pub mod middleware;
 
@@ -16,4 +17,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/me", get(auth::get_me).patch(auth::update_me))
         .route("/api/v1/auth/register-status", get(auth::register_status))
+        .route("/api/v1/data/backups", get(backup::get_backup_list))
+        .route("/api/v1/data/exports", get(backup::get_export_history))
+        .route("/api/v1/data/jobs/{job_id}", get(backup::get_job_status))
 }
