@@ -695,6 +695,27 @@ This verification maps export/restore owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Backup creation / cron owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir .omx/artifacts/backup-creation-cron-owner-truth-audit`
+to confirm `backend/app/services/backup.py`,
+`backend/app/services/backup_catalog.py`,
+`backend/app/taskiq_scheduler.py`,
+`route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and
+`phase3-prereq-execution-plan.md` still keep backup creation runtime, backup
+artifact cleanup, and scheduler wiring grounded as Python-owned truth rather
+than drifting into owner-transfer claims.
+
+This verification maps backup creation / cron owner-boundary truth only:
+
+- it does **not** prove backup runtime migration to Rust
+- it does **not** prove backup artifact ownership handoff
+- it does **not** prove scheduler owner transfer
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage approval-readiness truth audit
 
 Run

@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_backup_creation_cron_owner_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_backup_creation_cron_owner_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "backup_catalog": (REPO_ROOT / "backend/app/services/backup_catalog.py").read_text(),
+        "taskiq_scheduler": (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "phase3_execution_plan": (
+            REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_backup_creation_cron_owner_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "backup_service_ready": True,
+        "backup_catalog_ready": True,
+        "taskiq_scheduler_ready": True,
+        "route_owner_manifest_ready": True,
+        "phase5_blockers_ready": True,
+        "phase3_execution_plan_ready": True,
+        "backend_rust_readme_ready": True,
+        "verification_evidence_ready": True,
+        "backup_creation_cron_owner_truth_ready": True,
+    }
+    assert "backup creation / cron owner-boundary truth is explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_backup_service_missing_cleanup_call_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "cleaned = cleanup_old_backups(uid)",
+            "cleaned = 0",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backup_service_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_scheduler_missing_python_broker_binding_fails_audit():
+    module = _load_module()
+    scheduler = (REPO_ROOT / "backend/app/taskiq_scheduler.py").read_text()
+    summary = _summary(
+        module,
+        taskiq_scheduler=scheduler.replace(
+            "sources=[LabelScheduleSource(broker)]",
+            "sources=[]",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["taskiq_scheduler_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_route_owner_manifest_missing_cron_stop_line_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
+            "| full cron runtime | available for migration |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_phase3_execution_plan_missing_python_owned_conclusion_fails_audit():
+    module = _load_module()
+    execution_plan = (
+        REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase3_execution_plan=execution_plan.replace(
+            "TaskIQ scheduler wiring remains attached to the\n    Python broker instead of any Rust runtime lane",
+            "scheduler ownership already moved to Rust",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase3_execution_plan_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_readme_missing_backup_creation_cron_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_backup_creation_cron_owner_truth.py`",
+            "`removed_backup_creation_cron_owner_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backend_rust_readme_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
+def test_verification_missing_scheduler_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove scheduler owner transfer",
+            "does **not** prove scheduler state",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False

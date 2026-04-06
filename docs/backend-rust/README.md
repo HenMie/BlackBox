@@ -346,6 +346,16 @@ work:
    archive/storage visibility, and restore/import closeout stay grounded as
    Python-owned truth rather than drifting into runtime handoff, storage owner
    transfer, `/api/v1/data` cutover, or decommission claims.
+28a. `audit_backend_rust_backup_creation_cron_owner_truth.py` now audits
+   `backend/app/services/backup.py`,
+   `backend/app/services/backup_catalog.py`,
+   `backend/app/taskiq_scheduler.py`,
+   `route-owner-manifest-v0.md`,
+   `phase5-decommission-blockers-20260329.md`, and
+   `phase3-prereq-execution-plan.md` so backup creation / cron stays grounded
+   as Python-owned runtime, artifact, and scheduler truth rather than drifting
+   into backup runtime handoff, artifact owner transfer, scheduler ownership
+   transfer, or Phase 5 decommission claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
@@ -596,6 +606,10 @@ work:
   ownership handoff, **not** restore/import status closeout handoff, **not**
   broad public `/api/v1/data` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
+- The backup creation / cron owner-boundary truth audit is **not** backup
+  runtime migration to Rust, **not** backup artifact ownership handoff,
+  **not** scheduler owner transfer, **not** Phase 5 decommission, and **not**
+  Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**
