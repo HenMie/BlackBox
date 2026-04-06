@@ -93,6 +93,11 @@ def _validate_backup_restore_rebuild_queue_result(
         job_id = item.get("job_id")
         if not isinstance(character_id, str) or not isinstance(job_id, str):
             raise invalid_payload()
+        try:
+            uuid.UUID(character_id)
+            uuid.UUID(job_id)
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise invalid_payload() from exc
         queued_jobs.append(
             {
                 "character_id": character_id,
