@@ -70,6 +70,23 @@ def test_phase5_blocker_missing_storage_subaudit_reference_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_followup_audit_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_backup_restore_followup_truth.py",
+            "removed_backup_restore_followup_truth.py",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_executable_suite_wording_fails_audit():
     module = _load_module()
     blockers = (
@@ -78,7 +95,7 @@ def test_phase5_blocker_missing_executable_suite_wording_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "approval-pending stop lines executable",
+            "compatibility, cleanup-authority, media/image, export/restore, the landed\n     `backup_restore_vector_rebuild_followup` anchor, and approval-pending stop\n     lines executable so this blocker cannot collapse back into a prose-only\n     owner-transfer summary.",
             "storage stop lines summarized elsewhere",
         ),
     )

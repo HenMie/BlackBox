@@ -46,6 +46,7 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/storage-migration-adr-template.md",
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
+        "scripts/audit_backend_rust_backup_restore_followup_truth.py",
         "scripts/audit_backend_rust_auth_hybrid_truth.py",
         "scripts/audit_backend_rust_auth_review_evidence.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
@@ -101,8 +102,23 @@ def test_phase5_blocker_matrix_treats_auth_truth_audit_as_route_family_confidenc
 
     assert "scripts/audit_backend_rust_auth_hybrid_truth.py" in content
     assert (
-        "auth truth audit as route-family-specific confidence only, not as approval "
-        "for broader route-owner expansion or Phase 5 decommission."
+        "treat the executable auth truth audit as route-family-specific confidence "
+        "only, not as approval for auth retirement, broader route-owner expansion, "
+        "or Phase 5 decommission."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_keeps_backup_restore_followup_anchor_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "scripts/audit_backend_rust_backup_restore_followup_truth.py" in content
+    assert (
+        "The landed `backup_restore_vector_rebuild_followup` anchor still stays "
+        "beneath those Python-owned export/restore and storage/artifact stop "
+        "lines; it is an internal follow-up reduction only, not public "
+        "`/api/v1/data` cutover or storage/artifact rollback handoff."
         in normalized
     )
 

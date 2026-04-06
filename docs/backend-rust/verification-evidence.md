@@ -699,6 +699,30 @@ This verification maps export/restore owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Backup/restore vector-rebuild follow-up truth audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_restore_followup_truth.py --artifacts-dir .omx/artifacts/backup-restore-followup-truth-audit`
+to confirm `backend/app/services/backup_restore.py`,
+`backend/app/services/rust_candidate_write.py`,
+`rust/crates/api-shell/src/runtime_domain_ownership.rs`,
+`route-owner-manifest-v0.md`,
+`phase3-prereq-execution-plan.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the landed
+`backup_restore_vector_rebuild_followup` anchor grounded as Rust internal
+follow-up only beneath Python-owned archive/storage, restore/import closeout,
+public `/api/v1/data`, and storage/artifact rollback truth.
+
+This verification maps backup/restore vector-rebuild follow-up truth only:
+
+- it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove archive/storage ownership handoff
+- it does **not** prove restore/import status closeout handoff
+- it does **not** prove public `/api/v1/data` cutover
+- it does **not** prove storage/artifact rollback handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Backup creation / cron owner-boundary truth audit
 
 Run
@@ -886,6 +910,7 @@ to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_cleanup_authority_truth.py`,
 `audit_backend_rust_media_owner_truth.py`,
 `audit_backend_rust_export_restore_owner_truth.py`, and
+`audit_backend_rust_backup_restore_followup_truth.py`, and
 `audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
 storage/artifact blocker decomposed into executable Python-owned stop lines.
 

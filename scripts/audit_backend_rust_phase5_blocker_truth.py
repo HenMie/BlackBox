@@ -124,6 +124,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_cleanup_authority_truth.py",
             "scripts/audit_backend_rust_media_owner_truth.py",
             "scripts/audit_backend_rust_export_restore_owner_truth.py",
+            "scripts/audit_backend_rust_backup_restore_followup_truth.py",
             "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
             "storage/artifact blocker now points back to executable compatibility, cleanup-authority, media/image, export/restore, and approval-readiness audits",
         ),
@@ -153,6 +154,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "route-family-specific confidence only",
+            "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
+            "storage/artifact rollback handoff",
             "Python retirement is still blocked",
             "open approval/review gates",
         )

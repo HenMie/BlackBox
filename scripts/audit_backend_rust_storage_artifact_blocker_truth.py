@@ -98,6 +98,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_cleanup_authority_truth.py",
             "scripts/audit_backend_rust_media_owner_truth.py",
             "scripts/audit_backend_rust_export_restore_owner_truth.py",
+            "scripts/audit_backend_rust_backup_restore_followup_truth.py",
             "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
         ),
         "keeps_storage_blocker_as_python_only_stop_line": _has_all(
@@ -110,13 +111,15 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             ownership,
-            "compatibility, cleanup-authority, media/image, export/restore, and approval-pending stop lines executable",
+            "compatibility, cleanup-authority, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor, and approval-pending stop lines executable",
             "prose-only owner-transfer summary",
         )
         and _has_all(
             truthful_statement,
             "storage/artifact blocker now points back to executable compatibility, cleanup-authority, media/image, export/restore, and approval-readiness audits",
             "prose-only handoff summary",
+            "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
+            "storage/artifact rollback handoff",
             "Python retirement is still blocked",
             "storage/artifact ownership handoff",
         )
@@ -140,6 +143,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_cleanup_authority_truth.py`",
             "`audit_backend_rust_media_owner_truth.py`",
             "`audit_backend_rust_export_restore_owner_truth.py`",
+            "`audit_backend_rust_backup_restore_followup_truth.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
@@ -150,6 +154,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "cleanup-handoff / old-cleaner-disablement proof completion",
             "media/image runtime or storage ownership handoff",
             "backup/export/restore runtime or archive/storage ownership handoff",
+            "The backup/restore vector-rebuild follow-up truth audit is **not**",
+            "storage/artifact rollback handoff",
             "Phase 5 decommission",
             "Python retirement",
         )
@@ -174,6 +180,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_cleanup_authority_truth.py",
             "audit_backend_rust_media_owner_truth.py",
             "audit_backend_rust_export_restore_owner_truth.py",
+            "audit_backend_rust_backup_restore_followup_truth.py",
             "audit_backend_rust_storage_approval_readiness_truth.py",
             "phase5-decommission-blockers-20260329.md",
         ),
