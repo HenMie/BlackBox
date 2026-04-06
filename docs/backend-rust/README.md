@@ -217,13 +217,16 @@ work:
    envs (`CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`, and
    `MEMORY_WRITEBACK_API_UPSTREAM`) for the approved narrow candidate lanes,
    while `BACKUP_READ_API_UPSTREAM` now scopes backup public-read shadow
-   compare lookups separately and `RUST_CANDIDATE_WRITE_BASE_URL` remains the
-   generic fallback for the remaining non-switch-scaffold internal control-plane
-   lookups.
-12. The shared runtime ownership truth-source now also records that backup
+   compare lookups plus the narrow public backup-read GET family separately and
+   `RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for the
+   remaining non-switch-scaffold internal control-plane lookups.
+12. The shared runtime ownership truth-source still records that backup
    public-read shadow compare remains a Rust **internal control-plane only**
-   surface, not as public `/api/v1/data` owner transfer, while Python still
-   owns public `/api/v1/data` traffic, storage, and rollback.
+   surface, while the
+   shipped gateway now also routes the narrow public `/api/v1/data` backup
+   public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) to Rust.
+   Python still owns backup/export/restore writes, download/file-serving,
+   storage, and rollback.
 13. `storage-mixed-old-new-artifact-drill-20260331.md` now records that Python
     backup discovery, export visibility, and upload extraction still work
     against Rust-compatible artifact layout under the current Python-owned
@@ -694,9 +697,11 @@ work:
 - The Phase A sign-off scaffold audit is **not** external approver sign-off,
   **not** live shadow enablement, **not** broad public `/api` cutover, and
   **not** Python retirement.
-- The backup shadow owner-boundary truth audit is **not** public
-  `/api/v1/data` owner transfer, **not** storage/artifact ownership handoff,
-  **not** backup/export/restore runtime ownership handoff, **not** Phase 5
+- The backup shadow owner-boundary truth audit is **not** storage/artifact
+  ownership handoff, **not** backup/export/restore runtime ownership handoff,
+  **not** Phase 5 decommission, and **not** Python retirement.
+- The narrow backup public-read GET hybrid is **not** download/file-serving
+  handoff, **not** storage/artifact ownership transfer, **not** Phase 5
   decommission, and **not** Python retirement.
 - This audit is **not** full `memory_rebuild_runtime` domain handoff, **not**
   broad public `/api/v1/memory` cutover, **not** storage/artifact ownership
@@ -723,13 +728,14 @@ work:
   public `/api/v1/data` cutover, **not** storage/artifact rollback handoff,
   **not** Phase 5 decommission, and **not** Python retirement.
 - The backup public-helper truth audit is **not** public `/api/v1/data`
-  route-owner transfer, **not** backup/export/restore runtime ownership
-  handoff, **not** export file-serving or archive/storage ownership handoff,
-  **not** restore/import executor handoff, **not** Phase 5 decommission, and
-  **not** Python retirement.
-- Rust now exposes exact helper materializers plus unrouted backup public-read
-  handlers for that route family, not public route-owner transfer, runtime
-  handoff, file-serving, or storage/artifact ownership transfer.
+  write-route ownership handoff, **not** export file-serving or
+  archive/storage ownership handoff, **not** restore/import executor
+  handoff, **not** Phase 5 decommission, and **not** Python retirement.
+- The backup public-helper truth audit is **not** backup/export/restore write
+  ownership handoff.
+- Rust now serves the narrow backup public-read GET family through the gateway
+  while the helper materializers keep POST/download error and success semantics
+  grounded without implying write/runtime/file-serving/storage handoff.
 - The backup creation / cron owner-boundary truth audit is **not** backup
   runtime migration to Rust, **not** backup artifact ownership handoff,
   **not** scheduler owner transfer, **not** Phase 5 decommission, and **not**

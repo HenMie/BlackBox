@@ -89,21 +89,36 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     domain_rows = _table_rows(content, "## Domain manifest v0")
     excluded_rows = _table_rows(content, "## Explicitly excluded from Phase 3")
     backup_public_row = next(
-        row for row in domain_rows if "/api/v1/data" in row["Route prefix / domain"]
+        row
+        for row in domain_rows
+        if "backup public-read GET family" in row["Route prefix / domain"]
+    )
+    backup_write_row = next(
+        row
+        for row in domain_rows
+        if "write + download/file-serving" in row["Route prefix / domain"]
     )
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
     return {
-        "backup_public_route_stays_python_owned": (
-            backup_public_row["Traffic owner"] == "Python"
-            and backup_public_row["DB write owner"] == "Python"
+        "backup_public_route_split_stays_truthful": (
+            backup_public_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and backup_public_row["DB write owner"]
+            == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
             and backup_public_row["Job emitter owner"] == "Python"
             and backup_public_row["Scheduler owner"] == "Python"
             and backup_public_row["Storage / artifact owner"] == "Python"
             and backup_public_row["Rollback target"] == "Python"
+            and backup_write_row["Traffic owner"] == "Python"
+            and backup_write_row["DB write owner"] == "Python"
+            and backup_write_row["Job emitter owner"] == "Python"
+            and backup_write_row["Scheduler owner"] == "Python"
+            and backup_write_row["Storage / artifact owner"] == "Python"
+            and backup_write_row["Rollback target"] == "Python"
         ),
         "backup_shadow_boundary_stays_internal_only": _has_all(
             normalized,
-            "| `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) | hybrid (gateway default → Rust) | production | hybrid (Rust public-read query handlers; Python router still mounted for rollback) | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python | production | Python | Python | Python | Python | Python |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
         "backup_storage_handoff_stays_excluded": (
@@ -138,13 +153,14 @@ def audit_deploy_unit_inventory(content: str) -> dict[str, bool]:
             normalized,
             "backup public-read shadow lookup traffic is a separate internal control-plane lane",
             "`BACKUP_READ_API_UPSTREAM`",
-            "without changing public `/api/v1/data` ownership or the Python runtime/storage owner chain",
+            "GET /api/v1/data/backups",
+            "writes, download/file-serving, or the Python runtime/storage owner chain",
         ),
         "keeps_backup_shadow_owner_boundary_narrow": _has_all(
             normalized,
-            "`BACKUP_READ_API_UPSTREAM` is only a backup shadow-read control-plane switch",
+            "`BACKUP_READ_API_UPSTREAM` now carries backup shadow-read control-plane traffic plus the narrow backup public-read GET family",
             "not a public backup/export/restore route-owner handoff",
-            "storage/artifact ownership is still intentionally Python-owned",
+            "writes, download/file-serving, and storage/artifact ownership are still intentionally Python-owned",
         ),
     }
 
@@ -156,7 +172,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             normalized,
             "backup public-read shadow lookup",
             "`BACKUP_READ_API_UPSTREAM`",
-            "not as public `/api/v1/data` owner transfer",
+            "backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned",
         ),
         "keeps_backup_storage_runtime_python_owned": _has_all(
             normalized,
@@ -168,7 +184,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "The storage/artifact blocker now points back to executable compatibility,",
             "cleanup-authority, media/image, export/restore, and approval-readiness audits",
             "instead of a single prose-only handoff summary.",
-            "Rust now exposes exact helper materializers plus unrouted public-read handlers for that route family",
+            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
         ),
     }
 
@@ -189,8 +205,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         "keeps_readme_backup_shadow_boundary_truthful": _has_all(
             normalized,
             "backup public-read shadow compare remains a Rust **internal control-plane only** surface",
-            "not as public `/api/v1/data` owner transfer",
-            "The backup shadow owner-boundary truth audit is **not** public `/api/v1/data` owner transfer",
+            "The backup shadow owner-boundary truth audit is **not** storage/artifact ownership handoff",
             "**not** storage/artifact ownership handoff",
             "**not** backup/export/restore runtime ownership handoff",
             "**not** Phase 5 decommission",
@@ -214,7 +229,6 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_backup_shadow_owner_truth_stop_line": _has_all(
             section,
-            "does **not** prove public `/api/v1/data` owner transfer",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove backup/export/restore runtime ownership handoff",
             "does **not** prove Phase 5 decommission",

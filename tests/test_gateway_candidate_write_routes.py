@@ -64,6 +64,25 @@ class GatewayCandidateWriteRouteTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_location_uses_upstream(path, "BACKUP_READ_API_UPSTREAM")
 
+    def test_backup_public_read_get_family_uses_backup_upstream(self) -> None:
+        for path in (
+            "/api/v1/data/backups",
+            "/api/v1/data/exports",
+        ):
+            with self.subTest(path=path):
+                self.assert_location_uses_upstream(path, "BACKUP_READ_API_UPSTREAM")
+
+        pattern = re.compile(
+            r"location ~ \^/api/v1/data/jobs/\[0-9A-Fa-f-\]\+\$ \{(?P<body>.*?)\n\s*\}",
+            re.DOTALL,
+        )
+        match = pattern.search(self.text)
+        self.assertIsNotNone(match, "missing location block for backup public job-status route")
+        self.assertIn(
+            "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+            match.group("body"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

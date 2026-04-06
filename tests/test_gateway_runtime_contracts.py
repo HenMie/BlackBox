@@ -71,11 +71,48 @@ class GatewayRuntimeContractTests(unittest.TestCase):
                     match.group("body"),
                 )
 
-    def test_gateway_rendered_config_keeps_public_api_on_python_upstream(self) -> None:
+    def test_gateway_rendered_config_keeps_public_api_default_on_python_upstream(self) -> None:
         self.assertIn("location /api/ {", self.rendered_gateway_conf)
         self.assertIn(
             "proxy_pass http://blackbox-api:8000;",
             self.rendered_gateway_conf,
+        )
+
+    def test_gateway_rendered_config_routes_backup_public_read_get_family_to_backup_upstream(self) -> None:
+        exact_paths = (
+            "/api/v1/data/backups",
+            "/api/v1/data/exports",
+        )
+        for path in exact_paths:
+            with self.subTest(path=path):
+                pattern = re.compile(
+                    rf"location = {re.escape(path)} \{{(?P<body>.*?)\n\s*\}}",
+                    re.DOTALL,
+                )
+                match = pattern.search(self.rendered_gateway_conf)
+                self.assertIsNotNone(match, f"missing rendered location for {path}")
+                self.assertIn(
+                    "proxy_pass http://blackbox-rust-backup-shadow:48080;",
+                    match.group("body"),
+                )
+                self.assertNotIn(
+                    "proxy_pass http://blackbox-api:8000;",
+                    match.group("body"),
+                )
+
+        job_pattern = re.compile(
+            r"location ~ \^/api/v1/data/jobs/\[0-9A-Fa-f-\]\+\$ \{(?P<body>.*?)\n\s*\}",
+            re.DOTALL,
+        )
+        job_match = job_pattern.search(self.rendered_gateway_conf)
+        self.assertIsNotNone(job_match, "missing rendered backup job-status hybrid location")
+        self.assertIn(
+            "proxy_pass http://blackbox-rust-backup-shadow:48080;",
+            job_match.group("body"),
+        )
+        self.assertNotIn(
+            "proxy_pass http://blackbox-api:8000;",
+            job_match.group("body"),
         )
 
     def test_gateway_rendered_config_routes_public_auth_to_auth_upstream_only(self) -> None:

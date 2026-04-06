@@ -73,8 +73,10 @@ any live shadow enablement beyond the current reviewed evidence set.
   - the default public `/api/` upstream still points to Python; public
     `/api/v1/auth/*` is routed via the more specific `location ^~ /api/v1/auth/`
     block to `AUTH_API_UPSTREAM` (defaults to the Rust API in
-    `docker-entrypoint.sh`), while the current narrow candidate-write internals
-    can still be routed independently
+    `docker-entrypoint.sh`), while the backup public-read GET family
+    (`/api/v1/data/backups`, `/api/v1/data/exports`, and `/api/v1/data/jobs/{job_id}`)
+    now routes via more specific backup-read locations to `BACKUP_READ_API_UPSTREAM`
+    and the current narrow candidate-write internals can still be routed independently
   - gateway rollback for auth: flip `AUTH_API_UPSTREAM` to the Python API
     upstream and recreate the gateway; steps in
     `docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth:
@@ -82,9 +84,11 @@ any live shadow enablement beyond the current reviewed evidence set.
 - Python candidate-write client now consumes the same domain-scoped switch
   envs for chat/token-usage/memory-writeback candidate lanes, while backup
   public-read shadow compare lookups can now be steered separately through
-  `BACKUP_READ_API_UPSTREAM`; the current route-owner switch surface for the
-  approved narrow candidate lanes is therefore executable end-to-end instead of
-  being a gateway-only scaffold
+  `BACKUP_READ_API_UPSTREAM`, and the shipped backup public-read GET family can
+  use that same upstream;
+  the current route-owner switch surface for the approved narrow candidate
+  lanes is therefore executable end-to-end instead of being a gateway-only
+  scaffold
 - `docker-compose.yml:38-252`
   - compose now defines separate runtime services for API / worker /
     scheduler / frontend / gateway / Rust API / Rust memory-writeback worker

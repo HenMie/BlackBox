@@ -106,7 +106,7 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
         assert row["Traffic mode"] == "production"
         assert row["Rollback target"] == "Python"
         route = row["Route prefix / domain"]
-        if "/api/v1/auth" in route:
+        if "/api/v1/auth" in route or "backup public-read GET family" in route:
             assert "hybrid" in row["Traffic owner"].lower()
         else:
             assert row["Traffic owner"] == "Python"
@@ -256,10 +256,10 @@ def test_backup_restore_followup_guard_keeps_public_data_routes_python_owned():
     backup_public_row = next(
         row
         for row in domain_rows
-        if "/api/v1/data" in row["Route prefix / domain"]
+        if "backup public-read GET family" in row["Route prefix / domain"]
     )
-    assert backup_public_row["Traffic owner"] == "Python"
-    assert backup_public_row["DB write owner"] == "Python"
+    assert backup_public_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+    assert backup_public_row["DB write owner"] == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
     assert backup_public_row["Job emitter owner"] == "Python"
     assert backup_public_row["Scheduler owner"] == "Python"
     assert backup_public_row["Storage / artifact owner"] == "Python"
@@ -286,10 +286,10 @@ def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned
     backup_public_row = next(
         row
         for row in domain_rows
-        if "/api/v1/data" in row["Route prefix / domain"]
+        if "backup public-read GET family" in row["Route prefix / domain"]
     )
-    assert backup_public_row["Traffic owner"] == "Python"
-    assert backup_public_row["DB write owner"] == "Python"
+    assert backup_public_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+    assert backup_public_row["DB write owner"] == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
     assert backup_public_row["Job emitter owner"] == "Python"
     assert backup_public_row["Scheduler owner"] == "Python"
     assert backup_public_row["Storage / artifact owner"] == "Python"
@@ -306,9 +306,17 @@ def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned
     assert "storage ownership" in shadow_row["notes"]
     assert "rollback target" in shadow_row["notes"]
 
+    backup_write_row = next(
+        row
+        for row in domain_rows
+        if "write + download/file-serving" in row["Route prefix / domain"]
+    )
+    assert backup_write_row["Traffic owner"] == "Python"
+    assert backup_write_row["Storage / artifact owner"] == "Python"
+
     normalized_readme = " ".join(readme.split())
     assert (
         "backup public-read shadow compare remains a Rust **internal control-plane only** surface"
         in normalized_readme
     )
-    assert "not as public `/api/v1/data` owner transfer" in blockers
+    assert "backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned" in blockers

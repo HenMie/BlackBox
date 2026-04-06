@@ -165,7 +165,7 @@ def test_backup_public_read_shadow_switch_stays_separate_from_narrow_candidate_w
     normalized_content = " ".join(content.split())
 
     assert "BACKUP_READ_API_UPSTREAM" in content
-    assert "backup public-read shadow compare lookups separately" in normalized_content
+    assert "backup public-read shadow compare lookups plus the narrow public backup-read GET family separately" in normalized_content
     assert (
         "RUST_CANDIDATE_WRITE_BASE_URL` remains the generic fallback for the remaining "
         "non-switch-scaffold internal control-plane lookups" in normalized_content
@@ -214,7 +214,8 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
-    assert "without changing public `/api/v1/data`" in content
+    assert "GET /api/v1/data/backups" in content
+    assert "writes, download/file-serving" in content
     assert "explicit Docker build target / release" in content
     assert "public route-owner split is still narrow" in content
     assert "service-scoped runtime-unit restartability" in normalized_content

@@ -70,7 +70,8 @@ def test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_
 
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "backup public-read shadow lookup" in content
-    assert "not as public `/api/v1/data` owner transfer" in content
+    assert "GET /api/v1/data/backups" in content
+    assert "backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned" in content
 
 
 def test_phase5_blocker_matrix_names_published_release_image_gap_explicitly():
@@ -130,11 +131,11 @@ def test_phase5_blocker_matrix_keeps_backup_public_helper_truth_narrow():
 
     assert "scripts/audit_backend_rust_backup_public_helper_truth.py" in content
     assert (
-        "Python still serves the public `/api/v1/data` backup/export/restore route "
-        "family while Rust now exposes exact helper materializers plus unrouted "
-        "public-read handlers for that route family, not public route-owner "
-        "transfer, runtime handoff, file-serving, or storage/artifact ownership "
-        "transfer."
+        "Rust now serves the narrow public `/api/v1/data` backup public-read GET "
+        "family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped "
+        "hybrid routing, while Python still owns backup/export/restore writes, "
+        "`GET /api/v1/data/export/{job_id}/download`, file-serving, storage/artifact "
+        "safety, and rollback target."
         in normalized
     )
 

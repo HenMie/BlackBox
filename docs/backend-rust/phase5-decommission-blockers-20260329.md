@@ -53,8 +53,9 @@ remaining stop-line into a vague “approval pending” summary.
    - that same client now also routes the backup public-read shadow lookup
      control-plane (`/_internal/backup/job-status/lookup`,
      `/_internal/backup/export-history/lookup`, `/_internal/backup/list/lookup`)
-     through `BACKUP_READ_API_UPSTREAM`, but only as Rust internal shadow-read
-     control-plane, not as public `/api/v1/data` owner transfer.
+     through `BACKUP_READ_API_UPSTREAM`, and nginx now uses the same upstream
+     for the narrow public `GET /api/v1/data/backups`, `GET /api/v1/data/exports`,
+     and `GET /api/v1/data/jobs/{job_id}` family, but backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned.
    - `rust/crates/api-shell/src/runtime_domain_ownership.rs` still reports
      `runtime_state_write_owner(...) == "hybrid"` when candidate-write is enabled.
    - `docs/backend-rust/route-owner-manifest-v0.md` still keeps the rollback
@@ -116,10 +117,11 @@ remaining stop-line into a vague “approval pending” summary.
   beneath those Python-owned export/restore and storage/artifact stop lines; it
   is an internal follow-up reduction only, not public `/api/v1/data` cutover or
   storage/artifact rollback handoff.
-- Python still serves the public `/api/v1/data` backup/export/restore route
-  family while Rust now exposes exact helper materializers plus unrouted
-  public-read handlers for that route family, not public route-owner transfer,
-  runtime handoff, file-serving, or storage/artifact ownership transfer.
+- Rust now serves the narrow public `/api/v1/data` backup public-read GET
+  family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped
+  hybrid routing, while Python still owns backup/export/restore writes,
+  `GET /api/v1/data/export/{job_id}/download`, file-serving, storage/artifact
+  safety, and rollback target.
 - The Phase 4 review/approval packet set is materially prepared.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.

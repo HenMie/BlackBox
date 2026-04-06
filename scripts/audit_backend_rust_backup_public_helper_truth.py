@@ -234,17 +234,29 @@ def audit_rust_public_api(backup_api: str, public_api_mod: str) -> dict[str, boo
 
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     domain_rows = _table_rows(content, "## Domain manifest v0")
-    data_row = next(
-        row for row in domain_rows if "/api/v1/data" in row["Route prefix / domain"]
+    public_read_row = next(
+        row
+        for row in domain_rows
+        if "backup public-read GET family" in row["Route prefix / domain"]
+    )
+    write_row = next(
+        row
+        for row in domain_rows
+        if "write + download/file-serving" in row["Route prefix / domain"]
     )
     return {
-        "route_owner_manifest_keeps_public_data_routes_python_owned": (
-            data_row["Traffic owner"] == "Python"
-            and data_row["DB write owner"] == "Python"
-            and data_row["Job emitter owner"] == "Python"
-            and data_row["Scheduler owner"] == "Python"
-            and data_row["Storage / artifact owner"] == "Python"
-            and data_row["Rollback target"] == "Python"
+        "route_owner_manifest_keeps_backup_owner_split_truthful": (
+            public_read_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and public_read_row["DB write owner"]
+            == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
+            and public_read_row["Job emitter owner"] == "Python"
+            and public_read_row["Scheduler owner"] == "Python"
+            and public_read_row["Storage / artifact owner"] == "Python"
+            and public_read_row["Rollback target"] == "Python"
+            and write_row["Traffic owner"] == "Python"
+            and write_row["DB write owner"] == "Python"
+            and write_row["Storage / artifact owner"] == "Python"
+            and write_row["Rollback target"] == "Python"
         ),
     }
 
@@ -259,8 +271,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "phase5_keeps_backup_public_helper_truth_narrow": _has_all(
             truthful_statement,
-            "Python still serves the public `/api/v1/data` backup/export/restore route family while Rust now exposes exact helper materializers plus unrouted public-read handlers for that route family",
-            "not public route-owner transfer, runtime handoff, file-serving, or storage/artifact ownership transfer",
+            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
+            "while Python still owns backup/export/restore writes, `GET /api/v1/data/export/{job_id}/download`, file-serving, storage/artifact safety, and rollback target",
         ),
     }
 
@@ -282,7 +294,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_backup_public_helper_nonclaims_explicit": _has_all(
             current_status,
-            "The backup public-helper truth audit is **not** public `/api/v1/data` route-owner transfer",
+            "The backup public-helper truth audit is **not** public `/api/v1/data` write-route ownership handoff",
+            "The backup public-helper truth audit is **not** backup/export/restore write ownership handoff",
             "**not** backup/export/restore runtime ownership handoff",
             "**not** export file-serving or archive/storage ownership handoff",
             "**not** restore/import executor handoff",
@@ -291,8 +304,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         )
         and _has_all(
             normalized,
-            "Rust now exposes exact helper materializers plus unrouted backup public-read handlers for that route family",
-            "not public route-owner transfer, runtime handoff, file-serving, or storage/artifact ownership transfer",
+            "Rust now serves the narrow backup public-read GET family through the gateway",
+            "while the helper materializers keep POST/download error and success semantics grounded without implying write/runtime/file-serving/storage handoff",
         ),
     }
 
@@ -313,7 +326,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         ),
         "keeps_backup_public_helper_stop_line_truthful": _has_all(
             section,
-            "does **not** prove public `/api/v1/data` route-owner transfer",
+            "does **not** prove backup/export/restore write ownership handoff",
             "does **not** prove backup/export/restore runtime ownership handoff",
             "does **not** prove export file-serving or archive/storage ownership handoff",
             "does **not** prove restore/import executor handoff",
@@ -367,11 +380,12 @@ def build_summary(
             "the Python `/api/v1/data` router, Rust candidate-write helper "
             "client, Rust contract catalogs, Rust public backup-read route "
             "capability, route-owner manifest, Phase 5 blocker matrix, README "
-            "index, and verification map. The repo keeps these helpers and the "
-            "unrouted public-read handlers grounded beneath Python-owned ingress "
-            "while public route ownership, backup/export/restore runtime ownership, "
-            "file-serving or archive/storage ownership, restore/import execution, "
-            "and Python retirement remain outside the current scope."
+            "index, and verification map. The repo now serves the narrow "
+            "backup public-read GET family through the gateway while these "
+            "helpers keep POST/download semantics grounded; backup/export/restore "
+            "write ownership, file-serving or archive/storage ownership, "
+            "restore/import execution, and Python retirement remain outside "
+            "the current scope."
         )
     else:
         conclusion = (

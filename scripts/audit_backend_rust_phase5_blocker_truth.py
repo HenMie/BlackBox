@@ -157,7 +157,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "route-family-specific confidence only",
             "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
             "storage/artifact rollback handoff",
-            "Rust now exposes exact helper materializers plus unrouted public-read handlers for that route family",
+            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
             "Python retirement is still blocked",
             "open approval/review gates",
         )

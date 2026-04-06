@@ -166,8 +166,8 @@ def test_readme_missing_backup_public_helper_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "The backup public-helper truth audit is **not** public `/api/v1/data`\n  route-owner transfer",
-            "The backup helper audit is not route-owner transfer",
+            "The backup public-helper truth audit is **not** backup/export/restore write\n  ownership handoff",
+            "The backup helper audit is not write ownership handoff",
         ),
     )
 

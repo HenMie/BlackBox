@@ -64,8 +64,8 @@ def test_manifest_missing_backup_python_owner_truth_fails_audit():
 
     summary = module.build_summary(
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` backup/export/restore | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
         ),
         deploy_split_review=(
             REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
@@ -192,8 +192,8 @@ def test_phase5_missing_helper_materializer_stop_line_fails_audit():
             REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Rust now exposes exact helper materializers plus unrouted\n  public-read handlers for that route family",
-            "Rust exposes helper state there",
+            "and `GET /api/v1/data/jobs/{job_id}` family, but backup/export/restore writes, download/file-serving, storage ownership, and rollback target remain Python-owned.",
+            "backup state moved broadly.",
             1,
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
@@ -255,8 +255,8 @@ def test_readme_missing_storage_handoff_or_phase5_nonclaim_fails_audit():
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "The backup shadow owner-boundary truth audit is **not** public",
-            "This audit is **not** public",
+            "The backup shadow owner-boundary truth audit is **not** storage/artifact",
+            "This audit is **not** storage/artifact",
             1,
         ),
         verification_evidence=(
@@ -363,8 +363,8 @@ def test_verification_missing_storage_handoff_or_phase5_nonclaim_fails_audit():
     section_end = verification.index("\n## ", section_start + 1)
     section = verification[section_start:section_end]
     broken_section = section.replace(
-        "- it does **not** prove public `/api/v1/data` owner transfer\n- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove backup/export/restore runtime ownership handoff\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n",
-        "- it does **not** prove public `/api/v1/data` owner transfer\n",
+        "- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove backup/export/restore runtime ownership handoff\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement\n",
+        "- it does **not** prove storage/artifact ownership handoff\n",
         1,
     )
 

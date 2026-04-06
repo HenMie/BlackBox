@@ -31,10 +31,13 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `TOKEN_USAGE_API_UPSTREAM`, `MEMORY_WRITEBACK_API_UPSTREAM`) while the
     public `/api/` surface still defaults to Python
   - backup public-read shadow lookup traffic is a separate internal
-    control-plane lane: Python client code can steer
-    `/_internal/backup/job-status|export-history|list/lookup` through
-    `BACKUP_READ_API_UPSTREAM` without changing public `/api/v1/data`
-    ownership or the Python runtime/storage owner chain
+    control-plane lane, and the same upstream now also carries the narrow
+    public backup-read GET family: Python client code can steer
+    `/_internal/backup/job-status|export-history|list/lookup`, while nginx can
+    route `GET /api/v1/data/backups`, `GET /api/v1/data/exports`, and
+    `GET /api/v1/data/jobs/{job_id}` through `BACKUP_READ_API_UPSTREAM`
+    without changing backup/export/restore writes, download/file-serving, or
+    the Python runtime/storage owner chain
 - `docker-compose.yml:38-252`
   - compose now exposes separate runtime services for `blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
@@ -107,8 +110,11 @@ path:
 Current remaining limitations:
 
 - the public route-owner split is still narrow rather than `/api`-wide
-- `BACKUP_READ_API_UPSTREAM` is only a backup shadow-read control-plane switch,
-  not a public backup/export/restore route-owner handoff
+- `BACKUP_READ_API_UPSTREAM` now carries backup shadow-read control-plane
+  traffic plus the narrow backup public-read GET family, but it is still not a
+  public backup/export/restore route-owner handoff
+- writes, download/file-serving, and storage/artifact ownership are still
+  intentionally Python-owned
 - storage/artifact ownership is still intentionally Python-owned
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
 - the new restart drill proves **service-scoped force-recreate / no-deps
