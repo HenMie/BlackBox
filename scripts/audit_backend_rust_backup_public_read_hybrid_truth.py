@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PUBLIC_BACKUP_READ_GATEWAY_VERIFICATION = (
+    REPO_ROOT / "docs/backend-rust/public-backup-read-gateway-verification.md"
+)
+ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
+BACKUP_PUBLIC_READ_SMOKE = (
+    REPO_ROOT / "backend/tests/integration/test_rust_public_backup_read_contract.py"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-backup-public-read-hybrid-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(content: str) -> str:
+    return " ".join(content.split())
+
+
+def _has_all(content: str, *snippets: str) -> bool:
+    return all(snippet in content for snippet in snippets)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _backup_manifest_row(manifest: str) -> dict[str, str]:
+    domain_rows = _table_rows(manifest, "## Domain manifest v0")
+    return next(
+        row
+        for row in domain_rows
+        if "backup public-read GET family" in row["Route prefix / domain"]
+    )
+
+
+def audit_gateway(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "backup_public_read_locations_present": _has_all(
+            normalized,
+            "location = /api/v1/data/backups {",
+            "location = /api/v1/data/exports {",
+            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+            "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+        ),
+        "broader_public_api_default_stays_on_python": _has_all(
+            normalized,
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        ),
+    }
+
+
+def audit_entrypoint(content: str) -> dict[str, bool]:
+    return {
+        "exports_backup_public_read_upstream_from_rust_default": _has_all(
+            content,
+            'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            "${BACKUP_READ_API_UPSTREAM}",
+            "${RUST_API_UPSTREAM}",
+        ),
+    }
+
+
+def audit_manifest(content: str) -> dict[str, bool]:
+    row = _backup_manifest_row(content)
+    evidence = row["Evidence"]
+    return {
+        "manifest_tracks_backup_public_read_hybrid": (
+            row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and row["DB write owner"]
+            == "hybrid (Rust public-read query handlers; Python router still mounted for rollback)"
+            and row["Rollback target"] == "Python"
+        ),
+        "manifest_keeps_rollback_scope_narrow": _has_all(
+            evidence,
+            "BACKUP_READ_API_UPSTREAM",
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "Rollback: point `BACKUP_READ_API_UPSTREAM` back to Python API",
+            "without widening into POST/download/file-serving cutover",
+        ),
+    }
+
+
+def audit_public_backup_verification(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "tracks_backup_public_read_gateway_boundary": _has_all(
+            normalized,
+            "BACKUP_READ_API_UPSTREAM",
+            "/api/v1/data/backups",
+            "/api/v1/data/exports",
+            "/api/v1/data/jobs/{job_id}",
+            "broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged",
+        ),
+        "tracks_opt_in_smoke_and_nonclaims": _has_all(
+            normalized,
+            "backend/tests/integration/test_rust_public_backup_read_contract.py",
+            "BACKUP_PUBLIC_READ_GATEWAY_TEST_URL",
+            "BACKUP_PUBLIC_READ_TEST_EMAIL",
+            "BACKUP_PUBLIC_READ_TEST_PASSWORD",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove broad public `/api` cutover, backup/export/restore write ownership handoff",
+            "storage/artifact ownership handoff",
+            "Phase 5 decommission",
+            "Python retirement",
+        ),
+    }
+
+
+def audit_runbook(content: str) -> dict[str, bool]:
+    section = _normalize(
+        _section(content, "## Backup public-read GET family gateway rollback")
+    )
+    return {
+        "tracks_backup_public_read_rollback_path": _has_all(
+            section,
+            "BACKUP_READ_API_UPSTREAM",
+            "without rebuilding images",
+            "/api/v1/data/backups",
+            "/api/v1/data/exports",
+            "/api/v1/data/jobs/{random-missing-uuid}",
+            "`DEFAULT_API_UPSTREAM` stayed unchanged",
+        ),
+        "keeps_backup_public_read_rollback_nonclaims_explicit": _has_all(
+            section,
+            "route-family-specific",
+            "POST /api/v1/data/export",
+            "GET /api/v1/data/export/{job_id}/download",
+            "storage/artifact ownership all remain Python-owned",
+            "not broad public `/api` cutover",
+            "or Phase 5 proof",
+        ),
+    }
+
+
+def audit_smoke_test(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "tracks_gateway_login_and_backup_get_family": _has_all(
+            normalized,
+            "BACKUP_PUBLIC_READ_GATEWAY_TEST_URL",
+            "BACKUP_PUBLIC_READ_TEST_EMAIL",
+            "BACKUP_PUBLIC_READ_TEST_PASSWORD",
+            "/api/v1/auth/login",
+            "/api/v1/data/backups",
+            "/api/v1/data/exports",
+            "/api/v1/data/jobs/",
+        ),
+        "keeps_missing_job_stop_line_explicit": _has_all(
+            normalized,
+            'assert response.status_code == 404',
+            'assert body["detail"] == "Async Job not found"',
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    backup_status = _normalize(
+        _section(content, "## Current backup public-read route-family status")
+    )
+    return {
+        "indexes_backup_public_read_truth_audit": _has_all(
+            execution_addendum,
+            "`public-backup-read-gateway-verification.md`",
+            "`backend/tests/integration/test_rust_public_backup_read_contract.py`",
+            "`audit_backend_rust_backup_public_read_hybrid_truth.py`",
+        ),
+        "keeps_backup_public_read_summary_stop_line_narrow": _has_all(
+            backup_status,
+            "`audit_backend_rust_backup_public_read_hybrid_truth.py`",
+            "route-family-specific confidence only",
+            "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
+            "**not** backup/export/restore write ownership handoff",
+            "**not** download/file-serving handoff",
+            "**not** storage/artifact ownership handoff",
+            "**not** Phase 5 decommission",
+            "and **not** Python retirement.",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Backup public-read hybrid truth audit")
+    normalized = _normalize(section)
+    return {
+        "tracks_backup_public_read_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_backup_public_read_hybrid_truth.py --artifacts-dir .omx/artifacts/backup-public-read-hybrid-truth-audit",
+            "nginx.conf",
+            "docker-entrypoint.sh",
+            "route-owner-manifest-v0.md",
+            "public-backup-read-gateway-verification.md",
+            "control-plane-rollback-runbook.md",
+            "backend/tests/integration/test_rust_public_backup_read_contract.py",
+        ),
+        "keeps_backup_public_read_verification_stop_line": _has_all(
+            section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove backup/export/restore write ownership handoff",
+            "does **not** prove `GET /api/v1/data/export/{job_id}/download` handoff",
+            "does **not** prove export file-serving or storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    nginx_conf: str,
+    entrypoint: str,
+    manifest: str,
+    public_backup_verification: str,
+    rollback_runbook: str,
+    backup_public_read_smoke: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    gateway = audit_gateway(nginx_conf)
+    entrypoint_audit = audit_entrypoint(entrypoint)
+    manifest_audit = audit_manifest(manifest)
+    verification_doc = audit_public_backup_verification(public_backup_verification)
+    runbook = audit_runbook(rollback_runbook)
+    smoke = audit_smoke_test(backup_public_read_smoke)
+    readme = audit_readme(backend_rust_readme)
+    verification_map = audit_verification_evidence(verification_evidence)
+    stop_line = {
+        "gateway_backup_public_read_boundary_present": all(gateway.values()),
+        "entrypoint_backup_public_read_defaults_present": all(entrypoint_audit.values()),
+        "manifest_backup_public_read_boundary_present": all(manifest_audit.values()),
+        "verification_doc_boundary_present": all(verification_doc.values()),
+        "runbook_backup_public_read_rollback_present": all(runbook.values()),
+        "opt_in_smoke_ready": all(smoke.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification_map.values()),
+    }
+    stop_line["backup_public_read_hybrid_truth_audit_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "backup_public_read_hybrid_truth_audit_ready" and not ok
+    ]
+    if stop_line["backup_public_read_hybrid_truth_audit_ready"]:
+        conclusion = (
+            "The repo-backed backup public-read hybrid truth sources now agree on a narrow "
+            "route-family boundary: nginx keeps the public backup read GET family on "
+            "`BACKUP_READ_API_UPSTREAM`, broader public `/api/` stays on "
+            "`DEFAULT_API_UPSTREAM`, rollback still targets Python, and the repo-facing docs "
+            "keep the explicit stop line that this is not broad public `/api` cutover, "
+            "backup/export/restore write handoff, download/file-serving handoff, "
+            "storage/artifact ownership handoff, Phase 5 decommission, or Python retirement."
+        )
+    else:
+        conclusion = (
+            "Backup public-read hybrid truth-source drift remains: "
+            + ", ".join(failing_checks)
+            + ". The repo is not yet ready to treat backup public-read hybrid evidence as a "
+            "trustworthy narrow rollback/verification surface."
+        )
+
+    return {
+        "files": {
+            "nginx_conf": display_path(NGINX_CONF),
+            "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "public_backup_read_gateway_verification": display_path(
+                PUBLIC_BACKUP_READ_GATEWAY_VERIFICATION
+            ),
+            "rollback_runbook": display_path(ROLLBACK_RUNBOOK),
+            "backup_public_read_smoke": display_path(BACKUP_PUBLIC_READ_SMOKE),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "gateway": gateway,
+            "docker_entrypoint": entrypoint_audit,
+            "route_owner_manifest": manifest_audit,
+            "public_backup_read_gateway_verification": verification_doc,
+            "rollback_runbook": runbook,
+            "backup_public_read_smoke": smoke,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification_map,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the current backup public-read gateway hybrid truth sources stay "
+            "narrow, executable, and rollback-safe."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        manifest=_read(ROUTE_OWNER_MANIFEST),
+        public_backup_verification=_read(PUBLIC_BACKUP_READ_GATEWAY_VERIFICATION),
+        rollback_runbook=_read(ROLLBACK_RUNBOOK),
+        backup_public_read_smoke=_read(BACKUP_PUBLIC_READ_SMOKE),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[backup-public-read-hybrid-truth-audit] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["backup_public_read_hybrid_truth_audit_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

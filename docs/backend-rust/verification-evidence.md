@@ -491,6 +491,33 @@ This verification maps reviewer-facing auth evidence only:
 - it does **not** prove live approver sign-off
 - it does **not** prove Python retirement
 
+## Public backup-read gateway verification (operator checklist)
+
+For repeatable steps to validate the narrow public backup-read GET family
+through `blackbox-gateway` and `BACKUP_READ_API_UPSTREAM`, see
+`docs/backend-rust/public-backup-read-gateway-verification.md`.
+
+## Backup public-read hybrid truth audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_public_read_hybrid_truth.py --artifacts-dir .omx/artifacts/backup-public-read-hybrid-truth-audit`
+to confirm `nginx.conf`, `docker-entrypoint.sh`,
+`route-owner-manifest-v0.md`, `public-backup-read-gateway-verification.md`,
+`control-plane-rollback-runbook.md`, and
+`backend/tests/integration/test_rust_public_backup_read_contract.py` still
+agree on the narrow backup public-read GET-family hybrid rather than drifting
+into backup/export/restore write, download/file-serving, or storage/artifact
+ownership claims.
+
+This verification maps backup public-read hybrid truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove backup/export/restore write ownership handoff
+- it does **not** prove `GET /api/v1/data/export/{job_id}/download` handoff
+- it does **not** prove export file-serving or storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Gate B.5 release-proof verification
 
 Run

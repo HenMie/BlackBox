@@ -63,6 +63,9 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   notes and required parity evidence
 - `public-auth-gateway-verification.md` — operator/manual checklist for the
   current auth gateway hybrid, including the rollback pointer back to Python
+- `public-backup-read-gateway-verification.md` — operator/manual checklist for
+  the narrow backup public-read GET-family gateway hybrid, including the
+  rollback pointer back to Python
 - `verification-evidence.md` — exact commands run in this lane and what they proved
 - `deploy-unit-restart-drill-20260331.md` — repo-backed live Gate B.5 drill
   proving each current runtime unit can be restarted with a
@@ -279,6 +282,19 @@ work:
    auth packet/blocker audit executable, so README-level migration summaries
    point back to a repo-backed check instead of narrating auth closeout from
    prose alone.
+19a. `public-backup-read-gateway-verification.md` now records the current
+   login → GET `/api/v1/data/backups` → GET `/api/v1/data/exports` → GET
+   `/api/v1/data/jobs/{job_id}` operator checklist through the nginx gateway,
+   while `backend/tests/integration/test_rust_public_backup_read_contract.py`
+   provides opt-in automation around the same narrow read-only hybrid lane.
+19b. `audit_backend_rust_backup_public_read_hybrid_truth.py` now audits
+   `nginx.conf`, `docker-entrypoint.sh`, `route-owner-manifest-v0.md`,
+   `public-backup-read-gateway-verification.md`,
+   `control-plane-rollback-runbook.md`, and the opt-in backup public-read smoke
+   test so the narrow backup public-read GET family stays grounded as a
+   rollback-safe route-family exception rather than drifting into
+   backup/export/restore write handoff, download/file-serving handoff,
+   storage/artifact transfer, or Python retirement claims.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs so summary layers cannot silently drift into
@@ -713,6 +729,35 @@ work:
   handoff, **not** cleanup-handoff / old-cleaner-disablement proof completion,
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
+
+## Current backup public-read route-family status
+
+- `nginx.conf` now routes `GET /api/v1/data/backups`,
+  `GET /api/v1/data/exports`, and `GET /api/v1/data/jobs/{job_id}` via
+  `BACKUP_READ_API_UPSTREAM`.
+- `docker-entrypoint.sh` defaults `BACKUP_READ_API_UPSTREAM` to the Rust API,
+  so this route family is currently a gateway default → Rust hybrid.
+- `backend/app/routers/backup.py` still remains the Python rollback target for
+  the same GET routes and still owns all backup/export/restore write and
+  download/file-serving flows.
+- `public-backup-read-gateway-verification.md` records the operator/manual
+  checklist, while `backend/tests/integration/test_rust_public_backup_read_contract.py`
+  provides opt-in automated coverage.
+- `audit_backend_rust_backup_public_read_hybrid_truth.py` records the repo-backed
+  narrow backup public-read route-family truth across gateway wiring, owner
+  manifest, operator checklist, rollback runbook, and opt-in smoke coverage.
+- This is a narrow public-read GET-family hybrid only; it is **not**
+  backup/export/restore write ownership handoff, **not**
+  `GET /api/v1/data/export/{job_id}/download` handoff, **not**
+  file-serving/storage/artifact ownership transfer, **not** Phase 5
+  decommission, and **not** Python retirement.
+- Treat the backup public-read hybrid evidence as route-family-specific
+  confidence only, not as approval for broader public `/api` cutover, backup
+  runtime handoff, or Python retirement.
+- The backup public-read hybrid truth audit is **not** broad public `/api`
+  cutover, **not** backup/export/restore write ownership handoff, **not**
+  download/file-serving handoff, **not** storage/artifact ownership handoff,
+  **not** Phase 5 decommission, and **not** Python retirement.
 - The media/image owner-boundary truth audit is **not** image job runtime
   ownership handoff, **not** `MediaAsset` / `MessageMedia` ownership handoff,
   **not** generated-image storage ownership transfer, **not** public media

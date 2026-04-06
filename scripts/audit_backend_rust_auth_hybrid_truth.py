@@ -281,11 +281,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             auth_status,
             "`audit_backend_rust_auth_hybrid_truth.py`",
             "route-family-specific confidence only",
-            "The auth hybrid truth audit is **not** broad public `/api` cutover",
-            "**not** auth retirement",
-            "**not** live approver sign-off",
-            "**not** Phase 5 decommission",
-            "and **not** Python retirement.",
+            "The auth hybrid truth audit is **not** broad public `/api` cutover, **not** auth retirement, **not** live approver sign-off, **not** Phase 5 decommission, and **not** Python retirement.",
         ),
     }
 

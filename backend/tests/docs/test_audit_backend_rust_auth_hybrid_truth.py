@@ -261,8 +261,11 @@ def test_readme_missing_auth_retirement_nonclaim_fails_truth_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "auth retirement, **not** live approver sign-off",
-            "live approver sign-off",
+            "The auth hybrid truth audit is **not** broad public `/api` cutover, **not**\n"
+            "  auth retirement, **not** live approver sign-off, **not** Phase 5\n"
+            "  decommission, and **not** Python retirement.",
+            "The auth hybrid truth audit is **not** broad public `/api` cutover, **not**\n"
+            "  live approver sign-off, **not** Phase 5 decommission, and **not** Python retirement.",
             1,
         ),
     )

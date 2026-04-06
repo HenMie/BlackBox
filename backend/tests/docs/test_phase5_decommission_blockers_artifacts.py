@@ -44,10 +44,12 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "backend/app/services/backup_restore.py",
         "backend/app/services/media.py",
         "docs/backend-rust/storage-migration-adr-template.md",
+        "docs/backend-rust/public-backup-read-gateway-verification.md",
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
         "scripts/audit_backend_rust_backup_restore_followup_truth.py",
         "scripts/audit_backend_rust_backup_public_helper_truth.py",
+        "scripts/audit_backend_rust_backup_public_read_hybrid_truth.py",
         "scripts/audit_backend_rust_auth_hybrid_truth.py",
         "scripts/audit_backend_rust_auth_review_evidence.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
@@ -136,6 +138,20 @@ def test_phase5_blocker_matrix_keeps_backup_public_helper_truth_narrow():
         "hybrid routing, while Python still owns backup/export/restore writes, "
         "`GET /api/v1/data/export/{job_id}/download`, file-serving, storage/artifact "
         "safety, and rollback target."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_keeps_backup_public_read_hybrid_operator_evidence_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "docs/backend-rust/public-backup-read-gateway-verification.md" in content
+    assert "scripts/audit_backend_rust_backup_public_read_hybrid_truth.py" in content
+    assert (
+        "The backup public-read hybrid now also has an explicit operator checklist and "
+        "opt-in smoke coverage, but that evidence remains route-family-specific "
+        "confidence only, not write/download/storage handoff or Phase 5 proof."
         in normalized
     )
 

@@ -152,6 +152,37 @@ can roll auth traffic back to the Python API **without rebuilding images**:
 For a fuller manual checklist (register → login → refresh → `/me`), see
 `docs/backend-rust/public-auth-gateway-verification.md`.
 
+## Backup public-read GET family gateway rollback
+
+When the gateway routes the narrow backup public-read GET family via
+`BACKUP_READ_API_UPSTREAM` (see `nginx.conf` exact/regex backup public-read
+locations and `docker-entrypoint.sh`), operators can roll these GET routes back
+to the Python API **without rebuilding images**:
+
+1. Set `BACKUP_READ_API_UPSTREAM` to the Python API upstream used elsewhere for
+   the broader `DEFAULT_API_UPSTREAM`-backed `/api/` default (for example
+   `blackbox-api:8000` in compose network, or the host-mapped equivalent
+   documented for your environment).
+2. Recreate only the gateway service, for example:
+   `docker compose up -d --no-deps --force-recreate blackbox-gateway`
+3. Verify with an authenticated user through the gateway:
+   - `GET /api/v1/data/backups` returns `200`
+   - `GET /api/v1/data/exports` returns `200`
+   - `GET /api/v1/data/jobs/{random-missing-uuid}` returns `404`
+     `Async Job not found`
+   - optional: if export history already contains a `job_id`, spot-check one
+     known `GET /api/v1/data/jobs/{job_id}` response returns `200`
+4. Record operator, timestamp, previous/new `BACKUP_READ_API_UPSTREAM` values,
+   and confirm `DEFAULT_API_UPSTREAM` stayed unchanged in the change ticket.
+   This rollback is route-family-specific; `POST /api/v1/data/export`,
+   `POST /api/v1/data/restore`, `POST /api/v1/data/import`,
+   `GET /api/v1/data/export/{job_id}/download`, file-serving, and
+   storage/artifact ownership all remain Python-owned, so the exercise is not
+   broad public `/api` cutover, write ownership handoff, or Phase 5 proof.
+
+For a fuller manual checklist, see
+`docs/backend-rust/public-backup-read-gateway-verification.md`.
+
 ## Minimum evidence bundle for each cutover
 
 - route-owner manifest revision
