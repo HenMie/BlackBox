@@ -737,6 +737,32 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Table-fill / auto-fill orchestration owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py --artifacts-dir .omx/artifacts/table-fill-auto-fill-owner-truth-audit`
+to confirm `backend/app/services/table_fill.py`,
+`backend/app/services/rag/writeback.py`,
+`backend/tests/unit/services/test_table_fill_autofill.py`,
+`backend/tests/unit/rag/test_writeback.py`,
+`route-owner-manifest-v0.md`,
+`memory-rebuild-runtime-phase-c-blockers-20260331.md`,
+`phase5-decommission-blockers-20260329.md`, and
+`phase3-prereq-execution-plan.md` still keep table-fill / auto-fill trigger
+gating, record mutation, and memory_writeback finalize follow-up grounded as
+Python-owned truth rather than drifting into Rust application/orchestration
+handoff claims.
+
+This verification maps table-fill / auto-fill orchestration owner-boundary
+truth only:
+
+- it does **not** prove Rust table-fill application migration
+- it does **not** prove Rust auto-fill orchestration migration
+- it does **not** prove public table-fill / auto-fill route cutover
+- it does **not** prove scheduler, schema, or storage owner handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage approval-readiness truth audit
 
 Run

@@ -365,6 +365,18 @@ work:
    Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation
    truth rather than drifting into cron-runtime handoff, scheduler owner
    transfer, or Phase 5 decommission claims.
+28c. `audit_backend_rust_table_fill_auto_fill_owner_truth.py` now audits
+   `backend/app/services/table_fill.py`,
+   `backend/app/services/rag/writeback.py`,
+   `backend/tests/unit/services/test_table_fill_autofill.py`,
+   `backend/tests/unit/rag/test_writeback.py`,
+   `route-owner-manifest-v0.md`,
+   `memory-rebuild-runtime-phase-c-blockers-20260331.md`,
+   `phase5-decommission-blockers-20260329.md`, and
+   `phase3-prereq-execution-plan.md` so table-fill / auto-fill orchestration
+   stays grounded as Python-owned trigger, apply, and finalize-follow-up truth
+   rather than drifting into Rust application/orchestration migration, public
+   route cutover, or schema/storage handoff claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
@@ -623,6 +635,11 @@ work:
   runtime migration to Rust, **not** diary cron runtime migration to Rust,
   **not** scheduler owner transfer, **not** auto-post or auto-generation
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
+- The table-fill / auto-fill orchestration owner-boundary truth audit is
+  **not** Rust table-fill application migration, **not** Rust auto-fill
+  orchestration migration, **not** public table-fill / auto-fill route
+  cutover, **not** scheduler, schema, or storage owner handoff, **not**
+  Phase 5 decommission, and **not** Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**
