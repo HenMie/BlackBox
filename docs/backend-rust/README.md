@@ -505,6 +505,7 @@ work:
    `audit_backend_rust_export_restore_owner_truth.py`, and
    `audit_backend_rust_backup_restore_followup_truth.py`, and
    `audit_backend_rust_backup_public_helper_truth.py`, and
+   `audit_backend_rust_backup_public_read_review_evidence.py`, and
    `audit_backend_rust_storage_approval_readiness_truth.py` so the
    storage/artifact blocker stays decomposed into executable Python-owned stop
    lines rather than collapsing back into prose-only owner-transfer or

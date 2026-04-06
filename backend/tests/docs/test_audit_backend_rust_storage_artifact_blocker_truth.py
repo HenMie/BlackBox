@@ -104,6 +104,38 @@ def test_phase5_blocker_missing_backup_public_helper_audit_reference_fails_audit
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_backup_public_read_review_evidence_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_backup_public_read_review_evidence.py",
+            "removed_backup_public_read_review_evidence.py",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_backup_public_read_review_evidence_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "The reviewer-facing backup public-read evidence audit is **not** broad public\n  `/api` cutover",
+            "The reviewer-facing backup public-read evidence audit is **not** route expansion",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_executable_suite_wording_fails_audit():
     module = _load_module()
     blockers = (
