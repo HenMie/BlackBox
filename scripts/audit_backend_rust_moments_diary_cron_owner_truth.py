@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MOMENTS_SERVICE = REPO_ROOT / "backend/app/services/moments.py"
+DIARY_SERVICE = REPO_ROOT / "backend/app/services/diary.py"
+TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-moments-diary-cron-owner-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_moments_service(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "moments_cron_keeps_python_schedule_evaluation_and_publish_semantics": _has_all(
+            normalized,
+            "@broker.task(schedule=[{\"cron\": \"* * * * *\"}]) async def moment_cron_task(",
+            "stmt = select(User).where(User.status == \"active\")",
+            "results.append(await _evaluate_character_tick(db, user, char, now_utc))",
+            "published = sum(1 for item in results if item.get(\"status\") == \"ok\")",
+        ),
+        "moments_cron_keeps_python_auto_post_logic": _has_all(
+            normalized,
+            "rule = _load_auto_rule(char.moment_auto_rule)",
+            "should_publish, reason = _should_publish_now(rule, local_now, user.id, char.id)",
+            "if not await _acquire_minute_publish_lock(user.id, char.id, local_now):",
+            "return await _publish_tick_moment(db, user, char)",
+        ),
+    }
+
+
+def audit_diary_service(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "diary_cron_keeps_python_schedule_and_timezone_evaluation": _has_all(
+            normalized,
+            "@broker.task(schedule=[{\"cron\": \"* * * * *\"}]) async def diary_cron_task(",
+            "stmt = select(User).where(User.status == \"active\")",
+            "tz = _safe_timezone(user.timezone)",
+            "user_now = now_utc.astimezone(tz)",
+        ),
+        "diary_cron_keeps_python_auto_generation_logic": _has_all(
+            normalized,
+            "rule = _load_diary_rule(char.diary_auto_rule)",
+            "if not _is_fixed_time_hit(user_now, rule.time):",
+            "result = await generate_diary_for_user_character(",
+            "\"status\": \"error\"",
+        ),
+    }
+
+
+def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "taskiq_scheduler_stays_python_broker_wired": _has_all(
+            normalized,
+            "scheduler = TaskiqScheduler(",
+            "broker=broker",
+            "sources=[LabelScheduleSource(broker)]",
+        ),
+    }
+
+
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "route_owner_manifest_keeps_moments_diary_and_cron_python_owned": _has_all(
+            normalized,
+            "| `/api/v1/moments` social moments API + tasks | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/diary` diary API + tasks | Python | production | Python | Python | Python | Python | Python |",
+            "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
+            "| moments / diary cron domains | cron and auto-post semantics still Python-owned |",
+        ),
+    }
+
+
+def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "phase3_execution_plan_closes_moments_diary_cron_as_python_stop_line": _has_all(
+            normalized,
+            "**moments/diary cron owner-boundary re-evaluation** is now treated as closed",
+            "moments/diary cron boundaries remain explicitly Python-owned",
+            "`moment_cron_task` remains a Python `@broker.task(schedule=[{\"cron\": \"* * * * *\"}])` lane",
+            "`diary_cron_task` remains a Python `@broker.task(schedule=[{\"cron\": \"* * * * *\"}])` lane",
+            "wired directly to the Python broker",
+            "no moments cron runtime migration to Rust",
+            "no diary cron runtime migration to Rust",
+            "no scheduler owner transfer",
+            "no auto-post or auto-generation handoff",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "readme_indexes_moments_diary_cron_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_moments_diary_cron_owner_truth.py`",
+            "`backend/app/services/moments.py`",
+            "`backend/app/services/diary.py`",
+            "`backend/app/taskiq_scheduler.py`",
+            "`route-owner-manifest-v0.md`",
+            "`phase3-prereq-execution-plan.md`",
+            "so moments/diary cron stays grounded as Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation truth rather than drifting into cron-runtime handoff, scheduler owner transfer, or Phase 5 decommission claims.",
+        ),
+        "readme_keeps_moments_diary_cron_nonclaims_explicit": _has_all(
+            normalized,
+            "The moments/diary cron owner-boundary truth audit is **not** moments cron runtime migration to Rust",
+            "**not** diary cron runtime migration to Rust",
+            "**not** scheduler owner transfer",
+            "**not** auto-post or auto-generation handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Moments/diary cron owner-boundary truth audit")
+    normalized = _normalize(section)
+    return {
+        "verification_indexes_moments_diary_cron_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-owner-truth-audit",
+            "backend/app/services/moments.py",
+            "backend/app/services/diary.py",
+            "backend/app/taskiq_scheduler.py",
+            "route-owner-manifest-v0.md",
+            "phase3-prereq-execution-plan.md",
+        ),
+        "verification_keeps_moments_diary_cron_stop_line": _has_all(
+            section,
+            "does **not** prove moments cron runtime migration to Rust",
+            "does **not** prove diary cron runtime migration to Rust",
+            "does **not** prove scheduler owner transfer",
+            "does **not** prove auto-post or auto-generation handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    moments_service: str,
+    diary_service: str,
+    taskiq_scheduler: str,
+    route_owner_manifest: str,
+    phase3_execution_plan: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    moments_checks = audit_moments_service(moments_service)
+    diary_checks = audit_diary_service(diary_service)
+    scheduler_checks = audit_taskiq_scheduler(taskiq_scheduler)
+    manifest_checks = audit_route_owner_manifest(route_owner_manifest)
+    phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
+    readme_checks = audit_readme(backend_rust_readme)
+    verification_checks = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "moments_service_ready": all(moments_checks.values()),
+        "diary_service_ready": all(diary_checks.values()),
+        "taskiq_scheduler_ready": all(scheduler_checks.values()),
+        "route_owner_manifest_ready": all(manifest_checks.values()),
+        "phase3_execution_plan_ready": all(phase3_checks.values()),
+        "backend_rust_readme_ready": all(readme_checks.values()),
+        "verification_evidence_ready": all(verification_checks.values()),
+    }
+    stop_line["moments_diary_cron_owner_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "moments_diary_cron_owner_truth_ready" and not ok
+    ]
+    if stop_line["moments_diary_cron_owner_truth_ready"]:
+        conclusion = (
+            "Moments/diary cron owner-boundary truth is explicit and executable "
+            "across the Python cron tasks, TaskIQ scheduler wiring, route-owner "
+            "manifest, Phase 3 stop-line, README index, and verification map. "
+            "The repo keeps cron evaluation, auto-post/auto-generation semantics, "
+            "and scheduler ownership on Python while any Rust cron-runtime handoff "
+            "remains out of scope."
+        )
+    else:
+        conclusion = (
+            "Moments/diary cron owner-boundary truth still drifts across repo-facing "
+            "artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "moments_service": display_path(MOMENTS_SERVICE),
+            "diary_service": display_path(DIARY_SERVICE),
+            "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "moments_service": moments_checks,
+            "diary_service": diary_checks,
+            "taskiq_scheduler": scheduler_checks,
+            "route_owner_manifest": manifest_checks,
+            "phase3_execution_plan": phase3_checks,
+            "backend_rust_readme": readme_checks,
+            "verification_evidence": verification_checks,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether moments/diary cron owner-boundary truth stays explicit "
+            "and non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        moments_service=_read(MOMENTS_SERVICE),
+        diary_service=_read(DIARY_SERVICE),
+        taskiq_scheduler=_read(TASKIQ_SCHEDULER),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[moments-diary-cron-owner-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["moments_diary_cron_owner_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

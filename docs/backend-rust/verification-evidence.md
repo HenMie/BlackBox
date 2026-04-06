@@ -716,6 +716,27 @@ This verification maps backup creation / cron owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Moments/diary cron owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_moments_diary_cron_owner_truth.py --artifacts-dir .omx/artifacts/moments-diary-cron-owner-truth-audit`
+to confirm `backend/app/services/moments.py`,
+`backend/app/services/diary.py`,
+`backend/app/taskiq_scheduler.py`,
+`route-owner-manifest-v0.md`, and
+`phase3-prereq-execution-plan.md` still keep scheduled execution, cron
+evaluation, and auto-post/auto-generation semantics grounded as Python-owned
+truth rather than drifting into owner-transfer claims.
+
+This verification maps moments/diary cron owner-boundary truth only:
+
+- it does **not** prove moments cron runtime migration to Rust
+- it does **not** prove diary cron runtime migration to Rust
+- it does **not** prove scheduler owner transfer
+- it does **not** prove auto-post or auto-generation handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage approval-readiness truth audit
 
 Run

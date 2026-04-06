@@ -356,6 +356,15 @@ work:
    as Python-owned runtime, artifact, and scheduler truth rather than drifting
    into backup runtime handoff, artifact owner transfer, scheduler ownership
    transfer, or Phase 5 decommission claims.
+28b. `audit_backend_rust_moments_diary_cron_owner_truth.py` now audits
+   `backend/app/services/moments.py`,
+   `backend/app/services/diary.py`,
+   `backend/app/taskiq_scheduler.py`,
+   `route-owner-manifest-v0.md`, and
+   `phase3-prereq-execution-plan.md` so moments/diary cron stays grounded as
+   Python-owned scheduled execution, cron evaluation, and auto-post/auto-generation
+   truth rather than drifting into cron-runtime handoff, scheduler owner
+   transfer, or Phase 5 decommission claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
@@ -610,6 +619,10 @@ work:
   runtime migration to Rust, **not** backup artifact ownership handoff,
   **not** scheduler owner transfer, **not** Phase 5 decommission, and **not**
   Python retirement.
+- The moments/diary cron owner-boundary truth audit is **not** moments cron
+  runtime migration to Rust, **not** diary cron runtime migration to Rust,
+  **not** scheduler owner transfer, **not** auto-post or auto-generation
+  handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**
