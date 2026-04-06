@@ -377,6 +377,29 @@ work:
    stays grounded as Python-owned trigger, apply, and finalize-follow-up truth
    rather than drifting into Rust application/orchestration migration, public
    route cutover, or schema/storage handoff claims.
+28d. `audit_backend_rust_long_tail_crud_owner_truth.py` now audits
+   `backend/app/main.py`,
+   `backend/app/routers/characters.py`,
+   `backend/app/routers/calendar.py`,
+   `backend/app/routers/stickers.py`,
+   `backend/app/routers/user_profiles.py`,
+   `backend/app/routers/prompts.py`,
+   `backend/app/routers/prompt_schemes.py`,
+   `backend/app/routers/model_presets.py`,
+   `backend/app/routers/model_config.py`,
+   `backend/app/routers/error_reports.py`,
+   `backend/app/services/character.py`,
+   `backend/app/services/sticker.py`,
+   `backend/app/services/user_profile.py`,
+   `backend/app/services/prompt.py`,
+   `backend/app/services/model_preset.py`,
+   `backend/app/services/model_config.py`,
+   `backend/app/services/error_log.py`,
+   `route-owner-manifest-v0.md`, and
+   `phase3-prereq-execution-plan.md` so long-tail CRUD stays grounded as a
+   Python-owned traffic, product-logic, and persistence stop line rather than
+   drifting into Rust CRUD handoff, public/admin boundary merge, or broader
+   remaining-domain migration claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
@@ -640,6 +663,10 @@ work:
   orchestration migration, **not** public table-fill / auto-fill route
   cutover, **not** scheduler, schema, or storage owner handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
+- The long-tail CRUD owner-boundary truth audit is **not** Rust long-tail
+  CRUD route cutover, **not** Rust long-tail CRUD runtime migration, **not**
+  public/admin boundary merge, **not** broader remaining-domain migration
+  claim, **not** Phase 5 decommission, and **not** Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**

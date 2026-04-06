@@ -763,6 +763,41 @@ truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Long-tail CRUD owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_long_tail_crud_owner_truth.py --artifacts-dir .omx/artifacts/long-tail-crud-owner-truth-audit`
+to confirm `backend/app/main.py`,
+`backend/app/routers/characters.py`,
+`backend/app/routers/calendar.py`,
+`backend/app/routers/stickers.py`,
+`backend/app/routers/user_profiles.py`,
+`backend/app/routers/prompts.py`,
+`backend/app/routers/prompt_schemes.py`,
+`backend/app/routers/model_presets.py`,
+`backend/app/routers/model_config.py`,
+`backend/app/routers/error_reports.py`,
+`backend/app/services/character.py`,
+`backend/app/services/sticker.py`,
+`backend/app/services/user_profile.py`,
+`backend/app/services/prompt.py`,
+`backend/app/services/model_preset.py`,
+`backend/app/services/model_config.py`,
+`backend/app/services/error_log.py`,
+`route-owner-manifest-v0.md`, and
+`phase3-prereq-execution-plan.md` still keep long-tail CRUD public traffic,
+product logic, and persistence grounded as Python-owned truth rather than
+drifting into Rust CRUD handoff claims.
+
+This verification maps long-tail CRUD owner-boundary truth only:
+
+- it does **not** prove Rust long-tail CRUD route cutover
+- it does **not** prove Rust long-tail CRUD runtime migration
+- it does **not** prove public/admin boundary merge
+- it does **not** prove broader remaining-domain migration claim
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage approval-readiness truth audit
 
 Run
