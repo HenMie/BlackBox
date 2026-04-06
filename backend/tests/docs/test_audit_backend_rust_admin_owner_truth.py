@@ -1,0 +1,219 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_admin_owner_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_admin_owner_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "main_app": (REPO_ROOT / "backend/app/main.py").read_text(),
+        "admin_router": (REPO_ROOT / "backend/app/routers/admin.py").read_text(),
+        "admin_model_presets_router": (
+            REPO_ROOT / "backend/app/routers/admin_model_presets.py"
+        ).read_text(),
+        "admin_model_task_defaults_router": (
+            REPO_ROOT / "backend/app/routers/admin_model_task_defaults.py"
+        ).read_text(),
+        "admin_system_settings_router": (
+            REPO_ROOT / "backend/app/routers/admin_system_settings.py"
+        ).read_text(),
+        "admin_service": (REPO_ROOT / "backend/app/services/admin.py").read_text(),
+        "admin_model_task_default_service": (
+            REPO_ROOT / "backend/app/services/admin_model_task_default.py"
+        ).read_text(),
+        "error_log_service": (
+            REPO_ROOT / "backend/app/services/error_log.py"
+        ).read_text(),
+        "system_settings_service": (
+            REPO_ROOT / "backend/app/services/system_settings.py"
+        ).read_text(),
+        "admin_model_presets_test": (
+            REPO_ROOT / "backend/tests/api/test_admin_model_presets_router.py"
+        ).read_text(),
+        "admin_model_task_defaults_test": (
+            REPO_ROOT / "backend/tests/api/test_admin_model_task_defaults_router.py"
+        ).read_text(),
+        "admin_system_settings_test": (
+            REPO_ROOT / "backend/tests/api/test_admin_system_settings_router.py"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase3_execution_plan": (
+            REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_admin_owner_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "main_app_ready": True,
+        "routers_ready": True,
+        "services_ready": True,
+        "tests_ready": True,
+        "route_owner_manifest_ready": True,
+        "phase3_execution_plan_ready": True,
+        "backend_rust_readme_ready": True,
+        "verification_evidence_ready": True,
+        "admin_owner_truth_ready": True,
+    }
+    assert "admin owner-boundary truth is explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_main_app_missing_admin_router_mount_fails_audit():
+    module = _load_module()
+    main_app = (REPO_ROOT / "backend/app/main.py").read_text()
+    summary = _summary(
+        module,
+        main_app=main_app.replace("app.include_router(admin.router)\n", "", 1),
+    )
+
+    assert summary["stop_line"]["main_app_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_router_missing_cleanup_schedule_fails_audit():
+    module = _load_module()
+    admin_router = (REPO_ROOT / "backend/app/routers/admin.py").read_text()
+    summary = _summary(
+        module,
+        admin_router=admin_router.replace(
+            "await error_log_service.cleanup_error_logs_task.kiq(",
+            "await error_log_service.cleanup_old_error_logs(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["routers_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_service_missing_python_cleanup_task_nuance_fails_audit():
+    module = _load_module()
+    error_log_service = (REPO_ROOT / "backend/app/services/error_log.py").read_text()
+    summary = _summary(
+        module,
+        error_log_service=error_log_service.replace(
+            "@broker.task\nasync def cleanup_error_logs_task(",
+            "async def cleanup_error_logs_task(",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["services_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_tests_missing_system_settings_audit_assertion_fails_audit():
+    module = _load_module()
+    admin_system_settings_test = (
+        REPO_ROOT / "backend/tests/api/test_admin_system_settings_router.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        admin_system_settings_test=admin_system_settings_test.replace(
+            'assert audit_log.action == "system_settings.update"',
+            'assert audit_log.action == "noop"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["tests_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_route_owner_manifest_missing_python_owned_row_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/admin*` admin surfaces | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/admin*` admin surfaces | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_phase3_execution_plan_missing_nonclaim_fails_audit():
+    module = _load_module()
+    execution_plan = (
+        REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase3_execution_plan=execution_plan.replace(
+            "no Rust admin runtime migration",
+            "Rust admin runtime migrated",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase3_execution_plan_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_readme_missing_admin_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_admin_owner_truth.py`",
+            "`removed_admin_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backend_rust_readme_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False
+
+
+def test_verification_missing_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove Rust admin runtime migration",
+            "does **not** prove runtime state",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["admin_owner_truth_ready"] is False

@@ -1,0 +1,471 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MAIN_APP = REPO_ROOT / "backend/app/main.py"
+ADMIN_ROUTER = REPO_ROOT / "backend/app/routers/admin.py"
+ADMIN_MODEL_PRESETS_ROUTER = REPO_ROOT / "backend/app/routers/admin_model_presets.py"
+ADMIN_MODEL_TASK_DEFAULTS_ROUTER = (
+    REPO_ROOT / "backend/app/routers/admin_model_task_defaults.py"
+)
+ADMIN_SYSTEM_SETTINGS_ROUTER = (
+    REPO_ROOT / "backend/app/routers/admin_system_settings.py"
+)
+ADMIN_SERVICE = REPO_ROOT / "backend/app/services/admin.py"
+ADMIN_MODEL_TASK_DEFAULT_SERVICE = (
+    REPO_ROOT / "backend/app/services/admin_model_task_default.py"
+)
+ERROR_LOG_SERVICE = REPO_ROOT / "backend/app/services/error_log.py"
+SYSTEM_SETTINGS_SERVICE = REPO_ROOT / "backend/app/services/system_settings.py"
+ADMIN_MODEL_PRESETS_TEST = (
+    REPO_ROOT / "backend/tests/api/test_admin_model_presets_router.py"
+)
+ADMIN_MODEL_TASK_DEFAULTS_TEST = (
+    REPO_ROOT / "backend/tests/api/test_admin_model_task_defaults_router.py"
+)
+ADMIN_SYSTEM_SETTINGS_TEST = (
+    REPO_ROOT / "backend/tests/api/test_admin_system_settings_router.py"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PHASE3_EXECUTION_PLAN = REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT / ".omx" / "artifacts" / f"backend-rust-admin-owner-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_main_app(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "main_app_mounts_admin_routers_on_python": _has_all(
+            normalized,
+            "app.include_router(admin.router)",
+            "app.include_router(admin_model_presets.router)",
+            "app.include_router(admin_model_task_defaults.router)",
+            "app.include_router(admin_system_settings.router)",
+        ),
+    }
+
+
+def audit_routers(
+    *,
+    admin_router: str,
+    admin_model_presets_router: str,
+    admin_model_task_defaults_router: str,
+    admin_system_settings_router: str,
+) -> dict[str, bool]:
+    return {
+        "admin_router_keeps_python_authz_audit_and_cleanup_schedule": _has_all(
+            _normalize(admin_router),
+            'router = APIRouter( prefix="/api/v1/admin",',
+            "dependencies=[Depends(get_admin_user)]",
+            "users, total = await admin_service.list_users(",
+            "return AdminUserListResponse(",
+            "return await admin_service.get_system_stats(db)",
+            "return await error_log_service.get_error_stats(db)",
+            "await error_log_service.cleanup_error_logs_task.kiq(",
+        ),
+        "admin_model_presets_router_keeps_python_secret_and_validation_side_effects": _has_all(
+            _normalize(admin_model_presets_router),
+            'prefix="/api/v1/admin/model-presets"',
+            "return await admin_service.create_model_preset(",
+            "return await admin_service.update_model_preset(",
+            "await admin_service.delete_model_preset(",
+            "api_key = decrypt_api_key(preset.encrypted_key)",
+            "validate_api_key(",
+        ),
+        "admin_model_task_defaults_router_keeps_python_task_default_mutation": _has_all(
+            _normalize(admin_model_task_defaults_router),
+            'prefix="/api/v1/admin/model-task-defaults"',
+            "return await list_admin_model_task_defaults(db)",
+            "return await get_admin_model_task_default(db, task_type=task_type)",
+            "return await set_admin_model_task_default(",
+            "materialize_candidate_model_preset_not_found_detail",
+        ),
+        "admin_system_settings_router_keeps_python_settings_write_path": _has_all(
+            _normalize(admin_system_settings_router),
+            'prefix="/api/v1/admin/system-settings"',
+            "return await get_system_settings(db)",
+            "return await update_system_settings(",
+        ),
+    }
+
+
+def audit_services(
+    *,
+    admin_service: str,
+    admin_model_task_default_service: str,
+    error_log_service: str,
+    system_settings_service: str,
+) -> dict[str, bool]:
+    return {
+        "admin_services_keep_python_authz_audit_secret_and_settings_side_effects": all(
+            [
+                _has_all(
+                    _normalize(admin_service),
+                    "async def create_user(",
+                    "password_hash=hash_password(password)",
+                    'raise ForbiddenError("Cannot change your own role")',
+                    "async def create_model_preset(",
+                    "encrypted_key=encrypt_api_key(body.api_key)",
+                    "await reprice_model_preset_usage(db, preset)",
+                    'action="model_preset.update"',
+                    "async def list_audit_logs(",
+                ),
+                _has_all(
+                    _normalize(admin_model_task_default_service),
+                    "async def list_admin_model_task_defaults(",
+                    "select(AdminModelTaskDefault)",
+                    "await get_global_model_preset(db, preset_id=model_preset_id)",
+                    "await validate_preset_matches_task(task_type, preset)",
+                    'action="model_task_default.update"',
+                ),
+                _has_all(
+                    _normalize(error_log_service),
+                    "async def report_error(",
+                    "async def cleanup_old_error_logs(",
+                    "@broker.task async def cleanup_error_logs_task(",
+                ),
+                _has_all(
+                    _normalize(system_settings_service),
+                    "async def get_system_settings(",
+                    "async def update_system_settings(",
+                    'action="system_settings.update"',
+                    "allow_public_registration",
+                ),
+            ]
+        ),
+        "cleanup_task_runtime_nuance_stays_python_and_separate": _has_all(
+            _normalize(error_log_service),
+            "@broker.task async def cleanup_error_logs_task(",
+            "async with async_session() as db:",
+            "deleted_count = await cleanup_old_error_logs(",
+        ),
+    }
+
+
+def audit_tests(
+    *,
+    admin_model_presets_test: str,
+    admin_model_task_defaults_test: str,
+    admin_system_settings_test: str,
+) -> dict[str, bool]:
+    return {
+        "admin_api_tests_freeze_python_side_effect_contracts": all(
+            [
+                _has_all(
+                    _normalize(admin_model_presets_test),
+                    '"/api/v1/admin/model-presets"',
+                    'assert logs[0].action == "model_preset.create"',
+                    'assert resp.json()["detail"] == "Model Preset not found"',
+                ),
+                _has_all(
+                    _normalize(admin_model_task_defaults_test),
+                    '"/api/v1/admin/model-task-defaults"',
+                    'assert resp.json()["detail"] == "Global model preset not found"',
+                    '"Rust settings-model bridge unavailable"',
+                ),
+                _has_all(
+                    _normalize(admin_system_settings_test),
+                    '"/api/v1/admin/system-settings"',
+                    'assert audit_log.action == "system_settings.update"',
+                    '"/api/v1/admin/users"',
+                ),
+            ]
+        ),
+    }
+
+
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "manifest_keeps_admin_python_owned": _has_all(
+            normalized,
+            "| `/api/v1/admin*` admin surfaces | Python | production | Python | Python | Python | Python | Python |",
+            "`backend/app/main.py:63-66`, `backend/app/routers/admin*.py`",
+        ),
+    }
+
+
+def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "phase3_execution_plan_closes_admin_as_python_stop_line": _has_all(
+            normalized,
+            "**admin owner-boundary re-evaluation** is now treated as closed",
+            "`/api/v1/admin*` remains explicitly Python-owned",
+            "`backend/app/main.py` still mounts",
+            "admin model preset encryption/decryption/validation",
+            "Rust currently has no matching `/api/v1/admin` route-path handlers",
+            "`cleanup_error_logs_task`, and this job-emitter/runtime boundary was not moved",
+            "no Rust admin route cutover",
+            "no Rust admin runtime migration",
+            "no admin/auth boundary merge",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "readme_indexes_admin_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_admin_owner_truth.py`",
+            "`backend/app/main.py`",
+            "`backend/app/routers/admin.py`",
+            "`backend/app/routers/admin_model_presets.py`",
+            "`backend/app/routers/admin_model_task_defaults.py`",
+            "`backend/app/routers/admin_system_settings.py`",
+            "`backend/app/services/admin.py`",
+            "`backend/app/services/admin_model_task_default.py`",
+            "`backend/app/services/error_log.py`",
+            "`backend/app/services/system_settings.py`",
+            "`route-owner-manifest-v0.md`",
+            "`phase3-prereq-execution-plan.md`",
+        ),
+        "readme_keeps_admin_nonclaims_explicit": _has_all(
+            normalized,
+            "The admin owner-boundary truth audit is **not** Rust admin route cutover",
+            "**not** Rust admin runtime migration",
+            "**not** admin/auth boundary merge",
+            "**not** broader remaining-domain migration claim",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Admin owner-boundary truth audit")
+    normalized = _normalize(section)
+    return {
+        "verification_indexes_admin_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_admin_owner_truth.py --artifacts-dir .omx/artifacts/admin-owner-truth-audit",
+            "backend/app/main.py",
+            "backend/app/routers/admin.py",
+            "backend/app/routers/admin_model_presets.py",
+            "backend/app/routers/admin_model_task_defaults.py",
+            "backend/app/routers/admin_system_settings.py",
+            "backend/app/services/admin.py",
+            "backend/app/services/admin_model_task_default.py",
+            "backend/app/services/error_log.py",
+            "backend/app/services/system_settings.py",
+            "route-owner-manifest-v0.md",
+            "phase3-prereq-execution-plan.md",
+        ),
+        "verification_keeps_admin_stop_line": _has_all(
+            section,
+            "does **not** prove Rust admin route cutover",
+            "does **not** prove Rust admin runtime migration",
+            "does **not** prove admin/auth boundary merge",
+            "does **not** prove broader remaining-domain migration claim",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    main_app: str,
+    admin_router: str,
+    admin_model_presets_router: str,
+    admin_model_task_defaults_router: str,
+    admin_system_settings_router: str,
+    admin_service: str,
+    admin_model_task_default_service: str,
+    error_log_service: str,
+    system_settings_service: str,
+    admin_model_presets_test: str,
+    admin_model_task_defaults_test: str,
+    admin_system_settings_test: str,
+    route_owner_manifest: str,
+    phase3_execution_plan: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    main_app_checks = audit_main_app(main_app)
+    router_checks = audit_routers(
+        admin_router=admin_router,
+        admin_model_presets_router=admin_model_presets_router,
+        admin_model_task_defaults_router=admin_model_task_defaults_router,
+        admin_system_settings_router=admin_system_settings_router,
+    )
+    service_checks = audit_services(
+        admin_service=admin_service,
+        admin_model_task_default_service=admin_model_task_default_service,
+        error_log_service=error_log_service,
+        system_settings_service=system_settings_service,
+    )
+    test_checks = audit_tests(
+        admin_model_presets_test=admin_model_presets_test,
+        admin_model_task_defaults_test=admin_model_task_defaults_test,
+        admin_system_settings_test=admin_system_settings_test,
+    )
+    manifest_checks = audit_route_owner_manifest(route_owner_manifest)
+    phase3_checks = audit_phase3_execution_plan(phase3_execution_plan)
+    readme_checks = audit_readme(backend_rust_readme)
+    verification_checks = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "main_app_ready": all(main_app_checks.values()),
+        "routers_ready": all(router_checks.values()),
+        "services_ready": all(service_checks.values()),
+        "tests_ready": all(test_checks.values()),
+        "route_owner_manifest_ready": all(manifest_checks.values()),
+        "phase3_execution_plan_ready": all(phase3_checks.values()),
+        "backend_rust_readme_ready": all(readme_checks.values()),
+        "verification_evidence_ready": all(verification_checks.values()),
+    }
+    stop_line["admin_owner_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name for name, ok in stop_line.items() if name != "admin_owner_truth_ready" and not ok
+    ]
+    if stop_line["admin_owner_truth_ready"]:
+        conclusion = (
+            "Admin owner-boundary truth is explicit and executable across the Python "
+            "admin routers, authz/audit/secret-management/settings services, current "
+            "admin API regression tests, the route-owner manifest, the Phase 3 "
+            "stop-line, the README index, and the verification map. The repo keeps "
+            "admin traffic, DB writes, cleanup scheduling, and rollback ownership on "
+            "Python while Rust still provides only helper/read-path support."
+        )
+    else:
+        conclusion = (
+            "Admin owner-boundary truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "main_app": display_path(MAIN_APP),
+            "admin_router": display_path(ADMIN_ROUTER),
+            "admin_model_presets_router": display_path(ADMIN_MODEL_PRESETS_ROUTER),
+            "admin_model_task_defaults_router": display_path(
+                ADMIN_MODEL_TASK_DEFAULTS_ROUTER
+            ),
+            "admin_system_settings_router": display_path(ADMIN_SYSTEM_SETTINGS_ROUTER),
+            "admin_service": display_path(ADMIN_SERVICE),
+            "admin_model_task_default_service": display_path(
+                ADMIN_MODEL_TASK_DEFAULT_SERVICE
+            ),
+            "error_log_service": display_path(ERROR_LOG_SERVICE),
+            "system_settings_service": display_path(SYSTEM_SETTINGS_SERVICE),
+            "admin_model_presets_test": display_path(ADMIN_MODEL_PRESETS_TEST),
+            "admin_model_task_defaults_test": display_path(ADMIN_MODEL_TASK_DEFAULTS_TEST),
+            "admin_system_settings_test": display_path(ADMIN_SYSTEM_SETTINGS_TEST),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase3_execution_plan": display_path(PHASE3_EXECUTION_PLAN),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "main_app": main_app_checks,
+            "routers": router_checks,
+            "services": service_checks,
+            "tests": test_checks,
+            "route_owner_manifest": manifest_checks,
+            "phase3_execution_plan": phase3_checks,
+            "backend_rust_readme": readme_checks,
+            "verification_evidence": verification_checks,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether admin owner-boundary truth stays explicit and "
+            "non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        main_app=_read(MAIN_APP),
+        admin_router=_read(ADMIN_ROUTER),
+        admin_model_presets_router=_read(ADMIN_MODEL_PRESETS_ROUTER),
+        admin_model_task_defaults_router=_read(ADMIN_MODEL_TASK_DEFAULTS_ROUTER),
+        admin_system_settings_router=_read(ADMIN_SYSTEM_SETTINGS_ROUTER),
+        admin_service=_read(ADMIN_SERVICE),
+        admin_model_task_default_service=_read(ADMIN_MODEL_TASK_DEFAULT_SERVICE),
+        error_log_service=_read(ERROR_LOG_SERVICE),
+        system_settings_service=_read(SYSTEM_SETTINGS_SERVICE),
+        admin_model_presets_test=_read(ADMIN_MODEL_PRESETS_TEST),
+        admin_model_task_defaults_test=_read(ADMIN_MODEL_TASK_DEFAULTS_TEST),
+        admin_system_settings_test=_read(ADMIN_SYSTEM_SETTINGS_TEST),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase3_execution_plan=_read(PHASE3_EXECUTION_PLAN),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[admin-owner-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["admin_owner_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

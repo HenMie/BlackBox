@@ -400,6 +400,24 @@ work:
    Python-owned traffic, product-logic, and persistence stop line rather than
    drifting into Rust CRUD handoff, public/admin boundary merge, or broader
    remaining-domain migration claims.
+28e. `audit_backend_rust_admin_owner_truth.py` now audits
+   `backend/app/main.py`,
+   `backend/app/routers/admin.py`,
+   `backend/app/routers/admin_model_presets.py`,
+   `backend/app/routers/admin_model_task_defaults.py`,
+   `backend/app/routers/admin_system_settings.py`,
+   `backend/app/services/admin.py`,
+   `backend/app/services/admin_model_task_default.py`,
+   `backend/app/services/error_log.py`,
+   `backend/app/services/system_settings.py`,
+   `backend/tests/api/test_admin_model_presets_router.py`,
+   `backend/tests/api/test_admin_model_task_defaults_router.py`,
+   `backend/tests/api/test_admin_system_settings_router.py`,
+   `route-owner-manifest-v0.md`, and
+   `phase3-prereq-execution-plan.md` so admin surfaces stay grounded as a
+   Python-owned authz/audit/secret-management/settings stop line rather than
+   drifting into Rust admin handoff, admin/auth boundary merge, or broader
+   remaining-domain migration claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
@@ -667,6 +685,10 @@ work:
   CRUD route cutover, **not** Rust long-tail CRUD runtime migration, **not**
   public/admin boundary merge, **not** broader remaining-domain migration
   claim, **not** Phase 5 decommission, and **not** Python retirement.
+- The admin owner-boundary truth audit is **not** Rust admin route cutover,
+  **not** Rust admin runtime migration, **not** admin/auth boundary merge,
+  **not** broader remaining-domain migration claim, **not** Phase 5
+  decommission, and **not** Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**

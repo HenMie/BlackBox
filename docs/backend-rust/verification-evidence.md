@@ -798,6 +798,36 @@ This verification maps long-tail CRUD owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Admin owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_admin_owner_truth.py --artifacts-dir .omx/artifacts/admin-owner-truth-audit`
+to confirm `backend/app/main.py`,
+`backend/app/routers/admin.py`,
+`backend/app/routers/admin_model_presets.py`,
+`backend/app/routers/admin_model_task_defaults.py`,
+`backend/app/routers/admin_system_settings.py`,
+`backend/app/services/admin.py`,
+`backend/app/services/admin_model_task_default.py`,
+`backend/app/services/error_log.py`,
+`backend/app/services/system_settings.py`,
+`backend/tests/api/test_admin_model_presets_router.py`,
+`backend/tests/api/test_admin_model_task_defaults_router.py`,
+`backend/tests/api/test_admin_system_settings_router.py`,
+`route-owner-manifest-v0.md`, and
+`phase3-prereq-execution-plan.md` still keep admin traffic, authz/audit side
+effects, cleanup scheduling, and settings writes grounded as Python-owned truth
+rather than drifting into Rust admin handoff claims.
+
+This verification maps admin owner-boundary truth only:
+
+- it does **not** prove Rust admin route cutover
+- it does **not** prove Rust admin runtime migration
+- it does **not** prove admin/auth boundary merge
+- it does **not** prove broader remaining-domain migration claim
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage approval-readiness truth audit
 
 Run
