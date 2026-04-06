@@ -118,6 +118,12 @@ def _validate_restore_backup_http_error_detail(
             status_code=502,
             body={"error": error_message},
         )
+    if set(payload.keys()) != {"status_code", "detail"}:
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
     status_code = payload.get("status_code")
     detail = payload.get("detail")
     if type(status_code) is not int or not isinstance(detail, str):
