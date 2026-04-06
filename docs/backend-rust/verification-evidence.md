@@ -487,6 +487,7 @@ to confirm `route-owner-approval-packet-20260328.md` and
 This verification maps reviewer-facing auth evidence only:
 
 - it does **not** prove broad public `/api` cutover
+- it does **not** prove auth retirement
 - it does **not** prove live approver sign-off
 - it does **not** prove Python retirement
 

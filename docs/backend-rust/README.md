@@ -659,7 +659,8 @@ work:
   auth retirement, **not** live approver sign-off, **not** Phase 5
   decommission, and **not** Python retirement.
 - The reviewer-facing auth packet/blocker audit is **not** broad public `/api`
-  cutover, **not** live approver sign-off, and **not** Python retirement.
+  cutover, **not** auth retirement, **not** live approver sign-off, and **not**
+  Python retirement.
 - The Phase A sign-off scaffold audit is **not** external approver sign-off,
   **not** live shadow enablement, **not** broad public `/api` cutover, and
   **not** Python retirement.

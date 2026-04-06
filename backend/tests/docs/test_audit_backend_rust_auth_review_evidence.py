@@ -48,6 +48,7 @@ def test_repo_auth_review_evidence_audit_is_ready():
     assert "reviewer-facing auth evidence is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert "auth retirement" in summary["conclusion"].lower()
 
 
 def test_route_owner_packet_missing_auth_truth_audit_fails_review_evidence_audit():
@@ -235,6 +236,106 @@ def test_verification_evidence_missing_no_overclaim_stop_line_fails_review_evide
         verification_evidence=verification_evidence.replace(
             "does **not** prove Python retirement",
             "does **not** prove backend completion",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
+
+
+def test_route_owner_packet_missing_auth_retirement_boundary_fails_review_evidence_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=packet.replace(
+            "auth retirement boundary, and any security follow-ups",
+            "and any security follow-ups",
+            1,
+        ),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
+
+
+def test_phase5_blocker_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "for auth retirement, broader route-owner expansion, or Phase 5 decommission.",
+            "for broader route-owner expansion or Phase 5 decommission.",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blocker_matrix_ready"] is False
+    assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
+
+
+def test_readme_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "cutover, **not** auth retirement, **not** live approver sign-off",
+            "cutover, **not** live approver sign-off",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_index_ready"] is False
+    assert summary["stop_line"]["auth_review_evidence_audit_ready"] is False
+
+
+def test_verification_evidence_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
+    module = _load_module()
+    verification_evidence = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification_evidence.replace(
+            "This verification maps reviewer-facing auth evidence only:\n\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove auth retirement",
+            "This verification maps reviewer-facing auth evidence only:\n\n- it does **not** prove broad public `/api` cutover",
+            1,
         ),
     )
 

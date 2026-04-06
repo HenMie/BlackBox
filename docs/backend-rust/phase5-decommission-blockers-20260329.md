@@ -104,7 +104,7 @@ remaining stop-line into a vague “approval pending” summary.
 - The auth route-family is materially in hybrid operation, but still has Python
   rollback dependency and lacks final retirement proof; treat the executable
   auth truth audit as route-family-specific confidence only, not as approval
-  for broader route-owner expansion or Phase 5 decommission.
+  for auth retirement, broader route-owner expansion, or Phase 5 decommission.
 - Auth, approval/shadow-review, and broader expansion blockers now point back
   to executable repo-backed audits rather than prose-only summaries.
 - The storage/artifact blocker now points back to executable compatibility,
