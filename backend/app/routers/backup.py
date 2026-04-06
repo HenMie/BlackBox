@@ -200,25 +200,48 @@ async def _materialize_backup_list_response(backups: list[dict]) -> BackupListRe
 async def _materialize_export_start_public_response(job_id: uuid.UUID) -> ExportResponse:
     payload = await materialize_candidate_export_start_response(job_id=str(job_id))
     try:
-        return ExportResponse.model_validate(payload)
+        response = ExportResponse.model_validate(payload)
     except ValidationError as exc:
         raise CandidateWriteClientError(
             "Rust export start materialize response validation failed",
             status_code=502,
             body={"error": "Rust export start materialize response validation failed"},
         ) from exc
+    if (
+        response.job_id != job_id
+        or response.status != "pending"
+        or response.message != "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+    ):
+        raise CandidateWriteClientError(
+            "Rust export start materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust export start materialize response validation failed"},
+        )
+    return response
 
 
 async def _materialize_restore_start_public_response(job_id: uuid.UUID) -> RestoreResponse:
     payload = await materialize_candidate_restore_start_response(job_id=str(job_id))
     try:
-        return RestoreResponse.model_validate(payload)
+        response = RestoreResponse.model_validate(payload)
     except ValidationError as exc:
         raise CandidateWriteClientError(
             "Rust restore start materialize response validation failed",
             status_code=502,
             body={"error": "Rust restore start materialize response validation failed"},
         ) from exc
+    if (
+        response.job_id != job_id
+        or response.status != "pending"
+        or response.message != "Restore job started. Your data will be read-only during restore."
+        or response.warnings is not None
+    ):
+        raise CandidateWriteClientError(
+            "Rust restore start materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust restore start materialize response validation failed"},
+        )
+    return response
 
 
 async def _materialize_import_success_public_response(
@@ -233,13 +256,25 @@ async def _materialize_import_success_public_response(
         warnings=warnings,
     )
     try:
-        return ImportResponse.model_validate(payload)
+        response = ImportResponse.model_validate(payload)
     except ValidationError as exc:
         raise CandidateWriteClientError(
             "Rust import success materialize response validation failed",
             status_code=502,
             body={"error": "Rust import success materialize response validation failed"},
         ) from exc
+    if (
+        response.job_id != job_id
+        or response.status != "completed"
+        or response.message != message
+        or response.warnings != warnings
+    ):
+        raise CandidateWriteClientError(
+            "Rust import success materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust import success materialize response validation failed"},
+        )
+    return response
 
 
 async def _load_backup_job_with_candidate_shadow(
