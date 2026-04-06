@@ -75,6 +75,8 @@ def _validate_backup_restore_rebuild_queue_result(
 
     if not isinstance(payload, dict):
         raise invalid_payload()
+    if set(payload.keys()) != {"queued_jobs", "warnings"}:
+        raise invalid_payload()
 
     queued_jobs_raw = payload.get("queued_jobs")
     warnings_raw = payload.get("warnings")
@@ -84,6 +86,8 @@ def _validate_backup_restore_rebuild_queue_result(
     queued_jobs: list[dict[str, str]] = []
     for item in queued_jobs_raw:
         if not isinstance(item, dict):
+            raise invalid_payload()
+        if set(item.keys()) != {"character_id", "job_id"}:
             raise invalid_payload()
         character_id = item.get("character_id")
         job_id = item.get("job_id")
