@@ -304,6 +304,16 @@ work:
    so summary layers keep that narrow GET-family hybrid frozen as review
    evidence only, not write/download/storage handoff, broad public `/api`
    cutover, or Python retirement.
+19e. `backup-public-read-live-rollback-drill-20260406.md` now records a real
+   gateway-only Rust → Python rollback and Rust restore for the narrow backup
+   public-read GET-family hybrid, with container-id evidence and repeated GET
+   probes that stay explicitly beneath write/download/storage and Phase 5
+   stop-lines.
+19f. `audit_backend_rust_backup_public_read_live_rollback.py` now audits that
+   recorded gateway-only rollback/restore evidence across the route-owner
+   packet, Phase 5 blocker matrix, operator checklist, README, and verification
+   map so summary layers keep it framed as route-family-specific rollback proof
+   only.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs so summary layers cannot silently drift into
@@ -759,6 +769,12 @@ work:
 - `audit_backend_rust_backup_public_read_review_evidence.py` records the
   reviewer-facing backup public-read packet/blocker/README/verification audit
   tying that same narrow GET-family hybrid back to executable repo truth.
+- `backup-public-read-live-rollback-drill-20260406.md` records a real
+  gateway-only rollback to Python and restore to Rust for this same GET-family
+  hybrid, with route-family-specific live rollback confidence only.
+- `audit_backend_rust_backup_public_read_live_rollback.py` keeps that recorded
+  gateway-only rollback/restore evidence synchronized across the route-owner
+  packet, blocker matrix, operator checklist, README, and verification map.
 - This is a narrow public-read GET-family hybrid only; it is **not**
   backup/export/restore write ownership handoff, **not**
   `GET /api/v1/data/export/{job_id}/download` handoff, **not**
@@ -768,6 +784,10 @@ work:
   confidence only, not as approval for broader public `/api` cutover, backup
   runtime handoff, or Python retirement.
 - The backup public-read hybrid truth audit is **not** broad public `/api`
+  cutover, **not** backup/export/restore write ownership handoff, **not**
+  download/file-serving handoff, **not** storage/artifact ownership handoff,
+  **not** Phase 5 decommission, and **not** Python retirement.
+- The backup public-read live rollback drill is **not** broad public `/api`
   cutover, **not** backup/export/restore write ownership handoff, **not**
   download/file-serving handoff, **not** storage/artifact ownership handoff,
   **not** Phase 5 decommission, and **not** Python retirement.

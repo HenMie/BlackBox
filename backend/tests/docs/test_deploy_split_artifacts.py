@@ -385,6 +385,7 @@ def test_runtime_gate_docs_distinguish_approval_ready_from_approved_state():
     assert "approval-ready draft route-owner" in readme
     assert "accepted auth compatibility pre-write gate" in readme
     assert "public-auth-gateway-verification.md" in readme
+    assert "backup-public-read-live-rollback-drill-20260406.md" in readme
     assert "approval-ready draft grounded in current Python topology" in runbook
     assert "Status: approval-ready draft" in job_adr
     assert "Status: approval-ready draft" in storage_adr

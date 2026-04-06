@@ -82,3 +82,26 @@ The opt-in smoke covers:
 - `GET /api/v1/data/exports`
 - `GET /api/v1/data/jobs/{job_id}` with a missing UUID returning `404`
   `Async Job not found`
+
+## Recorded live field evidence
+
+Recorded live field evidence now exists at
+`docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md`.
+
+That artifact captures a real gateway-only Rust → Python rollback and Rust
+restore for the narrow backup public-read GET family, including:
+
+- live `register-status` + gateway registration evidence for the drill user
+- baseline `BACKUP_READ_API_UPSTREAM=blackbox-rust-api:8080`
+- rollback `BACKUP_READ_API_UPSTREAM=blackbox-api:8000`
+- restore back to `blackbox-rust-api:8080`
+- container-id evidence showing only `blackbox-gateway` changed across the
+  rollback / restore steps
+- repeated `GET /api/v1/data/backups`, `GET /api/v1/data/exports`, and
+  `GET /api/v1/data/jobs/{job_id}` probes staying green across Rust baseline,
+  Python rollback, and Rust restore
+
+This is route-family-specific rollback/restore proof only. It does **not**
+prove backup/export/restore write handoff, download/file-serving handoff,
+storage/artifact ownership handoff, broad public `/api` cutover, Phase 5
+decommission, or Python retirement.

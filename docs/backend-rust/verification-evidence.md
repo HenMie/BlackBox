@@ -538,6 +538,26 @@ This verification maps reviewer-facing backup public-read evidence only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Backup public-read live rollback drill audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_public_read_live_rollback.py --artifacts-dir .omx/artifacts/backup-public-read-live-rollback-audit`
+to confirm `backup-public-read-live-rollback-drill-20260406.md`,
+`route-owner-approval-packet-20260328.md`,
+`phase5-decommission-blockers-20260329.md`,
+`docs/backend-rust/public-backup-read-gateway-verification.md`, and
+`docs/backend-rust/README.md` keep the recorded live rollback evidence grounded
+as route-family-specific rollback/restore proof only.
+
+This verification maps backup public-read live rollback evidence only:
+
+- it does **not** prove backup/export/restore write ownership handoff
+- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Gate B.5 release-proof verification
 
 Run

@@ -45,6 +45,8 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "backend/app/services/media.py",
         "docs/backend-rust/storage-migration-adr-template.md",
         "docs/backend-rust/public-backup-read-gateway-verification.md",
+        "docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md",
+        "scripts/audit_backend_rust_backup_public_read_live_rollback.py",
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
         "scripts/audit_backend_rust_backup_restore_followup_truth.py",
@@ -153,6 +155,21 @@ def test_phase5_blocker_matrix_keeps_backup_public_read_hybrid_operator_evidence
         "The backup public-read hybrid now also has an explicit operator checklist and "
         "opt-in smoke coverage, but that evidence remains route-family-specific "
         "confidence only, not write/download/storage handoff or Phase 5 proof."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_keeps_backup_public_read_live_rollback_evidence_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md" in content
+    assert "scripts/audit_backend_rust_backup_public_read_live_rollback.py" in content
+    assert (
+        "The backup public-read live rollback drill now records a gateway-only Rust → "
+        "Python rollback and Rust restore for the narrow GET-family hybrid, but that "
+        "evidence remains route-family-specific live rollback confidence only, not "
+        "write/download/storage handoff or Phase 5 proof."
         in normalized
     )
 

@@ -177,6 +177,11 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "audit_backend_rust_backup_public_read_hybrid_truth.py" in content
     assert (
+        "| `backup-public-read-live-rollback-drill-20260406.md` | recorded live drill | "
+        "proves the narrow backup public-read GET-family can roll back to Python and restore to Rust with a gateway-only `--no-deps` change |"
+    ) in content
+    assert "backup-public-read-live-rollback-drill-20260406.md" in content
+    assert (
         "| `route-owner-switch-dry-run-template.md` | dry-run template only | "
         "operator scaffold for the narrow switch surface |"
     ) in content
@@ -236,11 +241,13 @@ def test_route_owner_approval_packet_uses_backup_public_read_truth_audit_as_narr
     assert (
         "`route-owner-manifest-v0.md`, `public-backup-read-gateway-verification.md`, "
         "`control-plane-rollback-runbook.md`, "
-        "`audit_backend_rust_backup_public_read_hybrid_truth.py`,"
+        "`audit_backend_rust_backup_public_read_hybrid_truth.py`, "
+        "`backup-public-read-live-rollback-drill-20260406.md`,"
         in content
     )
     assert (
-        "requests an explicit approve/block decision on the current backup public-read hybrid boundary "
+        "requests an explicit approve/block decision on the current backup public-read hybrid boundary, "
+        "using `backup-public-read-live-rollback-drill-20260406.md` as route-family-specific rollback evidence only, "
         "without widening it into backup/export/restore write handoff, download/file-serving handoff, "
         "storage/artifact transfer, or broad public `/api` cutover"
         in normalized
