@@ -102,7 +102,7 @@ def audit_phase_b_auth(content: str) -> dict[str, bool]:
         "keeps_auth_as_hybrid_not_broad_cutover": _has_all(
             normalized,
             "This checklist verifies only the current auth route-family hybrid.",
-            "**not** prove broad public `/api` cutover or Python retirement.",
+            "**not** prove broad public `/api` cutover, auth retirement, or Python retirement.",
             "Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
         ),
         "keeps_auth_as_repo_side_evidence_not_final_retirement": _has_all(

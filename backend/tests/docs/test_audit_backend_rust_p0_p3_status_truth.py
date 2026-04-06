@@ -101,6 +101,24 @@ def test_phase_b_auth_missing_hybrid_guard_fails_audit():
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
 
 
+def test_phase_b_auth_missing_auth_retirement_nonclaim_fails_audit():
+    module = _load_module()
+    auth_doc = (
+        REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        public_auth_gateway_verification=auth_doc.replace(
+            "auth retirement, or ",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_b_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
 def test_gate_b5_doc_missing_unproven_stop_line_fails_audit():
     module = _load_module()
     gate_doc = (
