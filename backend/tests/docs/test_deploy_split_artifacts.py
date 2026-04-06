@@ -478,7 +478,7 @@ def test_readme_tracks_auth_hybrid_as_route_family_specific_and_not_broad_cutove
         in normalized_readme
     )
     assert (
-        "The reviewer-facing auth packet/blocker audit is **not** broad public `/api` cutover, **not** live approver sign-off, and **not** Python retirement."
+        "The reviewer-facing auth packet/blocker audit is **not** broad public `/api` cutover, **not** auth retirement, **not** live approver sign-off, and **not** Python retirement."
         in normalized_readme
     )
 
@@ -501,7 +501,10 @@ def test_public_auth_gateway_verification_doc_tracks_happy_path_and_replay_guard
     assert (
         "unknown-email login rejection (`401` with JSON error detail)" in normalized
     )
-    assert "does **not** prove broad public `/api` cutover or Python retirement" in normalized
+    assert (
+        "does **not** prove broad public `/api` cutover, auth retirement, or Python retirement"
+        in normalized
+    )
     assert "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged" in normalized
 
 
@@ -518,6 +521,7 @@ def test_verification_evidence_indexes_reviewer_auth_audit_without_overclaim():
     assert "phase5-decommission-blockers-20260329.md" in verification
     assert "audit_backend_rust_auth_hybrid_truth.py" in verification
     assert "does **not** prove broad public `/api` cutover" in normalized
+    assert "does **not** prove auth retirement" in normalized
     assert "does **not** prove live approver sign-off" in normalized
     assert "does **not** prove Python retirement" in normalized
 
