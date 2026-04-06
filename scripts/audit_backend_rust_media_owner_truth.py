@@ -173,7 +173,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             normalized,
             "Storage / artifact ownership still remains Python",
             "backend/app/services/media.py",
-            "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
         ),
     }
 
