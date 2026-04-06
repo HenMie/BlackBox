@@ -145,11 +145,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "discoverability, archive layout, restore safety, and cleanup",
+            "discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
         )
         and _has_all(
             normalized,
             "backend/app/services/backup_restore.py",
+            "Python still serves the public `/api/v1/data` backup/export/restore route",
+            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
         ),
     }
 
