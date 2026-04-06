@@ -518,6 +518,26 @@ This verification maps backup public-read hybrid truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Backup public-read reviewer-facing evidence audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_public_read_review_evidence.py --artifacts-dir .omx/artifacts/backup-public-read-review-evidence-audit`
+to confirm `route-owner-approval-packet-20260328.md`,
+`phase5-decommission-blockers-20260329.md`, and `docs/backend-rust/README.md`
+still carry the repo-backed backup public-read hybrid truth as a narrow review
+surface rather than narrating it as backup/export/restore write handoff,
+download/file-serving handoff, storage/artifact transfer, broad public `/api`
+cutover, or Python retirement.
+
+This verification maps reviewer-facing backup public-read evidence only:
+
+- it does **not** prove backup/export/restore write ownership handoff
+- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Gate B.5 release-proof verification
 
 Run

@@ -29,6 +29,7 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert "- [x] all three narrow candidate domains have recorded live rollback drills" in content
     assert "- [x] the current draft narrow route-owner switch scaffold has been exercised live" in content
     assert "- [x] auth gateway hybrid verification / rollback checklist exists" in content
+    assert "- [x] backup public-read gateway hybrid verification / rollback checklist exists" in content
     assert "### Sign-offs still missing" in content
     assert "- [ ] route-owner / rollback-owner artifact approved" in content
     assert "- [ ] auth route-family hybrid scope explicitly reviewed / approved" in content
@@ -61,15 +62,21 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
         in normalized
     )
     assert (
-        "4. confirm that the storage migration ADR remains pending until cleaner-handoff proof exists"
+        "4. review the current backup public-read GET-family hybrid boundary as a route-family-specific exception that still retains Python rollback target and does not imply backup/export/restore write handoff, download/file-serving handoff, storage/artifact transfer, or broad public `/api` cutover"
         in normalized
     )
     assert (
-        "5. review the first live shadow sample-set packet under the current shadow-safe policy without enabling any live shadow lane"
+        "5. confirm that the storage migration ADR remains pending until cleaner-handoff proof exists"
+        in normalized
+    )
+    assert (
+        "6. review the first live shadow sample-set packet under the current shadow-safe policy without enabling any live shadow lane"
         in normalized
     )
     assert "- broad public `/api` route-owner cutover" in content
     assert "- auth route-family final retirement / Python auth removal" in content
+    assert "- backup/export/restore write ownership handoff" in content
+    assert "- `GET /api/v1/data/export/{job_id}/download` / file-serving handoff" in content
     assert "- public `/api/v1/conversations` SSE ownership transfer" in content
     assert "- public `/api/v1/usage/tokens` ownership transfer" in content
     assert "- storage/artifact ownership handoff" in content
@@ -79,6 +86,12 @@ def test_route_owner_approval_packet_stays_pre_approval_and_signoff_focused():
     assert (
         "- `/api/v1/auth` now exists as a gateway default → Rust hybrid route-family, but\n"
         "  its reviewed approval scope and final retirement path are still pending"
+    ) in content
+    assert (
+        "- `GET /api/v1/data/backups`, `GET /api/v1/data/exports`, and\n"
+        "  `GET /api/v1/data/jobs/{job_id}` now exist as a gateway default → Rust hybrid\n"
+        "  route-family, but their reviewed approval scope and explicit Python-owned\n"
+        "  write/download/storage stop-lines are still pending"
     ) in content
     assert "- the narrow rollback and switch scaffold evidence is recorded" in content
     assert "- only the vectors-only `memory_rebuild_runtime` lane is repo-backed today;" in content
@@ -147,11 +160,22 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "public-auth-gateway-verification.md" in content
     assert (
+        "| `public-backup-read-gateway-verification.md` | operator/manual verification checklist | "
+        "records the current backup public-read GET-family gateway verification and rollback path |"
+    ) in content
+    assert "public-backup-read-gateway-verification.md" in content
+    assert (
         "| `audit_backend_rust_auth_hybrid_truth.py` | repo-backed truth audit | "
         "proves the current auth route-family hybrid still keeps the narrow gateway boundary, "
         "`AUTH_API_UPSTREAM` / `DEFAULT_API_UPSTREAM` split, and Python rollback target |"
     ) in content
     assert "audit_backend_rust_auth_hybrid_truth.py" in content
+    assert (
+        "| `audit_backend_rust_backup_public_read_hybrid_truth.py` | repo-backed truth audit | "
+        "proves the current backup public-read GET-family hybrid still keeps the narrow gateway boundary, "
+        "`BACKUP_READ_API_UPSTREAM` / `DEFAULT_API_UPSTREAM` split, and Python rollback target |"
+    ) in content
+    assert "audit_backend_rust_backup_public_read_hybrid_truth.py" in content
     assert (
         "| `route-owner-switch-dry-run-template.md` | dry-run template only | "
         "operator scaffold for the narrow switch surface |"
@@ -201,5 +225,23 @@ def test_route_owner_approval_packet_uses_auth_truth_audit_as_narrow_review_evid
     assert (
         "requests an explicit approve/block decision on the current auth hybrid boundary "
         "without widening it into broad public `/api` cutover"
+        in normalized
+    )
+
+
+def test_route_owner_approval_packet_uses_backup_public_read_truth_audit_as_narrow_review_evidence():
+    content = _read(PACKET_PATH)
+    normalized = " ".join(content.split())
+
+    assert (
+        "`route-owner-manifest-v0.md`, `public-backup-read-gateway-verification.md`, "
+        "`control-plane-rollback-runbook.md`, "
+        "`audit_backend_rust_backup_public_read_hybrid_truth.py`,"
+        in content
+    )
+    assert (
+        "requests an explicit approve/block decision on the current backup public-read hybrid boundary "
+        "without widening it into backup/export/restore write handoff, download/file-serving handoff, "
+        "storage/artifact transfer, or broad public `/api` cutover"
         in normalized
     )

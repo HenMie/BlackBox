@@ -295,6 +295,10 @@ work:
    rollback-safe route-family exception rather than drifting into
    backup/export/restore write handoff, download/file-serving handoff,
    storage/artifact transfer, or Python retirement claims.
+19c. `route-owner-approval-packet-20260328.md` now records the current backup
+   public-read GET-family hybrid as a separate reviewer-facing closeout item so
+   approval narratives can freeze `BACKUP_READ_API_UPSTREAM` / rollback scope
+   without drifting into write/download/storage or broad public `/api` claims.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs so summary layers cannot silently drift into
