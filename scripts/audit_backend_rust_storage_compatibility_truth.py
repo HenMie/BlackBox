@@ -206,7 +206,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts; compatibility proof does not equal owner transfer",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
         ),
         "keeps_storage_nonclaim_in_truthful_statement": _has_all(
             normalized,
