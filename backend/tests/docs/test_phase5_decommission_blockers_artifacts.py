@@ -50,6 +50,7 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "scripts/audit_backend_rust_backup_restore_followup_truth.py",
         "scripts/audit_backend_rust_backup_public_helper_truth.py",
         "scripts/audit_backend_rust_backup_public_read_hybrid_truth.py",
+        "scripts/audit_backend_rust_backup_public_read_review_evidence.py",
         "scripts/audit_backend_rust_auth_hybrid_truth.py",
         "scripts/audit_backend_rust_auth_review_evidence.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
@@ -152,6 +153,21 @@ def test_phase5_blocker_matrix_keeps_backup_public_read_hybrid_operator_evidence
         "The backup public-read hybrid now also has an explicit operator checklist and "
         "opt-in smoke coverage, but that evidence remains route-family-specific "
         "confidence only, not write/download/storage handoff or Phase 5 proof."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_keeps_backup_public_read_review_evidence_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "scripts/audit_backend_rust_backup_public_read_review_evidence.py" in content
+    assert (
+        "The backup public-read reviewer-facing evidence audit now keeps the "
+        "route-owner packet, blocker matrix, README index, and verification map "
+        "synchronized around that same narrow GET-family hybrid, but it is still "
+        "review evidence only, not write/download/storage handoff, broad public "
+        "`/api` cutover, or Phase 5 proof."
         in normalized
     )
 

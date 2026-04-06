@@ -299,6 +299,11 @@ work:
    public-read GET-family hybrid as a separate reviewer-facing closeout item so
    approval narratives can freeze `BACKUP_READ_API_UPSTREAM` / rollback scope
    without drifting into write/download/storage or broad public `/api` claims.
+19d. `audit_backend_rust_backup_public_read_review_evidence.py` now audits the
+   reviewer-facing backup public-read packet/blocker/README/verification chain
+   so summary layers keep that narrow GET-family hybrid frozen as review
+   evidence only, not write/download/storage handoff, broad public `/api`
+   cutover, or Python retirement.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs so summary layers cannot silently drift into
@@ -750,6 +755,9 @@ work:
 - `audit_backend_rust_backup_public_read_hybrid_truth.py` records the repo-backed
   narrow backup public-read route-family truth across gateway wiring, owner
   manifest, operator checklist, rollback runbook, and opt-in smoke coverage.
+- `audit_backend_rust_backup_public_read_review_evidence.py` records the
+  reviewer-facing backup public-read packet/blocker/README/verification audit
+  tying that same narrow GET-family hybrid back to executable repo truth.
 - This is a narrow public-read GET-family hybrid only; it is **not**
   backup/export/restore write ownership handoff, **not**
   `GET /api/v1/data/export/{job_id}/download` handoff, **not**
@@ -762,6 +770,10 @@ work:
   cutover, **not** backup/export/restore write ownership handoff, **not**
   download/file-serving handoff, **not** storage/artifact ownership handoff,
   **not** Phase 5 decommission, and **not** Python retirement.
+- The reviewer-facing backup public-read evidence audit is **not** broad public
+  `/api` cutover, **not** backup/export/restore write ownership handoff,
+  **not** download/file-serving handoff, **not** storage/artifact ownership
+  handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The media/image owner-boundary truth audit is **not** image job runtime
   ownership handoff, **not** `MediaAsset` / `MessageMedia` ownership handoff,
   **not** generated-image storage ownership transfer, **not** public media

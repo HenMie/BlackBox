@@ -596,6 +596,7 @@ to confirm `phase5-decommission-blockers-20260329.md` still grounds auth
 hybrid, approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_auth_review_evidence.py`,
 `audit_backend_rust_phase_a_signoff_scaffolds.py`, and
+`audit_backend_rust_backup_public_read_review_evidence.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
 `audit_backend_rust_gate_b5_release_proof.py`.
 
