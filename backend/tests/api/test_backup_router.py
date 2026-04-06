@@ -822,6 +822,39 @@ async def test_trigger_export_candidate_write_rejects_unexpected_materialized_ke
 
 
 @pytest.mark.asyncio
+async def test_trigger_export_candidate_write_rejects_wrong_materialized_job_id(
+    client,
+    mock_db,
+):
+    def _refresh_side_effect(obj):
+        obj.id = JOB_ID
+        obj.user_id = USER_ID
+        obj.job_type = "export"
+        obj.status = "pending"
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with (
+        patch("app.routers.backup.export_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_export_start_response",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(uuid.uuid4()),
+                "status": "pending",
+                "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            },
+        ),
+    ):
+        mock_task.kiq = AsyncMock()
+        resp = await client.post("/api/v1/data/export")
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust export start materialize response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_get_export_history(client, mock_db):
     export_item = ExportHistoryItem(
         job_id=JOB_ID,
@@ -1635,6 +1668,57 @@ async def test_trigger_restore_success_candidate_write_rejects_missing_warnings_
 
 
 @pytest.mark.asyncio
+async def test_trigger_restore_success_candidate_write_rejects_wrong_status(
+    client,
+    mock_db,
+):
+    def _refresh_side_effect(obj):
+        obj.id = JOB_ID
+        obj.status = "pending"
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with (
+        patch("app.routers.backup.list_backups") as mock_list,
+        patch("app.routers.backup.restore_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.get_candidate_backup_list",
+            new_callable=AsyncMock,
+            return_value={
+                "backups": [
+                    {
+                        "filename": "backup-2026.tar.gz",
+                        "date": "2026-02-09",
+                        "size_bytes": 1024,
+                        "size_human": "1.0 KB",
+                    }
+                ]
+            },
+        ),
+        patch(
+            "app.routers.backup.materialize_candidate_restore_start_response",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "message": "Restore job started. Your data will be read-only during restore.",
+                "warnings": None,
+            },
+        ),
+    ):
+        mock_list.return_value = [
+            {"filename": "backup-2026.tar.gz", "date": "2026-02-09", "size_bytes": 1024, "size_human": "1.0 KB"},
+        ]
+        mock_task.kiq = AsyncMock()
+
+        resp = await client.post("/api/v1/data/restore", json={"filename": "backup-2026.tar.gz"})
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust restore start materialize response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_trigger_import_success(client, mock_db, backup_materialize_mocks):
     """POST /api/v1/data/import completes import and returns public success payload."""
     job = AsyncJob()
@@ -1800,6 +1884,69 @@ async def test_trigger_import_success_candidate_write_rejects_unexpected_materia
                 "message": "Import (replace) completed",
                 "warnings": import_result["warnings"],
                 "extra_detail": "unexpected",
+            },
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/data/import",
+            files={
+                "file": (
+                    "import.tar.gz",
+                    b"fake import archive",
+                    "application/gzip",
+                ),
+            },
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust import success materialize response validation failed"
+
+
+@pytest.mark.asyncio
+async def test_trigger_import_success_candidate_write_rejects_mismatched_message(
+    client,
+    mock_db,
+):
+    job = AsyncJob()
+    job.id = JOB_ID
+    job.user_id = USER_ID
+    job.job_type = "import"
+    job.status = "running"
+
+    def _refresh_side_effect(obj):
+        obj.id = JOB_ID
+        obj.user_id = USER_ID
+        obj.job_type = "import"
+        obj.status = "running"
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+    result = MagicMock()
+    result.scalar_one = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    import_result = {
+        "status": "ok",
+        "message": "Import (replace) completed",
+        "warnings": [
+            "Failed to queue vector rebuild for character 00000000-0000-0000-0000-000000000012: timeout"
+        ],
+    }
+
+    with (
+        patch(
+            "app.routers.backup.import_user_data",
+            new_callable=AsyncMock,
+            return_value=import_result,
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_import_success_response",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "completed",
+                "message": "Import completed",
+                "warnings": import_result["warnings"],
             },
         ),
     ):
