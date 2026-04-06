@@ -418,6 +418,19 @@ work:
    Python-owned authz/audit/secret-management/settings stop line rather than
    drifting into Rust admin handoff, admin/auth boundary merge, or broader
    remaining-domain migration claims.
+28f. `audit_backend_rust_provider_credentials_owner_truth.py` now audits
+   `backend/app/main.py`,
+   `backend/app/routers/providers.py`,
+   `backend/app/services/provider_validation.py`,
+   `backend/tests/api/test_providers_router.py`,
+   `backend/tests/contracts/test_provider_validation_contracts.py`,
+   `backend/tests/fixtures/rust_parity/provider_validation_contracts.json`,
+   `rust/crates/provider-gateway/src/validation.rs`,
+   `route-owner-manifest-v0.md`, and
+   `phase3-prereq-execution-plan.md` so provider credentials / validation stay
+   grounded as a Python-owned compatibility, CRUD, and safety-validation stop
+   line rather than drifting into Rust provider handoff, provider/auth boundary
+   merge, or broader remaining-domain migration claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
@@ -689,6 +702,11 @@ work:
   **not** Rust admin runtime migration, **not** admin/auth boundary merge,
   **not** broader remaining-domain migration claim, **not** Phase 5
   decommission, and **not** Python retirement.
+- The provider credentials / validation owner-boundary truth audit is **not**
+  Rust provider-credentials route cutover, **not** Rust provider runtime
+  migration, **not** provider/auth boundary merge, **not** broader
+  remaining-domain migration claim, **not** Phase 5 decommission, and **not**
+  Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
   cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**

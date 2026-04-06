@@ -828,6 +828,32 @@ This verification maps admin owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Provider credentials / validation owner-boundary truth audit
+
+Run
+`python3 scripts/audit_backend_rust_provider_credentials_owner_truth.py --artifacts-dir .omx/artifacts/provider-credentials-owner-truth-audit`
+to confirm `backend/app/main.py`,
+`backend/app/routers/providers.py`,
+`backend/app/services/provider_validation.py`,
+`backend/tests/api/test_providers_router.py`,
+`backend/tests/contracts/test_provider_validation_contracts.py`,
+`backend/tests/fixtures/rust_parity/provider_validation_contracts.json`,
+`rust/crates/provider-gateway/src/validation.rs`,
+`route-owner-manifest-v0.md`, and
+`phase3-prereq-execution-plan.md` still keep credential CRUD, validation
+safety semantics, and public compatibility-route ownership grounded as
+Python-owned truth rather than drifting into Rust provider handoff claims.
+
+This verification maps provider credentials / validation owner-boundary truth
+only:
+
+- it does **not** prove Rust provider-credentials route cutover
+- it does **not** prove Rust provider runtime migration
+- it does **not** prove provider/auth boundary merge
+- it does **not** prove broader remaining-domain migration claim
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage approval-readiness truth audit
 
 Run
