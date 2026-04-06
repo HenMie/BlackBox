@@ -16,6 +16,22 @@ PUBLIC_AUTH_GATEWAY_VERIFICATION = (
 )
 ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
 AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
+AUTH_OWNER_BOUNDARY_PRD = (
+    REPO_ROOT
+    / ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+)
+AUTH_OWNER_BOUNDARY_TEST_SPEC = (
+    REPO_ROOT
+    / ".omx/plans/test-spec-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+)
+AUTH_GUARDRAILS_PRD = (
+    REPO_ROOT
+    / ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
+)
+AUTH_GUARDRAILS_TEST_SPEC = (
+    REPO_ROOT
+    / ".omx/plans/test-spec-backend-rust-auth-session-contract-only-parity-guardrails.md"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -162,7 +178,7 @@ def audit_public_auth_verification(content: str) -> dict[str, bool]:
         "keeps_broad_cutover_stop_line": _has_all(
             normalized,
             "This checklist verifies only the current auth route-family hybrid.",
-            "does **not** prove broad public `/api` cutover or Python retirement.",
+            "does **not** prove broad public `/api` cutover, auth retirement, or Python retirement.",
             "leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
         ),
     }
@@ -203,6 +219,49 @@ def audit_auth_compat_gate(content: str) -> dict[str, bool]:
     }
 
 
+def audit_auth_plans(
+    owner_boundary_prd: str,
+    owner_boundary_test_spec: str,
+    guardrails_prd: str,
+    guardrails_test_spec: str,
+) -> dict[str, bool]:
+    normalized_owner_prd = _normalize(owner_boundary_prd)
+    normalized_owner_test_spec = _normalize(owner_boundary_test_spec)
+    normalized_guardrails_prd = _normalize(guardrails_prd)
+    normalized_guardrails_test_spec = _normalize(guardrails_test_spec)
+    return {
+        "historical_owner_boundary_docs_are_marked_superseded": _has_all(
+            normalized_owner_prd,
+            "保留此文件仅作为历史快照",
+            "gateway default → Rust 的 hybrid route-family",
+            "Historical Resolution (superseded)",
+            "当前 auth 真相不再是 Python-only，而是 **gateway default → Rust 的 hybrid route-family**。",
+        )
+        and _has_all(
+            normalized_owner_test_spec,
+            "历史验证记录",
+            "当前现场已变成 auth gateway hybrid",
+            "当前 auth closeout 应改看：gateway hybrid owner chain、rollback target、opt-in smoke、gateway E2E、manual verification checklist。",
+        ),
+        "guardrails_docs_now_sit_beneath_current_auth_hybrid_truth": _has_all(
+            normalized_guardrails_prd,
+            "已落地 auth gateway hybrid 之下",
+            "gateway default → Rust 的 hybrid route-family",
+            "不能回退成 “`/api/v1/auth` 仍完全 Python-owned” 的过时叙述",
+            "当前 public auth 真相应以 `route-owner-manifest-v0.md`",
+            "`public-auth-gateway-verification.md`",
+            "`audit_backend_rust_auth_hybrid_truth.py` 为准",
+        )
+        and "Python-owned stop line。" not in normalized_guardrails_prd
+        and _has_all(
+            normalized_guardrails_test_spec,
+            "auth gateway hybrid 下的 helper/parity guardrails test spec",
+            "gateway default → Rust hybrid",
+            "本 spec 不得再被 解释为 “`/api/v1/auth` 仍完全 Python-owned”",
+        ),
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
     auth_status = _normalize(_section(content, "## Current auth route-family status"))
@@ -213,14 +272,20 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`public-auth-gateway-verification.md`",
             "`auth-compat-gate-notes.md`",
         ),
+        "marks_historical_auth_owner_boundary_docs_as_superseded": _has_all(
+            auth_status,
+            "historical auth owner-boundary PRD/test-spec now remain superseded snapshots only",
+            "must not be used to revert current auth truth back to Python-only",
+        ),
         "keeps_auth_summary_stop_line_narrow": _has_all(
             auth_status,
             "`audit_backend_rust_auth_hybrid_truth.py`",
             "route-family-specific confidence only",
-            "broad public `/api` cutover",
-            "live approver sign-off",
-            "Phase 5 decommission",
-            "Python retirement",
+            "The auth hybrid truth audit is **not** broad public `/api` cutover",
+            "**not** auth retirement",
+            "**not** live approver sign-off",
+            "**not** Phase 5 decommission",
+            "and **not** Python retirement.",
         ),
     }
 
@@ -242,6 +307,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_auth_hybrid_verification_stop_line": _has_all(
             section,
             "does **not** prove broad public `/api` cutover",
+            "does **not** prove auth retirement",
             "does **not** prove live approver sign-off",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
@@ -257,6 +323,10 @@ def build_summary(
     public_auth_verification: str,
     rollback_runbook: str,
     auth_compat_gate: str,
+    auth_owner_boundary_prd: str,
+    auth_owner_boundary_test_spec: str,
+    auth_guardrails_prd: str,
+    auth_guardrails_test_spec: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
@@ -266,6 +336,12 @@ def build_summary(
     verification = audit_public_auth_verification(public_auth_verification)
     runbook = audit_runbook(rollback_runbook)
     auth_gate = audit_auth_compat_gate(auth_compat_gate)
+    auth_plans = audit_auth_plans(
+        auth_owner_boundary_prd,
+        auth_owner_boundary_test_spec,
+        auth_guardrails_prd,
+        auth_guardrails_test_spec,
+    )
     readme = audit_readme(backend_rust_readme)
     verification_map = audit_verification_evidence(verification_evidence)
 
@@ -276,6 +352,7 @@ def build_summary(
         "verification_doc_boundary_present": all(verification.values()),
         "runbook_auth_rollback_present": all(runbook.values()),
         "auth_compat_boundary_present": all(auth_gate.values()),
+        "auth_plan_reconciliation_present": all(auth_plans.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification_map.values()),
     }
@@ -291,8 +368,8 @@ def build_summary(
             "`AUTH_API_UPSTREAM`, broader public `/api/` stays on "
             "`DEFAULT_API_UPSTREAM`, rollback still targets Python, and the "
             "repo-facing docs keep the explicit stop line that this is not "
-            "broad public `/api` cutover, live approver sign-off, Phase 5 "
-            "decommission, or Python retirement."
+            "broad public `/api` cutover, auth retirement, live approver "
+            "sign-off, Phase 5 decommission, or Python retirement."
         )
     else:
         conclusion = (
@@ -312,6 +389,12 @@ def build_summary(
             ),
             "rollback_runbook": display_path(ROLLBACK_RUNBOOK),
             "auth_compat_gate": display_path(AUTH_COMPAT_GATE),
+            "auth_owner_boundary_prd": display_path(AUTH_OWNER_BOUNDARY_PRD),
+            "auth_owner_boundary_test_spec": display_path(
+                AUTH_OWNER_BOUNDARY_TEST_SPEC
+            ),
+            "auth_guardrails_prd": display_path(AUTH_GUARDRAILS_PRD),
+            "auth_guardrails_test_spec": display_path(AUTH_GUARDRAILS_TEST_SPEC),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -322,6 +405,7 @@ def build_summary(
             "public_auth_gateway_verification": verification,
             "rollback_runbook": runbook,
             "auth_compat_gate": auth_gate,
+            "auth_plans": auth_plans,
             "backend_rust_readme": readme,
             "verification_evidence": verification_map,
         },
@@ -352,6 +436,10 @@ def main() -> int:
         public_auth_verification=_read(PUBLIC_AUTH_GATEWAY_VERIFICATION),
         rollback_runbook=_read(ROLLBACK_RUNBOOK),
         auth_compat_gate=_read(AUTH_COMPAT_GATE),
+        auth_owner_boundary_prd=_read(AUTH_OWNER_BOUNDARY_PRD),
+        auth_owner_boundary_test_spec=_read(AUTH_OWNER_BOUNDARY_TEST_SPEC),
+        auth_guardrails_prd=_read(AUTH_GUARDRAILS_PRD),
+        auth_guardrails_test_spec=_read(AUTH_GUARDRAILS_TEST_SPEC),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

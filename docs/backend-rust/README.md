@@ -263,9 +263,11 @@ work:
 17a. `audit_backend_rust_auth_hybrid_truth.py` now audits `nginx.conf`,
    `docker-entrypoint.sh`, `route-owner-manifest-v0.md`,
    `public-auth-gateway-verification.md`,
-   `control-plane-rollback-runbook.md`, and `auth-compat-gate-notes.md` so the
-   narrow auth route-family hybrid stays grounded as a rollback-safe exception
-   rather than drifting into broad public cutover or Python retirement claims.
+   `control-plane-rollback-runbook.md`, `auth-compat-gate-notes.md`, and the
+   superseded auth owner-boundary / current guardrail plan docs under
+   `.omx/plans/` so the narrow auth route-family hybrid stays grounded as a
+   rollback-safe exception rather than drifting back into Python-only auth
+   assumptions, broad public cutover, or Python retirement claims.
 18. `route-owner-approval-packet-20260328.md` and
    `phase5-decommission-blockers-20260329.md` now explicitly treat auth as a
    gateway default → Rust hybrid route-family that still keeps Python rollback
@@ -631,6 +633,9 @@ work:
 - `audit_backend_rust_auth_hybrid_truth.py` records the repo-backed narrow
   auth route-family truth across gateway wiring, owner manifest, operator
   checklist, rollback runbook, and accepted compatibility gate notes.
+- The historical auth owner-boundary PRD/test-spec now remain superseded
+  snapshots only; they must not be used to revert current auth truth back to
+  Python-only.
 - `audit_backend_rust_auth_review_evidence.py` records the reviewer-facing auth
   packet/blocker audit tying `route-owner-approval-packet-20260328.md` and
   `phase5-decommission-blockers-20260329.md` back to executable repo truth.
@@ -651,8 +656,8 @@ work:
   as approval for broader route-owner expansion or broad public `/api`
   cutover.
 - The auth hybrid truth audit is **not** broad public `/api` cutover, **not**
-  live approver sign-off, **not** Phase 5 decommission, and **not** Python
-  retirement.
+  auth retirement, **not** live approver sign-off, **not** Phase 5
+  decommission, and **not** Python retirement.
 - The reviewer-facing auth packet/blocker audit is **not** broad public `/api`
   cutover, **not** live approver sign-off, and **not** Python retirement.
 - The Phase A sign-off scaffold audit is **not** external approver sign-off,

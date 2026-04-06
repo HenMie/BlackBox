@@ -36,8 +36,8 @@ To send auth traffic back to the Python API at the gateway, set `AUTH_API_UPSTRE
 ## Truthful boundary
 
 This checklist verifies only the current auth route-family hybrid. It does
-**not** prove broad public `/api` cutover or Python retirement. Rolling auth
-back by changing `AUTH_API_UPSTREAM` should leave the broader
+**not** prove broad public `/api` cutover, auth retirement, or Python
+retirement. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader
 `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.
 
 ## Repo-backed truth-source audit

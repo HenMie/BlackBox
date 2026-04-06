@@ -36,6 +36,22 @@ def _summary(module, **overrides):
         "auth_compat_gate": (
             REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
         ).read_text(),
+        "auth_owner_boundary_prd": (
+            REPO_ROOT
+            / ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+        ).read_text(),
+        "auth_owner_boundary_test_spec": (
+            REPO_ROOT
+            / ".omx/plans/test-spec-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+        ).read_text(),
+        "auth_guardrails_prd": (
+            REPO_ROOT
+            / ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
+        ).read_text(),
+        "auth_guardrails_test_spec": (
+            REPO_ROOT
+            / ".omx/plans/test-spec-backend-rust-auth-session-contract-only-parity-guardrails.md"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -56,12 +72,13 @@ def test_repo_auth_hybrid_truth_audit_is_ready():
         "verification_doc_boundary_present": True,
         "runbook_auth_rollback_present": True,
         "auth_compat_boundary_present": True,
+        "auth_plan_reconciliation_present": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "auth_hybrid_truth_audit_ready": True,
     }
     assert "broader public `/api/` stays on `DEFAULT_API_UPSTREAM`" in summary["conclusion"]
-    assert "not broad public `/api` cutover, live approver sign-off, phase 5 decommission, or python retirement" in summary[
+    assert "not broad public `/api` cutover, auth retirement, live approver sign-off, phase 5 decommission, or python retirement" in summary[
         "conclusion"
     ].lower()
 
@@ -151,6 +168,44 @@ def test_readme_missing_auth_hybrid_truth_audit_index_fails_truth_audit():
     assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
 
 
+def test_guardrails_prd_reverting_to_python_only_stop_line_fails_truth_audit():
+    module = _load_module()
+    guardrails_prd = (
+        REPO_ROOT
+        / ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        auth_guardrails_prd=guardrails_prd.replace(
+            "gateway default → Rust 的 hybrid route-family，同时 Python 仍保留 rollback\n  target 角色。",
+            "/api/v1/auth 仍需显式 Python-owned stop line。",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["auth_plan_reconciliation_present"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+
+
+def test_historical_auth_owner_boundary_prd_missing_superseded_marker_fails_truth_audit():
+    module = _load_module()
+    owner_prd = (
+        REPO_ROOT
+        / ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        auth_owner_boundary_prd=owner_prd.replace(
+            "## Historical Resolution (superseded)",
+            "## Historical Resolution",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["auth_plan_reconciliation_present"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+
+
 def test_readme_missing_live_approver_nonclaim_fails_truth_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -197,4 +252,57 @@ def test_verification_missing_phase5_decommission_nonclaim_fails_truth_audit():
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+
+
+def test_readme_missing_auth_retirement_nonclaim_fails_truth_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "auth retirement, **not** live approver sign-off",
+            "live approver sign-off",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+
+
+def test_verification_missing_auth_retirement_nonclaim_fails_truth_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove auth retirement\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
+
+
+def test_public_auth_doc_missing_auth_retirement_nonclaim_fails_truth_audit():
+    module = _load_module()
+    verification_doc = (
+        REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        public_auth_verification=verification_doc.replace(
+            "auth retirement, or ",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_doc_boundary_present"] is False
     assert summary["stop_line"]["auth_hybrid_truth_audit_ready"] is False
