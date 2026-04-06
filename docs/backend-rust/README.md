@@ -360,6 +360,20 @@ work:
    status closeout, public `/api/v1/data`, and storage/artifact rollback
    remain Python-owned rather than drifting into backup/export/restore runtime,
    storage, or decommission claims.
+28c. `audit_backend_rust_backup_public_helper_truth.py` now audits
+   `backend/app/routers/backup.py`,
+   `backend/app/services/rust_candidate_write.py`,
+   `rust/crates/api-shell/src/async_job_export_start.rs`,
+   `rust/crates/api-shell/src/async_job_restore_start.rs`,
+   `rust/crates/api-shell/src/async_job_import_success.rs`,
+   `rust/crates/api-shell/src/async_job_import_error.rs`,
+   `rust/crates/api-shell/src/async_job_export_download_not_ready.rs`,
+   `rust/crates/api-shell/src/async_job_export_download_missing_file.rs`,
+   `rust/crates/api-shell/src/async_job_restore_error.rs`, and
+   `phase5-decommission-blockers-20260329.md` so the backup public helper
+   family stays grounded as exact response materializers behind Python-owned
+   `/api/v1/data` routes rather than drifting into route, runtime, file-serving,
+   storage, or decommission claims.
 28a. `audit_backend_rust_backup_creation_cron_owner_truth.py` now audits
    `backend/app/services/backup.py`,
    `backend/app/services/backup_catalog.py`,
@@ -460,6 +474,7 @@ work:
    `audit_backend_rust_media_owner_truth.py`,
    `audit_backend_rust_export_restore_owner_truth.py`, and
    `audit_backend_rust_backup_restore_followup_truth.py`, and
+   `audit_backend_rust_backup_public_helper_truth.py`, and
    `audit_backend_rust_storage_approval_readiness_truth.py` so the
    storage/artifact blocker stays decomposed into executable Python-owned stop
    lines rather than collapsing back into prose-only owner-transfer or
@@ -705,6 +720,13 @@ work:
   ownership handoff, **not** restore/import status closeout handoff, **not**
   public `/api/v1/data` cutover, **not** storage/artifact rollback handoff,
   **not** Phase 5 decommission, and **not** Python retirement.
+- The backup public-helper truth audit is **not** public `/api/v1/data`
+  route-owner transfer, **not** backup/export/restore runtime ownership
+  handoff, **not** export file-serving or archive/storage ownership handoff,
+  **not** restore/import executor handoff, **not** Phase 5 decommission, and
+  **not** Python retirement.
+- Rust only materializes exact helper contracts behind that route, not public
+  route, runtime, file-serving, or storage/artifact ownership transfer.
 - The backup creation / cron owner-boundary truth audit is **not** backup
   runtime migration to Rust, **not** backup artifact ownership handoff,
   **not** scheduler owner transfer, **not** Phase 5 decommission, and **not**

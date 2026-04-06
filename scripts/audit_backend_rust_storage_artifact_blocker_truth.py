@@ -99,6 +99,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_media_owner_truth.py",
             "scripts/audit_backend_rust_export_restore_owner_truth.py",
             "scripts/audit_backend_rust_backup_restore_followup_truth.py",
+            "scripts/audit_backend_rust_backup_public_helper_truth.py",
             "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
         ),
         "keeps_storage_blocker_as_python_only_stop_line": _has_all(
@@ -107,7 +108,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "Python still owns discoverability, archive layout, restore safety, and cleanup for storage-backed artifacts; compatibility proof does not equal owner transfer",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
         )
         and _has_all(
             ownership,
@@ -120,6 +121,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "prose-only handoff summary",
             "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
             "storage/artifact rollback handoff",
+            "Rust only materializes exact helper contracts behind that route",
             "Python retirement is still blocked",
             "storage/artifact ownership handoff",
         )
@@ -144,6 +146,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_media_owner_truth.py`",
             "`audit_backend_rust_export_restore_owner_truth.py`",
             "`audit_backend_rust_backup_restore_followup_truth.py`",
+            "`audit_backend_rust_backup_public_helper_truth.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
@@ -156,6 +159,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "backup/export/restore runtime or archive/storage ownership handoff",
             "The backup/restore vector-rebuild follow-up truth audit is **not**",
             "storage/artifact rollback handoff",
+            "The backup public-helper truth audit is **not** public `/api/v1/data`",
             "Phase 5 decommission",
             "Python retirement",
         )

@@ -47,6 +47,7 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
         "scripts/audit_backend_rust_backup_restore_followup_truth.py",
+        "scripts/audit_backend_rust_backup_public_helper_truth.py",
         "scripts/audit_backend_rust_auth_hybrid_truth.py",
         "scripts/audit_backend_rust_auth_review_evidence.py",
         "docs/backend-rust/route-owner-approval-packet-20260328.md",
@@ -119,6 +120,20 @@ def test_phase5_blocker_matrix_keeps_backup_restore_followup_anchor_narrow():
         "beneath those Python-owned export/restore and storage/artifact stop "
         "lines; it is an internal follow-up reduction only, not public "
         "`/api/v1/data` cutover or storage/artifact rollback handoff."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_keeps_backup_public_helper_truth_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "scripts/audit_backend_rust_backup_public_helper_truth.py" in content
+    assert (
+        "Python still serves the public `/api/v1/data` backup/export/restore route "
+        "family while Rust only materializes exact helper contracts behind that "
+        "route, not public route, runtime, file-serving, or storage/artifact "
+        "ownership transfer."
         in normalized
     )
 

@@ -1,0 +1,412 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+RUST_CONTRACT_FILES = {
+    "export_start": REPO_ROOT / "rust/crates/api-shell/src/async_job_export_start.rs",
+    "restore_start": REPO_ROOT / "rust/crates/api-shell/src/async_job_restore_start.rs",
+    "import_success": REPO_ROOT / "rust/crates/api-shell/src/async_job_import_success.rs",
+    "export_download_not_ready": (
+        REPO_ROOT / "rust/crates/api-shell/src/async_job_export_download_not_ready.rs"
+    ),
+    "export_download_missing_file": (
+        REPO_ROOT / "rust/crates/api-shell/src/async_job_export_download_missing_file.rs"
+    ),
+    "import_error": REPO_ROOT / "rust/crates/api-shell/src/async_job_import_error.rs",
+    "restore_error": REPO_ROOT / "rust/crates/api-shell/src/async_job_restore_error.rs",
+}
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-backup-public-helper-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_backup_router(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "router_keeps_exact_start_materializers_beneath_python_public_routes": _has_all(
+            normalized,
+            "async def _materialize_export_start_public_response(",
+            "await materialize_candidate_export_start_response(job_id=str(job_id))",
+            "\"message\": \"Export job started. Check status with GET /api/v1/data/jobs/{job_id}.\"",
+            "Rust export start materialize response validation failed",
+            "async def _materialize_restore_start_public_response(",
+            "await materialize_candidate_restore_start_response(job_id=str(job_id))",
+            "\"message\": \"Restore job started. Your data will be read-only during restore.\"",
+            "Rust restore start materialize response validation failed",
+        ),
+        "router_keeps_exact_success_and_error_materializers_beneath_python_public_routes": _has_all(
+            normalized,
+            "async def _materialize_import_success_public_response(",
+            "await materialize_candidate_import_success_response(",
+            "\"status\": \"completed\"",
+            "Rust import success materialize response validation failed",
+            "async def _materialize_export_download_not_ready_public_detail(",
+            "await materialize_candidate_export_download_not_ready_detail(status=status_value)",
+            "Rust export download not-ready response validation failed",
+            "async def _materialize_export_download_missing_file_public_detail(",
+            "await materialize_candidate_export_download_missing_file_detail()",
+            "Rust export download missing-file response validation failed",
+            "async def _materialize_import_invalid_archive_public_detail(",
+            "await materialize_candidate_import_invalid_archive_detail()",
+            "\"File must be a .tar.gz archive\"",
+            "async def _materialize_import_archive_too_large_public_detail(",
+            "await materialize_candidate_import_archive_too_large_detail()",
+            "Archive too large (max 500MB)",
+            "async def _materialize_restore_backup_not_found_public_detail(",
+            "await materialize_candidate_restore_backup_not_found_detail()",
+            "\"Backup not found\"",
+        ),
+        "router_keeps_helpers_out_of_owner_flip_claims": _has_all(
+            normalized,
+            "@router.post(\"/export\", response_model=ExportResponse)",
+            "@router.post(\"/restore\", response_model=RestoreResponse)",
+            "@router.post(\"/import\", response_model=ImportResponse)",
+            "@router.get(\"/export/{job_id}/download\")",
+            "if rust_candidate_write_enabled():",
+            "return await _materialize_export_start_public_response(job.id)",
+            "return await _materialize_restore_start_public_response(job.id)",
+            "return await _materialize_import_success_public_response(",
+        ),
+    }
+
+
+def audit_rust_candidate_write(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "rust_client_exposes_backup_public_helper_materializers": _has_all(
+            normalized,
+            "\"/_internal/backup/export-start/materialize\"",
+            "\"/_internal/backup/restore-start/materialize\"",
+            "\"/_internal/backup/import-success/materialize\"",
+            "\"/_internal/backup/export-download/not-ready/materialize\"",
+            "\"/_internal/backup/export-download/missing-file/materialize\"",
+            "\"/_internal/backup/import-error/invalid-archive/materialize\"",
+            "\"/_internal/backup/import-error/archive-too-large/materialize\"",
+            "\"/_internal/backup/restore-error/backup-not-found/materialize\"",
+        ),
+    }
+
+
+def audit_rust_contracts(contract_texts: dict[str, str]) -> dict[str, bool]:
+    normalized = {name: _normalize(text) for name, text in contract_texts.items()}
+    return {
+        "rust_contract_catalogs_cover_backup_public_helper_family": _has_all(
+            normalized["export_start"],
+            "pub fn export_start_contracts()",
+            "pub fn materialize_export_start_response(",
+        )
+        and _has_all(
+            normalized["restore_start"],
+            "pub fn restore_start_contracts()",
+            "pub fn materialize_restore_start_response(",
+        )
+        and _has_all(
+            normalized["import_success"],
+            "pub fn import_success_contracts()",
+            "pub fn materialize_import_success_response(",
+        )
+        and _has_all(
+            normalized["export_download_not_ready"],
+            "pub fn export_download_not_ready_contracts()",
+            "pub fn materialize_export_download_not_ready_detail(",
+        )
+        and _has_all(
+            normalized["export_download_missing_file"],
+            "pub fn export_download_missing_file_contracts()",
+            "pub fn materialize_export_download_missing_file_detail()",
+        )
+        and _has_all(
+            normalized["import_error"],
+            "pub fn import_error_contracts()",
+            "pub fn materialize_import_invalid_archive_detail()",
+            "pub fn materialize_import_archive_too_large_detail()",
+        )
+        and _has_all(
+            normalized["restore_error"],
+            "pub fn restore_error_contracts()",
+            "pub fn materialize_restore_backup_not_found_detail()",
+        ),
+    }
+
+
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    domain_rows = _table_rows(content, "## Domain manifest v0")
+    data_row = next(
+        row for row in domain_rows if "/api/v1/data" in row["Route prefix / domain"]
+    )
+    return {
+        "route_owner_manifest_keeps_public_data_routes_python_owned": (
+            data_row["Traffic owner"] == "Python"
+            and data_row["DB write owner"] == "Python"
+            and data_row["Job emitter owner"] == "Python"
+            and data_row["Scheduler owner"] == "Python"
+            and data_row["Storage / artifact owner"] == "Python"
+            and data_row["Rollback target"] == "Python"
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    truthful_statement = _normalize(_section(content, "## Truthful current statement"))
+    return {
+        "phase5_indexes_backup_public_helper_truth_audit": _has_all(
+            normalized,
+            "scripts/audit_backend_rust_backup_public_helper_truth.py",
+        ),
+        "phase5_keeps_backup_public_helper_truth_narrow": _has_all(
+            truthful_statement,
+            "Python still serves the public `/api/v1/data` backup/export/restore route family while Rust only materializes exact helper contracts behind that route",
+            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    current_status = _normalize(_section(content, "## Current auth route-family status"))
+    return {
+        "indexes_backup_public_helper_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_backup_public_helper_truth.py`",
+            "`backend/app/routers/backup.py`",
+            "`backend/app/services/rust_candidate_write.py`",
+            "`rust/crates/api-shell/src/async_job_export_start.rs`",
+            "`rust/crates/api-shell/src/async_job_restore_start.rs`",
+            "`rust/crates/api-shell/src/async_job_import_success.rs`",
+            "`phase5-decommission-blockers-20260329.md`",
+        ),
+        "keeps_backup_public_helper_nonclaims_explicit": _has_all(
+            current_status,
+            "The backup public-helper truth audit is **not** public `/api/v1/data` route-owner transfer",
+            "**not** backup/export/restore runtime ownership handoff",
+            "**not** export file-serving or archive/storage ownership handoff",
+            "**not** restore/import executor handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        )
+        and _has_all(
+            normalized,
+            "Rust only materializes exact helper contracts behind that route",
+            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Backup public-helper truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_backup_public_helper_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/backup-public-helper-truth-audit",
+            "backend/app/routers/backup.py",
+            "backend/app/services/rust_candidate_write.py",
+            "route-owner-manifest-v0.md",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_backup_public_helper_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove public `/api/v1/data` route-owner transfer",
+            "does **not** prove backup/export/restore runtime ownership handoff",
+            "does **not** prove export file-serving or archive/storage ownership handoff",
+            "does **not** prove restore/import executor handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    backup_router: str,
+    rust_candidate_write: str,
+    route_owner_manifest: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+    rust_contract_texts: dict[str, str],
+) -> dict[str, Any]:
+    router = audit_backup_router(backup_router)
+    rust_client = audit_rust_candidate_write(rust_candidate_write)
+    rust_contracts = audit_rust_contracts(rust_contract_texts)
+    route_owner_manifest_audit = audit_route_owner_manifest(route_owner_manifest)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "backup_router_ready": all(router.values()),
+        "rust_candidate_write_ready": all(rust_client.values()),
+        "rust_contracts_ready": all(rust_contracts.values()),
+        "route_owner_manifest_ready": all(route_owner_manifest_audit.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["backup_public_helper_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "backup_public_helper_truth_ready" and not ok
+    ]
+    if stop_line["backup_public_helper_truth_ready"]:
+        conclusion = (
+            "Backup public-helper truth is now explicit and executable across "
+            "the Python `/api/v1/data` router, Rust candidate-write helper "
+            "client, Rust contract catalogs, route-owner manifest, Phase 5 "
+            "blocker matrix, README index, and verification map. The repo keeps "
+            "these helpers grounded as exact response materializers only while "
+            "public route ownership, backup/export/restore runtime ownership, "
+            "file-serving or archive/storage ownership, restore/import execution, "
+            "and Python retirement remain outside the current scope."
+        )
+    else:
+        conclusion = (
+            "Backup public-helper truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "backup_router": display_path(BACKUP_ROUTER),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "rust_contracts": {
+                name: display_path(path) for name, path in RUST_CONTRACT_FILES.items()
+            },
+        },
+        "checks": {
+            "backup_router": router,
+            "rust_candidate_write": rust_client,
+            "rust_contracts": rust_contracts,
+            "route_owner_manifest": route_owner_manifest_audit,
+            "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the landed backup public helper materializers stay "
+            "explicit, narrow, and non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        help="Optional artifact directory path.",
+    )
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        backup_router=_read(BACKUP_ROUTER),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+        rust_contract_texts={
+            name: _read(path) for name, path in RUST_CONTRACT_FILES.items()
+        },
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[backup-public-helper-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["backup_public_helper_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

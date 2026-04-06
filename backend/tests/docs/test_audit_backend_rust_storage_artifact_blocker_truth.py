@@ -87,6 +87,23 @@ def test_phase5_blocker_missing_followup_audit_reference_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_backup_public_helper_audit_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_backup_public_helper_truth.py",
+            "removed_backup_public_helper_truth.py",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_executable_suite_wording_fails_audit():
     module = _load_module()
     blockers = (

@@ -1,0 +1,168 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_backup_public_helper_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_backup_public_helper_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+        "rust_contract_texts": {
+            "export_start": (
+                REPO_ROOT / "rust/crates/api-shell/src/async_job_export_start.rs"
+            ).read_text(),
+            "restore_start": (
+                REPO_ROOT / "rust/crates/api-shell/src/async_job_restore_start.rs"
+            ).read_text(),
+            "import_success": (
+                REPO_ROOT / "rust/crates/api-shell/src/async_job_import_success.rs"
+            ).read_text(),
+            "export_download_not_ready": (
+                REPO_ROOT
+                / "rust/crates/api-shell/src/async_job_export_download_not_ready.rs"
+            ).read_text(),
+            "export_download_missing_file": (
+                REPO_ROOT
+                / "rust/crates/api-shell/src/async_job_export_download_missing_file.rs"
+            ).read_text(),
+            "import_error": (
+                REPO_ROOT / "rust/crates/api-shell/src/async_job_import_error.rs"
+            ).read_text(),
+            "restore_error": (
+                REPO_ROOT / "rust/crates/api-shell/src/async_job_restore_error.rs"
+            ).read_text(),
+        },
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_backup_public_helper_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "backup_router_ready": True,
+        "rust_candidate_write_ready": True,
+        "rust_contracts_ready": True,
+        "route_owner_manifest_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "backup_public_helper_truth_ready": True,
+    }
+    assert "backup public-helper truth is now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_backup_router_missing_export_start_helper_fails_audit():
+    module = _load_module()
+    backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=backup_router.replace(
+            "await materialize_candidate_export_start_response(job_id=str(job_id))",
+            "{}",
+        ),
+    )
+
+    assert summary["stop_line"]["backup_router_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_rust_candidate_write_missing_restore_start_endpoint_fails_audit():
+    module = _load_module()
+    rust_candidate_write = (
+        REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=rust_candidate_write.replace(
+            "\"/_internal/backup/restore-start/materialize\"",
+            "\"/_internal/backup/restore-start/removed\"",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_candidate_write_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_phase5_missing_backup_public_helper_audit_reference_fails_audit():
+    module = _load_module()
+    phase5_blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5_blockers.replace(
+            "scripts/audit_backend_rust_backup_public_helper_truth.py",
+            "removed_backup_public_helper_truth.py",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_readme_missing_backup_public_helper_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "The backup public-helper truth audit is **not** public `/api/v1/data`\n  route-owner transfer",
+            "The backup helper audit is not route-owner transfer",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_verification_missing_restore_executor_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove restore/import executor handoff",
+            "does **not** prove restore state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False

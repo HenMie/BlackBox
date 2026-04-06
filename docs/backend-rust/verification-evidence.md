@@ -723,6 +723,27 @@ This verification maps backup/restore vector-rebuild follow-up truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Backup public-helper truth audit
+
+Run
+`python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/backup-public-helper-truth-audit`
+to confirm `backend/app/routers/backup.py`,
+`backend/app/services/rust_candidate_write.py`,
+`route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and the Rust
+backup helper contract catalogs still keep the backup public helper family
+grounded as exact response materializers behind Python-owned `/api/v1/data`
+routes.
+
+This verification maps backup public-helper truth only:
+
+- it does **not** prove public `/api/v1/data` route-owner transfer
+- it does **not** prove backup/export/restore runtime ownership handoff
+- it does **not** prove export file-serving or archive/storage ownership handoff
+- it does **not** prove restore/import executor handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Backup creation / cron owner-boundary truth audit
 
 Run
