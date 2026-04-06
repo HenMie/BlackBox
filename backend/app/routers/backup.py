@@ -197,8 +197,27 @@ async def _materialize_backup_list_response(backups: list[dict]) -> BackupListRe
         ) from exc
 
 
+def _require_exact_materialized_object_keys(
+    payload: object,
+    *,
+    expected_keys: set[str],
+    error_message: str,
+) -> dict[str, object]:
+    if not isinstance(payload, dict) or set(payload.keys()) != expected_keys:
+        raise CandidateWriteClientError(
+            error_message,
+            status_code=502,
+            body={"error": error_message},
+        )
+    return payload
+
+
 async def _materialize_export_start_public_response(job_id: uuid.UUID) -> ExportResponse:
-    payload = await materialize_candidate_export_start_response(job_id=str(job_id))
+    payload = _require_exact_materialized_object_keys(
+        await materialize_candidate_export_start_response(job_id=str(job_id)),
+        expected_keys={"job_id", "status", "message"},
+        error_message="Rust export start materialize response validation failed",
+    )
     try:
         response = ExportResponse.model_validate(payload)
     except ValidationError as exc:
@@ -221,7 +240,11 @@ async def _materialize_export_start_public_response(job_id: uuid.UUID) -> Export
 
 
 async def _materialize_restore_start_public_response(job_id: uuid.UUID) -> RestoreResponse:
-    payload = await materialize_candidate_restore_start_response(job_id=str(job_id))
+    payload = _require_exact_materialized_object_keys(
+        await materialize_candidate_restore_start_response(job_id=str(job_id)),
+        expected_keys={"job_id", "status", "message", "warnings"},
+        error_message="Rust restore start materialize response validation failed",
+    )
     try:
         response = RestoreResponse.model_validate(payload)
     except ValidationError as exc:
@@ -250,10 +273,14 @@ async def _materialize_import_success_public_response(
     message: str,
     warnings: list[str] | None,
 ) -> ImportResponse:
-    payload = await materialize_candidate_import_success_response(
-        job_id=str(job_id),
-        message=message,
-        warnings=warnings,
+    payload = _require_exact_materialized_object_keys(
+        await materialize_candidate_import_success_response(
+            job_id=str(job_id),
+            message=message,
+            warnings=warnings,
+        ),
+        expected_keys={"job_id", "status", "message", "warnings"},
+        error_message="Rust import success materialize response validation failed",
     )
     try:
         response = ImportResponse.model_validate(payload)
