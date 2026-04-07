@@ -1207,13 +1207,16 @@ to confirm `route-owner-approval-packet-20260328.md`,
 `public-auth-gateway-verification.md`,
 `published-release-image-audit-20260401.md`,
 `memory-rebuild-runtime-phase-c-blockers-20260331.md`,
-`phase5-decommission-blockers-20260329.md`, the repo-side tmp drill
-entrypoint materialization from `prepare_backend_rust_tmp_drill_stack.py`, and
-the README execution addendum still keep the current P0-P3 repo-side status
-grounded beneath the executable storage/artifact blocker decomposition while
-keeping the tmp drill helper framed as repo-side tmp drill entrypoint
-materialization for recovery setup reproducibility only, not cleanup-handoff
-proof, and not Phase 5 decommission.
+`phase5-decommission-blockers-20260329.md`,
+`audit_backend_rust_route_owner_artifact_readiness_truth.py`, the repo-side
+tmp drill entrypoint materialization from
+`prepare_backend_rust_tmp_drill_stack.py`, and the README execution addendum
+still keep the current P0-P3 repo-side status grounded beneath the executable
+storage/artifact blocker decomposition while the repaired storage context
+stays confined to the still-pending route-owner / storage sign-off row and the
+tmp drill helper stays framed as repo-side tmp drill entrypoint materialization
+for recovery setup reproducibility only, not cleanup-handoff proof, and not
+Phase 5 decommission.
 
 This verification maps P0-P3 repo-side status truth only:
 

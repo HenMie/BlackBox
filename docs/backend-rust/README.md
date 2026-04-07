@@ -645,19 +645,22 @@ work:
    `public-auth-gateway-verification.md`,
    `published-release-image-audit-20260401.md`,
    `memory-rebuild-runtime-phase-c-blockers-20260331.md`,
-   `phase5-decommission-blockers-20260329.md`, plus the repo-side tmp drill
-   entrypoint materialization from `prepare_backend_rust_tmp_drill_stack.py`,
-   and the README / verification summary layers so repo-facing status summaries
-   can truthfully keep P0-P3 frozen as: Phase A **approval-ready /
-   approver-pending**, Phase B **auth hybrid** but not retired, Gate B.5
-   **published-tag rollback still blocked**, **vectors-only Phase C landed**,
-   and the Phase 5 storage/artifact blocker still grounded beneath the
-   executable storage/artifact blocker decomposition rather than broad cutover,
-   implied handoff readiness, or Python-retirement progress. That tmp drill
-   helper remains repo-side tmp drill env/override entrypoint only for
-   repo-local recovery setup attempts, not same-stack recovery, not
-   cleanup-handoff proof, not storage/artifact handoff, not Phase 5
-   decommission, and not Python retirement.
+   `phase5-decommission-blockers-20260329.md`, plus
+   `audit_backend_rust_route_owner_artifact_readiness_truth.py`, the repo-side
+   tmp drill entrypoint materialization from
+   `prepare_backend_rust_tmp_drill_stack.py`, and the README / verification
+   summary layers so repo-facing status summaries can truthfully keep P0-P3
+   frozen as: Phase A **approval-ready / approver-pending**, Phase B **auth
+   hybrid** but not retired, Gate B.5 **published-tag rollback still
+   blocked**, **vectors-only Phase C landed**, the repaired storage context
+   still nested under the pending route-owner / storage sign-off row rather
+   than approved-state narration, and the Phase 5 storage/artifact blocker
+   still grounded beneath the executable storage/artifact blocker decomposition
+   rather than broad cutover, implied handoff readiness, or
+   Python-retirement progress. That tmp drill helper remains repo-side tmp
+   drill env/override entrypoint only for repo-local recovery setup attempts,
+   not same-stack recovery, not cleanup-handoff proof, not storage/artifact
+   handoff, not Phase 5 decommission, and not Python retirement.
 
 ## Current Gate B.5 deploy split status
 

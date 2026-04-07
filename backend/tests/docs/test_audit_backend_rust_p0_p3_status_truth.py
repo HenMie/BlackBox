@@ -36,6 +36,11 @@ def _summary(module, **overrides):
         "memory_rebuild_phase_c": (
             REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
         ).read_text(),
+        "route_owner_artifact_readiness_audit": (
+            REPO_ROOT
+            / "scripts"
+            / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+        ).read_text(),
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
@@ -65,6 +70,7 @@ def test_repo_p0_p3_status_truth_audit_is_ready():
         "phase_b_ready": True,
         "gate_b5_ready": True,
         "phase_c_ready": True,
+        "route_owner_readiness_audit_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
@@ -180,6 +186,24 @@ def test_phase5_blockers_missing_storage_decomposition_fails_audit():
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
 
 
+def test_route_owner_readiness_audit_missing_repaired_storage_context_fails_audit():
+    module = _load_module()
+    route_owner_readiness = (
+        REPO_ROOT / "scripts" / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_artifact_readiness_audit=route_owner_readiness.replace(
+            "pending storage sign-off row",
+            "later runtime context",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_readiness_audit_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
 def test_readme_missing_storage_decomposition_binding_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -188,8 +212,25 @@ def test_readme_missing_storage_decomposition_binding_fails_audit():
         backend_rust_readme=_replace_in_section(
             readme,
             "## Current execution addendum",
-            "and the Phase 5 storage/artifact blocker still grounded beneath the\n   executable storage/artifact blocker decomposition rather than broad cutover,",
+            "and the Phase 5 storage/artifact blocker\n   still grounded beneath the executable storage/artifact blocker decomposition",
             "still grounded beneath the blocker summary rather than broad cutover",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_readme_missing_route_owner_repaired_storage_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "the repaired storage context\n   still nested under the pending route-owner / storage sign-off row rather\n   than approved-state narration,",
+            "later runtime context,",
         ),
     )
 
@@ -223,8 +264,8 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
         backend_rust_readme=_replace_in_section(
             readme,
             "## Current execution addendum",
-            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, not Phase 5\n   decommission, and not Python retirement.",
-            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage planning, not Phase 5\n   decommission, and not Python retirement.",
+            "That tmp drill helper remains repo-side tmp\n   drill env/override entrypoint only for repo-local recovery setup attempts,\n   not same-stack recovery, not cleanup-handoff proof, not storage/artifact\n   handoff, not Phase 5 decommission, and not Python retirement.",
+            "That tmp drill helper remains repo-side tmp\n   drill env/override entrypoint only for repo-local recovery setup attempts,\n   not same-stack recovery, not cleanup-handoff proof, not storage planning,\n   not Phase 5 decommission, and not Python retirement.",
         ),
     )
 
@@ -240,7 +281,7 @@ def test_readme_missing_tmp_drill_setup_only_boundary_fails_audit():
         backend_rust_readme=_replace_in_section(
             readme,
             "## Current execution addendum",
-            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, not Phase 5\n   decommission, and not Python retirement.",
+            "That tmp drill helper remains repo-side tmp\n   drill env/override entrypoint only for repo-local recovery setup attempts,\n   not same-stack recovery, not cleanup-handoff proof, not storage/artifact\n   handoff, not Phase 5 decommission, and not Python retirement.",
             "That tmp drill helper remains repo-side tmp drill entrypoint for repo-local recovery setup attempts.",
         ),
     )
@@ -276,8 +317,8 @@ def test_readme_missing_phase5_nonclaim_fails_audit():
         backend_rust_readme=_replace_in_section(
             readme,
             "## Current execution addendum",
-            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, not Phase 5\n   decommission, and not Python retirement.",
-            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, and not Python\n   retirement.",
+            "That tmp drill helper remains repo-side tmp\n   drill env/override entrypoint only for repo-local recovery setup attempts,\n   not same-stack recovery, not cleanup-handoff proof, not storage/artifact\n   handoff, not Phase 5 decommission, and not Python retirement.",
+            "That tmp drill helper remains repo-side tmp\n   drill env/override entrypoint only for repo-local recovery setup attempts,\n   not same-stack recovery, not cleanup-handoff proof, not storage/artifact\n   handoff, and not Python retirement.",
         ),
     )
 
@@ -334,8 +375,27 @@ def test_verification_missing_storage_decomposition_binding_fails_audit():
         verification_evidence=_replace_in_section(
             verification,
             "## P0-P3 repo-side status truth audit",
-            "the README execution addendum still keep the current P0-P3 repo-side status\ngrounded beneath the executable storage/artifact blocker decomposition while",
+            "still keep the current P0-P3 repo-side status grounded beneath the executable\nstorage/artifact blocker decomposition while the repaired storage context",
             "the current P0-P3 repo-side status truthful.",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_verification_missing_route_owner_repaired_storage_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=_replace_in_section(
+            verification,
+            "## P0-P3 repo-side status truth audit",
+            "storage/artifact blocker decomposition while the repaired storage context\nstays confined to the still-pending route-owner / storage sign-off row and the\ntmp drill helper stays framed as repo-side tmp drill entrypoint materialization",
+            "status truth while the tmp drill helper stays framed as repo-side tmp drill entrypoint materialization",
         ),
     )
 

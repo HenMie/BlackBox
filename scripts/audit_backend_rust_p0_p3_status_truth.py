@@ -20,6 +20,9 @@ PUBLISHED_RELEASE_IMAGE_AUDIT = (
 MEMORY_REBUILD_PHASE_C = (
     REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
 )
+ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+)
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
@@ -155,6 +158,21 @@ def audit_phase_c_vectors(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_route_owner_readiness_as_pending_only": _has_all(
+            normalized,
+            "route-owner-approval-packet-20260328.md",
+            "approval-ready with external verdict pending only",
+            "same-stack repaired cleanup live boot/repair operational context",
+            "pending storage sign-off row",
+            "approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission,",
+            "and Python retirement remain outside the current scope.",
+        ),
+    }
+
+
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
@@ -186,6 +204,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "auth hybrid",
             "published-tag rollback still blocked",
             "vectors-only Phase C landed",
+            "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
+            "the repaired storage context still nested under the pending route-owner / storage sign-off row rather than approved-state narration,",
             "the Phase 5 storage/artifact blocker still grounded beneath the executable storage/artifact blocker decomposition rather than broad cutover, implied handoff readiness, or Python-retirement progress.",
         ),
         "indexes_tmp_drill_entrypoint_as_setup_only": _has_all(
@@ -223,7 +243,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "published-release-image-audit-20260401.md",
             "memory-rebuild-runtime-phase-c-blockers-20260331.md",
             "phase5-decommission-blockers-20260329.md",
+            "audit_backend_rust_route_owner_artifact_readiness_truth.py",
             "keep the current P0-P3 repo-side status grounded beneath the executable storage/artifact blocker decomposition",
+            "repaired storage context stays confined to the still-pending route-owner / storage sign-off row",
             "prepare_backend_rust_tmp_drill_stack.py",
         ),
         "indexes_tmp_drill_entrypoint_as_setup_only": _has_all(
@@ -253,6 +275,7 @@ def build_summary(
     public_auth_gateway_verification: str,
     published_release_image_audit: str,
     memory_rebuild_phase_c: str,
+    route_owner_artifact_readiness_audit: str,
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -261,6 +284,9 @@ def build_summary(
     phase_b = audit_phase_b_auth(public_auth_gateway_verification)
     gate_b5 = audit_gate_b5_release_proof(published_release_image_audit)
     phase_c = audit_phase_c_vectors(memory_rebuild_phase_c)
+    route_owner_readiness = audit_route_owner_readiness_audit(
+        route_owner_artifact_readiness_audit
+    )
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
@@ -270,6 +296,7 @@ def build_summary(
         "phase_b_ready": all(phase_b.values()),
         "gate_b5_ready": all(gate_b5.values()),
         "phase_c_ready": all(phase_c.values()),
+        "route_owner_readiness_audit_ready": all(route_owner_readiness.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
@@ -296,6 +323,9 @@ def build_summary(
             "public_auth_gateway_verification": display_path(PUBLIC_AUTH_GATEWAY_VERIFICATION),
             "published_release_image_audit": display_path(PUBLISHED_RELEASE_IMAGE_AUDIT),
             "memory_rebuild_phase_c": display_path(MEMORY_REBUILD_PHASE_C),
+            "route_owner_artifact_readiness_audit": display_path(
+                ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+            ),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
@@ -304,6 +334,7 @@ def build_summary(
         "phase_b": phase_b,
         "gate_b5": gate_b5,
         "phase_c": phase_c,
+        "route_owner_readiness_audit": route_owner_readiness,
         "phase5_blockers": phase5,
         "readme": readme,
         "verification_evidence": verification,
@@ -325,6 +356,9 @@ def main() -> int:
         public_auth_gateway_verification=_read(PUBLIC_AUTH_GATEWAY_VERIFICATION),
         published_release_image_audit=_read(PUBLISHED_RELEASE_IMAGE_AUDIT),
         memory_rebuild_phase_c=_read(MEMORY_REBUILD_PHASE_C),
+        route_owner_artifact_readiness_audit=_read(
+            ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+        ),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
