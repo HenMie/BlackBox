@@ -101,6 +101,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_backup_restore_followup_truth.py",
             "scripts/audit_backend_rust_backup_public_helper_truth.py",
             "scripts/audit_backend_rust_backup_public_read_review_evidence.py",
+            "scripts/audit_backend_rust_backup_public_read_live_rollback.py",
             "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
         ),
         "keeps_storage_blocker_as_python_only_stop_line": _has_all(
@@ -109,11 +110,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers, reviewer-facing narrow backup public-read evidence, and narrow public-read routing do not equal owner transfer",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
         )
         and _has_all(
             ownership,
-            "compatibility, cleanup-authority, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor, and approval-pending stop lines executable",
+            "compatibility, cleanup-authority, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor, the route-family-specific backup public-read live rollback proof, and approval-pending stop lines executable",
             "prose-only owner-transfer summary",
         )
         and _has_all(
@@ -125,6 +126,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
             "Python retirement is still blocked",
             "storage/artifact ownership handoff",
+            "The backup public-read live rollback drill now records a gateway-only Rust → Python rollback and Rust restore for the narrow GET-family hybrid",
+            "route-family-specific live rollback confidence only, not write/download/storage handoff or Phase 5 proof",
         )
         and _has_all(
             normalized,
@@ -148,6 +151,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_restore_followup_truth.py`",
             "`audit_backend_rust_backup_public_helper_truth.py`",
             "`audit_backend_rust_backup_public_read_review_evidence.py`",
+            "`audit_backend_rust_backup_public_read_live_rollback.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
@@ -188,6 +192,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_export_restore_owner_truth.py",
             "audit_backend_rust_backup_restore_followup_truth.py",
             "audit_backend_rust_backup_public_read_review_evidence.py",
+            "audit_backend_rust_backup_public_read_live_rollback.py",
             "audit_backend_rust_storage_approval_readiness_truth.py",
             "phase5-decommission-blockers-20260329.md",
         ),

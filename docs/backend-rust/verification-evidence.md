@@ -1002,6 +1002,7 @@ to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_export_restore_owner_truth.py`, and
 `audit_backend_rust_backup_restore_followup_truth.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`, and
+`audit_backend_rust_backup_public_read_live_rollback.py`, and
 `audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
 storage/artifact blocker decomposed into executable Python-owned stop lines.
 

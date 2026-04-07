@@ -89,11 +89,13 @@ remaining stop-line into a vague “approval pending” summary.
      `scripts/audit_backend_rust_cleanup_authority_truth.py`,
      `scripts/audit_backend_rust_media_owner_truth.py`,
      `scripts/audit_backend_rust_export_restore_owner_truth.py`,
-     `scripts/audit_backend_rust_backup_restore_followup_truth.py`, and
+     `scripts/audit_backend_rust_backup_restore_followup_truth.py`,
+     `scripts/audit_backend_rust_backup_public_read_live_rollback.py`, and
      `scripts/audit_backend_rust_storage_approval_readiness_truth.py` now keep
      compatibility, cleanup-authority, media/image, export/restore, the landed
-     `backup_restore_vector_rebuild_followup` anchor, and approval-pending stop
-     lines executable so this blocker cannot collapse back into a prose-only
+     `backup_restore_vector_rebuild_followup` anchor, the route-family-specific
+     backup public-read live rollback proof, and approval-pending stop lines
+     executable so this blocker cannot collapse back into a prose-only
      owner-transfer summary.
 
 6. **The remaining stop-line is both operational and approval-bound.**
