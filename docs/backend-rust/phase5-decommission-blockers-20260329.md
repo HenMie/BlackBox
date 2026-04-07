@@ -187,6 +187,15 @@ remaining stop-line into a vague “approval pending” summary.
   `socket.gaierror: [Errno -2] Name or service not known`. That fresher
   operational context is still cleanup-authority evidence only, not
   cleanup-handoff / storage-artifact handoff / Phase 5 proof.
+  That same refresh also records the current Python storage-visible services
+  `blackbox-rust-drill-blackbox-api-1`,
+  `blackbox-rust-drill-blackbox-worker-1`, and
+  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting
+  `/app/backend/storage`, while the current Rust services
+  `blackbox-rust-drill-blackbox-rust-api-1`,
+  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
+  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no
+  `/app/backend/storage` bind mount in `docker inspect`.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
 - Python retirement is also still blocked by open approval/review gates for the

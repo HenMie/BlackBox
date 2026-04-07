@@ -137,6 +137,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "were both `running` with docker inspect health `healthy`",
             "current API tail no longer showed",
             "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
+            "the current Python storage-visible services",
+            "still bind-mounting `/app/backend/storage`",
+            "the current Rust services",
+            "have no `/app/backend/storage` bind mount in `docker inspect`",
         )
         and _has_all(
             normalized,
@@ -164,6 +168,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
             "same-stack repaired cleanup live boot/repair operational context without turning it into handoff proof",
             "fresh healthy-at-probe refresh now sits alongside that same-stack repaired context as additional operational context only",
+            "current Python storage-visible services",
+            "still bind-mounting `/app/backend/storage`",
+            "current Rust services",
+            "have no `/app/backend/storage` bind mount in `docker inspect`",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -210,6 +218,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "later same-stack repaired live boot/repair operational context",
             "fresh healthy-at-probe refresh",
             ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "Python-vs-Rust storage visibility split",
+            "Python storage-visible services still bind-mount `/app/backend/storage`",
+            "Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
             normalized,

@@ -1103,6 +1103,10 @@ including the recorded current worker-backed cleanup field evidence plus the
 later same-stack repaired live boot/repair operational context plus the fresh
 healthy-at-probe refresh from
 `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.
+It also keeps the current Python-vs-Rust storage visibility split explicit:
+the Python storage-visible services still bind-mount
+`/app/backend/storage`, while the current Rust services have no
+`/app/backend/storage` bind mount in `docker inspect`.
 
 This verification maps storage/artifact blocker truth only:
 

@@ -276,6 +276,24 @@ def test_phase5_blocker_missing_fresh_refresh_statement_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_storage_visibility_split_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n  `/app/backend/storage`, while the current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n  `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -284,6 +302,22 @@ def test_readme_missing_storage_blocker_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`removed_storage_artifact_blocker_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_storage_visibility_split_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "That same refresh also records the current Python storage-visible services\n   `blackbox-rust-drill-blackbox-api-1`,\n   `blackbox-rust-drill-blackbox-worker-1`, and\n   `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n   `/app/backend/storage`, while the current Rust services\n   `blackbox-rust-drill-blackbox-rust-api-1`,\n   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n   `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "",
+            1,
         ),
     )
 
@@ -421,6 +455,24 @@ def test_verification_missing_fresh_refresh_reference_fails_audit():
         verification_evidence=verification.replace(
             "healthy-at-probe refresh from\n`.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.",
             "later runtime context from\n`.omx/artifacts/removed-cleanup-refresh/`.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_storage_visibility_split_reference_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "It also keeps the current Python-vs-Rust storage visibility split explicit:\nthe Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`.\n",
+            "",
             1,
         ),
     )
