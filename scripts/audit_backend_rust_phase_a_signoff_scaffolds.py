@@ -175,7 +175,8 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "approval owner: external approver (name not yet recorded in repo)",
             "approval-ready draft for ownership mapping and compatibility rules",
             "cleaner-handoff / approver sign-off evidence still remain pending",
-            "sign-off record to capture: approver name, verdict, date, approved artifact classes, remaining preconditions, and cleanup-handoff constraints",
+            "sign-off record to capture: approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, and any extra artifact compatibility requirements",
+            "`scripts/audit_backend_rust_cleanup_authority_truth.py` as the current Python-owned cleanup stop line",
         ),
         "storage_signoff_scope_stays_narrow": _has_all(
             scope,

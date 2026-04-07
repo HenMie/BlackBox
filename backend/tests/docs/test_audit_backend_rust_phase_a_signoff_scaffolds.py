@@ -146,6 +146,36 @@ def test_storage_adr_missing_pending_cleaner_handoff_stop_line_fails_audit():
     assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
 
 
+def test_storage_adr_missing_cleanup_authority_stop_line_capture_fails_audit():
+    module = _load_module()
+    storage_adr = (
+        REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=storage_adr.replace(
+            "cleanup-authority stop-line confirmation",
+            "remaining storage notes",
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
 def test_verification_evidence_missing_no_overclaim_stop_line_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
