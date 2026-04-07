@@ -17,8 +17,14 @@ ROUTE_OWNER_APPROVAL_PACKET = (
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+LIVE_FIELD_EVIDENCE = (
+    REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+)
 CLEANUP_AUTHORITY_TRUTH = (
     REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+)
+CLEANUP_AUTHORITY_LIVE_EVIDENCE_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_live_evidence.py"
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -120,8 +126,55 @@ def audit_cleanup_authority_truth(content: str) -> dict[str, bool]:
     }
 
 
+def audit_live_field_evidence(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "live_field_evidence_keeps_present_state_python_scope": _has_all(
+            normalized,
+            "Status: recorded live field evidence for Python-owned cleanup authority only",
+            "current Python worker-backed cleanup execution against mounted storage",
+            "This recorded field evidence does **not** prove:",
+            "cleanup-handoff / old-cleaner-disablement proof completion",
+            "storage/artifact ownership handoff",
+            "external approver sign-off",
+            "Phase 5 decommission",
+            "Python retirement",
+        ),
+    }
+
+
+def audit_live_evidence_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "live_evidence_audit_keeps_storage_scope_truthful": _has_all(
+            normalized,
+            "cleanup-authority-live-field-evidence-20260407.md",
+            "storage-migration-adr-template.md",
+            "route-owner-approval-packet-20260328.md",
+            "phase5-decommission-blockers-20260329.md",
+            "README.md",
+            "verification-evidence.md",
+            "present-state Python-owned cleanup only",
+            "cleanup-handoff / old-cleaner-disablement proof completion",
+            "storage/artifact ownership handoff",
+            "external approver sign-off",
+            "Phase 5 decommission",
+            "Python retirement",
+        ),
+    }
+
+
 def audit_approval_packet(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
+    included_rows = _table_rows(content, "## Included artifacts")
+    live_row = next(
+        (
+            row
+            for row in included_rows
+            if row["Artifact"] == "`cleanup-authority-live-field-evidence-20260407.md`"
+        ),
+        None,
+    )
     readiness_rows = _table_rows(content, "## Current repo-side readiness summary")
     storage_ready_row = next(
         row for row in readiness_rows if row["Decision area"] == "Storage migration ADR"
@@ -131,18 +184,32 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
         row for row in signoff_rows if row["Decision item"] == "Storage migration ADR"
     )
     return {
-        "approval_packet_keeps_storage_pending": _has_all(
+        "approval_packet_keeps_storage_pending": (
+            live_row is not None
+            and live_row["Current status"] == "recorded live field evidence"
+            and _has_all(
+                live_row["Purpose"],
+                "current Python worker-backed cleanup execution",
+                "without implying cleaner-handoff completion",
+            )
+        )
+        and _has_all(
             storage_ready_row["Remaining repo-side blocker"],
             "mixed old/new artifact compatibility drill is now recorded",
             "cleaner-handoff proof and external verdict are still missing",
         )
         and _has_all(
+            storage_signoff_row["Repo-side evidence bundle"],
+            "`cleanup-authority-live-field-evidence-20260407.md`",
+            "`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`",
+        )
+        and _has_all(
             storage_signoff_row["Current status"],
-            "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, but cleaner-handoff proof and final external verdict still pending",
+            "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution, but cleaner-handoff proof and final external verdict still pending",
         )
         and _has_all(
             storage_signoff_row["Exact next action"],
-            "includes the new compatibility drill plus `scripts/audit_backend_rust_cleanup_authority_truth.py` in the packet",
+            "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet",
             "keeps the ADR pending until cleaner-handoff proof exists",
         )
         and _has_all(
@@ -153,7 +220,9 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             normalized,
             "`storage-migration-adr-template.md`",
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
+            "`cleanup-authority-live-field-evidence-20260407.md`",
             "`scripts/audit_backend_rust_cleanup_authority_truth.py`",
+            "`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`",
             "approved artifact classes",
             "remaining cleanup-handoff preconditions",
             "cleanup-authority stop-line confirmation",
@@ -183,14 +252,18 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
             "`storage-migration-adr-template.md`",
             "`route-owner-approval-packet-20260328.md`",
+            "`cleanup-authority-live-field-evidence-20260407.md`",
             "`audit_backend_rust_cleanup_authority_truth.py`",
+            "`audit_backend_rust_cleanup_authority_live_evidence.py`",
             "`phase5-decommission-blockers-20260329.md`",
+            "`audit_backend_rust_cleanup_authority_live_evidence.py` now audits that recorded field evidence across the storage ADR, route-owner packet, Phase 5 blocker matrix, README, and verification map",
+            "reviewer-facing cleanup-authority stop line plus recorded live worker-backed cleanup execution both stay explicitly Python-owned",
         ),
         "keeps_storage_approval_nonclaims_explicit": _has_all(
             normalized,
             "The storage approval-readiness truth audit is **not** storage/artifact ownership handoff",
             "**not** external approver sign-off",
-            "**not** cleanup-handoff proof completion",
+            "**not** cleanup-handoff / old-cleaner-disablement proof completion",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -206,15 +279,18 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit",
             "storage-migration-adr-template.md",
             "route-owner-approval-packet-20260328.md",
+            "cleanup-authority-live-field-evidence-20260407.md",
             "scripts/audit_backend_rust_cleanup_authority_truth.py",
+            "scripts/audit_backend_rust_cleanup_authority_live_evidence.py",
             "phase5-decommission-blockers-20260329.md",
             "cleanup authority still frozen as a Python-owned stop line",
+            "present-state Python ownership only",
         ),
         "keeps_storage_approval_truth_stop_line": _has_all(
             section,
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove external approver sign-off",
-            "does **not** prove cleanup-handoff proof completion",
+            "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
@@ -226,14 +302,20 @@ def build_summary(
     storage_migration_adr: str,
     route_owner_approval_packet: str,
     phase5_blockers: str,
+    live_field_evidence: str,
     cleanup_authority_truth: str,
+    cleanup_authority_live_evidence_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
     adr = audit_storage_adr(storage_migration_adr)
     packet = audit_approval_packet(route_owner_approval_packet)
     phase5 = audit_phase5_blockers(phase5_blockers)
+    live_evidence = audit_live_field_evidence(live_field_evidence)
     cleanup_truth = audit_cleanup_authority_truth(cleanup_authority_truth)
+    live_evidence_audit = audit_live_evidence_audit(
+        cleanup_authority_live_evidence_audit
+    )
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -241,7 +323,11 @@ def build_summary(
         "storage_migration_adr_ready": all(adr.values()),
         "route_owner_approval_packet_ready": all(packet.values()),
         "phase5_blockers_ready": all(phase5.values()),
+        "live_field_evidence_ready": all(live_evidence.values()),
         "cleanup_authority_truth_ready": all(cleanup_truth.values()),
+        "cleanup_authority_live_evidence_audit_ready": all(
+            live_evidence_audit.values()
+        ),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -271,7 +357,11 @@ def build_summary(
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "live_field_evidence": display_path(LIVE_FIELD_EVIDENCE),
             "cleanup_authority_truth": display_path(CLEANUP_AUTHORITY_TRUTH),
+            "cleanup_authority_live_evidence_audit": display_path(
+                CLEANUP_AUTHORITY_LIVE_EVIDENCE_AUDIT
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -279,7 +369,9 @@ def build_summary(
             "storage_migration_adr": adr,
             "route_owner_approval_packet": packet,
             "phase5_blockers": phase5,
+            "live_field_evidence": live_evidence,
             "cleanup_authority_truth": cleanup_truth,
+            "cleanup_authority_live_evidence_audit": live_evidence_audit,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -303,7 +395,11 @@ def main() -> int:
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        live_field_evidence=_read(LIVE_FIELD_EVIDENCE),
         cleanup_authority_truth=_read(CLEANUP_AUTHORITY_TRUTH),
+        cleanup_authority_live_evidence_audit=_read(
+            CLEANUP_AUTHORITY_LIVE_EVIDENCE_AUDIT
+        ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

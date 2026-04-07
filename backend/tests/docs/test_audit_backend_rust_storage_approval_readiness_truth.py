@@ -33,8 +33,14 @@ def _summary(module, **overrides):
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        "live_field_evidence": (
+            REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+        ).read_text(),
         "cleanup_authority_truth": (
             REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+        ).read_text(),
+        "cleanup_authority_live_evidence_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_live_evidence.py"
         ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
@@ -53,7 +59,9 @@ def test_repo_storage_approval_readiness_truth_audit_is_ready():
         "storage_migration_adr_ready": True,
         "route_owner_approval_packet_ready": True,
         "phase5_blockers_ready": True,
+        "live_field_evidence_ready": True,
         "cleanup_authority_truth_ready": True,
+        "cleanup_authority_live_evidence_audit_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "storage_approval_readiness_truth_ready": True,
@@ -112,6 +120,24 @@ def test_packet_missing_storage_scope_capture_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
+def test_packet_missing_live_cleanup_evidence_reference_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "`cleanup-authority-live-field-evidence-20260407.md`",
+            "`removed-cleanup-authority-live-field-evidence.md`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
 def test_cleanup_authority_truth_missing_python_owned_stop_line_fails_audit():
     module = _load_module()
     cleanup_truth = (
@@ -126,6 +152,42 @@ def test_cleanup_authority_truth_missing_python_owned_stop_line_fails_audit():
     )
 
     assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_live_field_evidence_missing_present_state_stop_line_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "Status: recorded live field evidence for Python-owned cleanup authority only",
+            "Status: cleanup handoff completed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_live_evidence_audit_missing_present_state_stop_line_fails_audit():
+    module = _load_module()
+    audit_script = (
+        REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_live_evidence.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_authority_live_evidence_audit=audit_script.replace(
+            "present-state Python-owned cleanup only",
+            "later cleanup state",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["cleanup_authority_live_evidence_audit_ready"] is False
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
@@ -144,6 +206,22 @@ def test_readme_missing_storage_approval_truth_index_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
+def test_readme_missing_live_cleanup_audit_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "29b. `audit_backend_rust_cleanup_authority_live_evidence.py` now audits that\n   recorded field evidence across the storage ADR, route-owner packet, Phase 5\n   blocker matrix, README, and verification map so summary layers keep it\n   framed as present-state Python ownership only rather than as handoff proof.",
+            "29b. removed cleanup live evidence audit reference.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
 def test_verification_missing_storage_approval_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -154,6 +232,24 @@ def test_verification_missing_storage_approval_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove external approver sign-off",
             "does **not** prove approval state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_verification_missing_live_cleanup_evidence_reference_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "to confirm `storage-migration-adr-template.md`,\n`route-owner-approval-packet-20260328.md`,\n`cleanup-authority-live-field-evidence-20260407.md`,\n`scripts/audit_backend_rust_cleanup_authority_truth.py`,\n`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and\n`phase5-decommission-blockers-20260329.md` still keep storage migration at\napproval-ready plus approver-pending state, with cleanup authority still\nfrozen as a Python-owned stop line and the recorded live worker-backed cleanup\nexecution still framed as present-state Python ownership only, rather than\ndrifting into handoff claims.",
+            "storage approval section missing live cleanup evidence reference",
+            1,
         ),
     )
 

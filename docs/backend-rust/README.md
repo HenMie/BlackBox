@@ -501,13 +501,15 @@ work:
    merge, or broader remaining-domain migration claims.
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
-   `route-owner-approval-packet-20260328.md`, and
-   `audit_backend_rust_cleanup_authority_truth.py`, and
+   `route-owner-approval-packet-20260328.md`,
+   `cleanup-authority-live-field-evidence-20260407.md`,
+   `audit_backend_rust_cleanup_authority_truth.py`,
+   `audit_backend_rust_cleanup_authority_live_evidence.py`, and
    `phase5-decommission-blockers-20260329.md` so storage migration stays
    grounded as approval-ready plus approver-pending state while the
-   reviewer-facing cleanup-authority stop line stays explicitly Python-owned,
-   rather than drifting into owner handoff, completed cleanup proof, or
-   decommission claims.
+   reviewer-facing cleanup-authority stop line plus recorded live worker-backed
+   cleanup execution both stay explicitly Python-owned, rather than drifting
+   into owner handoff, completed cleanup proof, or decommission claims.
 29a. `cleanup-authority-live-field-evidence-20260407.md` now records a live
    worker-container probe proving `cleanup_old_backups` /
    `cleanup_old_exports` still execute from Python `app.services.backup_catalog`
@@ -867,8 +869,8 @@ work:
   Python retirement.
 - The storage approval-readiness truth audit is **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not**
-  cleanup-handoff proof completion, **not** Phase 5 decommission, and **not**
-  Python retirement.
+  cleanup-handoff / old-cleaner-disablement proof completion, **not** Phase 5
+  decommission, and **not** Python retirement.
 - The storage/artifact blocker truth audit is **not** storage/artifact
   ownership handoff, **not** cleanup-handoff / old-cleaner-disablement proof
   completion, **not** media/image runtime or storage ownership handoff, **not**

@@ -998,16 +998,20 @@ Run
 `python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit`
 to confirm `storage-migration-adr-template.md`,
 `route-owner-approval-packet-20260328.md`,
-`scripts/audit_backend_rust_cleanup_authority_truth.py`, and
+`cleanup-authority-live-field-evidence-20260407.md`,
+`scripts/audit_backend_rust_cleanup_authority_truth.py`,
+`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and
 `phase5-decommission-blockers-20260329.md` still keep storage migration at
 approval-ready plus approver-pending state, with cleanup authority still
-frozen as a Python-owned stop line, rather than drifting into handoff claims.
+frozen as a Python-owned stop line and the recorded live worker-backed cleanup
+execution still framed as present-state Python ownership only, rather than
+drifting into handoff claims.
 
 This verification maps storage approval-readiness truth only:
 
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove external approver sign-off
-- it does **not** prove cleanup-handoff proof completion
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
