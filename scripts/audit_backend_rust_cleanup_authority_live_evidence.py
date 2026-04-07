@@ -221,6 +221,11 @@ def audit_phase5(content: str) -> dict[str, bool]:
             "`postgres_bootstrap_recovery`, `same_stack_api_recovery`",
             "`Running database migrations...` and `/health` 200",
             "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "were both `running` with docker inspect health `healthy`",
+            "postgres logs still retained the historical",
+            "while the current API tail no longer showed",
+            "That fresher operational context is still cleanup-authority evidence only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
         ),
     }
 
@@ -279,7 +284,9 @@ def audit_verification(content: str) -> dict[str, bool]:
             "`Running database migrations...` and `/health` 200.",
             ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
             "were both `running` with docker inspect health `healthy`",
+            "postgres logs still retained the historical",
             "current API tail no longer showed",
+            "This verification maps cleanup-authority live field evidence only:",
         )
         and _has_all(
             section,

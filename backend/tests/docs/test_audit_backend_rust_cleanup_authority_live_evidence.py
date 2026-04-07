@@ -259,6 +259,78 @@ def test_phase5_missing_repair_followup_truth_fails_audit():
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
+def test_phase5_missing_fresh_refresh_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            ".omx/artifacts/removed-cleanup-authority-live-field-evidence-refresh/",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_phase5_missing_fresh_refresh_api_recovery_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "while the current API tail no longer showed",
+            "while the current API tail was not inspected for",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_verification_missing_fresh_refresh_postgres_truth_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "postgres logs still retained the historical",
+            "postgres logs were previously sampled for",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_verification_missing_live_field_evidence_only_scope_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "This verification maps cleanup-authority live field evidence only:",
+            "This verification maps cleanup-authority truth only:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
 def test_verification_missing_repair_followup_bundle_fails_audit():
     module = _load_module()
     verification = (
