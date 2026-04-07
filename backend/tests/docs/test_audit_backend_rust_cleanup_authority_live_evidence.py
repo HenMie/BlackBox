@@ -205,6 +205,24 @@ def test_live_doc_missing_degraded_sibling_boundary_fails_audit():
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
+def test_live_doc_missing_repair_followup_bundle_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "Later same-stack repair follow-up:",
+            "Later removed repair follow-up:",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
 def test_phase5_missing_degraded_sibling_boundary_fails_audit():
     module = _load_module()
     blockers = (
@@ -223,25 +241,25 @@ def test_phase5_missing_degraded_sibling_boundary_fails_audit():
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
-def test_verification_missing_same_stack_nonclaims_fails_audit():
+def test_phase5_missing_repair_followup_truth_fails_audit():
     module = _load_module()
-    verification = (
-        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
-            "- it does **not** prove same-stack postgres/bootstrap recovery\n- it does **not** prove same-stack API health\n",
-            "",
+        phase5_blockers=blockers.replace(
+            ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
+            ".omx/artifacts/removed-live-repair-attempt/",
             1,
         ),
     )
 
-    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
-def test_verification_missing_tmp_compose_scope_line_fails_audit():
+def test_verification_missing_repair_followup_bundle_fails_audit():
     module = _load_module()
     verification = (
         REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -249,21 +267,11 @@ def test_verification_missing_tmp_compose_scope_line_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\ncompose stack, whose worker bind-mounts\n`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n\n",
+            ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
             "",
             1,
         ),
     )
-
-    if summary["stop_line"]["verification_evidence_ready"] is True:
-        summary = _summary(
-            module,
-            verification_evidence=verification.replace(
-                "That recorded probe is specific to the current `blackbox-rust-drill` tmp\ncompose stack, whose worker bind-mounts\n`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
-                "",
-                1,
-            ),
-        )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False

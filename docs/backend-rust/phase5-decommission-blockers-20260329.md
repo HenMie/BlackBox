@@ -164,6 +164,18 @@ remaining stop-line into a vague “approval pending” summary.
   and `blackbox-rust-drill-blackbox-api-1` kept restarting with
   `socket.gaierror: [Errno -2] Name or service not known` in the current log
   tail.
+- A later same-stack repair attempt recorded under
+  `.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`
+  re-materialized `/tmp/blackbox-rust-drill.env` and
+  `/tmp/blackbox-rust-drill.override.yml`; the helper summary itself still kept
+  `postgres_bootstrap_recovery`, `same_stack_api_recovery`,
+  `cleanup_handoff_proof`, `storage_artifact_handoff`,
+  `phase5_decommission`, and `python_retirement` false, while the repair log
+  still converged `blackbox-rust-drill-postgres-1` and
+  `blackbox-rust-drill-blackbox-api-1` back to healthy with
+  `Running database migrations...` and `/health` 200. That repaired live
+  boot/repair evidence remains same-stack operational context only, not
+  cleanup-handoff / storage-artifact handoff / Phase 5 proof.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
 - Python retirement is also still blocked by open approval/review gates for the

@@ -539,6 +539,15 @@ work:
    and `blackbox-rust-drill-blackbox-api-1` kept restarting with
    `socket.gaierror: [Errno -2] Name or service not known` in the current log
    tail, so the probe is not broad stack-health or cleanup-handoff proof.
+29d. A later same-stack repair attempt now also lives under
+   `.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`: it
+   re-materialized `/tmp/blackbox-rust-drill.env` plus
+   `/tmp/blackbox-rust-drill.override.yml`, kept the helper summary itself at
+   setup/materialization-only stop lines, and then recorded the same tmp stack
+   converging back to healthy postgres/API service state with
+   `Running database migrations...` and `/health` 200. That repaired live
+   boot/repair evidence is still not cleanup-handoff, not storage/artifact
+   handoff, and not Phase 5 proof.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against
@@ -798,18 +807,11 @@ work:
   handoff, **not** cleanup-handoff / old-cleaner-disablement proof completion,
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
-- The cleanup-authority live field evidence is **not** cleanup-handoff /
-  old-cleaner-disablement proof completion, **not** same-stack
-  postgres/bootstrap recovery, **not** same-stack API health, **not**
-  storage/artifact
-  ownership handoff, **not** external approver sign-off, **not** Phase 5
-  decommission, and **not** Python retirement.
-- The cleanup-authority live field evidence is **not** same-stack
-  postgres/bootstrap recovery, **not** same-stack API health, **not**
-  cleanup-handoff /
-  old-cleaner-disablement proof completion, **not** storage/artifact
-  ownership handoff, **not** external approver sign-off, **not** Phase 5
-  decommission, and **not** Python retirement.
+- The cleanup-authority live field evidence plus its same-stack repaired live
+  boot/repair follow-up are **not** cleanup-handoff /
+  old-cleaner-disablement proof completion, **not** storage/artifact ownership
+  handoff, **not** external approver sign-off, **not** broad public `/api`
+  cutover, **not** Phase 5 decommission, and **not** Python retirement.
 
 ## Current backup public-read route-family status
 

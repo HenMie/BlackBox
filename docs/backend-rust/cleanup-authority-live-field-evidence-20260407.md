@@ -6,6 +6,8 @@ Operator: `codex`
 Observer: `codex`
 Artifact bundle:
 `.omx/artifacts/cleanup-authority-live-field-evidence-20260407/`
+Later same-stack repair follow-up:
+`.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`
 
 ## Scope and hard stop line
 
@@ -75,9 +77,35 @@ end-to-end at the time of this probe:
   `socket.gaierror: [Errno -2] Name or service not known`
 
 So this worker-backed cleanup probe is present-state cleanup authority evidence
-only. It does **not** prove that the same tmp compose stack is broadly healthy,
-does **not** prove cleanup-handoff readiness, and does **not** prove any
-storage/runtime migration closeout.
+only. It does **not** prove cleanup-handoff readiness, and does **not** prove
+any storage/runtime migration closeout.
+
+A later same-stack repair attempt is now also recorded under
+`.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`.
+That follow-up re-materialized `/tmp/blackbox-rust-drill.env` and
+`/tmp/blackbox-rust-drill.override.yml`; the helper summary still keeps
+`postgres_bootstrap_recovery`, `same_stack_api_recovery`,
+`cleanup_handoff_proof`, `storage_artifact_handoff`, `phase5_decommission`,
+and `python_retirement` false because the repo-side helper itself remains
+setup/materialization only.
+
+The same repair log then recorded:
+
+- `blackbox-rust-drill-postgres-1` and
+  `blackbox-rust-drill-blackbox-api-1` restarting before the repair attempt
+- repeated postgres
+  `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`
+- `Running database migrations...` during the later `blackbox-api` boot
+- `/health` returning `200 OK`
+- the final repair-attempt `docker ps` snapshot with
+  `blackbox-rust-drill-postgres-1` and
+  `blackbox-rust-drill-blackbox-api-1` both healthy
+
+So the repo now has same-stack repaired live boot/repair evidence for this tmp
+compose stack in addition to the earlier degraded-at-probe cleanup trace. That
+repaired stack evidence remains operational context only; it does **not**
+convert the cleanup probe into cleaner-handoff, owner-transfer, or Phase 5
+proof.
 
 The retained backup filenames were:
 
@@ -113,14 +141,15 @@ This recorded field evidence proves:
 2. those helpers still execute live delete paths against mounted storage inside
    the shipped worker runtime
 3. present cleanup authority remains Python-owned today
+4. the same `blackbox-rust-drill` tmp compose stack later regained healthy
+   postgres/API service state under a recorded repair attempt
 
 This recorded field evidence does **not** prove:
 
-- same-stack postgres/bootstrap recovery
-- same-stack API health
 - cleanup-handoff / old-cleaner-disablement proof completion
 - any Rust cleanup path
 - storage/artifact ownership handoff
 - external approver sign-off
+- broad public `/api` cutover
 - Phase 5 decommission
 - Python retirement

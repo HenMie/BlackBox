@@ -742,7 +742,8 @@ to confirm `cleanup-authority-live-field-evidence-20260407.md`,
 `route-owner-approval-packet-20260328.md`,
 `phase5-decommission-blockers-20260329.md`, `README.md`, and
 `verification-evidence.md` still keep the recorded live worker-backed cleanup
-execution grounded as present-state Python-owned evidence only.
+execution grounded as present-state Python-owned evidence only, plus the later
+same-stack repaired live boot/repair context.
 That recorded probe is specific to the current `blackbox-rust-drill` tmp
 compose stack, whose worker bind-mounts
 `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
@@ -752,15 +753,22 @@ The same tmp stack still had degraded siblings during that probe:
 and `blackbox-rust-drill-blackbox-api-1` kept restarting with
 `socket.gaierror: [Errno -2] Name or service not known` in the current log
 tail.
+A later same-stack repair attempt recorded under
+`.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`
+re-materialized `/tmp/blackbox-rust-drill.env` and
+`/tmp/blackbox-rust-drill.override.yml`; the helper summary itself still kept
+setup/materialization-only stop lines false, and the repair log then
+converged `blackbox-rust-drill-postgres-1` and
+`blackbox-rust-drill-blackbox-api-1` back to healthy with
+`Running database migrations...` and `/health` 200.
 
 This verification maps cleanup-authority live field evidence only:
 
-- it does **not** prove same-stack postgres/bootstrap recovery
-- it does **not** prove same-stack API health
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove any Rust cleanup path
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove external approver sign-off
+- it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
