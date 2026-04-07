@@ -102,6 +102,21 @@ def test_readme_missing_phase3_truth_audit_index_fails_audit():
     assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is False
 
 
+def test_readme_missing_pending_signoff_row_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "blocker decomposition and the still-pending route-owner / storage sign-off\n   row",
+            "blocker decomposition and the follow-up\n   row",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is False
+
+
 def test_verification_missing_phase3_cutover_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -112,6 +127,23 @@ def test_verification_missing_phase3_cutover_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove an approved Phase 3 cutover design review",
             "does **not** prove a review",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase3_execution_plan_truth_ready"] is False
+
+
+def test_verification_missing_signoff_row_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove route-owner / storage sign-off row closure",
+            "does **not** prove sign-off progress",
         ),
     )
 

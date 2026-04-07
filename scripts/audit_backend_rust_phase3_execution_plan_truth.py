@@ -73,6 +73,7 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
             "This document is an execution-order and blocker-framing artifact only.",
             "It is **not** an approved Phase 3 cutover design review.",
             "It does **not** transfer broad public `/api` ownership, approved route-owner / rollback-owner sign-off, storage/artifact ownership, Phase 5 decommission status, or Python retirement.",
+            "It still sits beneath the repo's pending route-owner / storage sign-off row and the executable storage/artifact blocker decomposition reflected in the reviewer-facing summary layers.",
             "every lane listed here remains prerequisite sequencing rather than cutover proof.",
         ),
         "keeps_hard_stop_rules_explicit": _has_all(
@@ -121,12 +122,15 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase3-prereq-execution-plan.md` defines the ordered deliverables required before any Rust production-write ownership.",
             "`audit_backend_rust_phase3_execution_plan_truth.py`",
             "main execution addendum stays grounded as prerequisite ordering and blocker framing only",
+            "beneath the executable storage/artifact blocker decomposition",
+            "still-pending route-owner / storage sign-off row",
             "approved Phase 3 cutover",
             "Python-retirement claims",
         ),
         "keeps_phase3_execution_plan_nonclaims_explicit": _has_all(
             normalized,
             "The Phase 3 execution-plan truth audit is **not** an approved Phase 3 cutover design review",
+            "**not** route-owner / storage sign-off row closure",
             "**not** broad public `/api` cutover",
             "**not** approved route-owner / rollback-owner sign-off",
             "**not** storage/artifact ownership handoff",
@@ -147,10 +151,13 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "README execution addendum",
             "prerequisite ordering",
             "blocker framing only",
+            "executable storage/artifact blocker decomposition",
+            "route-owner / storage sign-off row remains pending-state repo truth",
         ),
         "keeps_phase3_execution_plan_stop_line_truthful": _has_all(
             section,
             "does **not** prove an approved Phase 3 cutover design review",
+            "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove approved route-owner / rollback-owner sign-off",
             "does **not** prove storage/artifact ownership handoff",
@@ -186,9 +193,11 @@ def build_summary(
         conclusion = (
             "Phase 3 execution-plan truth is now explicit and executable across the main addendum, "
             "README index, and verification map. The repo keeps this lane grounded as prerequisite "
-            "ordering and blocker framing only; approved Phase 3 cutover, broad public route transfer, "
-            "approved route-owner sign-off, storage/artifact handoff, Phase 5 decommission, and Python "
-            "retirement remain outside the current scope."
+            "ordering and blocker framing only beneath the executable storage/artifact blocker "
+            "decomposition while the route-owner / storage sign-off row stays pending-state repo truth; "
+            "approved Phase 3 cutover, route-owner / storage sign-off closure, broad public route "
+            "transfer, approved route-owner sign-off, storage/artifact handoff, Phase 5 decommission, "
+            "and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

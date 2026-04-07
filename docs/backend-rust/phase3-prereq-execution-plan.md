@@ -28,6 +28,9 @@ ownership can begin.
 - It does **not** transfer broad public `/api` ownership, approved
   route-owner / rollback-owner sign-off, storage/artifact ownership, Phase 5
   decommission status, or Python retirement.
+- It still sits beneath the repo's pending route-owner / storage sign-off row
+  and the executable storage/artifact blocker decomposition reflected in the
+  reviewer-facing summary layers.
 - Until the readiness gate below is satisfied and a later design review records
   explicit approval, every lane listed here remains prerequisite sequencing
   rather than cutover proof.

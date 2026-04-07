@@ -622,8 +622,10 @@ work:
 36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
    layers so the main execution addendum stays grounded as prerequisite
-   ordering and blocker framing only rather than drifting into approved Phase
-   3 cutover or Python-retirement claims.
+   ordering and blocker framing only beneath the executable storage/artifact
+   blocker decomposition and the still-pending route-owner / storage sign-off
+   row rather than drifting into approved Phase 3 cutover or Python-retirement
+   claims.
 37. `audit_backend_rust_remaining_flow_plan_truth.py` now audits
    `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
    `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
@@ -952,10 +954,10 @@ work:
   **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
   and **not** Python retirement.
 - The Phase 3 execution-plan truth audit is **not** an approved Phase 3
-  cutover design review, **not** broad public `/api` cutover, **not**
-  approved route-owner / rollback-owner sign-off, **not** storage/artifact
-  ownership handoff, **not** Phase 5 decommission, and **not** Python
-  retirement.
+  cutover design review, **not** route-owner / storage sign-off row closure,
+  **not** broad public `/api` cutover, **not** approved route-owner /
+  rollback-owner sign-off, **not** storage/artifact ownership handoff, **not**
+  Phase 5 decommission, and **not** Python retirement.
 - The remaining-flow plan truth audit is **not** completed Phase A
   approval/review closeout, **not** completed Phase B auth/session hybrid
   closeout, **not** Gate B.5 remaining rollback/release-proof closure, **not**
