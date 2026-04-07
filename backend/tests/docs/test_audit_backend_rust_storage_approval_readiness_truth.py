@@ -91,6 +91,23 @@ def test_packet_missing_cleaner_handoff_pending_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
+def test_packet_missing_storage_scope_capture_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "approved artifact classes, remaining cleanup-handoff preconditions, and any extra artifact compatibility requirements",
+            "approved scope and later notes",
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
 def test_readme_missing_storage_approval_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

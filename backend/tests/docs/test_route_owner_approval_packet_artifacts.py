@@ -130,6 +130,19 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "storage-mixed-old-new-artifact-drill-20260331.md" in content
     assert (
+        "| Storage migration ADR | `storage-migration-adr-template.md`, "
+        "`storage-mixed-old-new-artifact-drill-20260331.md`, `verification-evidence.md`, "
+        "`route-owner-manifest-v0.md`, and `rollback-drill-plan.md` |"
+    ) in content
+    assert (
+        "Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending"
+        in content
+    )
+    assert (
+        "approved artifact classes, remaining cleanup-handoff preconditions, and any extra artifact compatibility requirements"
+        in content
+    )
+    assert (
         "| `shadow-mirror-policy.md` | approval-ready draft | constrains "
         "read-only/shadow-safe parity capture |"
     ) in content

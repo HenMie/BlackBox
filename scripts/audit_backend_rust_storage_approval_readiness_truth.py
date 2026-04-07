@@ -129,6 +129,14 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             normalized,
             "- [ ] storage migration ADR approved",
         ),
+        "approval_packet_indexes_storage_scope_and_evidence": _has_all(
+            normalized,
+            "`storage-migration-adr-template.md`",
+            "`storage-mixed-old-new-artifact-drill-20260331.md`",
+            "approved artifact classes",
+            "remaining cleanup-handoff preconditions",
+            "compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof",
+        ),
     }
 
 
