@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_cleanup_authority_live_evidence.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_cleanup_authority_live_evidence",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "live_field_evidence": (
+            REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+        ).read_text(),
+        "storage_migration_adr": (
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        "route_owner_approval_packet": (
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_cleanup_authority_live_evidence_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "live_field_evidence_ready": True,
+        "storage_migration_adr_ready": True,
+        "route_owner_approval_packet_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "cleanup_authority_live_evidence_ready": True,
+    }
+    assert "cleanup-authority live field evidence is now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_live_doc_missing_python_owned_nonclaim_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "cleanup-handoff / old-cleaner-disablement proof completion",
+            "later cleanup state",
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_storage_adr_missing_live_field_evidence_pointer_fails_audit():
+    module = _load_module()
+    storage_adr = (
+        REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=storage_adr.replace(
+            "cleanup-authority-live-field-evidence-20260407.md",
+            "removed-cleanup-authority-live-field-evidence.md",
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_packet_missing_live_cleanup_field_evidence_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "`cleanup-authority-live-field-evidence-20260407.md`",
+            "`removed-cleanup-authority-live-field-evidence.md`",
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_phase5_missing_live_cleanup_field_evidence_line_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "worker-backed cleanup execution against live storage mounts",
+            "cleanup execution recorded elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_verification_missing_rust_cleanup_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** prove any Rust cleanup path",
+            "does **not** prove later cleanup state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False

@@ -130,12 +130,18 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     ) in content
     assert "storage-mixed-old-new-artifact-drill-20260331.md" in content
     assert (
+        "| `cleanup-authority-live-field-evidence-20260407.md` | recorded live field evidence | "
+        "proves current Python worker-backed cleanup execution still runs against mounted storage without implying cleaner-handoff completion |"
+    ) in content
+    assert "cleanup-authority-live-field-evidence-20260407.md" in content
+    assert (
         "| Storage migration ADR | `storage-migration-adr-template.md`, "
-        "`storage-mixed-old-new-artifact-drill-20260331.md`, `scripts/audit_backend_rust_cleanup_authority_truth.py`, "
+        "`storage-mixed-old-new-artifact-drill-20260331.md`, `cleanup-authority-live-field-evidence-20260407.md`, "
+        "`scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, "
         "`verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` |"
     ) in content
     assert (
-        "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, but cleaner-handoff proof and final external verdict still pending"
+        "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution, but cleaner-handoff proof and final external verdict still pending"
         in content
     )
     assert (
@@ -143,7 +149,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         in content
     )
     assert (
-        "includes the new compatibility drill plus `scripts/audit_backend_rust_cleanup_authority_truth.py` in the packet"
+        "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet"
         in content
     )
     assert (

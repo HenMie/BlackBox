@@ -305,6 +305,15 @@ What the drill intentionally does **not** prove yet:
   duplicate deletion or orphaned visibility metadata
 - any storage/artifact owner transfer approval
 
+### Recorded current cleanup-authority field evidence
+
+`docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` now
+records a live worker-container probe proving that `cleanup_old_backups` and
+`cleanup_old_exports` still execute from Python `app.services.backup_catalog`
+against mounted storage. That evidence proves present Python ownership only; it
+does **not** prove old-cleaner disablement, cleaner-handoff completion,
+artifact ownership transfer, or approver sign-off.
+
 When that drill is executed, ground it against:
 
 - `docs/backend-rust/rollback-drill-plan.md`

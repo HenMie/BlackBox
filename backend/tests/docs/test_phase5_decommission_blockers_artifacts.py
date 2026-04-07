@@ -46,6 +46,8 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/storage-migration-adr-template.md",
         "docs/backend-rust/public-backup-read-gateway-verification.md",
         "docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md",
+        "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md",
+        "scripts/audit_backend_rust_cleanup_authority_live_evidence.py",
         "scripts/audit_backend_rust_backup_public_read_live_rollback.py",
         "docs/backend-rust/public-auth-gateway-verification.md",
         "docs/backend-rust/control-plane-rollback-runbook.md",
@@ -198,6 +200,21 @@ def test_phase5_blocker_matrix_keeps_storage_approval_gate_as_pending_only():
         "approver-pending only: mixed old/new compatibility evidence exists, but "
         "cleanup authority stays Python-owned and cleaner-handoff proof is still "
         "missing."
+        in normalized
+    )
+
+
+def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md" in content
+    assert "scripts/audit_backend_rust_cleanup_authority_live_evidence.py" in content
+    assert (
+        "The cleanup-authority live field evidence now records current Python "
+        "worker-backed cleanup execution against live storage mounts, but that "
+        "evidence proves present Python ownership only, not cleaner-handoff / "
+        "old-cleaner-disablement proof completion or storage/artifact handoff."
         in normalized
     )
 

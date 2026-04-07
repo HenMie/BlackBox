@@ -723,6 +723,26 @@ This verification maps cleanup-authority truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Cleanup-authority live field evidence audit
+
+Run
+`python3 scripts/audit_backend_rust_cleanup_authority_live_evidence.py --artifacts-dir .omx/artifacts/cleanup-authority-live-evidence-audit`
+to confirm `cleanup-authority-live-field-evidence-20260407.md`,
+`storage-migration-adr-template.md`,
+`route-owner-approval-packet-20260328.md`,
+`phase5-decommission-blockers-20260329.md`, `README.md`, and
+`verification-evidence.md` still keep the recorded live worker-backed cleanup
+execution grounded as present-state Python-owned evidence only.
+
+This verification maps cleanup-authority live field evidence only:
+
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove any Rust cleanup path
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove external approver sign-off
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Media/image owner-boundary truth audit
 
 Run
@@ -999,13 +1019,15 @@ Run
 to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_storage_compatibility_truth.py`,
 `audit_backend_rust_cleanup_authority_truth.py`,
+`audit_backend_rust_cleanup_authority_live_evidence.py`,
 `audit_backend_rust_media_owner_truth.py`,
 `audit_backend_rust_export_restore_owner_truth.py`, and
 `audit_backend_rust_backup_restore_followup_truth.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`, and
 `audit_backend_rust_backup_public_read_live_rollback.py`, and
 `audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
-storage/artifact blocker decomposed into executable Python-owned stop lines.
+storage/artifact blocker decomposed into executable Python-owned stop lines,
+including the recorded current worker-backed cleanup field evidence.
 
 This verification maps storage/artifact blocker truth only:
 

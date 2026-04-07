@@ -122,6 +122,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_storage_artifact_blocker_truth.py",
             "scripts/audit_backend_rust_storage_compatibility_truth.py",
             "scripts/audit_backend_rust_cleanup_authority_truth.py",
+            "scripts/audit_backend_rust_cleanup_authority_live_evidence.py",
             "scripts/audit_backend_rust_media_owner_truth.py",
             "scripts/audit_backend_rust_export_restore_owner_truth.py",
             "scripts/audit_backend_rust_backup_restore_followup_truth.py",
@@ -129,6 +130,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_backup_public_read_review_evidence.py",
             "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
             "storage/artifact blocker now points back to executable compatibility, cleanup-authority, media/image, export/restore, and approval-readiness audits",
+            "cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts",
         ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],

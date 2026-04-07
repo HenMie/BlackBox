@@ -96,6 +96,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             storage_row["Exact repo evidence"],
             "scripts/audit_backend_rust_storage_compatibility_truth.py",
             "scripts/audit_backend_rust_cleanup_authority_truth.py",
+            "scripts/audit_backend_rust_cleanup_authority_live_evidence.py",
             "scripts/audit_backend_rust_media_owner_truth.py",
             "scripts/audit_backend_rust_export_restore_owner_truth.py",
             "scripts/audit_backend_rust_backup_restore_followup_truth.py",
@@ -110,11 +111,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers, live cleanup field evidence, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
         )
         and _has_all(
             ownership,
-            "compatibility, cleanup-authority, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor, the route-family-specific backup public-read live rollback proof, and approval-pending stop lines executable",
+            "compatibility, cleanup-authority, current worker-backed cleanup field evidence, media/image, export/restore, the landed `backup_restore_vector_rebuild_followup` anchor, the route-family-specific backup public-read live rollback proof, and approval-pending stop lines executable",
             "prose-only owner-transfer summary",
         )
         and _has_all(
@@ -128,6 +129,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "storage/artifact ownership handoff",
             "The backup public-read live rollback drill now records a gateway-only Rust → Python rollback and Rust restore for the narrow GET-family hybrid",
             "route-family-specific live rollback confidence only, not write/download/storage handoff or Phase 5 proof",
+            "The cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts, but that evidence proves present Python ownership only, not cleaner-handoff / old-cleaner-disablement proof completion or storage/artifact handoff.",
         )
         and _has_all(
             normalized,
@@ -146,6 +148,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_storage_compatibility_truth.py`",
             "`audit_backend_rust_cleanup_authority_truth.py`",
+            "`audit_backend_rust_cleanup_authority_live_evidence.py`",
             "`audit_backend_rust_media_owner_truth.py`",
             "`audit_backend_rust_export_restore_owner_truth.py`",
             "`audit_backend_rust_backup_restore_followup_truth.py`",
@@ -188,6 +191,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "--artifacts-dir .omx/artifacts/storage-artifact-blocker-truth-audit",
             "audit_backend_rust_storage_compatibility_truth.py",
             "audit_backend_rust_cleanup_authority_truth.py",
+            "audit_backend_rust_cleanup_authority_live_evidence.py",
             "audit_backend_rust_media_owner_truth.py",
             "audit_backend_rust_export_restore_owner_truth.py",
             "audit_backend_rust_backup_restore_followup_truth.py",

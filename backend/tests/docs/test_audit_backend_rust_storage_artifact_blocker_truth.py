@@ -176,8 +176,45 @@ def test_phase5_blocker_missing_executable_suite_wording_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "compatibility, cleanup-authority, media/image, export/restore, the landed\n     `backup_restore_vector_rebuild_followup` anchor, the route-family-specific\n     backup public-read live rollback proof, and approval-pending stop lines\n     executable so this blocker cannot collapse back into a prose-only\n     owner-transfer summary.",
+            "compatibility, cleanup-authority, current worker-backed cleanup field\n     evidence, media/image, export/restore, the landed\n     `backup_restore_vector_rebuild_followup` anchor, the route-family-specific\n     backup public-read live rollback proof, and approval-pending stop lines\n     executable so this blocker cannot collapse back into a prose-only\n     owner-transfer summary.",
             "storage stop lines summarized elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_live_cleanup_field_evidence_wording_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "helper materializers, live cleanup field evidence, reviewer-facing narrow backup public-read evidence",
+            "helper materializers, reviewer-facing narrow backup public-read evidence",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_live_cleanup_truthful_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "The cleanup-authority live field evidence now records current Python\n  worker-backed cleanup execution against live storage mounts, but that\n  evidence proves present Python ownership only, not cleaner-handoff /\n  old-cleaner-disablement proof completion or storage/artifact handoff.",
+            "cleanup field evidence summarized elsewhere.",
+            1,
         ),
     )
 
@@ -210,6 +247,42 @@ def test_verification_missing_storage_blocker_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove backup/export/restore runtime or archive/storage\n  ownership handoff",
             "export/restore state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_live_cleanup_evidence_reference_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "`audit_backend_rust_cleanup_authority_live_evidence.py`,\n`audit_backend_rust_media_owner_truth.py`,",
+            "`removed_cleanup_authority_live_evidence.py`,\n`audit_backend_rust_media_owner_truth.py`,",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_storage_section_live_cleanup_reference_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "`audit_backend_rust_cleanup_authority_truth.py`,\n`audit_backend_rust_cleanup_authority_live_evidence.py`,\n`audit_backend_rust_media_owner_truth.py`,",
+            "removed_cleanup_authority_live_evidence.py",
+            1,
         ),
     )
 

@@ -508,6 +508,20 @@ work:
    reviewer-facing cleanup-authority stop line stays explicitly Python-owned,
    rather than drifting into owner handoff, completed cleanup proof, or
    decommission claims.
+29a. `cleanup-authority-live-field-evidence-20260407.md` now records a live
+   worker-container probe proving `cleanup_old_backups` /
+   `cleanup_old_exports` still execute from Python `app.services.backup_catalog`
+   against mounted storage, while still stopping short of
+   cleaner-handoff / old-cleaner-disablement proof completion,
+   storage/artifact ownership handoff, or decommission claims.
+29b. `audit_backend_rust_cleanup_authority_live_evidence.py` now audits that
+   recorded field evidence across the storage ADR, route-owner packet, Phase 5
+   blocker matrix, README, and verification map so summary layers keep it
+   framed as present-state Python ownership only rather than as handoff proof.
+29c. The cleanup-authority live field evidence now records current Python
+   worker-backed cleanup execution, but it remains present-state Python
+   ownership only rather than cleaner-handoff / old-cleaner-disablement proof,
+   storage/artifact ownership handoff, or decommission proof.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against
@@ -752,6 +766,10 @@ work:
   handoff, **not** cleanup-handoff / old-cleaner-disablement proof completion,
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
+- The cleanup-authority live field evidence is **not** cleanup-handoff /
+  old-cleaner-disablement proof completion, **not** storage/artifact
+  ownership handoff, **not** external approver sign-off, **not** Phase 5
+  decommission, and **not** Python retirement.
 
 ## Current backup public-read route-family status
 

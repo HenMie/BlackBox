@@ -1,0 +1,100 @@
+# Cleanup-authority live field evidence — 2026-04-07
+
+Status: recorded live field evidence for Python-owned cleanup authority only
+Date: 2026-04-07
+Operator: `codex`
+Observer: `codex`
+Artifact bundle:
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407/`
+
+## Scope and hard stop line
+
+This artifact records only the current Python worker-backed cleanup execution
+against mounted storage. It exists to prove that cleanup authority still lives
+on the Python side today.
+
+It does **not** approve or prove:
+
+- cleanup-handoff / old-cleaner-disablement proof completion
+- any Rust cleanup path
+- storage/artifact ownership handoff
+- external approver sign-off
+- Phase 5 decommission
+- Python retirement
+
+## Live probe environment
+
+- worker container: `blackbox-rust-drill-blackbox-worker-1`
+- runtime role: `worker`
+- image: `0d430f72106d`
+- storage path inside the container: `/app/backend/storage`
+- probe user id: `00000000-0000-0000-0000-00000000cea7`
+
+## Probe procedure
+
+1. exec into the running worker container and import both
+   `app.services.backup.cleanup_old_backups` /
+   `app.services.backup.cleanup_old_exports` plus their
+   `app.services.backup_catalog` definitions
+2. seed 10 backup tarballs and 12 export tarballs under the mounted storage
+   roots for the probe user
+3. run `cleanup_old_backups(..., keep=7)` and `cleanup_old_exports(..., keep=10)`
+   inside the live worker container
+4. capture before/after filenames, deleted counts, alias equality, module paths,
+   and then remove the probe directories
+
+## Observed results
+
+The live probe recorded that current Python worker-backed cleanup execution against mounted storage still resolves through `app.services.backup_catalog`. The live worker deleted 3 old backup archives and 2 old export archives while keeping the retained newest files only.
+
+- `cleanup_old_backups` still resolves through `app.services.backup_catalog.cleanup_old_backups` → `true`
+- `cleanup_old_exports` still resolves through `app.services.backup_catalog.cleanup_old_exports` → `true`
+- both exported aliases reported `__module__ == "app.services.backup_catalog"`
+- backups went from 10 probe archives down to the retained 7 newest archives,
+  so the live worker deleted 3 old backup archives
+- exports went from 12 probe archives down to the retained 10 newest archives,
+  so the live worker deleted 2 old export archives
+
+The retained backup filenames were:
+
+- `2026-04-04.tar.gz`
+- `2026-04-05.tar.gz`
+- `2026-04-06.tar.gz`
+- `2026-04-07.tar.gz`
+- `2026-04-08.tar.gz`
+- `2026-04-09.tar.gz`
+- `2026-04-10.tar.gz`
+
+The retained export filenames were:
+
+- `2.tar.gz`
+- `3.tar.gz`
+- `4.tar.gz`
+- `5.tar.gz`
+- `6.tar.gz`
+- `7.tar.gz`
+- `8.tar.gz`
+- `9.tar.gz`
+- `10.tar.gz`
+- `11.tar.gz`
+
+## Verdict
+
+Pass for present-state cleanup ownership evidence only.
+
+This recorded field evidence proves:
+
+1. the current running Python worker still imports cleanup helpers from
+   `app.services.backup_catalog`
+2. those helpers still execute live delete paths against mounted storage inside
+   the shipped worker runtime
+3. present cleanup authority remains Python-owned today
+
+This recorded field evidence does **not** prove:
+
+- cleanup-handoff / old-cleaner-disablement proof completion
+- any Rust cleanup path
+- storage/artifact ownership handoff
+- external approver sign-off
+- Phase 5 decommission
+- Python retirement
