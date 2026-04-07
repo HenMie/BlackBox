@@ -168,6 +168,24 @@ def test_phase5_missing_storage_blocker_decomposition_fails_audit():
     assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
 
 
+def test_packet_missing_storage_repaired_context_pending_truth_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "later same-stack repair attempt now records healthy postgres/api recovery for that tmp stack as operational context only",
+            "later runtime context exists",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_packet_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -176,6 +194,22 @@ def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
         backend_rust_readme=readme.replace(
             "approval-ready with external\n   verdict pending beneath the executable storage/artifact blocker\n   decomposition",
             "approval-ready with external verdict pending",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
+def test_readme_missing_route_owner_repaired_context_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "same-stack repaired cleanup live boot/repair\n   operational context that still lives only inside the pending storage\n   sign-off row",
+            "later runtime context",
             1,
         ),
     )
@@ -194,6 +228,24 @@ def test_verification_missing_approved_signoff_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove approved route-owner / rollback-owner sign-off",
             "does **not** prove approval state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
+def test_verification_missing_route_owner_repaired_context_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "same-stack repaired cleanup live boot/repair operational context",
+            "later runtime context",
+            1,
         ),
     )
 

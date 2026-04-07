@@ -103,6 +103,11 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         for row in signoff_rows
         if row["Decision item"] == "Route-owner / rollback-owner artifact set"
     )
+    storage_signoff_row = next(
+        row
+        for row in signoff_rows
+        if row["Decision item"] == "Storage migration ADR"
+    )
     return {
         "tracks_route_owner_artifact_set_as_pending_only": _has_all(
             normalized,
@@ -136,6 +141,18 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
             route_owner_signoff_row["Exact next action"],
             "explicit approve/block decision",
             "current narrow candidate-write artifact set",
+        ),
+        "tracks_storage_signoff_row_repaired_context_as_pending_only": _has_all(
+            storage_signoff_row["Current status"],
+            "Approval-ready draft",
+            "the same stack had degraded postgres/api siblings during that cleanup probe",
+            "a later same-stack repair attempt now records healthy postgres/api recovery for that tmp stack as operational context only",
+            "cleaner-handoff proof and final external verdict still pending",
+        )
+        and _has_all(
+            storage_signoff_row["Exact next action"],
+            "degraded-at-probe truth and later same-stack repaired live boot/repair context",
+            "keeps the ADR pending until cleaner-handoff proof exists",
         ),
     }
 
@@ -213,6 +230,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`rollback-drill-plan.md`",
             "`route-owner-switch-live-exercise-20260328.md`",
             "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition",
+            "same-stack repaired cleanup live boot/repair operational context that still lives only inside the pending storage sign-off row",
         ),
         "keeps_route_owner_readiness_nonclaims_explicit": _has_all(
             normalized,
@@ -237,6 +255,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rollback-drill-plan.md",
             "route-owner-switch-live-exercise-20260328.md",
             "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition only.",
+            "same-stack repaired cleanup live boot/repair operational context",
         ),
         "keeps_route_owner_readiness_stop_line_truthful": _has_all(
             section,

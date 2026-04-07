@@ -615,8 +615,10 @@ work:
    `route-owner-switch-live-exercise-20260328.md` so the route-owner /
    rollback-owner artifact set stays grounded as approval-ready with external
    verdict pending beneath the executable storage/artifact blocker
-   decomposition rather than drifting into approved sign-off or broader
-   cutover claims.
+   decomposition, including the same-stack repaired cleanup live boot/repair
+   operational context that still lives only inside the pending storage
+   sign-off row rather than as handoff proof, rather than drifting into
+   approved sign-off or broader cutover claims.
 36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
    layers so the main execution addendum stays grounded as prerequisite

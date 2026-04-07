@@ -1131,6 +1131,8 @@ to confirm `route-owner-approval-packet-20260328.md`,
 `route-owner-switch-live-exercise-20260328.md` still keep the route-owner /
 rollback-owner artifact set grounded as approval-ready with external verdict
 pending beneath the executable storage/artifact blocker decomposition only.
+The same-stack repaired cleanup live boot/repair operational context stays
+confined to the still-pending storage sign-off row.
 
 This verification maps route-owner artifact readiness truth only:
 
