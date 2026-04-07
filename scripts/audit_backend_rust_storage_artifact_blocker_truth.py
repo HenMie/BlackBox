@@ -130,6 +130,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "The backup public-read live rollback drill now records a gateway-only Rust → Python rollback and Rust restore for the narrow GET-family hybrid",
             "route-family-specific live rollback confidence only, not write/download/storage handoff or Phase 5 proof",
             "The cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts, but that evidence proves present Python ownership only, not cleaner-handoff / old-cleaner-disablement proof completion or storage/artifact handoff.",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
         )
         and _has_all(
             normalized,

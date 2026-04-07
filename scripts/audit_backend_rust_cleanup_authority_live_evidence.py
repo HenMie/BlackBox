@@ -93,11 +93,16 @@ def audit_live_doc(content: str) -> dict[str, bool]:
             normalized,
             "Status: recorded live field evidence for Python-owned cleanup authority only",
             "current Python worker-backed cleanup execution against mounted storage",
+            "The recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack rather than a generic claim about every compose shape.",
             "`cleanup_old_backups`",
             "`cleanup_old_exports`",
             "`app.services.backup_catalog`",
             "worker container: `blackbox-rust-drill-blackbox-worker-1`",
+            "compose project: `blackbox-rust-drill`",
+            "compose override file (from container metadata): `/tmp/blackbox-rust-drill.override.yml`",
+            "compose env file (from container metadata): `/tmp/blackbox-rust-drill.env`",
             "runtime role: `worker`",
+            "host storage mount source: `/tmp/blackbox-rust-drill/storage`",
             "storage path inside the container: `/app/backend/storage`",
             "deleted 3 old backup archives and 2 old export archives",
             "This recorded field evidence does **not** prove:",
@@ -178,6 +183,7 @@ def audit_phase5(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "The cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts, but that evidence proves present Python ownership only, not cleaner-handoff / old-cleaner-disablement proof completion or storage/artifact handoff.",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
         ),
     }
 
@@ -192,6 +198,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_cleanup_authority_live_evidence.py`",
             "current Python worker-backed cleanup execution",
             "present-state Python ownership only",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
         ),
         "readme_keeps_live_cleanup_nonclaims_explicit": _has_all(
             normalized,
@@ -217,6 +224,7 @@ def audit_verification(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "README.md",
             "verification-evidence.md",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
         )
         and _has_all(
             section,

@@ -93,6 +93,12 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
     )
     assert "cleanup-authority-live-field-evidence-20260407.md" in storage_adr
     assert "records a live worker-container probe proving that `cleanup_old_backups` and `cleanup_old_exports` still execute from Python `app.services.backup_catalog` against mounted storage" in normalized_storage
+    assert (
+        "That recorded probe is specific to the current `blackbox-rust-drill` "
+        "tmp compose stack, whose worker bind-mounts "
+        "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`."
+        in normalized_storage
+    )
 
 
 def test_execution_plan_keeps_phase3_prerequisite_start_state_and_hard_stops_explicit():

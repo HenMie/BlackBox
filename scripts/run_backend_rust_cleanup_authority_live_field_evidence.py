@@ -199,11 +199,15 @@ def inspect_container(container_name: str, *, log_path: Path) -> dict[str, Any]:
         for mount in raw.get("Mounts", [])
         if mount.get("Destination") == "/app/backend/storage"
     ]
+    labels = raw.get("Config", {}).get("Labels", {})
     return {
         "name": raw.get("Name", "").lstrip("/"),
         "image": raw.get("Config", {}).get("Image"),
         "state": raw.get("State", {}).get("Status"),
         "runtime_role": env_map.get("BLACKBOX_RUNTIME_ROLE"),
+        "compose_project": labels.get("com.docker.compose.project"),
+        "compose_config_files": labels.get("com.docker.compose.project.config_files"),
+        "compose_environment_file": labels.get("com.docker.compose.project.environment_file"),
         "storage_mounts": storage_mounts,
     }
 

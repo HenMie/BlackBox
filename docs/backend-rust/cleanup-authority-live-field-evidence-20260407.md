@@ -13,6 +13,9 @@ This artifact records only the current Python worker-backed cleanup execution
 against mounted storage. It exists to prove that cleanup authority still lives
 on the Python side today.
 
+The recorded probe is specific to the current `blackbox-rust-drill` tmp compose
+stack rather than a generic claim about every compose shape.
+
 It does **not** approve or prove:
 
 - cleanup-handoff / old-cleaner-disablement proof completion
@@ -25,8 +28,12 @@ It does **not** approve or prove:
 ## Live probe environment
 
 - worker container: `blackbox-rust-drill-blackbox-worker-1`
+- compose project: `blackbox-rust-drill`
+- compose override file (from container metadata): `/tmp/blackbox-rust-drill.override.yml`
+- compose env file (from container metadata): `/tmp/blackbox-rust-drill.env`
 - runtime role: `worker`
 - image: `0d430f72106d`
+- host storage mount source: `/tmp/blackbox-rust-drill/storage`
 - storage path inside the container: `/app/backend/storage`
 - probe user id: `00000000-0000-0000-0000-00000000cea7`
 

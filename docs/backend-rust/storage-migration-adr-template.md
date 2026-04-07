@@ -315,6 +315,9 @@ records a live worker-container probe proving that `cleanup_old_backups` and
 against mounted storage. That evidence proves present Python ownership only; it
 does **not** prove old-cleaner disablement, cleaner-handoff completion,
 artifact ownership transfer, or approver sign-off.
+That recorded probe is specific to the current `blackbox-rust-drill` tmp
+compose stack, whose worker bind-mounts
+`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
 
 When that drill is executed, ground it against:
 

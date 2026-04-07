@@ -222,6 +222,24 @@ def test_phase5_blocker_missing_live_cleanup_truthful_statement_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_tmp_compose_scope_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\n  compose stack, whose worker bind-mounts\n  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

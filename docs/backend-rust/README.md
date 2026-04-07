@@ -526,6 +526,9 @@ work:
    worker-backed cleanup execution, but it remains present-state Python
    ownership only rather than cleaner-handoff / old-cleaner-disablement proof,
    storage/artifact ownership handoff, or decommission proof.
+   That recorded probe is specific to the current `blackbox-rust-drill` tmp
+   compose stack, whose worker bind-mounts
+   `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against

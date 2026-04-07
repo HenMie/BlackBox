@@ -735,6 +735,9 @@ to confirm `cleanup-authority-live-field-evidence-20260407.md`,
 `phase5-decommission-blockers-20260329.md`, `README.md`, and
 `verification-evidence.md` still keep the recorded live worker-backed cleanup
 execution grounded as present-state Python-owned evidence only.
+That recorded probe is specific to the current `blackbox-rust-drill` tmp
+compose stack, whose worker bind-mounts
+`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
 
 This verification maps cleanup-authority live field evidence only:
 

@@ -150,6 +150,9 @@ remaining stop-line into a vague “approval pending” summary.
   worker-backed cleanup execution against live storage mounts, but that
   evidence proves present Python ownership only, not cleaner-handoff /
   old-cleaner-disablement proof completion or storage/artifact handoff.
+  That recorded probe is specific to the current `blackbox-rust-drill` tmp
+  compose stack, whose worker bind-mounts
+  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
 - Python retirement is also still blocked by open approval/review gates for the

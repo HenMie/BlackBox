@@ -106,9 +106,10 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "current repo state: approval-ready draft for ownership mapping and compatibility rules",
             "remaining cleanup-handoff preconditions",
             "cleanup-authority stop-line confirmation",
-            "`scripts/audit_backend_rust_cleanup_authority_truth.py` as the current Python-owned cleanup stop line",
+            "`scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` as the current present-state Python-owned cleanup stop line",
             "handoff blocked until cleaner-handoff proof exists",
             "no artifact-class owner handoff is currently ready for sign-off",
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
         ),
     }
 

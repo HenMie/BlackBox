@@ -173,6 +173,22 @@ def test_live_field_evidence_missing_present_state_stop_line_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
+def test_storage_adr_missing_tmp_compose_scope_line_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            "That recorded probe is specific to the current `blackbox-rust-drill` tmp\ncompose stack, whose worker bind-mounts\n`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
 def test_live_evidence_audit_missing_present_state_stop_line_fails_audit():
     module = _load_module()
     audit_script = (

@@ -217,6 +217,12 @@ def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
         "old-cleaner-disablement proof completion or storage/artifact handoff."
         in normalized
     )
+    assert (
+        "That recorded probe is specific to the current `blackbox-rust-drill` "
+        "tmp compose stack, whose worker bind-mounts "
+        "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`."
+        in normalized
+    )
 
 
 def test_phase5_blocker_matrix_links_phase_a_and_gate_b5_executable_guards():
