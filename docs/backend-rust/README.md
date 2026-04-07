@@ -738,8 +738,9 @@ work:
   `first-live-shadow-sample-set-packet-20260328.md`,
   `job-semantics-adr-template.md`, and
   `storage-migration-adr-template.md` back to executable repo truth, including
-  the storage sign-off row’s live cleanup evidence bundle and cleaner-handoff
-  pending action.
+  the storage sign-off row’s live cleanup evidence bundle, its current
+  `blackbox-rust-drill` tmp compose-stack scope, and cleaner-handoff pending
+  action.
 - `audit_backend_rust_storage_artifact_blocker_truth.py` records the top-level
   Phase 5 storage/artifact blocker audit tying
   `phase5-decommission-blockers-20260329.md` back to the executable

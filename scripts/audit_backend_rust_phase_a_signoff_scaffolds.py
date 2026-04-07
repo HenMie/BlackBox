@@ -233,7 +233,7 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         and _has_all(
             storage_row["Current status"],
             "cleanup-authority truth stays executable and Python-owned",
-            "live field evidence records current worker-backed cleanup execution",
+            "live field evidence records current worker-backed cleanup execution from the current `blackbox-rust-drill` tmp compose stack",
             "cleaner-handoff proof and final external verdict still pending",
         )
         and _has_all(
@@ -244,6 +244,7 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         and _has_all(
             storage_row["Exact next action"],
             "both cleanup-authority audits and the live field evidence",
+            "keeps that live probe scoped to the current `blackbox-rust-drill` tmp compose stack",
             "keeps the ADR pending until cleaner-handoff proof exists",
         ),
         "packet_keeps_phase_a_stop_line_truthful": _has_all(
@@ -284,7 +285,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "packet, and job/storage ADRs — including the storage row’s",
             "cleanup-authority live field evidence, both cleanup-authority audits, and",
             "the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
-            "`storage-migration-adr-template.md` back to executable repo truth, including the storage sign-off row’s live cleanup evidence bundle and cleaner-handoff pending action.",
+            "its current `blackbox-rust-drill` tmp compose-stack scope",
+            "`storage-migration-adr-template.md` back to executable repo truth, including the storage sign-off row’s live cleanup evidence bundle, its current `blackbox-rust-drill` tmp compose-stack scope, and cleaner-handoff pending action.",
         )
         and _has_all(
             normalized,
@@ -301,7 +303,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "tracks_phase_a_signoff_audit_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_phase_a_signoff_scaffolds.py --artifacts-dir .omx/artifacts/phase-a-signoff-scaffolds",
-            "to confirm the route-owner packet, first shadow review packet, and job/storage ADR metadata still keep pending approver fields explicit, including the storage sign-off row’s cleanup-authority live field evidence, both cleanup-authority audits, and the still-pending cleaner-handoff gating, instead of drifting into approved-state narration.",
+            "to confirm the route-owner packet, first shadow review packet, and job/storage ADR metadata still keep pending approver fields explicit, including the storage sign-off row’s cleanup-authority live field evidence, its current `blackbox-rust-drill` tmp compose-stack scope, both cleanup-authority audits, and the still-pending cleaner-handoff gating, instead of drifting into approved-state narration.",
         ),
         "keeps_phase_a_signoff_stop_line_truthful": _has_all(
             phase_a,

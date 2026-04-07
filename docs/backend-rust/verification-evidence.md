@@ -599,8 +599,9 @@ Run
 `python3 scripts/audit_backend_rust_phase_a_signoff_scaffolds.py --artifacts-dir .omx/artifacts/phase-a-signoff-scaffolds`
 to confirm the route-owner packet, first shadow review packet, and job/storage
 ADR metadata still keep pending approver fields explicit, including the storage
-sign-off row’s cleanup-authority live field evidence, both cleanup-authority
-audits, and the still-pending cleaner-handoff gating, instead of drifting into
+sign-off row’s cleanup-authority live field evidence, its current
+`blackbox-rust-drill` tmp compose-stack scope, both cleanup-authority audits,
+and the still-pending cleaner-handoff gating, instead of drifting into
 approved-state narration.
 
 This verification maps Phase A sign-off scaffolds only:

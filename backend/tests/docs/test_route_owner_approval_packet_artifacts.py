@@ -131,7 +131,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
     assert "storage-mixed-old-new-artifact-drill-20260331.md" in content
     assert (
         "| `cleanup-authority-live-field-evidence-20260407.md` | recorded live field evidence | "
-        "proves current Python worker-backed cleanup execution still runs against mounted storage without implying cleaner-handoff completion |"
+        "proves current Python worker-backed cleanup execution still runs against mounted storage in the current `blackbox-rust-drill` tmp compose stack without implying cleaner-handoff completion |"
     ) in content
     assert "cleanup-authority-live-field-evidence-20260407.md" in content
     assert (
@@ -141,7 +141,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "`verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` |"
     ) in content
     assert (
-        "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution, but cleaner-handoff proof and final external verdict still pending"
+        "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution from the current `blackbox-rust-drill` tmp compose stack, but cleaner-handoff proof and final external verdict still pending"
         in content
     )
     assert (
@@ -149,7 +149,7 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         in content
     )
     assert (
-        "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet"
+        "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet, keeps that live probe scoped to the current `blackbox-rust-drill` tmp compose stack"
         in content
     )
     assert (
