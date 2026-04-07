@@ -1130,13 +1130,15 @@ to confirm `route-owner-approval-packet-20260328.md`,
 `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
 `route-owner-switch-live-exercise-20260328.md` still keep the route-owner /
 rollback-owner artifact set grounded as approval-ready with external verdict
-pending beneath the executable storage/artifact blocker decomposition only.
+pending beneath the executable storage/artifact blocker decomposition only
+while the route-owner / storage sign-off row remains pending-state repo truth.
 The same-stack repaired cleanup live boot/repair operational context stays
-confined to the still-pending storage sign-off row.
+confined to that still-pending row.
 
 This verification maps route-owner artifact readiness truth only:
 
 - it does **not** prove approved route-owner / rollback-owner sign-off
+- it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission

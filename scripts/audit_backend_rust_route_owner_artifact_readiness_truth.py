@@ -230,11 +230,14 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`rollback-drill-plan.md`",
             "`route-owner-switch-live-exercise-20260328.md`",
             "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition",
-            "same-stack repaired cleanup live boot/repair operational context that still lives only inside the pending storage sign-off row",
+            "route-owner / storage sign-off row remains pending-state repo truth",
+            "same-stack repaired cleanup live boot/repair operational context",
+            "still lives only inside that pending row",
         ),
         "keeps_route_owner_readiness_nonclaims_explicit": _has_all(
             normalized,
             "The route-owner artifact readiness truth audit is **not** approved route-owner / rollback-owner sign-off",
+            "**not** route-owner / storage sign-off row closure",
             "**not** broad public `/api` cutover",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
@@ -254,12 +257,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "control-plane-rollback-runbook.md",
             "rollback-drill-plan.md",
             "route-owner-switch-live-exercise-20260328.md",
-            "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition only.",
+            "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition only",
+            "route-owner / storage sign-off row remains pending-state repo truth",
             "same-stack repaired cleanup live boot/repair operational context",
         ),
         "keeps_route_owner_readiness_stop_line_truthful": _has_all(
             section,
             "does **not** prove approved route-owner / rollback-owner sign-off",
+            "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
@@ -307,9 +312,10 @@ def build_summary(
             "Route-owner artifact readiness truth is now explicit and executable across the approval packet, "
             "runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 "
-            "blocker matrix still points back to executable storage/artifact blocker decomposition rather than implied "
-            "handoff readiness; approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission, "
-            "and Python retirement remain outside the current scope."
+            "blocker matrix still points back to executable storage/artifact blocker decomposition while the route-owner / "
+            "storage sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, "
+            "route-owner / storage sign-off row closure, broad public cutover, storage/artifact handoff, Phase 5 "
+            "decommission, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

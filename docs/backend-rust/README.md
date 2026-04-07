@@ -615,10 +615,11 @@ work:
    `route-owner-switch-live-exercise-20260328.md` so the route-owner /
    rollback-owner artifact set stays grounded as approval-ready with external
    verdict pending beneath the executable storage/artifact blocker
-   decomposition, including the same-stack repaired cleanup live boot/repair
-   operational context that still lives only inside the pending storage
-   sign-off row rather than as handoff proof, rather than drifting into
-   approved sign-off or broader cutover claims.
+   decomposition while the route-owner / storage sign-off row remains
+   pending-state repo truth, including the same-stack repaired cleanup live
+   boot/repair operational context that still lives only inside that pending
+   row rather than as handoff proof, rather than drifting into approved
+   sign-off or broader cutover claims.
 36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
    layers so the main execution addendum stays grounded as prerequisite
@@ -951,9 +952,10 @@ work:
   storage/artifact ownership handoff, **not** Phase 5 decommission, and
   **not** Python retirement.
 - The route-owner artifact readiness truth audit is **not** approved
-  route-owner / rollback-owner sign-off, **not** broad public `/api` cutover,
-  **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
-  and **not** Python retirement.
+  route-owner / rollback-owner sign-off, **not** route-owner / storage
+  sign-off row closure, **not** broad public `/api` cutover, **not**
+  storage/artifact ownership handoff, **not** Phase 5 decommission, and
+  **not** Python retirement.
 - The Phase 3 execution-plan truth audit is **not** an approved Phase 3
   cutover design review, **not** route-owner / storage sign-off row closure,
   **not** broad public `/api` cutover, **not** approved route-owner /
