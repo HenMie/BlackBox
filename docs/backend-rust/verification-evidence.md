@@ -1192,13 +1192,15 @@ to confirm `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and the README execution addendum
 still keep the prompt/model/provider Rust anchors grounded as internal helper
 / control-plane only beneath the executable storage/artifact blocker
-decomposition.
+decomposition while the route-owner / storage sign-off row remains pending-state
+repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
 - it does **not** prove admin/settings route ownership transfer
+- it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement

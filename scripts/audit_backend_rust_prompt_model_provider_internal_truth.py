@@ -166,7 +166,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_prompt_model_provider_internal_truth.py`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
-            "internal helper / control-plane truth only beneath the executable storage/artifact blocker decomposition rather than drifting into public route ownership transfer, admin/settings cutover, storage/artifact ownership handoff, or Python-retirement claims.",
+            "internal helper / control-plane truth only beneath the executable storage/artifact blocker decomposition and the still-pending route-owner / storage sign-off row rather than drifting into public route ownership transfer, admin/settings cutover, storage/artifact ownership handoff, or Python-retirement claims.",
         ),
         "keeps_phase3_status_narrow": _has_all(
             latest_phase3,
@@ -175,7 +175,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
+            "The prompt/model/provider internal-helper truth audit is **not** public `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or `/api/v1/model-presets` cutover, **not** admin/settings route ownership transfer, **not** route-owner / storage sign-off row closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
         ),
     }
 
@@ -190,13 +190,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
             "README execution addendum",
-            "still keep the prompt/model/provider Rust anchors grounded as internal helper / control-plane only beneath the executable storage/artifact blocker decomposition.",
+            "still keep the prompt/model/provider Rust anchors grounded as internal helper / control-plane only beneath the executable storage/artifact blocker decomposition while the route-owner / storage sign-off row remains pending-state repo truth.",
         ),
         "keeps_stop_line_truthful": _has_all(
             section,
             "does **not** prove public `/api/v1/providers/credentials` cutover",
             "does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover",
             "does **not** prove admin/settings route ownership transfer",
+            "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Python retirement",
@@ -236,10 +237,11 @@ def build_summary(
             "and verification map. The repo keeps this lane narrow: Rust owns reviewed "
             "internal helper/control-plane contracts while the Phase 5 blocker matrix "
             "still points back to executable storage/artifact blocker decomposition "
+            "while the route-owner / storage sign-off row stays pending-state repo truth "
             "rather than implied handoff readiness. Public providers/prompts/model "
-            "routes, admin/settings ownership transfer, broad public `/api` cutover, "
-            "storage/artifact ownership handoff, and Python retirement remain outside "
-            "the current scope."
+            "routes, admin/settings ownership transfer, route-owner / storage sign-off "
+            "closure, broad public `/api` cutover, storage/artifact ownership handoff, "
+            "and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

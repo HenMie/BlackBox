@@ -111,8 +111,9 @@ def test_readme_missing_internal_helper_nonclaim_fails_audit():
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
   `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
   `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** broad public `/api` cutover, **not** storage/artifact
-  ownership handoff, and **not** Python retirement."""
+  transfer, **not** route-owner / storage sign-off row closure, **not** broad
+  public `/api` cutover, **not** storage/artifact ownership handoff, and
+  **not** Python retirement."""
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
@@ -132,8 +133,9 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     target = """- The prompt/model/provider internal-helper truth audit is **not** public
   `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
   `/api/v1/model-presets` cutover, **not** admin/settings route ownership
-  transfer, **not** broad public `/api` cutover, **not** storage/artifact
-  ownership handoff, and **not** Python retirement."""
+  transfer, **not** route-owner / storage sign-off row closure, **not** broad
+  public `/api` cutover, **not** storage/artifact ownership handoff, and
+  **not** Python retirement."""
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
@@ -156,8 +158,24 @@ def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "internal helper / control-plane truth only beneath the executable\n   storage/artifact blocker decomposition rather than drifting into public\n   route ownership transfer, admin/settings cutover, storage/artifact\n   ownership handoff, or Python-retirement claims.",
+            "internal helper / control-plane truth only beneath the executable\n   storage/artifact blocker decomposition and the still-pending route-owner /\n   storage sign-off row rather than drifting into public route ownership\n   transfer, admin/settings cutover, storage/artifact ownership handoff, or\n   Python-retirement claims.",
             "internal helper / control-plane truth only.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_readme_missing_pending_signoff_row_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "storage/artifact blocker decomposition and the still-pending route-owner /\n   storage sign-off row",
+            "storage/artifact blocker decomposition and the follow-up row",
             1,
         ),
     )
@@ -177,13 +195,15 @@ to confirm `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and the README execution addendum
 still keep the prompt/model/provider Rust anchors grounded as internal helper
 / control-plane only beneath the executable storage/artifact blocker
-decomposition.
+decomposition while the route-owner / storage sign-off row remains pending-state
+repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
 - it does **not** prove admin/settings route ownership transfer
+- it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
@@ -191,6 +211,43 @@ This verification maps prompt/model/provider internal-helper truth only:
     replacement = target.replace(
         "- it does **not** prove Python retirement",
         "- it does **not** prove internal helper movement",
+    )
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(target, replacement),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_verification_missing_pending_signoff_row_binding_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    target = """## Prompt/model/provider internal-helper truth audit
+
+Run
+`python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit`
+to confirm `route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and the README execution addendum
+still keep the prompt/model/provider Rust anchors grounded as internal helper
+/ control-plane only beneath the executable storage/artifact blocker
+decomposition while the route-owner / storage sign-off row remains pending-state
+repo truth.
+
+This verification maps prompt/model/provider internal-helper truth only:
+
+- it does **not** prove public `/api/v1/providers/credentials` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove admin/settings route ownership transfer
+- it does **not** prove route-owner / storage sign-off row closure
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+"""
+    replacement = target.replace(
+        "decomposition while the route-owner / storage sign-off row remains pending-state\nrepo truth.",
+        "decomposition.",
     )
     summary = _summary(
         module,
@@ -212,20 +269,59 @@ to confirm `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and the README execution addendum
 still keep the prompt/model/provider Rust anchors grounded as internal helper
 / control-plane only beneath the executable storage/artifact blocker
-decomposition.
+decomposition while the route-owner / storage sign-off row remains pending-state
+repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
 - it does **not** prove admin/settings route ownership transfer
+- it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 """
     replacement = target.replace(
-        "still keep the prompt/model/provider Rust anchors grounded as internal helper\n/ control-plane only beneath the executable storage/artifact blocker\ndecomposition.",
+        "still keep the prompt/model/provider Rust anchors grounded as internal helper\n/ control-plane only beneath the executable storage/artifact blocker\ndecomposition while the route-owner / storage sign-off row remains pending-state\nrepo truth.",
         "still keep the prompt/model/provider Rust anchors grounded as internal helper only.",
+    )
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(target, replacement),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["prompt_model_provider_internal_truth_ready"] is False
+
+
+def test_verification_missing_pending_signoff_row_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    target = """## Prompt/model/provider internal-helper truth audit
+
+Run
+`python3 scripts/audit_backend_rust_prompt_model_provider_internal_truth.py --artifacts-dir .omx/artifacts/prompt-model-provider-internal-truth-audit`
+to confirm `route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`, and the README execution addendum
+still keep the prompt/model/provider Rust anchors grounded as internal helper
+/ control-plane only beneath the executable storage/artifact blocker
+decomposition while the route-owner / storage sign-off row remains pending-state
+repo truth.
+
+This verification maps prompt/model/provider internal-helper truth only:
+
+- it does **not** prove public `/api/v1/providers/credentials` cutover
+- it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
+- it does **not** prove admin/settings route ownership transfer
+- it does **not** prove route-owner / storage sign-off row closure
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Python retirement
+"""
+    replacement = target.replace(
+        "- it does **not** prove route-owner / storage sign-off row closure\n",
+        "",
     )
     summary = _summary(
         module,
@@ -247,13 +343,15 @@ to confirm `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and the README execution addendum
 still keep the prompt/model/provider Rust anchors grounded as internal helper
 / control-plane only beneath the executable storage/artifact blocker
-decomposition.
+decomposition while the route-owner / storage sign-off row remains pending-state
+repo truth.
 
 This verification maps prompt/model/provider internal-helper truth only:
 
 - it does **not** prove public `/api/v1/providers/credentials` cutover
 - it does **not** prove public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` cutover
 - it does **not** prove admin/settings route ownership transfer
+- it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
