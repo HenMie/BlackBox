@@ -777,7 +777,8 @@ work:
   Phase 5 storage/artifact blocker audit tying
   `phase5-decommission-blockers-20260329.md` back to the executable
   compatibility, cleanup-authority, media/image, export/restore, and
-  approval-readiness stop lines.
+  approval-readiness stop lines, including the same-stack repaired cleanup
+  live boot/repair operational context without turning it into handoff proof.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not

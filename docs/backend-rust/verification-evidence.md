@@ -1083,7 +1083,8 @@ to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_backup_public_read_live_rollback.py`, and
 `audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
 storage/artifact blocker decomposed into executable Python-owned stop lines,
-including the recorded current worker-backed cleanup field evidence.
+including the recorded current worker-backed cleanup field evidence plus the
+later same-stack repaired live boot/repair operational context.
 
 This verification maps storage/artifact blocker truth only:
 

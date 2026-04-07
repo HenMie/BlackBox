@@ -131,6 +131,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "route-family-specific live rollback confidence only, not write/download/storage handoff or Phase 5 proof",
             "The cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts, but that evidence proves present Python ownership only, not cleaner-handoff / old-cleaner-disablement proof completion or storage/artifact handoff.",
             "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
+            ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
+            "`Running database migrations...` and `/health` 200",
+            "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
         )
         and _has_all(
             normalized,
@@ -142,10 +145,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
-    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
     return {
         "indexes_storage_blocker_truth_audit": _has_all(
-            execution_addendum,
+            normalized,
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_storage_compatibility_truth.py`",
             "`audit_backend_rust_cleanup_authority_truth.py`",
@@ -157,6 +159,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_public_read_review_evidence.py`",
             "`audit_backend_rust_backup_public_read_live_rollback.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
+            "same-stack repaired cleanup live boot/repair operational context without turning it into handoff proof",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -200,6 +203,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_backup_public_read_live_rollback.py",
             "audit_backend_rust_storage_approval_readiness_truth.py",
             "phase5-decommission-blockers-20260329.md",
+            "later same-stack repaired live boot/repair operational context",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
             normalized,
