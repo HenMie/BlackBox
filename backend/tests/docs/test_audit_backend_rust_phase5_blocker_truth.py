@@ -172,6 +172,27 @@ def test_phase5_blocker_missing_backup_public_read_review_evidence_reference_fai
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_storage_approval_pending_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "approval-ready plus approver-pending",
+            "handled elsewhere",
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_readme_missing_phase5_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

@@ -160,6 +160,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "storage/artifact rollback handoff",
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
             "backup public-read reviewer-facing evidence audit now keeps the route-owner packet, blocker matrix, README index, and verification map synchronized around that same narrow GET-family hybrid",
+            "storage migration ADR still remains approval-ready plus approver-pending only",
+            "cleanup authority stays Python-owned",
+            "cleaner-handoff proof is still missing",
             "Python retirement is still blocked",
             "open approval/review gates",
         )

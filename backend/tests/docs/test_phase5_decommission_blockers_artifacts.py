@@ -189,6 +189,19 @@ def test_phase5_blocker_matrix_keeps_backup_public_read_review_evidence_narrow()
     )
 
 
+def test_phase5_blocker_matrix_keeps_storage_approval_gate_as_pending_only():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert (
+        "The storage migration ADR still remains approval-ready plus "
+        "approver-pending only: mixed old/new compatibility evidence exists, but "
+        "cleanup authority stays Python-owned and cleaner-handoff proof is still "
+        "missing."
+        in normalized
+    )
+
+
 def test_phase5_blocker_matrix_links_phase_a_and_gate_b5_executable_guards():
     content = _read(BLOCKERS_PATH)
     normalized = " ".join(content.split())

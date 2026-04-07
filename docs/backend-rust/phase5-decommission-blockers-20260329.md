@@ -141,6 +141,9 @@ remaining stop-line into a vague “approval pending” summary.
   evidence remains route-family-specific live rollback confidence only, not
   write/download/storage handoff or Phase 5 proof.
 - The Phase 4 review/approval packet set is materially prepared.
+- The storage migration ADR still remains approval-ready plus approver-pending
+  only: mixed old/new compatibility evidence exists, but cleanup authority
+  stays Python-owned and cleaner-handoff proof is still missing.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
 - Python retirement is also still blocked by open approval/review gates for the
