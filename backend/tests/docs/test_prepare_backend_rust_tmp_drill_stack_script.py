@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "prepare_backend_rust_tmp_drill_stack.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "prepare_backend_rust_tmp_drill_stack",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _normalize_whitespace(text: str) -> str:
+    return " ".join(text.split())
+
+
+def test_prepare_tmp_drill_stack_materializes_compose_safe_env_and_override(tmp_path):
+    module = _load_module()
+    env_file = tmp_path / ".env.dev"
+    env_file.write_text(
+        "\n".join(
+            [
+                "DATABASE_URL=postgresql+asyncpg://blackbox:blackbox@localhost:5432/blackbox",
+                "REDIS_URL=redis://127.0.0.1:6379/0",
+                "BACKEND_PORT=8000",
+                "RUST_API_PORT=8080",
+            ]
+    )
+        + "\n"
+    )
+    artifact_dir = tmp_path / "artifacts"
+    env_output_path = tmp_path / "out" / "blackbox-rust-drill.env"
+    override_output_path = tmp_path / "out" / "blackbox-rust-drill.override.yml"
+    tmp_root = tmp_path / "tmp" / "blackbox-rust-drill"
+
+    original_root = module.REPO_ROOT
+    try:
+        module.REPO_ROOT = tmp_path
+        summary = module.prepare_tmp_drill_stack(
+            source_env_file=".env.dev",
+            artifact_dir=artifact_dir,
+            project_name="blackbox-rust-drill",
+            frontend_port=3300,
+            tmp_root=tmp_root,
+            env_output_path=env_output_path,
+            override_output_path=override_output_path,
+        )
+    finally:
+        module.REPO_ROOT = original_root
+
+    env_content = env_output_path.read_text()
+    override_content = override_output_path.read_text()
+
+    assert "DATABASE_URL=postgresql+asyncpg://blackbox:blackbox@postgres:5432/blackbox" in env_content
+    assert "REDIS_URL=redis://redis:6379/0" in env_content
+    assert f"BLACKBOX_ENV_FILE={env_output_path.as_posix()}" in env_content
+    assert "COMPOSE_PROJECT_NAME=blackbox-rust-drill" in env_content
+    assert "FRONTEND_PORT=3300" in env_content
+
+    assert "services:" in override_content
+    assert f"- {tmp_root.as_posix()}/postgres:/var/lib/postgresql/data" in override_content
+    assert f"- {tmp_root.as_posix()}/redis:/data" in override_content
+    assert f"- {tmp_root.as_posix()}/storage:/app/backend/storage" in override_content
+    assert "  blackbox-api:" in override_content
+    assert "  blackbox-worker:" in override_content
+    assert "  blackbox-scheduler:" in override_content
+
+    assert (tmp_root / "postgres").is_dir()
+    assert (tmp_root / "redis").is_dir()
+    assert (tmp_root / "storage").is_dir()
+
+    assert summary["stop_line"]["repo_side_tmp_drill_entrypoint_materialized"] is True
+    assert summary["stop_line"]["postgres_bootstrap_recovery"] is False
+    assert summary["stop_line"]["same_stack_api_recovery"] is False
+    assert summary["stop_line"]["cleanup_handoff_proof"] is False
+    assert summary["start_command"][:7] == [
+        "docker",
+        "compose",
+        "-p",
+        "blackbox-rust-drill",
+        "--env-file",
+        env_output_path.as_posix(),
+        "-f",
+    ]
+
+
+def test_build_summary_keeps_tmp_drill_entrypoint_scope_narrow():
+    module = _load_module()
+
+    summary = module.build_summary(
+        source_env_file=".env.dev",
+        tmp_root=Path("/tmp/blackbox-rust-drill"),
+        env_path=Path("/tmp/blackbox-rust-drill.env"),
+        override_path=Path("/tmp/blackbox-rust-drill.override.yml"),
+        effective_env_rewrites={"DATABASE_URL": "postgres://postgres"},
+        effective_env_overrides={
+            "BLACKBOX_ENV_FILE": "/tmp/blackbox-rust-drill.env",
+            "COMPOSE_PROJECT_NAME": "blackbox-rust-drill",
+            "FRONTEND_PORT": "3300",
+        },
+        created_dirs=[
+            "/tmp/blackbox-rust-drill/postgres",
+            "/tmp/blackbox-rust-drill/redis",
+            "/tmp/blackbox-rust-drill/storage",
+        ],
+        start_command=[
+            "docker",
+            "compose",
+            "-p",
+            "blackbox-rust-drill",
+            "--env-file",
+            "/tmp/blackbox-rust-drill.env",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "/tmp/blackbox-rust-drill.override.yml",
+            "up",
+            "-d",
+        ],
+        artifact_dir=Path("/tmp/artifacts"),
+    )
+
+    assert summary["tmp_root"] == "/tmp/blackbox-rust-drill"
+    assert summary["env_output_path"] == "/tmp/blackbox-rust-drill.env"
+    assert summary["override_output_path"] == "/tmp/blackbox-rust-drill.override.yml"
+    assert summary["stop_line"] == {
+        "repo_side_tmp_drill_entrypoint_materialized": True,
+        "postgres_bootstrap_recovery": False,
+        "same_stack_api_recovery": False,
+        "cleanup_handoff_proof": False,
+        "storage_artifact_handoff": False,
+        "phase5_decommission": False,
+        "python_retirement": False,
+    }
+
+
+def test_readme_and_verification_keep_tmp_drill_helper_nonclaim_boundary():
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    normalized_readme = _normalize_whitespace(readme)
+    normalized_verification = _normalize_whitespace(verification)
+
+    assert "`prepare_backend_rust_tmp_drill_stack.py` now materializes" in readme
+    assert "repo-side tmp drill env/override entrypoint only" in normalized_readme
+    assert "not same-stack postgres/bootstrap recovery" in normalized_readme
+    assert "not same-stack API recovery" in normalized_readme
+    assert "not cleanup-handoff proof" in normalized_readme
+    assert "not Phase 5 decommission" in normalized_readme
+    assert "not Python retirement" in normalized_readme
+    assert (
+        "python3 scripts/prepare_backend_rust_tmp_drill_stack.py --artifacts-dir "
+        ".omx/artifacts/backend-rust-tmp-drill-entrypoint --tmp-root "
+        ".omx/artifacts/backend-rust-tmp-drill-entrypoint/tmp-root"
+    ) in normalized_verification
+    assert (
+        "does **not** prove same-stack postgres/bootstrap recovery"
+        in normalized_verification
+    )
+    assert "does **not** prove same-stack API recovery" in normalized_verification
+    assert (
+        "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion"
+        in normalized_verification
+    )

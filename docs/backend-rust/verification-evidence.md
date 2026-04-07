@@ -1039,6 +1039,24 @@ This verification maps storage approval-readiness truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Tmp drill materialization helper
+
+Run
+`python3 scripts/prepare_backend_rust_tmp_drill_stack.py --artifacts-dir .omx/artifacts/backend-rust-tmp-drill-entrypoint --tmp-root .omx/artifacts/backend-rust-tmp-drill-entrypoint/tmp-root --env-output-path .omx/artifacts/backend-rust-tmp-drill-entrypoint/blackbox-rust-drill.env --override-output-path .omx/artifacts/backend-rust-tmp-drill-entrypoint/blackbox-rust-drill.override.yml`
+to confirm the repo can re-materialize a compose-safe env file, tmp bind-mount
+override, and exact `docker compose` start command for the current
+`blackbox-rust-drill` recovery entrypoint without mutating the live `/tmp`
+files during verification.
+
+This verification maps repo-side tmp drill entrypoint only:
+
+- it does **not** prove same-stack postgres/bootstrap recovery
+- it does **not** prove same-stack API recovery
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run

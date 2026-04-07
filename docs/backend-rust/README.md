@@ -554,6 +554,13 @@ work:
    storage/artifact blocker stays decomposed into executable Python-owned stop
    lines rather than collapsing back into prose-only owner-transfer or
    decommission narration.
+29d. `prepare_backend_rust_tmp_drill_stack.py` now materializes the current
+   `blackbox-rust-drill` repo-side tmp drill env/override entrypoint only:
+   compose-safe env output, bind-mount override, and the exact `docker compose`
+   start command for repo-local recovery setup attempts. It is not same-stack
+   postgres/bootstrap recovery, not same-stack API recovery, not
+   cleanup-handoff proof, not storage/artifact handoff, not Phase 5
+   decommission, and not Python retirement.
 31. `audit_backend_rust_narrow_rollback_truth.py` now audits
    `route-owner-switch-live-exercise-20260328.md`,
    `chat-message-stream-rollback-drill-20260328.md`,
