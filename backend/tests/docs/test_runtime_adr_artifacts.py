@@ -109,6 +109,17 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
         "`socket.gaierror: [Errno -2] Name or service not known` in the current log tail."
         in normalized_storage
     )
+    assert ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/" in storage_adr
+    assert (
+        "re-materialized `/tmp/blackbox-rust-drill.env` and "
+        "`/tmp/blackbox-rust-drill.override.yml`" in normalized_storage
+    )
+    assert "`Running database migrations...` and `/health` 200." in normalized_storage
+    assert (
+        "same-stack operational context only; it does **not** prove "
+        "cleaner-handoff completion, artifact ownership transfer, or approver "
+        "sign-off." in normalized_storage
+    )
 
 
 def test_execution_plan_keeps_phase3_prerequisite_start_state_and_hard_stops_explicit():

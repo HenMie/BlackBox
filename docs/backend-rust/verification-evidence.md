@@ -606,10 +606,10 @@ Run
 to confirm the route-owner packet, first shadow review packet, and job/storage
 ADR metadata still keep pending approver fields explicit, including the storage
 sign-off row’s cleanup-authority live field evidence, its current
-`blackbox-rust-drill` tmp compose-stack scope, the same-stack degraded
-postgres/api sibling truth, both cleanup-authority audits, and the
-still-pending cleaner-handoff gating, instead of drifting into approved-state
-narration.
+`blackbox-rust-drill` tmp compose-stack scope, the same-stack degraded-at-probe
+truth plus the later repaired live boot/repair context, both cleanup-authority
+audits, and the still-pending cleaner-handoff gating, instead of drifting into
+approved-state narration.
 
 This verification maps Phase A sign-off scaffolds only:
 
@@ -1037,7 +1037,9 @@ execution still framed as present-state Python ownership only, rather than
 drifting into handoff claims.
 This verification also keeps the reviewer-facing storage signoff chain honest
 about the same `blackbox-rust-drill` tmp stack still having degraded postgres
-and API siblings during that probe.
+and API siblings during that probe, while the later same-stack repaired live
+boot/repair evidence remains operational context only rather than approval or
+handoff proof.
 
 This verification maps storage approval-readiness truth only:
 

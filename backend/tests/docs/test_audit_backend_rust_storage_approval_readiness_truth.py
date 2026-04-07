@@ -111,7 +111,7 @@ def test_packet_missing_storage_scope_capture_fails_audit():
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, and any extra artifact compatibility requirements",
+            "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, and any extra artifact compatibility requirements",
             "approved scope and later notes",
         ),
     )
@@ -205,6 +205,22 @@ def test_storage_adr_missing_degraded_sibling_truth_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
+def test_storage_adr_missing_repair_followup_truth_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
+            ".omx/artifacts/removed-live-repair-attempt/",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
 def test_live_evidence_audit_missing_present_state_stop_line_fails_audit():
     module = _load_module()
     audit_script = (
@@ -279,8 +295,26 @@ def test_verification_missing_degraded_sibling_truth_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "degraded postgres\nand API siblings during that probe.",
+            "degraded postgres\nand API siblings during that probe, while the later same-stack repaired live\nboot/repair evidence remains operational context only rather than approval or\nhandoff proof.",
             "later runtime state",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_verification_missing_repair_followup_truth_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "later same-stack repaired live\nboot/repair evidence remains operational context only rather than approval or\nhandoff proof.",
+            "later runtime state.",
             1,
         ),
     )
