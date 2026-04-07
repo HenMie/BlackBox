@@ -223,6 +223,29 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
             "Approval-ready draft",
             "final external verdict still pending",
         ),
+        "packet_tracks_storage_cleanup_evidence_bundle": _has_all(
+            storage_row["Repo-side evidence bundle"],
+            "`cleanup-authority-live-field-evidence-20260407.md`",
+            "`scripts/audit_backend_rust_cleanup_authority_truth.py`",
+            "`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`",
+            "`rollback-drill-plan.md`",
+        )
+        and _has_all(
+            storage_row["Current status"],
+            "cleanup-authority truth stays executable and Python-owned",
+            "live field evidence records current worker-backed cleanup execution",
+            "cleaner-handoff proof and final external verdict still pending",
+        )
+        and _has_all(
+            storage_row["Sign-off record to capture"],
+            "remaining cleanup-handoff preconditions",
+            "cleanup-authority stop-line confirmation",
+        )
+        and _has_all(
+            storage_row["Exact next action"],
+            "both cleanup-authority audits and the live field evidence",
+            "keeps the ADR pending until cleaner-handoff proof exists",
+        ),
         "packet_keeps_phase_a_stop_line_truthful": _has_all(
             normalized,
             "job semantics ADR approved",
