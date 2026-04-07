@@ -85,8 +85,11 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
     assert "cleanup-authority stop-line confirmation" in normalized_storage
     assert "keep cleanup authority excluded from any current sign-off" in normalized_storage
     assert (
-        "`scripts/audit_backend_rust_cleanup_authority_truth.py` as the current "
-        "Python-owned cleanup stop line" in normalized_storage
+        "`scripts/audit_backend_rust_cleanup_authority_truth.py`, "
+        "`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and "
+        "`docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` "
+        "as the current present-state Python-owned cleanup stop line"
+        in normalized_storage
     )
     assert "cleanup-authority-live-field-evidence-20260407.md" in storage_adr
     assert "records a live worker-container probe proving that `cleanup_old_backups` and `cleanup_old_exports` still execute from Python `app.services.backup_catalog` against mounted storage" in normalized_storage

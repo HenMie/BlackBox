@@ -270,9 +270,11 @@ filesystem and metadata contract.
   compatibility requirements
 - exact next action: leader records the approver identity, keeps artifact-class
   handoff blocked until cleaner-handoff proof exists, cites
-  `scripts/audit_backend_rust_cleanup_authority_truth.py` as the current
-  Python-owned cleanup stop line, and presents the new compatibility drill as
-  supporting evidence rather than as an ownership claim
+  `scripts/audit_backend_rust_cleanup_authority_truth.py`,
+  `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and
+  `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` as the
+  current present-state Python-owned cleanup stop line, and presents the new
+  compatibility drill as supporting evidence rather than as an ownership claim
 
 ### Current review scope and explicit exclusions
 
@@ -316,6 +318,8 @@ artifact ownership transfer, or approver sign-off.
 
 When that drill is executed, ground it against:
 
+- `scripts/audit_backend_rust_cleanup_authority_truth.py`
+- `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`
 - `docs/backend-rust/rollback-drill-plan.md`
 - `docs/backend-rust/verification-evidence.md`
 - `docs/backend-rust/route-owner-manifest-v0.md`

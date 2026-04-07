@@ -316,8 +316,10 @@ work:
    only.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
-   packet, and job/storage ADRs so summary layers cannot silently drift into
-   approved-state narration.
+   packet, and job/storage ADRs — including the storage row’s
+   cleanup-authority live field evidence, both cleanup-authority audits, and
+   the still-pending cleaner-handoff gating — so summary layers cannot silently
+   drift into approved-state narration.
 21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level
    `phase5-decommission-blockers-20260329.md` matrix against the executable
    auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`
@@ -732,7 +734,9 @@ work:
   `route-owner-approval-packet-20260328.md`,
   `first-live-shadow-sample-set-packet-20260328.md`,
   `job-semantics-adr-template.md`, and
-  `storage-migration-adr-template.md` back to executable repo truth.
+  `storage-migration-adr-template.md` back to executable repo truth, including
+  the storage sign-off row’s live cleanup evidence bundle and cleaner-handoff
+  pending action.
 - `audit_backend_rust_storage_artifact_blocker_truth.py` records the top-level
   Phase 5 storage/artifact blocker audit tying
   `phase5-decommission-blockers-20260329.md` back to the executable

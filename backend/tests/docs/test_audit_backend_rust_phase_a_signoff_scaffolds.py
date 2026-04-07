@@ -176,6 +176,37 @@ def test_storage_adr_missing_cleanup_authority_stop_line_capture_fails_audit():
     assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
 
 
+def test_storage_adr_missing_live_cleanup_evidence_reference_fails_audit():
+    module = _load_module()
+    storage_adr = (
+        REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=storage_adr.replace(
+            "current present-state Python-owned cleanup stop line",
+            "current cleanup status",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
 def test_route_owner_packet_missing_live_cleanup_evidence_bundle_fails_audit():
     module = _load_module()
     packet = (
@@ -259,6 +290,66 @@ def test_verification_evidence_missing_no_overclaim_stop_line_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove external approver sign-off",
             "does prove external approval",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_readme_missing_storage_cleanup_followup_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "packet, and job/storage ADRs — including the storage row’s\n   cleanup-authority live field evidence, both cleanup-authority audits, and\n   the still-pending cleaner-handoff gating — so summary layers cannot silently\n   drift into approved-state narration.",
+            "packet, and job/storage ADRs.",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_verification_missing_storage_cleanup_followup_reference_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "cleanup-authority live field evidence",
+            "cleanup evidence",
+            1,
         ),
     )
 
