@@ -33,6 +33,9 @@ def _summary(module, **overrides):
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        "cleanup_authority_truth": (
+            REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -50,6 +53,7 @@ def test_repo_storage_approval_readiness_truth_audit_is_ready():
         "storage_migration_adr_ready": True,
         "route_owner_approval_packet_ready": True,
         "phase5_blockers_ready": True,
+        "cleanup_authority_truth_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "storage_approval_readiness_truth_ready": True,
@@ -99,12 +103,29 @@ def test_packet_missing_storage_scope_capture_fails_audit():
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "approved artifact classes, remaining cleanup-handoff preconditions, and any extra artifact compatibility requirements",
+            "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, and any extra artifact compatibility requirements",
             "approved scope and later notes",
         ),
     )
 
     assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_cleanup_authority_truth_missing_python_owned_stop_line_fails_audit():
+    module = _load_module()
+    cleanup_truth = (
+        REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        cleanup_authority_truth=cleanup_truth.replace(
+            "cleanup authority are still Python-owned",
+            "cleanup authority can now move",
+        ),
+    )
+
+    assert summary["stop_line"]["cleanup_authority_truth_ready"] is False
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 

@@ -17,6 +17,9 @@ ROUTE_OWNER_APPROVAL_PACKET = (
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+CLEANUP_AUTHORITY_TRUTH = (
+    REPO_ROOT / "scripts/audit_backend_rust_cleanup_authority_truth.py"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -95,8 +98,24 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "Status: approval-ready draft",
             "approval owner: external approver (name not yet recorded in repo)",
             "current repo state: approval-ready draft for ownership mapping and compatibility rules",
+            "remaining cleanup-handoff preconditions",
+            "cleanup-authority stop-line confirmation",
+            "`scripts/audit_backend_rust_cleanup_authority_truth.py` as the current Python-owned cleanup stop line",
             "handoff blocked until cleaner-handoff proof exists",
             "no artifact-class owner handoff is currently ready for sign-off",
+        ),
+    }
+
+
+def audit_cleanup_authority_truth(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "cleanup_authority_truth_keeps_python_stop_line": _has_all(
+            normalized,
+            "Cleanup handoff requires positive disablement of the old cleaner.",
+            "keep cleanup authority excluded from any current sign-off until old-cleaner disablement and rollback discoverability proof are both recorded",
+            "cleanup authority are still Python-owned",
+            "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
         ),
     }
 
@@ -119,10 +138,11 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_signoff_row["Current status"],
-            "Approval-ready draft; compatibility drill recorded, but cleaner-handoff proof and final external verdict still pending",
+            "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, but cleaner-handoff proof and final external verdict still pending",
         )
         and _has_all(
             storage_signoff_row["Exact next action"],
+            "includes the new compatibility drill plus `scripts/audit_backend_rust_cleanup_authority_truth.py` in the packet",
             "keeps the ADR pending until cleaner-handoff proof exists",
         )
         and _has_all(
@@ -133,8 +153,10 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             normalized,
             "`storage-migration-adr-template.md`",
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
+            "`scripts/audit_backend_rust_cleanup_authority_truth.py`",
             "approved artifact classes",
             "remaining cleanup-handoff preconditions",
+            "cleanup-authority stop-line confirmation",
             "compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof",
         ),
     }
@@ -161,6 +183,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
             "`storage-migration-adr-template.md`",
             "`route-owner-approval-packet-20260328.md`",
+            "`audit_backend_rust_cleanup_authority_truth.py`",
             "`phase5-decommission-blockers-20260329.md`",
         ),
         "keeps_storage_approval_nonclaims_explicit": _has_all(
@@ -183,7 +206,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit",
             "storage-migration-adr-template.md",
             "route-owner-approval-packet-20260328.md",
+            "scripts/audit_backend_rust_cleanup_authority_truth.py",
             "phase5-decommission-blockers-20260329.md",
+            "cleanup authority still frozen as a Python-owned stop line",
         ),
         "keeps_storage_approval_truth_stop_line": _has_all(
             section,
@@ -201,12 +226,14 @@ def build_summary(
     storage_migration_adr: str,
     route_owner_approval_packet: str,
     phase5_blockers: str,
+    cleanup_authority_truth: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
     adr = audit_storage_adr(storage_migration_adr)
     packet = audit_approval_packet(route_owner_approval_packet)
     phase5 = audit_phase5_blockers(phase5_blockers)
+    cleanup_truth = audit_cleanup_authority_truth(cleanup_authority_truth)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -214,6 +241,7 @@ def build_summary(
         "storage_migration_adr_ready": all(adr.values()),
         "route_owner_approval_packet_ready": all(packet.values()),
         "phase5_blockers_ready": all(phase5.values()),
+        "cleanup_authority_truth_ready": all(cleanup_truth.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -243,6 +271,7 @@ def build_summary(
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "cleanup_authority_truth": display_path(CLEANUP_AUTHORITY_TRUTH),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -250,6 +279,7 @@ def build_summary(
             "storage_migration_adr": adr,
             "route_owner_approval_packet": packet,
             "phase5_blockers": phase5,
+            "cleanup_authority_truth": cleanup_truth,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -273,6 +303,7 @@ def main() -> int:
         storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        cleanup_authority_truth=_read(CLEANUP_AUTHORITY_TRUTH),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

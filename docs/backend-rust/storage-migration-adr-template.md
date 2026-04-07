@@ -265,10 +265,14 @@ filesystem and metadata contract.
   drill now exists; cleaner-handoff / approver sign-off evidence still remain
   pending
 - sign-off record to capture: approver name, verdict, date, approved artifact
-  classes, remaining preconditions, and cleanup-handoff constraints
+  classes, remaining cleanup-handoff preconditions,
+  cleanup-authority stop-line confirmation, and any extra artifact
+  compatibility requirements
 - exact next action: leader records the approver identity, keeps artifact-class
-  handoff blocked until cleaner-handoff proof exists, and presents the new
-  compatibility drill as supporting evidence rather than as an ownership claim
+  handoff blocked until cleaner-handoff proof exists, cites
+  `scripts/audit_backend_rust_cleanup_authority_truth.py` as the current
+  Python-owned cleanup stop line, and presents the new compatibility drill as
+  supporting evidence rather than as an ownership claim
 
 ### Current review scope and explicit exclusions
 

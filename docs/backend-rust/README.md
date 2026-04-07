@@ -502,10 +502,12 @@ work:
 29. `audit_backend_rust_storage_approval_readiness_truth.py` now audits
    `storage-migration-adr-template.md`,
    `route-owner-approval-packet-20260328.md`, and
+   `audit_backend_rust_cleanup_authority_truth.py`, and
    `phase5-decommission-blockers-20260329.md` so storage migration stays
-   grounded as approval-ready plus approver-pending state rather than
-   drifting into owner handoff, completed cleanup proof, or decommission
-   claims.
+   grounded as approval-ready plus approver-pending state while the
+   reviewer-facing cleanup-authority stop line stays explicitly Python-owned,
+   rather than drifting into owner handoff, completed cleanup proof, or
+   decommission claims.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against

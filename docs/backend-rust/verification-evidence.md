@@ -977,10 +977,11 @@ only:
 Run
 `python3 scripts/audit_backend_rust_storage_approval_readiness_truth.py --artifacts-dir .omx/artifacts/storage-approval-readiness-truth-audit`
 to confirm `storage-migration-adr-template.md`,
-`route-owner-approval-packet-20260328.md`, and
+`route-owner-approval-packet-20260328.md`,
+`scripts/audit_backend_rust_cleanup_authority_truth.py`, and
 `phase5-decommission-blockers-20260329.md` still keep storage migration at
-approval-ready plus approver-pending state rather than drifting into handoff
-claims.
+approval-ready plus approver-pending state, with cleanup authority still
+frozen as a Python-owned stop line, rather than drifting into handoff claims.
 
 This verification maps storage approval-readiness truth only:
 

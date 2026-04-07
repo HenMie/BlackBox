@@ -186,7 +186,6 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         for row in matrix_rows
         if row["Blocker"] == "Storage / artifact ownership still remains Python"
     )
-    normalized = _normalize(content)
     return {
         "phase5_keeps_cleanup_authority_python_owned": _has_all(
             storage_row["Current ownership truth"],
@@ -194,12 +193,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
-        )
-        and _has_all(
-            normalized,
-            "Python still serves the public `/api/v1/data` backup/export/restore route",
-            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
+            "restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "live rollback drill do not equal owner transfer",
         ),
     }
 

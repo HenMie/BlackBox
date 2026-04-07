@@ -81,7 +81,13 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
     assert "approval owner: external approver (name not yet recorded in repo)" in storage_adr
     assert "cleaner-handoff / approver sign-off evidence still remain pending" in normalized_storage
     assert "sign-off record to capture: approver name, verdict, date, approved artifact classes" in normalized_storage
+    assert "remaining cleanup-handoff preconditions" in normalized_storage
+    assert "cleanup-authority stop-line confirmation" in normalized_storage
     assert "keep cleanup authority excluded from any current sign-off" in normalized_storage
+    assert (
+        "`scripts/audit_backend_rust_cleanup_authority_truth.py` as the current "
+        "Python-owned cleanup stop line" in normalized_storage
+    )
 
 
 def test_execution_plan_keeps_phase3_prerequisite_start_state_and_hard_stops_explicit():
