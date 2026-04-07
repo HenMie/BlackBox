@@ -6,6 +6,8 @@ Operator: `codex`
 Observer: `codex`
 Artifact bundle:
 `.omx/artifacts/cleanup-authority-live-field-evidence-20260407/`
+Fresh same-stack refresh:
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`
 Later same-stack repair follow-up:
 `.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`
 
@@ -64,8 +66,10 @@ The live probe recorded that current Python worker-backed cleanup execution agai
 - exports went from 12 probe archives down to the retained 10 newest archives,
   so the live worker deleted 2 old export archives
 
-The same current `blackbox-rust-drill` tmp compose stack was **not** healthy
-end-to-end at the time of this probe:
+The original artifact bundle under
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407/` also captured
+a degraded sibling snapshot for the same current `blackbox-rust-drill` tmp
+compose stack:
 
 - `blackbox-rust-drill-postgres-1` was still restarting, and its bind mount
   `/tmp/blackbox-rust-drill/postgres` had no `PG_VERSION` file while still
@@ -102,10 +106,35 @@ The same repair log then recorded:
   `blackbox-rust-drill-blackbox-api-1` both healthy
 
 So the repo now has same-stack repaired live boot/repair evidence for this tmp
-compose stack in addition to the earlier degraded-at-probe cleanup trace. That
-repaired stack evidence remains operational context only; it does **not**
-convert the cleanup probe into cleaner-handoff, owner-transfer, or Phase 5
-proof.
+compose stack in addition to the earlier degraded-at-probe cleanup trace.
+
+A fresh same-stack refresh is now also recorded under
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.
+That refresh reran the same live cleanup probe while the current tmp stack had
+both sibling services healthy at probe time:
+
+- `blackbox-rust-drill-postgres-1` was `running` with docker inspect health
+  `healthy`
+- its bind mount source `/tmp/blackbox-rust-drill/postgres` now included
+  `PG_VERSION`
+- the current postgres log tail still retained the historical
+  `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`
+- `blackbox-rust-drill-blackbox-api-1` was `running` with docker inspect health
+  `healthy`
+- the current API log tail no longer included
+  `socket.gaierror: [Errno -2] Name or service not known`
+- the refresh stop line still kept `same_stack_broad_health_proof`,
+  `cleanup_handoff_proof_completion`,
+  `old_cleaner_disablement_proof_completion`, `rust_cleanup_owner_transfer`,
+  `storage_artifact_handoff`, `phase5_decommission`, and
+  `python_retirement` false
+
+So the repo now has three same-stack contexts for this tmp compose stack: the
+original degraded sibling snapshot, the later repaired boot/repair trace, and
+the fresh healthy-at-probe refresh. Even with that fresher operational
+context, the cleanup probe remains present-state Python-owned cleanup evidence
+only; it still does **not** convert into cleaner-handoff, owner-transfer, or
+Phase 5 proof.
 
 The retained backup filenames were:
 

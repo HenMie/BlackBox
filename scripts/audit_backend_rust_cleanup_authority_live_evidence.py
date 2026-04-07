@@ -111,6 +111,8 @@ def audit_live_doc(content: str) -> dict[str, bool]:
             "`socket.gaierror: [Errno -2] Name or service not known`",
             "Later same-stack repair follow-up:",
             ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
+            "Fresh same-stack refresh:",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
             "A later same-stack repair attempt is now also recorded under",
             "`postgres_bootstrap_recovery`, `same_stack_api_recovery`",
             "The same repair log then recorded:",
@@ -119,6 +121,13 @@ def audit_live_doc(content: str) -> dict[str, bool]:
             "`/health` returning `200 OK`",
             "both healthy",
             "same-stack repaired live boot/repair evidence",
+            "A fresh same-stack refresh is now also recorded under",
+            "`blackbox-rust-drill-postgres-1` was `running` with docker inspect health `healthy`",
+            "its bind mount source `/tmp/blackbox-rust-drill/postgres` now included `PG_VERSION`",
+            "current postgres log tail still retained the historical",
+            "`blackbox-rust-drill-blackbox-api-1` was `running` with docker inspect health `healthy`",
+            "current API log tail no longer included",
+            "`same_stack_broad_health_proof`, `cleanup_handoff_proof_completion`,",
             "This recorded field evidence does **not** prove:",
             "cleanup-handoff / old-cleaner-disablement proof completion",
             "storage/artifact ownership handoff",
@@ -137,6 +146,10 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             normalized,
             "`docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` now records a live worker-container probe proving that `cleanup_old_backups` and `cleanup_old_exports` still execute from Python `app.services.backup_catalog` against mounted storage.",
             "That evidence proves present Python ownership only; it does **not** prove old-cleaner disablement, cleaner-handoff completion, artifact ownership transfer, or approver sign-off.",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "postgres/api both healthy at probe time",
+            "postgres logs still retained the historical initdb line",
+            "current API tail no longer showed `socket.gaierror: [Errno -2] Name or service not known`",
         ),
     }
 
@@ -175,11 +188,13 @@ def audit_packet(content: str) -> dict[str, bool]:
             and _has_all(
                 storage_row["Current status"],
                 "live field evidence records current worker-backed cleanup execution",
+                "fresh refresh now records postgres/api both healthy at probe time",
                 "cleaner-handoff proof and final external verdict still pending",
             )
             and _has_all(
                 storage_row["Exact next action"],
                 "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet",
+                "fresh healthy-at-probe refresh",
                 "keeps the ADR pending until cleaner-handoff proof exists",
             )
         ),
@@ -226,11 +241,14 @@ def audit_readme(content: str) -> dict[str, bool]:
             "not broad stack-health or cleanup-handoff proof",
             "29d. A later same-stack repair attempt now also lives under `.omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/`",
             "`Running database migrations...` and `/health` 200",
-            "repaired live boot/repair evidence is still not cleanup-handoff, not storage/artifact handoff, and not Phase 5 proof.",
+            "29e. A fresh same-stack refresh now also lives under `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`",
+            "were both `running` with docker inspect health `healthy`",
+            "current API tail no longer showed",
+            "same-stack operational context is still not cleanup-handoff, not storage/artifact handoff, and not Phase 5 proof.",
         ),
         "readme_keeps_live_cleanup_nonclaims_explicit": _has_all(
             normalized,
-            "The cleanup-authority live field evidence plus its same-stack repaired live boot/repair follow-up are **not** cleanup-handoff / old-cleaner-disablement proof completion",
+            "The cleanup-authority live field evidence plus its same-stack repaired live boot/repair follow-up plus the fresh healthy-at-probe refresh are **not** cleanup-handoff / old-cleaner-disablement proof completion",
             "**not** storage/artifact ownership handoff",
             "**not** external approver sign-off",
             "**not** broad public `/api` cutover",
@@ -259,6 +277,9 @@ def audit_verification(content: str) -> dict[str, bool]:
             ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
             "re-materialized `/tmp/blackbox-rust-drill.env` and `/tmp/blackbox-rust-drill.override.yml`",
             "`Running database migrations...` and `/health` 200.",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "were both `running` with docker inspect health `healthy`",
+            "current API tail no longer showed",
         )
         and _has_all(
             section,

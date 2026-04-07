@@ -215,6 +215,28 @@ def test_phase5_blocker_missing_repair_followup_truth_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_fresh_refresh_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            ".omx/artifacts/removed-cleanup-refresh/",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_readme_missing_phase5_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -246,6 +268,30 @@ def test_readme_missing_phase5_repaired_cleanup_context_fails_audit():
         ).read_text(),
         backend_rust_readme=readme.replace(
             "same-stack repaired cleanup live boot/repair operational\n   context",
+            "later runtime context",
+        ).replace(
+            "same-stack repaired cleanup live\n   boot/repair operational context",
+            "later runtime context",
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "fresh healthy-at-probe refresh",
             "later runtime context",
             1,
         ),

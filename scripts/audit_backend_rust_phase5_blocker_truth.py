@@ -133,6 +133,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "cleanup-authority live field evidence now records current Python worker-backed cleanup execution against live storage mounts",
             ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
             "`Running database migrations...` and `/health` 200",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "were both `running` with docker inspect health `healthy`",
+            "current API tail no longer showed",
             "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
         ),
         "indexes_gate_b5_release_proof": _has_all(
@@ -193,6 +196,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_gate_b5_release_proof.py`",
             "same-stack repaired cleanup live boot/repair operational context",
+            "fresh healthy-at-probe refresh",
         ),
         "keeps_phase5_index_truthful": _has_all(
             normalized,
@@ -220,6 +224,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_storage_artifact_blocker_truth.py",
             "audit_backend_rust_gate_b5_release_proof.py",
             "same-stack repaired cleanup live boot/repair operational context",
+            "fresh healthy-at-probe refresh",
             "operational context only beneath the storage/artifact blocker chain",
         ),
         "keeps_phase5_verification_stop_line_truthful": _has_all(

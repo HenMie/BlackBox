@@ -629,8 +629,9 @@ hybrid, approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_backup_public_read_review_evidence.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
 `audit_backend_rust_gate_b5_release_proof.py`, while keeping the same-stack
-repaired cleanup live boot/repair operational context explicit as operational
-context only beneath the storage/artifact blocker chain.
+repaired cleanup live boot/repair operational context plus the fresh
+healthy-at-probe refresh explicit as operational context only beneath the
+storage/artifact blocker chain.
 
 This verification maps Phase 5 blocker truth only:
 
@@ -749,7 +750,8 @@ same-stack repaired live boot/repair context.
 That recorded probe is specific to the current `blackbox-rust-drill` tmp
 compose stack, whose worker bind-mounts
 `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
-The same tmp stack still had degraded siblings during that probe:
+The same tmp stack previously recorded degraded siblings during the original
+probe:
 `blackbox-rust-drill-postgres-1` kept restarting with
 `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
 and `blackbox-rust-drill-blackbox-api-1` kept restarting with
@@ -763,6 +765,14 @@ setup/materialization-only stop lines false, and the repair log then
 converged `blackbox-rust-drill-postgres-1` and
 `blackbox-rust-drill-blackbox-api-1` back to healthy with
 `Running database migrations...` and `/health` 200.
+A fresh same-stack refresh recorded under
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`
+reran the cleanup probe while `blackbox-rust-drill-postgres-1` and
+`blackbox-rust-drill-blackbox-api-1` were both `running` with docker inspect
+health `healthy`; postgres logs still retained the historical
+`initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+while the current API tail no longer showed
+`socket.gaierror: [Errno -2] Name or service not known`.
 
 This verification maps cleanup-authority live field evidence only:
 
@@ -1086,7 +1096,9 @@ to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
 storage/artifact blocker decomposed into executable Python-owned stop lines,
 including the recorded current worker-backed cleanup field evidence plus the
-later same-stack repaired live boot/repair operational context.
+later same-stack repaired live boot/repair operational context plus the fresh
+healthy-at-probe refresh from
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.
 
 This verification maps storage/artifact blocker truth only:
 

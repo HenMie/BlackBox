@@ -231,6 +231,17 @@ def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
         "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`."
         in normalized
     )
+    assert ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/" in content
+    assert (
+        "were both `running` with docker inspect health `healthy`; postgres logs "
+        "still retained the historical"
+        in normalized
+    )
+    assert (
+        "while the current API tail no longer showed "
+        "`socket.gaierror: [Errno -2] Name or service not known`."
+        in normalized
+    )
 
 
 def test_phase5_blocker_matrix_links_phase_a_and_gate_b5_executable_guards():

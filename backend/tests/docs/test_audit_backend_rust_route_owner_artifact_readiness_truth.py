@@ -218,6 +218,22 @@ def test_readme_missing_route_owner_repaired_context_binding_fails_audit():
     assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
 
 
+def test_readme_missing_route_owner_fresh_refresh_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "fresh healthy-at-probe refresh now",
+            "later runtime context now",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["route_owner_artifact_readiness_truth_ready"] is False
+
+
 def test_readme_missing_pending_signoff_row_binding_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -226,7 +242,6 @@ def test_readme_missing_pending_signoff_row_binding_fails_audit():
         backend_rust_readme=readme.replace(
             "route-owner / storage sign-off row remains\n   pending-state repo truth",
             "follow-up row remains pending-state repo truth",
-            1,
         ),
     )
 

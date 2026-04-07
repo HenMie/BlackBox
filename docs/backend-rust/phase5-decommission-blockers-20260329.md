@@ -158,7 +158,8 @@ remaining stop-line into a vague “approval pending” summary.
   That recorded probe is specific to the current `blackbox-rust-drill` tmp
   compose stack, whose worker bind-mounts
   `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
-- That same tmp stack still had degraded siblings during the probe:
+- That same tmp stack previously recorded degraded siblings during the original
+  probe:
   `blackbox-rust-drill-postgres-1` kept restarting with
   `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
   and `blackbox-rust-drill-blackbox-api-1` kept restarting with
@@ -175,6 +176,16 @@ remaining stop-line into a vague “approval pending” summary.
   `blackbox-rust-drill-blackbox-api-1` back to healthy with
   `Running database migrations...` and `/health` 200. That repaired live
   boot/repair evidence remains same-stack operational context only, not
+  cleanup-handoff / storage-artifact handoff / Phase 5 proof.
+- A fresh same-stack refresh recorded under
+  `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`
+  reran the cleanup probe while `blackbox-rust-drill-postgres-1` and
+  `blackbox-rust-drill-blackbox-api-1` were both `running` with docker inspect
+  health `healthy`; postgres logs still retained the historical
+  `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+  while the current API tail no longer showed
+  `socket.gaierror: [Errno -2] Name or service not known`. That fresher
+  operational context is still cleanup-authority evidence only, not
   cleanup-handoff / storage-artifact handoff / Phase 5 proof.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.

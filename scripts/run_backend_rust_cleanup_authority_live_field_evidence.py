@@ -323,6 +323,7 @@ def capture_same_stack_boundary(
         result["postgres"] = {
             "container_name": postgres_name,
             "state": postgres_service.get("state"),
+            "health_status": postgres_service.get("health_status"),
             "bind_mount": postgres_bind,
             "failure_signal": extract_failure_signal(
                 postgres_logs,
@@ -336,6 +337,7 @@ def capture_same_stack_boundary(
         result["blackbox_api"] = {
             "container_name": api_name,
             "state": api_service.get("state"),
+            "health_status": api_service.get("health_status"),
             "failure_signal": extract_failure_signal(
                 api_logs,
                 "socket.gaierror: [Errno -2] Name or service not known",

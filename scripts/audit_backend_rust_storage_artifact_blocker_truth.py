@@ -133,6 +133,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
             ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
             "`Running database migrations...` and `/health` 200",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "were both `running` with docker inspect health `healthy`",
+            "current API tail no longer showed",
             "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
         )
         and _has_all(
@@ -160,6 +163,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_public_read_live_rollback.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
             "same-stack repaired cleanup live boot/repair operational context without turning it into handoff proof",
+            "fresh healthy-at-probe refresh now sits alongside that same-stack repaired context as additional operational context only",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -204,6 +208,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_storage_approval_readiness_truth.py",
             "phase5-decommission-blockers-20260329.md",
             "later same-stack repaired live boot/repair operational context",
+            "fresh healthy-at-probe refresh",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
             normalized,

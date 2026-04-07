@@ -115,7 +115,10 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             ".omx/artifacts/tmp-drill-live-repair-attempt-20260407T093410Z/",
             "re-materialized `/tmp/blackbox-rust-drill.env` and `/tmp/blackbox-rust-drill.override.yml`",
             "`Running database migrations...` and `/health` 200.",
-            "same-stack operational context only; it does **not** prove cleaner-handoff completion, artifact ownership transfer, or approver sign-off.",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "were `running` with docker inspect health `healthy`",
+            "current API tail no longer showed `socket.gaierror: [Errno -2] Name or service not known`",
+            "same-stack operational context still does **not** prove cleaner-handoff completion, artifact ownership transfer, or approver sign-off.",
         ),
     }
 
@@ -220,6 +223,15 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             "degraded postgres/api siblings",
             "later same-stack repair attempt now records healthy postgres/api recovery for that tmp stack as operational context only",
             "cleaner-handoff proof and final external verdict still pending",
+        )
+        and _has_all(
+            storage_signoff_row["Sign-off record to capture"],
+            "approved artifact classes",
+            "remaining cleanup-handoff preconditions",
+            "cleanup-authority stop-line confirmation",
+            "same-stack degraded-service stop-line confirmation",
+            "same-stack repaired boot/repair context confirmation",
+            "any extra artifact compatibility requirements",
         )
         and _has_all(
             storage_signoff_row["Exact next action"],

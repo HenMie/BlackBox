@@ -332,9 +332,20 @@ setup/materialization-only stop lines false, and the repair log then
 converged `blackbox-rust-drill-postgres-1` and
 `blackbox-rust-drill-blackbox-api-1` back to healthy with
 `Running database migrations...` and `/health` 200.
-That repaired live boot/repair evidence remains same-stack operational context
-only; it does **not** prove cleaner-handoff completion, artifact ownership
-transfer, or approver sign-off.
+A fresh same-stack refresh under
+`.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/` now
+reran the cleanup probe while both `blackbox-rust-drill-postgres-1` and
+`blackbox-rust-drill-blackbox-api-1` were `running` with docker inspect health
+`healthy`; this fresh refresh records postgres/api both healthy at probe time.
+The current postgres log tail still retained the historical initdb line;
+postgres logs still retained the historical initdb line
+`initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+while the current API tail no longer showed
+`socket.gaierror: [Errno -2] Name or service not known`.
+That fresher same-stack operational context still does **not** prove
+cleaner-handoff completion, artifact ownership transfer, or approver sign-off.
+It remains same-stack operational context only; it does **not** prove
+cleaner-handoff completion, artifact ownership transfer, or approver sign-off.
 
 When that drill is executed, ground it against:
 

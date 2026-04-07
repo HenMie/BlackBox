@@ -536,7 +536,8 @@ work:
    That recorded probe is specific to the current `blackbox-rust-drill` tmp
    compose stack, whose worker bind-mounts
    `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
-   The same tmp stack still had degraded siblings during that probe:
+   The same tmp stack previously recorded degraded siblings during the original
+   probe:
    `blackbox-rust-drill-postgres-1` kept restarting with
    `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
    and `blackbox-rust-drill-blackbox-api-1` kept restarting with
@@ -551,6 +552,16 @@ work:
    `Running database migrations...` and `/health` 200. That repaired live
    boot/repair evidence is still not cleanup-handoff, not storage/artifact
    handoff, and not Phase 5 proof.
+29e. A fresh same-stack refresh now also lives under
+   `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`:
+   it reran the cleanup probe while `blackbox-rust-drill-postgres-1` and
+   `blackbox-rust-drill-blackbox-api-1` were both `running` with docker
+   inspect health `healthy`; postgres logs still retained the historical
+   `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+   while the current API tail no longer showed
+   `socket.gaierror: [Errno -2] Name or service not known`. That fresher
+   same-stack operational context is still not cleanup-handoff, not
+   storage/artifact handoff, and not Phase 5 proof.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against
@@ -619,8 +630,9 @@ work:
    decomposition while the route-owner / storage sign-off row remains
    pending-state repo truth, including the same-stack repaired cleanup live
    boot/repair operational context that still lives only inside that pending
-   row rather than as handoff proof, rather than drifting into approved
-   sign-off or broader cutover claims.
+   row rather than as handoff proof; the fresh healthy-at-probe refresh now
+   also stays confined to that same pending row rather than drifting into approved sign-off
+   or broader cutover claims.
 36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
    layers so the main execution addendum stays grounded as prerequisite
@@ -792,7 +804,9 @@ work:
   `phase5-decommission-blockers-20260329.md` back to the executable
   compatibility, cleanup-authority, media/image, export/restore, and
   approval-readiness stop lines, including the same-stack repaired cleanup
-  live boot/repair operational context without turning it into handoff proof.
+  live boot/repair operational context without turning it into handoff proof;
+  the fresh healthy-at-probe refresh now sits alongside that same-stack
+  repaired context as additional operational context only.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not
@@ -824,10 +838,11 @@ work:
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
 - The cleanup-authority live field evidence plus its same-stack repaired live
-  boot/repair follow-up are **not** cleanup-handoff /
-  old-cleaner-disablement proof completion, **not** storage/artifact ownership
-  handoff, **not** external approver sign-off, **not** broad public `/api`
-  cutover, **not** Phase 5 decommission, and **not** Python retirement.
+  boot/repair follow-up plus the fresh healthy-at-probe refresh are **not**
+  cleanup-handoff / old-cleaner-disablement proof completion, **not**
+  storage/artifact ownership handoff, **not** external approver sign-off,
+  **not** broad public `/api` cutover, **not** Phase 5 decommission, and
+  **not** Python retirement.
 
 ## Current backup public-read route-family status
 

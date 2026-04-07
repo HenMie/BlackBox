@@ -233,6 +233,8 @@ def audit_readme(content: str) -> dict[str, bool]:
             "route-owner / storage sign-off row remains pending-state repo truth",
             "same-stack repaired cleanup live boot/repair operational context",
             "still lives only inside that pending row",
+            "fresh healthy-at-probe refresh",
+            "also stays confined to that same pending row",
         ),
         "keeps_route_owner_readiness_nonclaims_explicit": _has_all(
             normalized,

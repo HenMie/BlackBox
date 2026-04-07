@@ -102,6 +102,7 @@ def test_build_summary_records_same_stack_boundary_as_non_health_proof():
             "postgres": {
                 "container_name": "blackbox-rust-drill-postgres-1",
                 "state": "restarting",
+                "health_status": "starting",
                 "bind_mount": {
                     "source": "/tmp/blackbox-rust-drill/postgres",
                     "pg_version_present": False,
@@ -112,6 +113,7 @@ def test_build_summary_records_same_stack_boundary_as_non_health_proof():
             "blackbox_api": {
                 "container_name": "blackbox-rust-drill-blackbox-api-1",
                 "state": "restarting",
+                "health_status": "starting",
                 "failure_signal": "socket.gaierror: [Errno -2] Name or service not known",
             },
         },
@@ -120,6 +122,8 @@ def test_build_summary_records_same_stack_boundary_as_non_health_proof():
     )
 
     assert summary["same_stack_boundary"]["postgres"]["bind_mount"]["pg_version_present"] is False
+    assert summary["same_stack_boundary"]["postgres"]["health_status"] == "starting"
     assert summary["same_stack_boundary"]["blackbox_api"]["state"] == "restarting"
+    assert summary["same_stack_boundary"]["blackbox_api"]["health_status"] == "starting"
     assert summary["stop_line"]["python_owned_cleanup_live"] is True
     assert summary["stop_line"]["same_stack_broad_health_proof"] is False
