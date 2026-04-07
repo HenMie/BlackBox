@@ -106,8 +106,13 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "current repo state: approval-ready draft for ownership mapping and compatibility rules",
             "remaining cleanup-handoff preconditions",
             "cleanup-authority stop-line confirmation",
+            "same-stack degraded-service stop-line confirmation",
+            "same-stack repaired boot/repair context confirmation",
+            "same-stack Python-vs-Rust storage visibility confirmation",
             "`scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` as the current present-state Python-owned cleanup stop line",
             "handoff blocked until cleaner-handoff proof exists",
+            "keeps the current `blackbox-rust-drill` tmp compose stack plus its degraded-at-probe truth and later same-stack repaired boot/repair context framed as operational context only",
+            "adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split",
             "no artifact-class owner handoff is currently ready for sign-off",
             "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
             "`blackbox-rust-drill-postgres-1` kept restarting with `initdb: error: directory \"/var/lib/postgresql/data\" exists but is not empty`",
@@ -118,6 +123,9 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
             "were `running` with docker inspect health `healthy`",
             "current API tail no longer showed `socket.gaierror: [Errno -2] Name or service not known`",
+            "the current Python storage-visible services `blackbox-rust-drill-blackbox-api-1`, `blackbox-rust-drill-blackbox-worker-1`, and `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted",
+            "the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`, `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no",
+            "`/app/backend/storage` bind mount in `docker inspect`",
             "same-stack operational context still does **not** prove cleaner-handoff completion, artifact ownership transfer, or approver sign-off.",
         ),
     }
@@ -223,6 +231,8 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             "degraded postgres/api siblings",
             "later same-stack repair attempt now records healthy postgres/api recovery for that tmp stack as operational context only",
             "cleaner-handoff proof and final external verdict still pending",
+            "the current Python storage-visible services still bind-mounting `/app/backend/storage`",
+            "the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
         )
         and _has_all(
             storage_signoff_row["Sign-off record to capture"],
@@ -231,12 +241,14 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             "cleanup-authority stop-line confirmation",
             "same-stack degraded-service stop-line confirmation",
             "same-stack repaired boot/repair context confirmation",
+            "same-stack Python-vs-Rust storage visibility confirmation",
             "any extra artifact compatibility requirements",
         )
         and _has_all(
             storage_signoff_row["Exact next action"],
             "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet",
             "degraded-at-probe truth and later same-stack repaired live boot/repair context",
+            "fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split",
             "keeps the ADR pending until cleaner-handoff proof exists",
         )
         and _has_all(
@@ -255,6 +267,7 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             "cleanup-authority stop-line confirmation",
             "same-stack degraded-service stop-line confirmation",
             "same-stack repaired boot/repair context confirmation",
+            "same-stack Python-vs-Rust storage visibility confirmation",
             "compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof",
         ),
     }
@@ -288,6 +301,11 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_cleanup_authority_live_evidence.py` now audits that recorded field evidence across the storage ADR, route-owner packet, Phase 5 blocker matrix, README, and verification map",
             "reviewer-facing cleanup-authority stop line plus recorded live worker-backed cleanup execution both stay explicitly Python-owned",
             "same-stack degraded-at-probe truth plus the later repaired live boot/repair context",
+            ".omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/",
+            "current Python storage-visible services",
+            "still bind-mounting `/app/backend/storage`",
+            "current Rust services",
+            "have no `/app/backend/storage` bind mount in `docker inspect`",
         ),
         "keeps_storage_approval_nonclaims_explicit": _has_all(
             normalized,
@@ -317,6 +335,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "present-state Python ownership only",
             "degraded postgres and API siblings during that probe",
             "later same-stack repaired live boot/repair evidence remains operational context only rather than approval or handoff proof",
+            "Python storage-visible services still bind-mount `/app/backend/storage`",
+            "Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
         ),
         "keeps_storage_approval_truth_stop_line": _has_all(
             section,

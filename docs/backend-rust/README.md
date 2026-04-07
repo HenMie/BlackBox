@@ -322,8 +322,10 @@ work:
    packet, and job/storage ADRs — including the storage row’s
    cleanup-authority live field evidence, both cleanup-authority audits, the
    same-stack degraded-at-probe truth plus the later repaired live
-   boot/repair context, and the still-pending cleaner-handoff gating — so
-   summary layers cannot silently drift into approved-state narration.
+   boot/repair context, the fresh healthy-at-probe refresh, the current
+   Python-vs-Rust storage visibility split, and the still-pending
+   cleaner-handoff gating — so summary layers cannot silently drift into
+   approved-state narration.
 21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level
    `phase5-decommission-blockers-20260329.md` matrix against the executable
    auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`
@@ -562,6 +564,15 @@ work:
    `socket.gaierror: [Errno -2] Name or service not known`. That fresher
    same-stack operational context is still not cleanup-handoff, not
    storage/artifact handoff, and not Phase 5 proof.
+   That same refresh also records the current Python storage-visible services
+   `blackbox-rust-drill-blackbox-api-1`,
+   `blackbox-rust-drill-blackbox-worker-1`, and
+   `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting
+   `/app/backend/storage`, while the current Rust services
+   `blackbox-rust-drill-blackbox-rust-api-1`,
+   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
+   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no
+   `/app/backend/storage` bind mount in `docker inspect`.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against
@@ -797,8 +808,9 @@ work:
   `storage-migration-adr-template.md` back to executable repo truth, including
   the storage sign-off row’s live cleanup evidence bundle, its current
   `blackbox-rust-drill` tmp compose-stack scope, same-stack degraded-at-probe
-  truth plus the later repaired live boot/repair context, and
-  cleaner-handoff pending action.
+  truth plus the later repaired live boot/repair context, the fresh
+  healthy-at-probe refresh, the current Python-vs-Rust storage visibility
+  split, and cleaner-handoff pending action.
 - `audit_backend_rust_storage_artifact_blocker_truth.py` records the top-level
   Phase 5 storage/artifact blocker audit tying
   `phase5-decommission-blockers-20260329.md` back to the executable

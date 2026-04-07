@@ -266,15 +266,21 @@ filesystem and metadata contract.
   pending
 - sign-off record to capture: approver name, verdict, date, approved artifact
   classes, remaining cleanup-handoff preconditions,
-  cleanup-authority stop-line confirmation, and any extra artifact
-  compatibility requirements
+  cleanup-authority stop-line confirmation, same-stack degraded-service
+  stop-line confirmation, same-stack repaired boot/repair context
+  confirmation, same-stack Python-vs-Rust storage visibility confirmation,
+  and any extra artifact compatibility requirements
 - exact next action: leader records the approver identity, keeps artifact-class
   handoff blocked until cleaner-handoff proof exists, cites
   `scripts/audit_backend_rust_cleanup_authority_truth.py`,
   `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and
   `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` as the
-  current present-state Python-owned cleanup stop line, and presents the new
-  compatibility drill as supporting evidence rather than as an ownership claim
+  current present-state Python-owned cleanup stop line, keeps the current
+  `blackbox-rust-drill` tmp compose stack plus its degraded-at-probe truth and
+  later same-stack repaired boot/repair context framed as operational context
+  only, adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust
+  storage visibility split, and presents the new compatibility drill as
+  supporting evidence rather than as an ownership claim
 
 ### Current review scope and explicit exclusions
 
@@ -342,6 +348,15 @@ postgres logs still retained the historical initdb line
 `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
 while the current API tail no longer showed
 `socket.gaierror: [Errno -2] Name or service not known`.
+That same refresh also now records that the current Python storage-visible
+services `blackbox-rust-drill-blackbox-api-1`,
+`blackbox-rust-drill-blackbox-worker-1`, and
+`blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted
+`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`, while the
+current Rust services `blackbox-rust-drill-blackbox-rust-api-1`,
+`blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
+`blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no
+`/app/backend/storage` bind mount in `docker inspect`.
 That fresher same-stack operational context still does **not** prove
 cleaner-handoff completion, artifact ownership transfer, or approver sign-off.
 It remains same-stack operational context only; it does **not** prove

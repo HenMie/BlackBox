@@ -362,6 +362,68 @@ def test_route_owner_packet_missing_repair_followup_truth_on_storage_row_fails_a
     assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
 
 
+def test_route_owner_packet_missing_fresh_refresh_truth_on_storage_row_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=packet.replace(
+            "A fresh refresh now records postgres/api both healthy at probe time while postgres logs still retain the historical initdb line and the current API tail no longer shows socket.gaierror; ",
+            "",
+            1,
+        ),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_packet_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_route_owner_packet_missing_storage_visibility_truth_on_storage_row_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=packet.replace(
+            "that same refresh also records the current Python storage-visible services still bind-mounting `/app/backend/storage` while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`.",
+            "storage visibility details removed.",
+            1,
+        ),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_packet_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
 def test_verification_evidence_missing_no_overclaim_stop_line_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -408,9 +470,8 @@ def test_readme_missing_storage_cleanup_followup_reference_fails_audit():
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "packet, and job/storage ADRs — including the storage row’s\n   cleanup-authority live field evidence, both cleanup-authority audits, the\n   same-stack degraded-at-probe truth plus the later repaired live\n   boot/repair context, and the still-pending cleaner-handoff gating — so\n   summary layers cannot silently drift into approved-state narration.",
-            "packet, and job/storage ADRs.",
-            1,
+            "cleanup-authority live field evidence, both cleanup-authority audits",
+            "cleanup summary",
         ),
         verification_evidence=(
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -439,9 +500,69 @@ def test_readme_missing_tmp_compose_scope_reference_fails_audit():
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "its current\n  `blackbox-rust-drill` tmp compose-stack scope, same-stack degraded-at-probe\n  truth plus the later repaired live boot/repair context, and\n  cleaner-handoff pending action.",
-            "and cleaner-handoff pending action.",
+            "`blackbox-rust-drill` tmp compose-stack scope",
+            "removed tmp scope",
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_readme_missing_fresh_refresh_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "the fresh healthy-at-probe refresh, the current\n   Python-vs-Rust storage visibility split, and the still-pending\n   cleaner-handoff gating",
+            "the still-pending cleaner-handoff gating",
             1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_readme_missing_storage_visibility_split_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "Python-vs-Rust storage visibility split",
+            "storage visibility detail removed",
         ),
         verification_evidence=(
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -500,9 +621,8 @@ def test_verification_missing_tmp_compose_scope_reference_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "including the storage\nsign-off row’s cleanup-authority live field evidence, its current\n`blackbox-rust-drill` tmp compose-stack scope, the same-stack degraded-at-probe\ntruth plus the later repaired live boot/repair context, both cleanup-authority\naudits, and the",
-            "both cleanup-authority audits,\n",
-            1,
+            "`blackbox-rust-drill` tmp compose-stack scope",
+            "removed tmp scope",
         ),
     )
 
@@ -531,6 +651,64 @@ def test_verification_missing_repair_followup_reference_fails_audit():
         verification_evidence=verification.replace(
             "later repaired live boot/repair context",
             "later runtime context",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_verification_missing_fresh_refresh_reference_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "the fresh healthy-at-\nprobe refresh, the current Python-vs-Rust storage visibility split, both\ncleanup-authority audits, and the still-pending cleaner-handoff gating,",
+            "both cleanup-authority audits, and the still-pending cleaner-handoff gating,",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
+def test_verification_missing_storage_visibility_split_reference_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=(
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "the current Python-vs-Rust storage visibility split, both\ncleanup-authority audits, and the still-pending cleaner-handoff gating,",
+            "both cleanup-authority audits, and the still-pending cleaner-handoff gating,",
             1,
         ),
     )

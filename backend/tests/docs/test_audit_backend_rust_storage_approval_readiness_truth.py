@@ -111,8 +111,8 @@ def test_packet_missing_storage_scope_capture_fails_audit():
     summary = _summary(
         module,
         route_owner_approval_packet=packet.replace(
-            "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, and any extra artifact compatibility requirements",
-            "approved scope and later notes",
+            "same-stack Python-vs-Rust storage visibility confirmation",
+            "scope note",
         ),
     )
 
@@ -270,6 +270,56 @@ def test_readme_missing_live_cleanup_audit_reference_fails_audit():
     assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
 
 
+def test_readme_missing_storage_visibility_split_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "That same refresh also records the current Python storage-visible services\n   `blackbox-rust-drill-blackbox-api-1`,\n   `blackbox-rust-drill-blackbox-worker-1`, and\n   `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n   `/app/backend/storage`, while the current Rust services\n   `blackbox-rust-drill-blackbox-rust-api-1`,\n   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n   `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_storage_adr_missing_storage_visibility_capture_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            "same-stack Python-vs-Rust storage visibility confirmation,",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_packet_missing_storage_visibility_split_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "the current Python storage-visible services still bind-mounting `/app/backend/storage` while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "storage visibility details removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
 def test_verification_missing_storage_approval_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -333,6 +383,24 @@ def test_verification_missing_live_cleanup_evidence_reference_fails_audit():
         verification_evidence=verification.replace(
             "to confirm `storage-migration-adr-template.md`,\n`route-owner-approval-packet-20260328.md`,\n`cleanup-authority-live-field-evidence-20260407.md`,\n`scripts/audit_backend_rust_cleanup_authority_truth.py`,\n`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and\n`phase5-decommission-blockers-20260329.md` still keep storage migration at\napproval-ready plus approver-pending state, with cleanup authority still\nfrozen as a Python-owned stop line and the recorded live worker-backed cleanup\nexecution still framed as present-state Python ownership only, rather than\ndrifting into handoff claims.",
             "storage approval section missing live cleanup evidence reference",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_verification_missing_storage_visibility_split_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "It also keeps the current Python-vs-Rust storage visibility\nsplit explicit: the Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`.\n",
+            "",
             1,
         ),
     )

@@ -607,9 +607,10 @@ to confirm the route-owner packet, first shadow review packet, and job/storage
 ADR metadata still keep pending approver fields explicit, including the storage
 sign-off row’s cleanup-authority live field evidence, its current
 `blackbox-rust-drill` tmp compose-stack scope, the same-stack degraded-at-probe
-truth plus the later repaired live boot/repair context, both cleanup-authority
-audits, and the still-pending cleaner-handoff gating, instead of drifting into
-approved-state narration.
+truth plus the later repaired live boot/repair context, the fresh healthy-at-
+probe refresh, the current Python-vs-Rust storage visibility split, both
+cleanup-authority audits, and the still-pending cleaner-handoff gating,
+instead of drifting into approved-state narration.
 
 This verification maps Phase A sign-off scaffolds only:
 
@@ -1051,7 +1052,10 @@ This verification also keeps the reviewer-facing storage signoff chain honest
 about the same `blackbox-rust-drill` tmp stack still having degraded postgres
 and API siblings during that probe, while the later same-stack repaired live
 boot/repair evidence remains operational context only rather than approval or
-handoff proof.
+handoff proof. It also keeps the current Python-vs-Rust storage visibility
+split explicit: the Python storage-visible services still bind-mount
+`/app/backend/storage`, while the current Rust services have no
+`/app/backend/storage` bind mount in `docker inspect`.
 
 This verification maps storage approval-readiness truth only:
 

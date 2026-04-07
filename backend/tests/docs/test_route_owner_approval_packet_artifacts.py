@@ -145,11 +145,15 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         in content
     )
     assert (
-        "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, and any extra artifact compatibility requirements"
+        "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, same-stack Python-vs-Rust storage visibility confirmation, and any extra artifact compatibility requirements"
         in content
     )
     assert (
         "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet, keeps that live evidence scoped to the current `blackbox-rust-drill` tmp compose stack plus its degraded-at-probe truth and later same-stack repaired live boot/repair context"
+        in content
+    )
+    assert (
+        "adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split"
         in content
     )
     assert (
