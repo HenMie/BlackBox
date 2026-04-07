@@ -18,6 +18,9 @@ REMAINING_FLOW_TEST_SPEC = (
     REPO_ROOT
     / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
 )
+ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -176,6 +179,20 @@ def audit_remaining_flow_test_spec(content: str) -> dict[str, bool]:
     }
 
 
+def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_route_owner_repaired_storage_context_pending_only": _has_all(
+            normalized,
+            "approval-ready with external verdict pending only",
+            "same-stack repaired cleanup live boot/repair operational context",
+            "pending storage sign-off row",
+            "approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission,",
+            "and Python retirement remain outside the current scope.",
+        ),
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -186,7 +203,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`",
             "`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`",
             "`.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`",
+            "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
             "approval-first planning truth only",
+            "pending route-owner / storage sign-off row",
             "completed Phase A/B gates",
             "Gate B.5 closure",
             "Python-retirement claims",
@@ -214,7 +233,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md",
             ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md",
             ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md",
+            "audit_backend_rust_route_owner_artifact_readiness_truth.py",
             "approval-first planning truth only",
+            "route-owner / storage sign-off row remains pending-state repo truth",
         ),
         "keeps_remaining_flow_plan_stop_line_truthful": _has_all(
             section,
@@ -239,12 +260,16 @@ def build_summary(
     remaining_flow_ralplan: str,
     remaining_flow_prd: str,
     remaining_flow_test_spec: str,
+    route_owner_artifact_readiness_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
     ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
     prd = audit_remaining_flow_prd(remaining_flow_prd)
     test_spec = audit_remaining_flow_test_spec(remaining_flow_test_spec)
+    route_owner_readiness = audit_route_owner_readiness_audit(
+        route_owner_artifact_readiness_audit
+    )
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -252,6 +277,7 @@ def build_summary(
         "remaining_flow_ralplan_ready": all(ralplan.values()),
         "remaining_flow_prd_ready": all(prd.values()),
         "remaining_flow_test_spec_ready": all(test_spec.values()),
+        "route_owner_readiness_audit_ready": all(route_owner_readiness.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -282,6 +308,9 @@ def build_summary(
             "remaining_flow_ralplan": display_path(REMAINING_FLOW_RALPLAN),
             "remaining_flow_prd": display_path(REMAINING_FLOW_PRD),
             "remaining_flow_test_spec": display_path(REMAINING_FLOW_TEST_SPEC),
+            "route_owner_artifact_readiness_audit": display_path(
+                ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -289,6 +318,7 @@ def build_summary(
             "remaining_flow_ralplan": ralplan,
             "remaining_flow_prd": prd,
             "remaining_flow_test_spec": test_spec,
+            "route_owner_artifact_readiness_audit": route_owner_readiness,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -312,6 +342,9 @@ def main() -> int:
         remaining_flow_ralplan=_read(REMAINING_FLOW_RALPLAN),
         remaining_flow_prd=_read(REMAINING_FLOW_PRD),
         remaining_flow_test_spec=_read(REMAINING_FLOW_TEST_SPEC),
+        route_owner_artifact_readiness_audit=_read(
+            ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+        ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

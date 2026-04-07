@@ -35,6 +35,11 @@ def _summary(module, **overrides):
             REPO_ROOT
             / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
         ).read_text(),
+        "route_owner_artifact_readiness_audit": (
+            REPO_ROOT
+            / "scripts"
+            / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -52,6 +57,7 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "remaining_flow_ralplan_ready": True,
         "remaining_flow_prd_ready": True,
         "remaining_flow_test_spec_ready": True,
+        "route_owner_readiness_audit_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "remaining_flow_plan_truth_ready": True,
@@ -132,6 +138,24 @@ def test_test_spec_missing_overclaim_guard_fails_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
+def test_route_owner_readiness_audit_missing_pending_storage_context_fails_audit():
+    module = _load_module()
+    audit_script = (
+        REPO_ROOT / "scripts" / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_artifact_readiness_audit=audit_script.replace(
+            "pending storage sign-off row",
+            "later runtime context",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_readiness_audit_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_readme_missing_remaining_flow_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -140,6 +164,22 @@ def test_readme_missing_remaining_flow_truth_audit_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_remaining_flow_plan_truth.py`",
             "`removed_remaining_flow_plan_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_readme_missing_pending_route_owner_storage_truth_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "pending route-owner / storage sign-off row",
+            "route-owner storage state handled elsewhere",
+            1,
         ),
     )
 
@@ -157,6 +197,24 @@ def test_verification_missing_phase_b_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove completed Phase B auth/session hybrid closeout",
             "does **not** prove auth state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_verification_missing_pending_route_owner_storage_truth_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "route-owner / storage sign-off row remains pending-state repo truth",
+            "route-owner storage state handled elsewhere",
+            1,
         ),
     )
 

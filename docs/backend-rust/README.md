@@ -628,10 +628,11 @@ work:
    `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
    `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
    and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`
-   plus the README/verification summary layers so the full replacement
-   remaining-flow plan stays grounded as approval-first planning truth only
-   rather than drifting into completed Phase A/B gates, Gate B.5 closure, or
-   Python-retirement claims.
+   plus `audit_backend_rust_route_owner_artifact_readiness_truth.py` and the
+   README/verification summary layers so the full replacement remaining-flow
+   plan stays grounded as approval-first planning truth only, with the
+   route-owner / storage sign-off row still pending, rather than drifting into
+   completed Phase A/B gates, Gate B.5 closure, or Python-retirement claims.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
