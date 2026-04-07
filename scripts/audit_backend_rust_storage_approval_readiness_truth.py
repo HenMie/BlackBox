@@ -110,6 +110,8 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "handoff blocked until cleaner-handoff proof exists",
             "no artifact-class owner handoff is currently ready for sign-off",
             "That recorded probe is specific to the current `blackbox-rust-drill` tmp compose stack, whose worker bind-mounts `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.",
+            "`blackbox-rust-drill-postgres-1` kept restarting with `initdb: error: directory \"/var/lib/postgresql/data\" exists but is not empty`",
+            "`blackbox-rust-drill-blackbox-api-1` kept restarting with `socket.gaierror: [Errno -2] Name or service not known` in the current log tail.",
         ),
     }
 
@@ -206,11 +208,18 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_signoff_row["Current status"],
-            "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution, but cleaner-handoff proof and final external verdict still pending",
+            "Approval-ready draft",
+            "compatibility drill recorded",
+            "cleanup-authority truth stays executable and Python-owned",
+            "live field evidence records current worker-backed cleanup execution",
+            "current `blackbox-rust-drill` tmp compose stack",
+            "degraded postgres/api siblings",
+            "cleaner-handoff proof and final external verdict still pending",
         )
         and _has_all(
             storage_signoff_row["Exact next action"],
             "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet",
+            "degraded postgres/api sibling truth",
             "keeps the ADR pending until cleaner-handoff proof exists",
         )
         and _has_all(
@@ -227,6 +236,7 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             "approved artifact classes",
             "remaining cleanup-handoff preconditions",
             "cleanup-authority stop-line confirmation",
+            "same-stack degraded-service stop-line confirmation",
             "compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof",
         ),
     }
@@ -259,6 +269,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase5-decommission-blockers-20260329.md`",
             "`audit_backend_rust_cleanup_authority_live_evidence.py` now audits that recorded field evidence across the storage ADR, route-owner packet, Phase 5 blocker matrix, README, and verification map",
             "reviewer-facing cleanup-authority stop line plus recorded live worker-backed cleanup execution both stay explicitly Python-owned",
+            "same-stack degraded postgres/api sibling truth",
         ),
         "keeps_storage_approval_nonclaims_explicit": _has_all(
             normalized,
@@ -286,6 +297,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "cleanup authority still frozen as a Python-owned stop line",
             "present-state Python ownership only",
+            "degraded postgres and API siblings during that probe",
         ),
         "keeps_storage_approval_truth_stop_line": _has_all(
             section,

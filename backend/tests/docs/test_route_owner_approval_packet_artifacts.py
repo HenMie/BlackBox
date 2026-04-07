@@ -141,15 +141,15 @@ def test_route_owner_approval_packet_links_current_artifacts_and_live_drills():
         "`verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` |"
     ) in content
     assert (
-        "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution from the current `blackbox-rust-drill` tmp compose stack, but cleaner-handoff proof and final external verdict still pending"
+        "Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution from the current `blackbox-rust-drill` tmp compose stack, and the same stack still had degraded postgres/api siblings during that probe, but cleaner-handoff proof and final external verdict still pending"
         in content
     )
     assert (
-        "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, and any extra artifact compatibility requirements"
+        "approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, and any extra artifact compatibility requirements"
         in content
     )
     assert (
-        "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet, keeps that live probe scoped to the current `blackbox-rust-drill` tmp compose stack"
+        "includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet, keeps that live probe scoped to the current `blackbox-rust-drill` tmp compose stack plus its degraded postgres/api sibling truth"
         in content
     )
     assert (

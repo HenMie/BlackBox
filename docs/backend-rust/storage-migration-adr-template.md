@@ -318,6 +318,12 @@ artifact ownership transfer, or approver sign-off.
 That recorded probe is specific to the current `blackbox-rust-drill` tmp
 compose stack, whose worker bind-mounts
 `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
+That same tmp stack still had degraded siblings during the probe:
+`blackbox-rust-drill-postgres-1` kept restarting with
+`initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+and `blackbox-rust-drill-blackbox-api-1` kept restarting with
+`socket.gaierror: [Errno -2] Name or service not known` in the current log
+tail.
 
 When that drill is executed, ground it against:
 

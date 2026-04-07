@@ -300,6 +300,37 @@ def test_route_owner_packet_missing_tmp_compose_scope_on_storage_row_fails_audit
     assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
 
 
+def test_route_owner_packet_missing_degraded_sibling_truth_on_storage_row_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        route_owner_approval_packet=packet.replace(
+            "and the same stack still had degraded postgres/api siblings during that probe, ",
+            "",
+            1,
+        ),
+        shadow_packet=(
+            REPO_ROOT / "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md"
+        ).read_text(),
+        job_semantics_adr=(
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        storage_migration_adr=(
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_packet_ready"] is False
+    assert summary["stop_line"]["phase_a_signoff_scaffolds_ready"] is False
+
+
 def test_verification_evidence_missing_no_overclaim_stop_line_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -346,7 +377,7 @@ def test_readme_missing_storage_cleanup_followup_reference_fails_audit():
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "packet, and job/storage ADRs — including the storage row’s\n   cleanup-authority live field evidence, both cleanup-authority audits, and\n   the still-pending cleaner-handoff gating — so summary layers cannot silently\n   drift into approved-state narration.",
+            "packet, and job/storage ADRs — including the storage row’s\n   cleanup-authority live field evidence, both cleanup-authority audits, the\n   same-stack degraded postgres/api sibling truth, and the still-pending\n   cleaner-handoff gating — so summary layers cannot silently drift into\n   approved-state narration.",
             "packet, and job/storage ADRs.",
             1,
         ),
@@ -377,7 +408,7 @@ def test_readme_missing_tmp_compose_scope_reference_fails_audit():
             REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "its current\n  `blackbox-rust-drill` tmp compose-stack scope, and cleaner-handoff pending\n  action.",
+            "its current\n  `blackbox-rust-drill` tmp compose-stack scope, same-stack degraded\n  postgres/api sibling truth, and cleaner-handoff pending action.",
             "and cleaner-handoff pending action.",
             1,
         ),
@@ -438,7 +469,7 @@ def test_verification_missing_tmp_compose_scope_reference_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "its current\n`blackbox-rust-drill` tmp compose-stack scope, both cleanup-authority audits,\n",
+            "its current\n`blackbox-rust-drill` tmp compose-stack scope, the same-stack degraded\npostgres/api sibling truth, both cleanup-authority audits, and the\n",
             "both cleanup-authority audits,\n",
             1,
         ),

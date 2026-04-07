@@ -99,6 +99,16 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
         "`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`."
         in normalized_storage
     )
+    assert (
+        "`blackbox-rust-drill-postgres-1` kept restarting with "
+        "`initdb: error: directory \"/var/lib/postgresql/data\" exists but is not empty`"
+        in normalized_storage
+    )
+    assert (
+        "`blackbox-rust-drill-blackbox-api-1` kept restarting with "
+        "`socket.gaierror: [Errno -2] Name or service not known` in the current log tail."
+        in normalized_storage
+    )
 
 
 def test_execution_plan_keeps_phase3_prerequisite_start_state_and_hard_stops_explicit():

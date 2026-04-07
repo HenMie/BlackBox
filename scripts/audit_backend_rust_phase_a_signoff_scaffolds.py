@@ -177,6 +177,8 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "cleaner-handoff / approver sign-off evidence still remain pending",
             "sign-off record to capture: approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, and any extra artifact compatibility requirements",
             "`scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md` as the current present-state Python-owned cleanup stop line",
+            "`blackbox-rust-drill-postgres-1` kept restarting",
+            "`blackbox-rust-drill-blackbox-api-1` kept restarting",
         ),
         "storage_signoff_scope_stays_narrow": _has_all(
             scope,
@@ -234,17 +236,19 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
             storage_row["Current status"],
             "cleanup-authority truth stays executable and Python-owned",
             "live field evidence records current worker-backed cleanup execution from the current `blackbox-rust-drill` tmp compose stack",
+            "degraded postgres/api siblings during that probe",
             "cleaner-handoff proof and final external verdict still pending",
         )
         and _has_all(
             storage_row["Sign-off record to capture"],
             "remaining cleanup-handoff preconditions",
             "cleanup-authority stop-line confirmation",
+            "same-stack degraded-service stop-line confirmation",
         )
         and _has_all(
             storage_row["Exact next action"],
             "both cleanup-authority audits and the live field evidence",
-            "keeps that live probe scoped to the current `blackbox-rust-drill` tmp compose stack",
+            "keeps that live probe scoped to the current `blackbox-rust-drill` tmp compose stack plus its degraded postgres/api sibling truth",
             "keeps the ADR pending until cleaner-handoff proof exists",
         ),
         "packet_keeps_phase_a_stop_line_truthful": _has_all(
@@ -268,7 +272,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`first-live-shadow-sample-set-packet-20260328.md`",
             "`job-semantics-adr-template.md`",
             "`storage-migration-adr-template.md`",
-            "packet, and job/storage ADRs — including the storage row’s cleanup-authority live field evidence, both cleanup-authority audits, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
+            "packet, and job/storage ADRs — including the storage row’s cleanup-authority live field evidence, both cleanup-authority audits, the same-stack degraded postgres/api sibling truth, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
         ),
         "keeps_phase_a_signoff_index_truthful": _has_all(
             documents,
@@ -283,10 +287,10 @@ def audit_readme(content: str) -> dict[str, bool]:
         and _has_all(
             normalized,
             "packet, and job/storage ADRs — including the storage row’s",
-            "cleanup-authority live field evidence, both cleanup-authority audits, and",
-            "the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
+            "cleanup-authority live field evidence, both cleanup-authority audits, the",
+            "the same-stack degraded postgres/api sibling truth, and the still-pending cleaner-handoff gating — so summary layers cannot silently drift into approved-state narration.",
             "its current `blackbox-rust-drill` tmp compose-stack scope",
-            "`storage-migration-adr-template.md` back to executable repo truth, including the storage sign-off row’s live cleanup evidence bundle, its current `blackbox-rust-drill` tmp compose-stack scope, and cleaner-handoff pending action.",
+            "`storage-migration-adr-template.md` back to executable repo truth, including the storage sign-off row’s live cleanup evidence bundle, its current `blackbox-rust-drill` tmp compose-stack scope, same-stack degraded postgres/api sibling truth, and cleaner-handoff pending action.",
         )
         and _has_all(
             normalized,
@@ -303,7 +307,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "tracks_phase_a_signoff_audit_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_phase_a_signoff_scaffolds.py --artifacts-dir .omx/artifacts/phase-a-signoff-scaffolds",
-            "to confirm the route-owner packet, first shadow review packet, and job/storage ADR metadata still keep pending approver fields explicit, including the storage sign-off row’s cleanup-authority live field evidence, its current `blackbox-rust-drill` tmp compose-stack scope, both cleanup-authority audits, and the still-pending cleaner-handoff gating, instead of drifting into approved-state narration.",
+            "to confirm the route-owner packet, first shadow review packet, and job/storage ADR metadata still keep pending approver fields explicit, including the storage sign-off row’s cleanup-authority live field evidence, its current `blackbox-rust-drill` tmp compose-stack scope, the same-stack degraded postgres/api sibling truth, both cleanup-authority audits, and the still-pending cleaner-handoff gating, instead of drifting into approved-state narration.",
         ),
         "keeps_phase_a_signoff_stop_line_truthful": _has_all(
             phase_a,
