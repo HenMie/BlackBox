@@ -176,6 +176,29 @@ def test_readme_missing_storage_blocker_decomposition_binding_fails_audit():
     assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
 
 
+def test_readme_missing_pending_signoff_row_binding_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    start = readme.index("32. `audit_backend_rust_dry_run_readiness_truth.py` now audits")
+    end = readme.index("33. `audit_backend_rust_shadow_review_truth.py` now audits")
+    section = readme[start:end]
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            section,
+            section.replace(
+                "generated preparation/readiness\n   artifacts stay grounded beneath the executable storage/artifact blocker\n   decomposition while the route-owner / storage sign-off row remains\n   pending-state repo truth, as not-approved / not-executed templates",
+                "generated preparation/readiness artifacts stay grounded as follow-up scaffolding only",
+                1,
+            ),
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
+
+
 def test_verification_missing_recorded_drill_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -193,6 +216,49 @@ def test_verification_missing_recorded_drill_nonclaim_fails_audit():
     assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
 
 
+def test_verification_missing_pending_signoff_row_binding_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "route-owner / storage\nsign-off row remains pending-state repo truth",
+            "follow-up row remains pending-state repo truth",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
+
+
+def test_verification_missing_pending_signoff_row_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    start = verification.index("## Dry-run readiness truth audit")
+    end = verification.index("## Shadow review truth audit")
+    section = verification[start:end]
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            section,
+            section.replace(
+                "does **not** prove route-owner / storage sign-off row closure",
+                "does **not** prove sign-off progress",
+                1,
+            ),
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["dry_run_readiness_truth_ready"] is False
+
+
 def test_verification_missing_storage_blocker_decomposition_binding_fails_audit():
     module = _load_module()
     verification = (
@@ -201,7 +267,7 @@ def test_verification_missing_storage_blocker_decomposition_binding_fails_audit(
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "preparation/readiness artifacts stay grounded beneath the executable\nstorage/artifact blocker decomposition only.",
+            "preparation/readiness artifacts stay grounded beneath the executable\nstorage/artifact blocker decomposition only while the route-owner / storage\nsign-off row remains pending-state repo truth.",
             "preparation/readiness artifacts stay grounded only.",
             1,
         ),

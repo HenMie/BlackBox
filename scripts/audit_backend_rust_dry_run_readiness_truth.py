@@ -218,12 +218,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`control-plane-rollback-runbook.md`",
             "`rollback-drill-plan.md`",
             "`route-owner-approval-packet-20260328.md`",
-            "generated preparation/readiness artifacts stay grounded beneath the executable storage/artifact blocker",
-            "decomposition as not-approved / not-executed templates",
+            "generated preparation/readiness artifacts stay grounded beneath the executable storage/artifact blocker decomposition while the route-owner / storage sign-off row remains pending-state repo truth, as not-approved / not-executed templates",
         ),
         "keeps_dry_run_nonclaims_explicit": _has_all(
             normalized,
             "The dry-run readiness truth audit is **not** an approved route-owner cutover artifact",
+            "**not** route-owner / storage sign-off row closure",
             "**not** a recorded rollback drill",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
@@ -245,11 +245,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rollback-drill-plan.md",
             "route-owner-approval-packet-20260328.md",
             "generated preparation/readiness artifacts",
-            "preparation/readiness artifacts stay grounded beneath the executable storage/artifact blocker decomposition only.",
+            "preparation/readiness artifacts stay grounded beneath the executable storage/artifact blocker decomposition only while the route-owner / storage sign-off row remains pending-state repo truth.",
         ),
         "keeps_dry_run_truth_stop_line": _has_all(
             section,
             "does **not** prove an approved route-owner / rollback-owner artifact",
+            "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove a recorded rollback drill with real operator names and timestamps",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
@@ -297,7 +298,8 @@ def build_summary(
             "Dry-run readiness artifacts are now explicit and executable across the switch template, rollback bundle template, "
             "rollback runbook/plan, route-owner approval packet, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps these artifacts as preparation/readiness only while the Phase 5 blocker matrix still points back to "
-            "executable storage/artifact blocker decomposition rather than implied handoff readiness; approved route-owner cutover, "
+            "executable storage/artifact blocker decomposition while the route-owner / storage sign-off row stays pending-state repo truth "
+            "rather than implied handoff readiness; approved route-owner cutover, route-owner / storage sign-off row closure, "
             "recorded rollback execution, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."
         )
     else:

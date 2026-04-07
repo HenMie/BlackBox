@@ -1247,11 +1247,13 @@ to confirm `route-owner-switch-dry-run-template.md`,
 `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
 `route-owner-approval-packet-20260328.md` still keep generated
 preparation/readiness artifacts stay grounded beneath the executable
-storage/artifact blocker decomposition only.
+storage/artifact blocker decomposition only while the route-owner / storage
+sign-off row remains pending-state repo truth.
 
 This verification maps dry-run readiness truth only:
 
 - it does **not** prove an approved route-owner / rollback-owner artifact
+- it does **not** prove route-owner / storage sign-off row closure
 - it does **not** prove a recorded rollback drill with real operator names and timestamps
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission

@@ -590,8 +590,9 @@ work:
    `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, and
    `route-owner-approval-packet-20260328.md` so generated preparation/readiness
    artifacts stay grounded beneath the executable storage/artifact blocker
-   decomposition as not-approved / not-executed templates rather than drifting
-   into approved cutover or recorded-drill claims.
+   decomposition while the route-owner / storage sign-off row remains
+   pending-state repo truth, as not-approved / not-executed templates rather
+   than drifting into approved cutover or recorded-drill claims.
 33. `audit_backend_rust_shadow_review_truth.py` now audits
    `shadow-mirror-policy.md`,
    `first-live-shadow-sample-set-packet-20260328.md`,
@@ -940,9 +941,9 @@ work:
   ownership handoff, **not** Phase 5 decommission, and **not** Python
   retirement.
 - The dry-run readiness truth audit is **not** an approved route-owner cutover
-  artifact, **not** a recorded rollback drill, **not** storage/artifact
-  ownership handoff, **not** Phase 5 decommission, and **not** Python
-  retirement.
+  artifact, **not** route-owner / storage sign-off row closure, **not** a
+  recorded rollback drill, **not** storage/artifact ownership handoff, **not**
+  Phase 5 decommission, and **not** Python retirement.
 - The shadow review truth audit is **not** live shadow enablement, **not**
   external approver review completion, **not** broad public `/api` cutover,
   **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
