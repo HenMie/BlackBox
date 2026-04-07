@@ -188,9 +188,25 @@ def audit_readme(content: str) -> dict[str, bool]:
             "vectors-only Phase C landed",
             "the Phase 5 storage/artifact blocker still grounded beneath the executable storage/artifact blocker decomposition rather than broad cutover, implied handoff readiness, or Python-retirement progress.",
         ),
+        "indexes_tmp_drill_entrypoint_as_setup_only": _has_all(
+            execution_addendum,
+            "`prepare_backend_rust_tmp_drill_stack.py` now materializes",
+            "compose-safe env output, bind-mount override, and the exact "
+            "`docker compose` start command",
+            "That tmp drill helper remains repo-side tmp drill env/override "
+            "entrypoint only for repo-local recovery setup attempts, not "
+            "same-stack recovery, not cleanup-handoff proof, not "
+            "storage/artifact handoff, not Phase 5 decommission, and not "
+            "Python retirement.",
+        ),
         "keeps_nonclaims_explicit": _has_all(
             normalized,
-            "The P0-P3 repo-side status truth audit is **not** completed Phase A external sign-off, **not** completed Phase B auth retirement, **not** Gate B.5 published-tag rollback closure, **not** broad public `/api` cutover, **not** storage/artifact ownership handoff, and **not** Python retirement.",
+            "The P0-P3 repo-side status truth audit is **not** completed "
+            "Phase A external sign-off, **not** completed Phase B auth "
+            "retirement, **not** Gate B.5 published-tag rollback closure, "
+            "**not** broad public `/api` cutover, **not** storage/artifact "
+            "ownership handoff, **not** Phase 5 decommission, and **not** "
+            "Python retirement.",
         ),
     }
 
@@ -207,7 +223,16 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "published-release-image-audit-20260401.md",
             "memory-rebuild-runtime-phase-c-blockers-20260331.md",
             "phase5-decommission-blockers-20260329.md",
-            "still keep the current P0-P3 repo-side status grounded beneath the executable storage/artifact blocker decomposition.",
+            "keep the current P0-P3 repo-side status grounded beneath the executable storage/artifact blocker decomposition",
+            "prepare_backend_rust_tmp_drill_stack.py",
+        ),
+        "indexes_tmp_drill_entrypoint_as_setup_only": _has_all(
+            normalized,
+            "prepare_backend_rust_tmp_drill_stack.py",
+            "repo-side tmp drill entrypoint materialization",
+            "recovery setup reproducibility",
+            "does **not** prove same-stack postgres/bootstrap recovery",
+            "does **not** prove same-stack API recovery",
         ),
         "keeps_stop_line_truthful": _has_all(
             section,
@@ -216,6 +241,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove Gate B.5 published-tag rollback closure",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
         ),
     }

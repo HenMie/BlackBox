@@ -48,6 +48,14 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _replace_in_section(markdown: str, heading: str, old: str, new: str) -> str:
+    prefix, remainder = markdown.split(heading, 1)
+    if old not in remainder:
+        raise AssertionError(f"replacement needle not found in section {heading!r}: {old!r}")
+    updated_remainder = remainder.replace(old, new, 1)
+    return prefix + heading + updated_remainder
+
+
 def test_repo_p0_p3_status_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -177,10 +185,11 @@ def test_readme_missing_storage_decomposition_binding_fails_audit():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     summary = _summary(
         module,
-        backend_rust_readme=readme.replace(
-            "still grounded beneath the executable storage/artifact blocker\n   decomposition rather than broad cutover",
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "and the Phase 5 storage/artifact blocker still grounded beneath the\n   executable storage/artifact blocker decomposition rather than broad cutover,",
             "still grounded beneath the blocker summary rather than broad cutover",
-            1,
         ),
     )
 
@@ -211,9 +220,28 @@ def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     summary = _summary(
         module,
-        backend_rust_readme=readme.replace(
-            "storage/artifact ownership handoff",
-            "storage planning",
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, not Phase 5\n   decommission, and not Python retirement.",
+            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage planning, not Phase 5\n   decommission, and not Python retirement.",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_readme_missing_tmp_drill_setup_only_boundary_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, not Phase 5\n   decommission, and not Python retirement.",
+            "That tmp drill helper remains repo-side tmp drill entrypoint for repo-local recovery setup attempts.",
         ),
     )
 
@@ -228,10 +256,67 @@ def test_verification_missing_storage_handoff_nonclaim_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
-            "- it does **not** prove Gate B.5 published-tag rollback closure\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove Python retirement",
-            "- it does **not** prove Gate B.5 published-tag rollback closure\n- it does **not** prove broad public `/api` cutover\n- it does **not** prove Python retirement",
-            1,
+        verification_evidence=_replace_in_section(
+            verification,
+            "## P0-P3 repo-side status truth audit",
+            "- it does **not** prove storage/artifact ownership handoff\n- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement",
+            "- it does **not** prove Phase 5 decommission\n- it does **not** prove Python retirement",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_readme_missing_phase5_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=_replace_in_section(
+            readme,
+            "## Current execution addendum",
+            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, not Phase 5\n   decommission, and not Python retirement.",
+            "That tmp drill\n   helper remains repo-side tmp drill env/override entrypoint only for\n   repo-local recovery setup attempts, not same-stack recovery, not\n   cleanup-handoff proof, not storage/artifact handoff, and not Python\n   retirement.",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_verification_missing_tmp_drill_same_stack_nonclaims_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=_replace_in_section(
+            verification,
+            "## P0-P3 repo-side status truth audit",
+            "- it does **not** prove same-stack postgres/bootstrap recovery\n"
+            "- it does **not** prove same-stack API recovery\n",
+            "",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
+def test_verification_missing_phase5_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=_replace_in_section(
+            verification,
+            "## P0-P3 repo-side status truth audit",
+            "- it does **not** prove Phase 5 decommission\n",
+            "",
         ),
     )
 
@@ -246,10 +331,11 @@ def test_verification_missing_storage_decomposition_binding_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
-            "the current P0-P3 repo-side status grounded beneath the executable\nstorage/artifact blocker decomposition.",
+        verification_evidence=_replace_in_section(
+            verification,
+            "## P0-P3 repo-side status truth audit",
+            "the README execution addendum still keep the current P0-P3 repo-side status\ngrounded beneath the executable storage/artifact blocker decomposition while",
             "the current P0-P3 repo-side status truthful.",
-            1,
         ),
     )
 
