@@ -137,6 +137,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "were both `running` with docker inspect health `healthy`",
             "current API tail no longer showed",
             "same-stack operational context only, not cleanup-handoff / storage-artifact handoff / Phase 5 proof.",
+            "the current Python storage-visible services",
+            "still bind-mounting `/app/backend/storage`",
+            "the current Rust services",
+            "have no `/app/backend/storage` bind mount in `docker inspect`",
         ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],
@@ -195,8 +199,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_phase_a_signoff_scaffolds.py`",
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_gate_b5_release_proof.py`",
-            "same-stack repaired cleanup live boot/repair operational context",
-            "fresh healthy-at-probe refresh",
+            "including the same-stack repaired cleanup live boot/repair operational context plus the fresh healthy-at-probe refresh and the current Python-vs-Rust storage visibility split that still sit beneath the storage/artifact blocker chain as operational context only rather than handoff proof",
         ),
         "keeps_phase5_index_truthful": _has_all(
             normalized,
@@ -225,6 +228,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_gate_b5_release_proof.py",
             "same-stack repaired cleanup live boot/repair operational context",
             "fresh healthy-at-probe refresh",
+            "Python-vs-Rust storage visibility split",
             "operational context only beneath the storage/artifact blocker chain",
         ),
         "keeps_phase5_verification_stop_line_truthful": _has_all(

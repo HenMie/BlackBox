@@ -237,6 +237,28 @@ def test_phase5_blocker_missing_fresh_refresh_truth_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_storage_visibility_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "That same refresh also records the current Python storage-visible services\n  `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounting\n  `/app/backend/storage`, while the current Rust services\n  `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no\n  `/app/backend/storage` bind mount in `docker inspect`.\n",
+            "",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_readme_missing_phase5_truth_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -285,14 +307,70 @@ def test_readme_missing_phase5_repaired_cleanup_context_fails_audit():
 def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    target = (
+        "21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level\n"
+        "   `phase5-decommission-blockers-20260329.md` matrix against the executable\n"
+        "   auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`\n"
+        "   storage/artifact blocker decomposition, and\n"
+        "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
+        "   including the same-stack repaired cleanup live boot/repair operational\n"
+        "   context plus the fresh healthy-at-probe refresh and the current\n"
+        "   Python-vs-Rust storage visibility split that still sit beneath the\n"
+        "   storage/artifact blocker chain as operational context only rather than\n"
+        "   handoff proof, so Phase 5 blocker summaries cannot collapse back into vague\n"
+        "   pending prose."
+    )
 
     summary = module.build_summary(
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "fresh healthy-at-probe refresh",
-            "later runtime context",
+            target,
+            target.replace(
+                "fresh healthy-at-probe refresh",
+                "later runtime detail",
+                1,
+            ),
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_phase5_storage_visibility_context_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    target = (
+        "21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level\n"
+        "   `phase5-decommission-blockers-20260329.md` matrix against the executable\n"
+        "   auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`\n"
+        "   storage/artifact blocker decomposition, and\n"
+        "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
+        "   including the same-stack repaired cleanup live boot/repair operational\n"
+        "   context plus the fresh healthy-at-probe refresh and the current\n"
+        "   Python-vs-Rust storage visibility split that still sit beneath the\n"
+        "   storage/artifact blocker chain as operational context only rather than\n"
+        "   handoff proof, so Phase 5 blocker summaries cannot collapse back into vague\n"
+        "   pending prose."
+    )
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            target,
+            target.replace(
+                "Python-vs-Rust storage visibility split",
+                "storage visibility detail removed",
+                1,
+            ),
             1,
         ),
         verification_evidence=(
@@ -337,6 +415,26 @@ def test_verification_evidence_missing_no_decommission_stop_line_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove Phase 5 decommission",
             "does **not** prove backend completion",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_verification_missing_phase5_storage_visibility_context_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "healthy-at-probe refresh plus the current Python-vs-Rust storage visibility\nsplit explicit as operational context only beneath the storage/artifact blocker\nchain.",
+            "healthy-at-probe refresh plus later runtime context beneath the storage/artifact blocker\nchain.",
+            1,
         ),
     )
 
