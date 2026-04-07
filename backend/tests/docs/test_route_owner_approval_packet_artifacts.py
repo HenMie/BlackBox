@@ -275,3 +275,9 @@ def test_route_owner_approval_packet_uses_backup_public_read_truth_audit_as_narr
         "storage/artifact transfer, or broad public `/api` cutover"
         in normalized
     )
+    assert (
+        "The recorded drill itself ran on the dedicated artifact-local `blackbox-backup-read-rollback-drill` compose stack "
+        "using `compose-effective-baseline.env` / `compose-effective-rollback.env` at gateway origin `http://127.0.0.1:4301`, "
+        "distinct from the current `blackbox-rust-drill` tmp cleanup probe."
+        in normalized
+    )

@@ -174,6 +174,14 @@ def test_phase5_blocker_matrix_keeps_backup_public_read_live_rollback_evidence_n
         "write/download/storage handoff or Phase 5 proof."
         in normalized
     )
+    assert (
+        "That rollback record is the dedicated artifact-local "
+        "`blackbox-backup-read-rollback-drill` compose stack using "
+        "`compose-effective-baseline.env` / `compose-effective-rollback.env` at "
+        "gateway origin `http://127.0.0.1:4301`, distinct from the current "
+        "`blackbox-rust-drill` tmp cleanup probe."
+        in normalized
+    )
 
 
 def test_phase5_blocker_matrix_keeps_backup_public_read_review_evidence_narrow():

@@ -91,6 +91,11 @@ Recorded live field evidence now exists at
 That artifact captures a real gateway-only Rust → Python rollback and Rust
 restore for the narrow backup public-read GET family, including:
 
+- dedicated compose project `blackbox-backup-read-rollback-drill`
+- artifact-local effective env files `compose-effective-baseline.env` and
+  `compose-effective-rollback.env`
+- dedicated gateway origin `http://127.0.0.1:4301`, distinct from the current
+  `blackbox-rust-drill` tmp cleanup probe
 - live `register-status` + gateway registration evidence for the drill user
 - baseline `BACKUP_READ_API_UPSTREAM=blackbox-rust-api:8080`
 - rollback `BACKUP_READ_API_UPSTREAM=blackbox-api:8000`

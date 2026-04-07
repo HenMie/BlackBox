@@ -142,6 +142,11 @@ remaining stop-line into a vague “approval pending” summary.
   Python rollback and Rust restore for the narrow GET-family hybrid, but that
   evidence remains route-family-specific live rollback confidence only, not
   write/download/storage handoff or Phase 5 proof.
+- That rollback record is the dedicated artifact-local
+  `blackbox-backup-read-rollback-drill` compose stack using
+  `compose-effective-baseline.env` / `compose-effective-rollback.env` at
+  gateway origin `http://127.0.0.1:4301`, distinct from the current
+  `blackbox-rust-drill` tmp cleanup probe.
 - The Phase 4 review/approval packet set is materially prepared.
 - The storage migration ADR still remains approval-ready plus approver-pending
   only: mixed old/new compatibility evidence exists, but cleanup authority

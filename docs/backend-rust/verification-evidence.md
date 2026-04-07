@@ -549,6 +549,12 @@ to confirm `backup-public-read-live-rollback-drill-20260406.md`,
 `docs/backend-rust/README.md` keep the recorded live rollback evidence grounded
 as route-family-specific rollback/restore proof only.
 
+This audit also keeps that rollback record scoped to the dedicated artifact-local
+`blackbox-backup-read-rollback-drill` compose stack using
+`compose-effective-baseline.env` / `compose-effective-rollback.env` at gateway
+origin `http://127.0.0.1:4301`, distinct from the current
+`blackbox-rust-drill` tmp cleanup probe.
+
 This verification maps backup public-read live rollback evidence only:
 
 - it does **not** prove backup/export/restore write ownership handoff

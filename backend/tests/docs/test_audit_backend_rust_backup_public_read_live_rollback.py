@@ -100,6 +100,26 @@ def test_live_drill_missing_gateway_only_proof_fails_audit():
 
 
 
+def test_live_drill_missing_artifact_local_stack_identity_fails_audit():
+    module = _load_module()
+    live_drill = (
+        REPO_ROOT / "docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        live_rollback_drill=_replace_once(
+            live_drill,
+            "- compose project: `blackbox-backup-read-rollback-drill`",
+            "- compose project: `later-to-be-recorded`",
+        ),
+    )
+
+    assert summary["stop_line"]["live_rollback_drill_ready"] is False
+    assert summary["stop_line"]["backup_public_read_live_rollback_audit_ready"] is False
+
+
+
 def test_operator_checklist_missing_recorded_drill_pointer_fails_audit():
     module = _load_module()
     checklist = (
@@ -112,6 +132,25 @@ def test_operator_checklist_missing_recorded_drill_pointer_fails_audit():
             checklist,
             "Recorded live field evidence now exists at\n`docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md`.",
             "Recorded evidence will be added later.",
+        ),
+    )
+
+    assert summary["stop_line"]["operator_checklist_ready"] is False
+    assert summary["stop_line"]["backup_public_read_live_rollback_audit_ready"] is False
+
+
+def test_operator_checklist_missing_distinction_from_tmp_cleanup_probe_fails_audit():
+    module = _load_module()
+    checklist = (
+        REPO_ROOT / "docs/backend-rust/public-backup-read-gateway-verification.md"
+    ).read_text()
+
+    summary = _summary(
+        module,
+        operator_checklist=_replace_once(
+            checklist,
+            "dedicated gateway origin `http://127.0.0.1:4301`, distinct from the current\n  `blackbox-rust-drill` tmp cleanup probe",
+            "dedicated gateway origin `http://127.0.0.1:4301`, shared with the current\n  `blackbox-rust-drill` tmp cleanup probe",
         ),
     )
 

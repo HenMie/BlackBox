@@ -30,9 +30,13 @@ rollback target all remain Python-owned.
 
 ## Baseline
 
+- compose project: `blackbox-backup-read-rollback-drill`
 - gateway origin: `http://127.0.0.1:4301`
 - drill env file: `.env.dev`, rewritten into compose-safe env files under the
   artifact bundle
+- effective env files:
+  `compose-effective-baseline.env` (Rust baseline / restore) and
+  `compose-effective-rollback.env` (Python rollback)
 - auth bootstrap: `GET /api/v1/auth/register-status` returned
   `allow_public_registration=true`, so the drill registered one ephemeral
   gateway user:
@@ -42,6 +46,8 @@ rollback target all remain Python-owned.
   `DEFAULT_API_UPSTREAM=blackbox-api:8000`,
   `AUTH_API_UPSTREAM=blackbox-rust-api:8080`
   (`10-baseline-gateway-env.txt`)
+- this is a dedicated artifact-local rollback stack, distinct from the current
+  `blackbox-rust-drill` tmp cleanup probe
 
 ## Gateway-only rollback / restore commands
 
@@ -60,6 +66,8 @@ docker compose \
 - Rust restore target:
   `BACKUP_READ_API_UPSTREAM=blackbox-rust-api:8080`
   (`30-restored-gateway-env.txt`)
+- the same artifact-local baseline env file
+  (`compose-effective-baseline.env`) re-establishes the Rust restore target
 
 ## Container-id evidence
 

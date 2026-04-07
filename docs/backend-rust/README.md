@@ -308,7 +308,10 @@ work:
    gateway-only Rust → Python rollback and Rust restore for the narrow backup
    public-read GET-family hybrid, with container-id evidence and repeated GET
    probes that stay explicitly beneath write/download/storage and Phase 5
-   stop-lines.
+   stop-lines. That recorded drill is grounded in the dedicated
+   `blackbox-backup-read-rollback-drill` artifact-local compose stack using
+   `compose-effective-baseline.env` / `compose-effective-rollback.env`, distinct
+   from the current `blackbox-rust-drill` tmp cleanup probe.
 19f. `audit_backend_rust_backup_public_read_live_rollback.py` now audits that
    recorded gateway-only rollback/restore evidence across the route-owner
    packet, Phase 5 blocker matrix, operator checklist, README, and verification
@@ -803,6 +806,10 @@ work:
 - `backup-public-read-live-rollback-drill-20260406.md` records a real
   gateway-only rollback to Python and restore to Rust for this same GET-family
   hybrid, with route-family-specific live rollback confidence only.
+- that recorded rollback drill stays scoped to the dedicated
+  `blackbox-backup-read-rollback-drill` artifact-local compose stack using
+  `compose-effective-baseline.env` / `compose-effective-rollback.env`, distinct
+  from the current `blackbox-rust-drill` tmp cleanup probe.
 - `audit_backend_rust_backup_public_read_live_rollback.py` keeps that recorded
   gateway-only rollback/restore evidence synchronized across the route-owner
   packet, blocker matrix, operator checklist, README, and verification map.

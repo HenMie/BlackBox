@@ -22,6 +22,13 @@ PUBLIC_BACKUP_READ_VERIFICATION = (
 LIVE_ROLLBACK_DRILL = (
     REPO_ROOT / "docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md"
 )
+DEDICATED_ROLLBACK_STACK = "`blackbox-backup-read-rollback-drill`"
+BASELINE_ENV = "`compose-effective-baseline.env`"
+ROLLBACK_ENV = "`compose-effective-rollback.env`"
+GATEWAY_ORIGIN = "`http://127.0.0.1:4301`"
+DISTINCT_FROM_TMP_PROBE = (
+    "distinct from the current `blackbox-rust-drill` tmp cleanup probe"
+)
 
 
 def now_utc_compact() -> str:
@@ -104,6 +111,11 @@ def audit_live_drill(content: str) -> dict[str, bool]:
             "download/file-serving handoff",
             "storage/artifact ownership handoff",
             "Phase 5 Python retirement",
+            DEDICATED_ROLLBACK_STACK,
+            BASELINE_ENV,
+            ROLLBACK_ENV,
+            GATEWAY_ORIGIN,
+            DISTINCT_FROM_TMP_PROBE,
         ),
     }
 
@@ -131,6 +143,11 @@ def audit_packet(content: str) -> dict[str, bool]:
         and _has_all(
             backup_signoff_row["Current status"],
             "live route-family rollback / restore evidence recorded",
+            "blackbox-backup-read-rollback-drill",
+            "compose-effective-baseline.env",
+            "compose-effective-rollback.env",
+            "http://127.0.0.1:4301",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
         )
         and _has_all(
             backup_signoff_row["Exact next action"],
@@ -138,6 +155,8 @@ def audit_packet(content: str) -> dict[str, bool]:
             "backup/export/restore write handoff",
             "download/file-serving handoff",
             "storage/artifact transfer",
+            "blackbox-backup-read-rollback-drill",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
         ),
     }
 
@@ -155,6 +174,11 @@ def audit_phase5(content: str) -> dict[str, bool]:
             "backup public-read live rollback drill now records a gateway-only Rust → Python rollback and Rust restore for the narrow GET-family hybrid",
             "route-family-specific live rollback confidence only",
             "not write/download/storage handoff or Phase 5 proof",
+            "blackbox-backup-read-rollback-drill",
+            "compose-effective-baseline.env",
+            "compose-effective-rollback.env",
+            "http://127.0.0.1:4301",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
         ),
     }
 
@@ -167,11 +191,19 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`backup-public-read-live-rollback-drill-20260406.md`",
             "gateway-only rollback/restore evidence",
+            "blackbox-backup-read-rollback-drill",
+            "compose-effective-baseline.env",
+            "compose-effective-rollback.env",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
         )
         and _has_all(
             backup_status,
             "`backup-public-read-live-rollback-drill-20260406.md` records a real gateway-only rollback to Python and restore to Rust for this same GET-family hybrid",
             "route-family-specific live rollback confidence only",
+            "blackbox-backup-read-rollback-drill",
+            "compose-effective-baseline.env",
+            "compose-effective-rollback.env",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
             "**not** backup/export/restore write ownership handoff",
             "**not** download/file-serving handoff",
             "**not** storage/artifact ownership handoff",
@@ -192,6 +224,11 @@ def audit_verification(content: str) -> dict[str, bool]:
             "route-owner-approval-packet-20260328.md",
             "phase5-decommission-blockers-20260329.md",
             "README.md",
+            "blackbox-backup-read-rollback-drill",
+            "compose-effective-baseline.env",
+            "compose-effective-rollback.env",
+            "http://127.0.0.1:4301",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
         )
         and _has_all(
             section,
@@ -213,6 +250,11 @@ def audit_operator_checklist(content: str) -> dict[str, bool]:
             "Recorded live field evidence now exists at",
             "backup-public-read-live-rollback-drill-20260406.md",
             "route-family-specific rollback/restore proof only",
+            "blackbox-backup-read-rollback-drill",
+            "compose-effective-baseline.env",
+            "compose-effective-rollback.env",
+            "http://127.0.0.1:4301",
+            "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
         ),
     }
 
@@ -250,7 +292,7 @@ def build_summary(
     ]
     if stop_line["backup_public_read_live_rollback_audit_ready"]:
         conclusion = (
-            "Backup public-read live rollback evidence is now explicit and executable across the recorded drill, packet, blocker matrix, README index, operator checklist, and verification map without overstating write/download/storage handoff, broad public `/api` cutover, Phase 5 decommission, or Python retirement."
+            "Backup public-read live rollback evidence is now explicit and executable across the recorded drill, packet, blocker matrix, README index, operator checklist, and verification map, with the rollback record pinned to the dedicated artifact-local `blackbox-backup-read-rollback-drill` stack rather than the current tmp cleanup probe, without overstating write/download/storage handoff, broad public `/api` cutover, Phase 5 decommission, or Python retirement."
         )
     else:
         conclusion = (
