@@ -89,3 +89,37 @@ def test_inspect_container_extracts_tmp_compose_provenance_and_storage_mount():
             }
         ],
     }
+
+
+def test_build_summary_records_same_stack_boundary_as_non_health_proof():
+    module = _load_module()
+
+    summary = module.build_summary(
+        container={"name": "blackbox-rust-drill-blackbox-worker-1"},
+        probe={"deleted_counts": {"backups": 3, "exports": 2}},
+        same_stack_boundary={
+            "compose_project": "blackbox-rust-drill",
+            "postgres": {
+                "container_name": "blackbox-rust-drill-postgres-1",
+                "state": "restarting",
+                "bind_mount": {
+                    "source": "/tmp/blackbox-rust-drill/postgres",
+                    "pg_version_present": False,
+                    "sample_entries": ["base", "global", "pg_wal"],
+                },
+                "failure_signal": 'initdb: error: directory "/var/lib/postgresql/data" exists but is not empty',
+            },
+            "blackbox_api": {
+                "container_name": "blackbox-rust-drill-blackbox-api-1",
+                "state": "restarting",
+                "failure_signal": "socket.gaierror: [Errno -2] Name or service not known",
+            },
+        },
+        artifact_dir=Path("/tmp/cleanup-live"),
+        log_path=Path("/tmp/cleanup-live/commands.log"),
+    )
+
+    assert summary["same_stack_boundary"]["postgres"]["bind_mount"]["pg_version_present"] is False
+    assert summary["same_stack_boundary"]["blackbox_api"]["state"] == "restarting"
+    assert summary["stop_line"]["python_owned_cleanup_live"] is True
+    assert summary["stop_line"]["same_stack_broad_health_proof"] is False

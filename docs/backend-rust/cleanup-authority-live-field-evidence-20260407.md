@@ -62,6 +62,23 @@ The live probe recorded that current Python worker-backed cleanup execution agai
 - exports went from 12 probe archives down to the retained 10 newest archives,
   so the live worker deleted 2 old export archives
 
+The same current `blackbox-rust-drill` tmp compose stack was **not** healthy
+end-to-end at the time of this probe:
+
+- `blackbox-rust-drill-postgres-1` was still restarting, and its bind mount
+  `/tmp/blackbox-rust-drill/postgres` had no `PG_VERSION` file while still
+  containing leftover entries such as `base`, `global`, and `pg_wal`
+- the postgres log tail still reported
+  `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`
+- `blackbox-rust-drill-blackbox-api-1` was still restarting
+- the API log tail still included
+  `socket.gaierror: [Errno -2] Name or service not known`
+
+So this worker-backed cleanup probe is present-state cleanup authority evidence
+only. It does **not** prove that the same tmp compose stack is broadly healthy,
+does **not** prove cleanup-handoff readiness, and does **not** prove any
+storage/runtime migration closeout.
+
 The retained backup filenames were:
 
 - `2026-04-04.tar.gz`
@@ -99,6 +116,8 @@ This recorded field evidence proves:
 
 This recorded field evidence does **not** prove:
 
+- same-stack postgres/bootstrap recovery
+- same-stack API health
 - cleanup-handoff / old-cleaner-disablement proof completion
 - any Rust cleanup path
 - storage/artifact ownership handoff

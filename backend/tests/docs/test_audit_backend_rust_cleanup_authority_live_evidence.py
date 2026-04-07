@@ -187,6 +187,60 @@ def test_verification_missing_rust_cleanup_nonclaim_fails_audit():
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
+def test_live_doc_missing_degraded_sibling_boundary_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "`blackbox-rust-drill-postgres-1` was still restarting",
+            "`blackbox-rust-drill-postgres-1` was previously inspected",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_phase5_missing_degraded_sibling_boundary_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "`blackbox-rust-drill-postgres-1` kept restarting with",
+            "`blackbox-rust-drill-postgres-1` was seen with",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_verification_missing_same_stack_nonclaims_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "- it does **not** prove same-stack postgres/bootstrap recovery\n- it does **not** prove same-stack API health\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
 def test_verification_missing_tmp_compose_scope_line_fails_audit():
     module = _load_module()
     verification = (
@@ -200,6 +254,16 @@ def test_verification_missing_tmp_compose_scope_line_fails_audit():
             1,
         ),
     )
+
+    if summary["stop_line"]["verification_evidence_ready"] is True:
+        summary = _summary(
+            module,
+            verification_evidence=verification.replace(
+                "That recorded probe is specific to the current `blackbox-rust-drill` tmp\ncompose stack, whose worker bind-mounts\n`/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.\n",
+                "",
+                1,
+            ),
+        )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False

@@ -532,6 +532,12 @@ work:
    That recorded probe is specific to the current `blackbox-rust-drill` tmp
    compose stack, whose worker bind-mounts
    `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
+   The same tmp stack still had degraded siblings during that probe:
+   `blackbox-rust-drill-postgres-1` kept restarting with
+   `initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+   and `blackbox-rust-drill-blackbox-api-1` kept restarting with
+   `socket.gaierror: [Errno -2] Name or service not known` in the current log
+   tail, so the probe is not broad stack-health or cleanup-handoff proof.
    The related top-level guard
    `audit_backend_rust_storage_artifact_blocker_truth.py` now audits
    `phase5-decommission-blockers-20260329.md` against
@@ -780,6 +786,14 @@ work:
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
 - The cleanup-authority live field evidence is **not** cleanup-handoff /
+  old-cleaner-disablement proof completion, **not** same-stack
+  postgres/bootstrap recovery, **not** same-stack API health, **not**
+  storage/artifact
+  ownership handoff, **not** external approver sign-off, **not** Phase 5
+  decommission, and **not** Python retirement.
+- The cleanup-authority live field evidence is **not** same-stack
+  postgres/bootstrap recovery, **not** same-stack API health, **not**
+  cleanup-handoff /
   old-cleaner-disablement proof completion, **not** storage/artifact
   ownership handoff, **not** external approver sign-off, **not** Phase 5
   decommission, and **not** Python retirement.

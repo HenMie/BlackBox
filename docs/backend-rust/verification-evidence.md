@@ -745,9 +745,17 @@ execution grounded as present-state Python-owned evidence only.
 That recorded probe is specific to the current `blackbox-rust-drill` tmp
 compose stack, whose worker bind-mounts
 `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`.
+The same tmp stack still had degraded siblings during that probe:
+`blackbox-rust-drill-postgres-1` kept restarting with
+`initdb: error: directory "/var/lib/postgresql/data" exists but is not empty`,
+and `blackbox-rust-drill-blackbox-api-1` kept restarting with
+`socket.gaierror: [Errno -2] Name or service not known` in the current log
+tail.
 
 This verification maps cleanup-authority live field evidence only:
 
+- it does **not** prove same-stack postgres/bootstrap recovery
+- it does **not** prove same-stack API health
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove any Rust cleanup path
 - it does **not** prove storage/artifact ownership handoff

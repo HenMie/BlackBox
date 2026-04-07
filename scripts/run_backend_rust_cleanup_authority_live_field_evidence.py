@@ -212,6 +212,139 @@ def inspect_container(container_name: str, *, log_path: Path) -> dict[str, Any]:
     }
 
 
+def detect_compose_service_container(
+    compose_project: str | None,
+    service_name: str,
+    *,
+    log_path: Path,
+) -> str | None:
+    if not compose_project:
+        return None
+    completed = run_command(
+        [
+            "docker",
+            "ps",
+            "-a",
+            "--filter",
+            f"label=com.docker.compose.project={compose_project}",
+            "--filter",
+            f"label=com.docker.compose.service={service_name}",
+            "--format",
+            "{{.Names}}",
+        ],
+        log_path=log_path,
+    )
+    candidates = [name.strip() for name in completed.stdout.splitlines() if name.strip()]
+    if not candidates:
+        return None
+    if len(candidates) > 1:
+        raise RuntimeError(
+            f"multiple compose containers matched {compose_project}/{service_name}: {', '.join(candidates)}"
+        )
+    return candidates[0]
+
+
+def inspect_compose_service_container(container_name: str, *, log_path: Path) -> dict[str, Any]:
+    completed = run_command(["docker", "inspect", container_name], log_path=log_path)
+    payload = json.loads(completed.stdout)
+    if not payload:
+        raise RuntimeError(f"docker inspect returned no data for {container_name}")
+    raw = payload[0]
+    return {
+        "name": raw.get("Name", "").lstrip("/"),
+        "state": raw.get("State", {}).get("Status"),
+        "status": raw.get("State", {}).get("Status"),
+        "health_status": raw.get("State", {}).get("Health", {}).get("Status"),
+        "exit_code": raw.get("State", {}).get("ExitCode"),
+        "labels": raw.get("Config", {}).get("Labels", {}) or {},
+        "mounts": raw.get("Mounts", []) or [],
+    }
+
+
+def capture_container_logs(container_name: str, *, log_path: Path, tail: int = 60) -> str:
+    completed = run_command(
+        ["docker", "logs", "--tail", str(tail), container_name],
+        log_path=log_path,
+        check=False,
+    )
+    combined = completed.stdout
+    if completed.stderr:
+        combined = combined + ("\n" if combined and not combined.endswith("\n") else "") + completed.stderr
+    return combined.strip()
+
+
+def summarize_postgres_bind_mount(service: dict[str, Any]) -> dict[str, Any] | None:
+    for mount in service.get("mounts", []):
+        if mount.get("Destination") != "/var/lib/postgresql/data":
+            continue
+        source = mount.get("Source")
+        if not source:
+            return {
+                "source": None,
+                "pg_version_present": False,
+                "sample_entries": [],
+            }
+        source_path = Path(source)
+        entries = sorted(item.name for item in source_path.iterdir()) if source_path.exists() else []
+        return {
+            "source": source,
+            "pg_version_present": (source_path / "PG_VERSION").exists(),
+            "sample_entries": entries[:12],
+        }
+    return None
+
+
+def extract_failure_signal(log_text: str, needle: str) -> str | None:
+    for line in log_text.splitlines():
+        if needle in line:
+            return line.strip()
+    return None
+
+
+def capture_same_stack_boundary(
+    container: dict[str, Any],
+    *,
+    log_path: Path,
+) -> dict[str, Any]:
+    compose_project = container.get("compose_project")
+    postgres_name = detect_compose_service_container(compose_project, "postgres", log_path=log_path)
+    api_name = detect_compose_service_container(compose_project, "blackbox-api", log_path=log_path)
+
+    result: dict[str, Any] = {
+        "compose_project": compose_project,
+        "postgres": None,
+        "blackbox_api": None,
+    }
+
+    if postgres_name:
+        postgres_service = inspect_compose_service_container(postgres_name, log_path=log_path)
+        postgres_logs = capture_container_logs(postgres_name, log_path=log_path)
+        postgres_bind = summarize_postgres_bind_mount(postgres_service)
+        result["postgres"] = {
+            "container_name": postgres_name,
+            "state": postgres_service.get("state"),
+            "bind_mount": postgres_bind,
+            "failure_signal": extract_failure_signal(
+                postgres_logs,
+                'initdb: error: directory "/var/lib/postgresql/data" exists but is not empty',
+            ),
+        }
+
+    if api_name:
+        api_service = inspect_compose_service_container(api_name, log_path=log_path)
+        api_logs = capture_container_logs(api_name, log_path=log_path)
+        result["blackbox_api"] = {
+            "container_name": api_name,
+            "state": api_service.get("state"),
+            "failure_signal": extract_failure_signal(
+                api_logs,
+                "socket.gaierror: [Errno -2] Name or service not known",
+            ),
+        }
+
+    return result
+
+
 def build_probe_script(
     *,
     probe_user_id: str,
@@ -261,6 +394,7 @@ def build_summary(
     *,
     container: dict[str, Any],
     probe: dict[str, Any],
+    same_stack_boundary: dict[str, Any],
     artifact_dir: Path,
     log_path: Path,
 ) -> dict[str, Any]:
@@ -270,8 +404,10 @@ def build_summary(
         "commands_log": display_path(log_path),
         "worker_container": container,
         "probe": probe,
+        "same_stack_boundary": same_stack_boundary,
         "stop_line": {
             "python_owned_cleanup_live": True,
+            "same_stack_broad_health_proof": False,
             "cleanup_handoff_proof_completion": False,
             "old_cleaner_disablement_proof_completion": False,
             "rust_cleanup_owner_transfer": False,
@@ -314,9 +450,11 @@ def main() -> int:
         keep_backups=args.keep_backups,
         keep_exports=args.keep_exports,
     )
+    same_stack_boundary = capture_same_stack_boundary(container, log_path=log_path)
     summary = build_summary(
         container=container,
         probe=probe,
+        same_stack_boundary=same_stack_boundary,
         artifact_dir=artifact_dir,
         log_path=log_path,
     )
