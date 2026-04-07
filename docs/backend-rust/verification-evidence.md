@@ -628,7 +628,9 @@ hybrid, approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_phase_a_signoff_scaffolds.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
-`audit_backend_rust_gate_b5_release_proof.py`.
+`audit_backend_rust_gate_b5_release_proof.py`, while keeping the same-stack
+repaired cleanup live boot/repair operational context explicit as operational
+context only beneath the storage/artifact blocker chain.
 
 This verification maps Phase 5 blocker truth only:
 

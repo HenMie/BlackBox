@@ -328,8 +328,11 @@ work:
    `phase5-decommission-blockers-20260329.md` matrix against the executable
    auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`
    storage/artifact blocker decomposition, and
-   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards
-   so Phase 5 blocker summaries cannot collapse back into vague pending prose.
+   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,
+   including the same-stack repaired cleanup live boot/repair operational
+   context that still sits beneath the storage/artifact blocker chain as
+   operational context only rather than handoff proof, so Phase 5 blocker
+   summaries cannot collapse back into vague pending prose.
 22. `audit_backend_rust_backup_shadow_closeouts.py` now audits
    `backup-job-status-shadow-compare-closeout.md`,
    `export-history-shadow-compare-closeout.md`, and
