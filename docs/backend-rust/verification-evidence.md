@@ -631,8 +631,9 @@ hybrid, approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
 `audit_backend_rust_gate_b5_release_proof.py`, while keeping the same-stack
 repaired cleanup live boot/repair operational context plus the fresh
-healthy-at-probe refresh explicit as operational context only beneath the
-storage/artifact blocker chain.
+healthy-at-probe refresh plus the current Python-vs-Rust storage visibility
+split explicit as operational context only beneath the storage/artifact blocker
+chain.
 
 This verification maps Phase 5 blocker truth only:
 
