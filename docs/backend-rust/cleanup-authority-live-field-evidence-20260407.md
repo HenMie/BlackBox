@@ -123,6 +123,14 @@ both sibling services healthy at probe time:
   `healthy`
 - the current API log tail no longer included
   `socket.gaierror: [Errno -2] Name or service not known`
+- the current Python storage-visible services `blackbox-rust-drill-blackbox-api-1`,
+  `blackbox-rust-drill-blackbox-worker-1`, and
+  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted
+  `/tmp/blackbox-rust-drill/storage` into `/app/backend/storage`
+- the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`,
+  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
+  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no
+  `/app/backend/storage` bind mount in `docker inspect`
 - the refresh stop line still kept `same_stack_broad_health_proof`,
   `cleanup_handoff_proof_completion`,
   `old_cleaner_disablement_proof_completion`, `rust_cleanup_owner_transfer`,
@@ -133,8 +141,10 @@ So the repo now has three same-stack contexts for this tmp compose stack: the
 original degraded sibling snapshot, the later repaired boot/repair trace, and
 the fresh healthy-at-probe refresh. Even with that fresher operational
 context, the cleanup probe remains present-state Python-owned cleanup evidence
-only; it still does **not** convert into cleaner-handoff, owner-transfer, or
-Phase 5 proof.
+only; the same stack still exposes `/app/backend/storage` to Python runtime
+services while the current Rust services remain without that bind mount. It
+still does **not** convert into cleaner-handoff, owner-transfer, or Phase 5
+proof.
 
 The retained backup filenames were:
 

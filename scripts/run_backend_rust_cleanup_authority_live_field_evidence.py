@@ -16,6 +16,14 @@ DEFAULT_EXPORT_COUNT = 12
 DEFAULT_KEEP_BACKUPS = 7
 DEFAULT_KEEP_EXPORTS = 10
 WORKER_CONTAINER_PATTERN = re.compile(r"(^|[-_])blackbox-worker([_-]|$)")
+STORAGE_VISIBILITY_SERVICES = (
+    "blackbox-api",
+    "blackbox-worker",
+    "blackbox-scheduler",
+    "blackbox-rust-api",
+    "blackbox-rust-memory-writeback-worker",
+    "blackbox-rust-memory-rebuild-worker",
+)
 
 PROBE_SCRIPT_TEMPLATE = r'''
 import json
@@ -250,12 +258,18 @@ def inspect_compose_service_container(container_name: str, *, log_path: Path) ->
     if not payload:
         raise RuntimeError(f"docker inspect returned no data for {container_name}")
     raw = payload[0]
+    env_map = {}
+    for item in raw.get("Config", {}).get("Env", []):
+        if "=" in item:
+            key, value = item.split("=", 1)
+            env_map[key] = value
     return {
         "name": raw.get("Name", "").lstrip("/"),
         "state": raw.get("State", {}).get("Status"),
         "status": raw.get("State", {}).get("Status"),
         "health_status": raw.get("State", {}).get("Health", {}).get("Status"),
         "exit_code": raw.get("State", {}).get("ExitCode"),
+        "runtime_role": env_map.get("BLACKBOX_RUNTIME_ROLE"),
         "labels": raw.get("Config", {}).get("Labels", {}) or {},
         "mounts": raw.get("Mounts", []) or [],
     }
@@ -292,6 +306,18 @@ def summarize_postgres_bind_mount(service: dict[str, Any]) -> dict[str, Any] | N
             "sample_entries": entries[:12],
         }
     return None
+
+
+def summarize_storage_mounts(service: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "source": mount.get("Source"),
+            "destination": mount.get("Destination"),
+            "type": mount.get("Type"),
+        }
+        for mount in service.get("mounts", [])
+        if mount.get("Destination") == "/app/backend/storage"
+    ]
 
 
 def extract_failure_signal(log_text: str, needle: str) -> str | None:
@@ -347,6 +373,54 @@ def capture_same_stack_boundary(
     return result
 
 
+def capture_runtime_storage_visibility(
+    container: dict[str, Any],
+    *,
+    log_path: Path,
+) -> dict[str, Any]:
+    compose_project = container.get("compose_project")
+    services: dict[str, Any] = {}
+    python_storage_mounted: list[str] = []
+    rust_storage_mounted: list[str] = []
+    rust_without_storage_mount: list[str] = []
+
+    for service_name in STORAGE_VISIBILITY_SERVICES:
+        container_name = detect_compose_service_container(
+            compose_project,
+            service_name,
+            log_path=log_path,
+        )
+        if not container_name:
+            services[service_name] = None
+            continue
+        service = inspect_compose_service_container(container_name, log_path=log_path)
+        storage_mounts = summarize_storage_mounts(service)
+        entry = {
+            "container_name": container_name,
+            "runtime_role": service.get("runtime_role"),
+            "state": service.get("state"),
+            "health_status": service.get("health_status"),
+            "storage_mount_present": bool(storage_mounts),
+            "storage_mounts": storage_mounts,
+        }
+        services[service_name] = entry
+        if service_name.startswith("blackbox-rust-"):
+            if storage_mounts:
+                rust_storage_mounted.append(container_name)
+            else:
+                rust_without_storage_mount.append(container_name)
+        elif storage_mounts:
+            python_storage_mounted.append(container_name)
+
+    return {
+        "compose_project": compose_project,
+        "services": services,
+        "python_storage_mounted_containers": python_storage_mounted,
+        "rust_storage_mounted_containers": rust_storage_mounted,
+        "rust_without_storage_mount_containers": rust_without_storage_mount,
+    }
+
+
 def build_probe_script(
     *,
     probe_user_id: str,
@@ -397,6 +471,7 @@ def build_summary(
     container: dict[str, Any],
     probe: dict[str, Any],
     same_stack_boundary: dict[str, Any],
+    runtime_storage_visibility: dict[str, Any],
     artifact_dir: Path,
     log_path: Path,
 ) -> dict[str, Any]:
@@ -407,6 +482,7 @@ def build_summary(
         "worker_container": container,
         "probe": probe,
         "same_stack_boundary": same_stack_boundary,
+        "runtime_storage_visibility": runtime_storage_visibility,
         "stop_line": {
             "python_owned_cleanup_live": True,
             "same_stack_broad_health_proof": False,
@@ -453,10 +529,15 @@ def main() -> int:
         keep_exports=args.keep_exports,
     )
     same_stack_boundary = capture_same_stack_boundary(container, log_path=log_path)
+    runtime_storage_visibility = capture_runtime_storage_visibility(
+        container,
+        log_path=log_path,
+    )
     summary = build_summary(
         container=container,
         probe=probe,
         same_stack_boundary=same_stack_boundary,
+        runtime_storage_visibility=runtime_storage_visibility,
         artifact_dir=artifact_dir,
         log_path=log_path,
     )

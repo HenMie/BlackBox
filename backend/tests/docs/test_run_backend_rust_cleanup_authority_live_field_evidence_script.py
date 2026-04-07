@@ -117,6 +117,40 @@ def test_build_summary_records_same_stack_boundary_as_non_health_proof():
                 "failure_signal": "socket.gaierror: [Errno -2] Name or service not known",
             },
         },
+        runtime_storage_visibility={
+            "compose_project": "blackbox-rust-drill",
+            "services": {
+                "blackbox-worker": {
+                    "container_name": "blackbox-rust-drill-blackbox-worker-1",
+                    "runtime_role": "worker",
+                    "state": "running",
+                    "health_status": "healthy",
+                    "storage_mount_present": True,
+                    "storage_mounts": [
+                        {
+                            "source": "/tmp/blackbox-rust-drill/storage",
+                            "destination": "/app/backend/storage",
+                            "type": "bind",
+                        }
+                    ],
+                },
+                "blackbox-rust-memory-writeback-worker": {
+                    "container_name": "blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1",
+                    "runtime_role": "rust-memory-writeback-worker",
+                    "state": "running",
+                    "health_status": "healthy",
+                    "storage_mount_present": False,
+                    "storage_mounts": [],
+                },
+            },
+            "python_storage_mounted_containers": [
+                "blackbox-rust-drill-blackbox-worker-1",
+            ],
+            "rust_storage_mounted_containers": [],
+            "rust_without_storage_mount_containers": [
+                "blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1",
+            ],
+        },
         artifact_dir=Path("/tmp/cleanup-live"),
         log_path=Path("/tmp/cleanup-live/commands.log"),
     )
@@ -125,5 +159,119 @@ def test_build_summary_records_same_stack_boundary_as_non_health_proof():
     assert summary["same_stack_boundary"]["postgres"]["health_status"] == "starting"
     assert summary["same_stack_boundary"]["blackbox_api"]["state"] == "restarting"
     assert summary["same_stack_boundary"]["blackbox_api"]["health_status"] == "starting"
+    assert summary["runtime_storage_visibility"]["python_storage_mounted_containers"] == [
+        "blackbox-rust-drill-blackbox-worker-1"
+    ]
+    assert summary["runtime_storage_visibility"]["rust_storage_mounted_containers"] == []
+    assert summary["runtime_storage_visibility"]["rust_without_storage_mount_containers"] == [
+        "blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1"
+    ]
     assert summary["stop_line"]["python_owned_cleanup_live"] is True
     assert summary["stop_line"]["same_stack_broad_health_proof"] is False
+
+
+def test_capture_runtime_storage_visibility_distinguishes_python_and_rust_mounts():
+    module = _load_module()
+
+    original_detect = module.detect_compose_service_container
+    original_inspect = module.inspect_compose_service_container
+    try:
+        mapping = {
+            "blackbox-api": "blackbox-rust-drill-blackbox-api-1",
+            "blackbox-worker": "blackbox-rust-drill-blackbox-worker-1",
+            "blackbox-scheduler": "blackbox-rust-drill-blackbox-scheduler-1",
+            "blackbox-rust-api": "blackbox-rust-drill-blackbox-rust-api-1",
+            "blackbox-rust-memory-writeback-worker": "blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1",
+            "blackbox-rust-memory-rebuild-worker": "blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1",
+        }
+        inspections = {
+            "blackbox-rust-drill-blackbox-api-1": {
+                "state": "running",
+                "health_status": "healthy",
+                "runtime_role": "api",
+                "mounts": [
+                    {
+                        "Source": "/tmp/blackbox-rust-drill/storage",
+                        "Destination": "/app/backend/storage",
+                        "Type": "bind",
+                    }
+                ],
+            },
+            "blackbox-rust-drill-blackbox-worker-1": {
+                "state": "running",
+                "health_status": "healthy",
+                "runtime_role": "worker",
+                "mounts": [
+                    {
+                        "Source": "/tmp/blackbox-rust-drill/storage",
+                        "Destination": "/app/backend/storage",
+                        "Type": "bind",
+                    }
+                ],
+            },
+            "blackbox-rust-drill-blackbox-scheduler-1": {
+                "state": "running",
+                "health_status": "healthy",
+                "runtime_role": "scheduler",
+                "mounts": [
+                    {
+                        "Source": "/tmp/blackbox-rust-drill/storage",
+                        "Destination": "/app/backend/storage",
+                        "Type": "bind",
+                    }
+                ],
+            },
+            "blackbox-rust-drill-blackbox-rust-api-1": {
+                "state": "running",
+                "health_status": "healthy",
+                "runtime_role": "rust-api",
+                "mounts": [],
+            },
+            "blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1": {
+                "state": "running",
+                "health_status": "healthy",
+                "runtime_role": "rust-memory-writeback-worker",
+                "mounts": [],
+            },
+            "blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1": {
+                "state": "running",
+                "health_status": "healthy",
+                "runtime_role": "rust-memory-rebuild-worker",
+                "mounts": [],
+            },
+        }
+
+        def fake_detect(compose_project, service_name, *, log_path):  # type: ignore[override]
+            assert compose_project == "blackbox-rust-drill"
+            return mapping.get(service_name)
+
+        def fake_inspect(container_name, *, log_path):  # type: ignore[override]
+            payload = inspections[container_name]
+            return {
+                "name": container_name,
+                **payload,
+                "labels": {},
+            }
+
+        module.detect_compose_service_container = fake_detect
+        module.inspect_compose_service_container = fake_inspect
+
+        summary = module.capture_runtime_storage_visibility(
+            {"compose_project": "blackbox-rust-drill"},
+            log_path=Path("/tmp/fake.log"),
+        )
+    finally:
+        module.detect_compose_service_container = original_detect
+        module.inspect_compose_service_container = original_inspect
+
+    assert summary["python_storage_mounted_containers"] == [
+        "blackbox-rust-drill-blackbox-api-1",
+        "blackbox-rust-drill-blackbox-worker-1",
+        "blackbox-rust-drill-blackbox-scheduler-1",
+    ]
+    assert summary["rust_storage_mounted_containers"] == []
+    assert summary["rust_without_storage_mount_containers"] == [
+        "blackbox-rust-drill-blackbox-rust-api-1",
+        "blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1",
+        "blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1",
+    ]

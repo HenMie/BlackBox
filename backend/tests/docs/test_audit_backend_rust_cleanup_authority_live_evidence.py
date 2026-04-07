@@ -223,6 +223,42 @@ def test_live_doc_missing_repair_followup_bundle_fails_audit():
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
+def test_live_doc_missing_python_storage_visibility_truth_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "the current Python storage-visible services `blackbox-rust-drill-blackbox-api-1`,\n  `blackbox-rust-drill-blackbox-worker-1`, and\n  `blackbox-rust-drill-blackbox-scheduler-1` still bind-mounted",
+            "the current cleanup-visible services now appeared to bind-mount",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_live_doc_missing_rust_no_storage_mount_truth_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no",
+            "the current Rust services already shared",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
 def test_phase5_missing_degraded_sibling_boundary_fails_audit():
     module = _load_module()
     blockers = (
