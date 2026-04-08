@@ -399,8 +399,60 @@ def test_verification_missing_storage_visibility_split_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "It also keeps the current Python-vs-Rust storage visibility\nsplit explicit: the Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`.\n",
+            "It also keeps the current Python-vs-Rust storage visibility\nsplit explicit: the Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`. The current same-stack\nPython cleanup probe still remains present-state operational context only, not\nrollback discoverability after a real handoff and not a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.\n",
             "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_storage_adr_missing_post_handoff_rollback_discoverability_stop_line_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            "It also does **not** prove rollback discoverability after a real handoff; that\nfuture claim requires a dedicated post-handoff cleanup rollback drill artifact\nrather than reusing the current same-stack Python cleanup probe.",
+            "It remains operational context only.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_packet_missing_post_handoff_rollback_drill_boundary_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "do not treat that same-stack probe bundle as rollback discoverability after a real handoff, because that future claim still requires a dedicated post-handoff cleanup rollback drill artifact",
+            "keep the ADR pending until cleaner-handoff proof exists",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["storage_approval_readiness_truth_ready"] is False
+
+
+def test_verification_missing_post_handoff_rollback_boundary_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "present-state operational context only, not\nrollback discoverability after a real handoff and not a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.",
+            "present-state operational context only.",
             1,
         ),
     )

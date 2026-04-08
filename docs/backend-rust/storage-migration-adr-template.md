@@ -217,6 +217,9 @@ Rollback from any Rust-owned artifact class must prove:
 - Python can read archive contents without format translation
 - no Rust-only cleaner remains active
 - no orphaned visibility metadata points to a removed file
+- the rollback evidence comes from a dedicated post-handoff cleanup rollback drill rather than the current same-stack Python cleanup probe
+
+Until that dedicated post-handoff rollback drill exists, the current `blackbox-rust-drill` same-stack cleanup evidence remains present-state operational context only, not rollback-capable control-plane proof and not rollback discoverability after a real handoff.
 
 ### 6. Backfill scope
 
@@ -367,6 +370,9 @@ current Rust services `blackbox-rust-drill-blackbox-rust-api-1`,
 `/app/backend/storage` bind mount in `docker inspect`.
 That fresher same-stack operational context still does **not** prove
 cleaner-handoff completion, artifact ownership transfer, or approver sign-off.
+It also does **not** prove rollback discoverability after a real handoff; that
+future claim requires a dedicated post-handoff cleanup rollback drill artifact
+rather than reusing the current same-stack Python cleanup probe.
 It remains same-stack operational context only; it does **not** prove
 cleaner-handoff completion, artifact ownership transfer, or approver sign-off.
 

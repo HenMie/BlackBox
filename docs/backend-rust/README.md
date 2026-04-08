@@ -621,6 +621,11 @@ work:
    remains preparation-only context and the optional resolved compose storage
    visibility remains scaffold-only compose shape rather than proof, instead of
    collapsing back into prose-only owner-transfer or decommission narration.
+   That same blocker chain also keeps the current same-stack Python cleanup
+   probe framed as present-state operational context only, not rollback
+   discoverability after a real handoff and not a rollback-capable control
+   plane; that future claim still requires a dedicated post-handoff cleanup
+   rollback drill artifact.
 29d. `prepare_backend_rust_tmp_drill_stack.py` now materializes the current
    `blackbox-rust-drill` repo-side tmp drill env/override entrypoint only:
    compose-safe env output, bind-mount override, the exact `docker compose`

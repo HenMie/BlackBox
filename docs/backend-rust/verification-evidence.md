@@ -1133,7 +1133,11 @@ boot/repair evidence remains operational context only rather than approval or
 handoff proof. It also keeps the current Python-vs-Rust storage visibility
 split explicit: the Python storage-visible services still bind-mount
 `/app/backend/storage`, while the current Rust services have no
-`/app/backend/storage` bind mount in `docker inspect`.
+`/app/backend/storage` bind mount in `docker inspect`. The current same-stack
+Python cleanup probe still remains present-state operational context only, not
+rollback discoverability after a real handoff and not a rollback-capable
+control plane; that future claim still requires a dedicated post-handoff
+cleanup rollback drill artifact.
 
 This verification maps storage approval-readiness truth only:
 
@@ -1299,6 +1303,7 @@ pending, and external storage sign-off is still missing, while Phase G exact
 remaining gaps still keep broad public `/api`, job runtime/scheduler,
 storage/artifact ownership migration, approval/review closure, and Python
 retirement blocked by current repo truth.
+The current same-stack Python cleanup probe still remains present-state operational context only, not rollback discoverability after a real handoff and not a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact.
 
 This verification maps Phase E/G gap truth only:
 

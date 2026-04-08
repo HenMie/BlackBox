@@ -127,6 +127,9 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
             "the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`, `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no",
             "`/app/backend/storage` bind mount in `docker inspect`",
             "same-stack operational context still does **not** prove cleaner-handoff completion, artifact ownership transfer, or approver sign-off.",
+            "It also does **not** prove rollback discoverability after a real handoff; that",
+            "future claim requires a dedicated post-handoff cleanup rollback drill artifact",
+            "rather than reusing the current same-stack Python cleanup probe.",
         ),
     }
 
@@ -250,6 +253,8 @@ def audit_approval_packet(content: str) -> dict[str, bool]:
             "degraded-at-probe truth and later same-stack repaired live boot/repair context",
             "fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split",
             "keeps the ADR pending until cleaner-handoff proof exists",
+            "do not treat that same-stack probe bundle as rollback discoverability after a real handoff",
+            "dedicated post-handoff cleanup rollback drill artifact",
         )
         and _has_all(
             normalized,
@@ -333,6 +338,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "cleanup authority still frozen as a Python-owned stop line",
             "present-state Python ownership only",
+            "Python storage-visible services still bind-mount `/app/backend/storage`",
+            "Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "present-state operational context only, not",
+            "rollback discoverability after a real handoff and not a rollback-capable",
+            "control plane; that future claim still requires a dedicated post-handoff",
+            "cleanup rollback drill artifact.",
             "degraded postgres and API siblings during that probe",
             "later same-stack repaired live boot/repair evidence remains operational context only rather than approval or handoff proof",
             "Python storage-visible services still bind-mount `/app/backend/storage`",
