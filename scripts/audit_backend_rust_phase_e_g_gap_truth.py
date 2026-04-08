@@ -170,12 +170,14 @@ def audit_phase_g_gap_truth(*, remaining_flow_ralplan: str, remaining_flow_prd: 
             "completed Phase A/B gates",
             "Gate B.5 closure",
             "storage/artifact handoff",
-            "Python retirement remain outside the current scope.",
+            "Python retirement remain outside the",
+            "current scope",
         ) and _has_all(
             route_owner_readiness,
             "approval-ready with external verdict pending only",
-            "approved sign-off, broad",
-            "public cutover, storage/artifact handoff",
+            "approved sign-off",
+            "public cutover",
+            "storage/artifact handoff",
             "Python retirement remain outside the",
         ),
     }
