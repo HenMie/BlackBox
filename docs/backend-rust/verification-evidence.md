@@ -802,7 +802,8 @@ to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 as a blocked future step rather than an executable current handoff path.
 Today the repo records an operator-controlled
 `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, but still no
-repo-executable Rust cleanup path.
+repo-executable Rust cleanup path. The optional Rust cleanup-owner candidate
+scaffold remains preparation-only context rather than proof.
 `backup.py` now routes Python cleanup through `cleanup_old_backups_if_enabled`
 and `cleanup_old_exports_if_enabled`,
 `storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**

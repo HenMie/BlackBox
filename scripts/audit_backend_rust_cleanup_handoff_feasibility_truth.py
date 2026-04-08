@@ -154,6 +154,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "phase5_blockers_record_cleanup_handoff_runner_missing": _has_all(
             truthful_statement,
             "No repo-executable Rust cleanup path is recorded yet.",
+            "optional Rust cleanup-owner candidate scaffold",
+            "preparation-only context rather than proof",
             "`backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with default `True`",
             "cleanup_old_backups_if_enabled(...)",
             "cleanup_old_exports_if_enabled(...)",
@@ -181,6 +183,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase5-decommission-blockers-20260329.md`",
             "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now exists with default `True`",
             "no repo-executable Rust cleanup path is recorded yet",
+            "optional Rust cleanup-owner candidate scaffold remains preparation-only context",
             "no truthful live cleanup-handoff proof runner",
         ),
         "keeps_cleanup_handoff_feasibility_nonclaims_explicit": _has_all(
@@ -209,6 +212,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
             "still no repo-executable Rust cleanup path",
+            "optional Rust cleanup-owner candidate scaffold remains preparation-only context",
             "no truthful live cleanup-handoff proof runner can be claimed yet.",
         ),
         "keeps_cleanup_handoff_feasibility_nonclaims_explicit": _has_all(

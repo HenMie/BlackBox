@@ -390,8 +390,9 @@ work:
    `phase5-decommission-blockers-20260329.md` so the repo explicitly records
    that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
    exists with default `True`, while no repo-executable Rust cleanup path is
-   recorded yet; therefore there is still no truthful live cleanup-handoff
-   proof runner.
+   recorded yet and the optional Rust cleanup-owner candidate scaffold remains
+   preparation-only context; therefore there is still no truthful live
+   cleanup-handoff proof runner.
 26b. `audit_backend_rust_cleanup_handoff_missing_primitives.py` now audits
    `storage-migration-adr-template.md`,
    `storage-mixed-old-new-artifact-drill-20260331.md`,
