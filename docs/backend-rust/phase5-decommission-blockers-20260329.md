@@ -128,6 +128,10 @@ remaining stop-line into a vague “approval pending” summary.
   missing-primitives audit, the optional Rust cleanup-owner candidate scaffold,
   and the optional resolved compose storage visibility nested as
   preparation-only context and scaffold-only compose shape rather than proof.
+  The optional Rust cleanup-owner candidate scaffold remains
+  preparation-only context rather than proof, and the optional resolved
+  compose storage visibility remains scaffold-only compose shape rather than
+  proof.
 - The landed `backup_restore_vector_rebuild_followup` anchor still stays
   beneath those Python-owned export/restore and storage/artifact stop lines; it
   is an internal follow-up reduction only, not public `/api/v1/data` cutover or

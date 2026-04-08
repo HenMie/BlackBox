@@ -231,8 +231,10 @@ def test_phase5_missing_resolved_compose_shape_context_fails_audit():
         module,
         phase5_blockers=blockers.replace(
             "optional resolved compose storage visibility",
-            "optional compose visibility",
-            1,
+            "compose visibility is handled elsewhere",
+        ).replace(
+            "scaffold-only compose shape",
+            "non-authoritative compose metadata",
         ),
     )
 
@@ -262,8 +264,8 @@ def test_readme_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional resolved compose storage visibility\n   remains scaffold-only compose shape",
-            "optional compose visibility exists",
+            "the optional resolved compose storage visibility\n   remains scaffold-only compose shape, and therefore there is still no",
+            "optional compose visibility exists,",
             1,
         ),
     )
