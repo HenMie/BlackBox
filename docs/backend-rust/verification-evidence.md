@@ -1200,7 +1200,9 @@ the Python storage-visible services still bind-mount
 `/app/backend/storage`, while the current Rust services have no
 `/app/backend/storage` bind mount in `docker inspect`, and keeps the optional
 Rust cleanup-owner candidate mount scaffold as preparation-only context rather
-than proof beneath the cleanup-handoff missing-primitives audit.
+than proof beneath the cleanup-handoff missing-primitives audit, plus the
+optional resolved compose storage visibility as scaffold-only compose shape
+rather than live docker inspect evidence.
 
 This verification maps storage/artifact blocker truth only:
 

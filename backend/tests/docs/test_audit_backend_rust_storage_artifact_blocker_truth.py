@@ -294,6 +294,24 @@ def test_phase5_blocker_missing_storage_visibility_split_statement_fails_audit()
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_resolved_compose_shape_context_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "optional Rust cleanup-owner candidate scaffold,\n  and the optional resolved compose storage visibility nested as\n  preparation-only context and scaffold-only compose shape rather than proof.",
+            "optional compose visibility",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -302,6 +320,22 @@ def test_readme_missing_storage_blocker_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`removed_storage_artifact_blocker_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_resolved_compose_shape_context_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "optional Rust cleanup-owner candidate mount scaffold\n   remains preparation-only context and the optional resolved compose storage\n   visibility remains scaffold-only compose shape rather than proof",
+            "optional compose visibility exists",
+            1,
         ),
     )
 
@@ -471,8 +505,26 @@ def test_verification_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan proof beneath the cleanup-handoff missing-primitives audit.",
+            "`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan proof beneath the cleanup-handoff missing-primitives audit, plus the\noptional resolved compose storage visibility as scaffold-only compose shape\nrather than live docker inspect evidence.",
             "different storage visibility summary",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_resolved_compose_shape_context_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "optional resolved compose storage visibility as scaffold-only compose shape",
+            "optional compose visibility exists",
             1,
         ),
     )

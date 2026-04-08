@@ -124,7 +124,10 @@ remaining stop-line into a vague “approval pending” summary.
 - The storage/artifact blocker now points back to executable compatibility,
   cleanup-authority, media/image, export/restore, and approval-readiness audits
   instead of a single prose-only handoff summary.
-- The storage/artifact blocker now also keeps the cleanup-handoff missing-primitives audit and the optional Rust cleanup-owner candidate scaffold nested as preparation-only context rather than proof.
+- The storage/artifact blocker now also keeps the cleanup-handoff
+  missing-primitives audit, the optional Rust cleanup-owner candidate scaffold,
+  and the optional resolved compose storage visibility nested as
+  preparation-only context and scaffold-only compose shape rather than proof.
 - The landed `backup_restore_vector_rebuild_followup` anchor still stays
   beneath those Python-owned export/restore and storage/artifact stop lines; it
   is an internal follow-up reduction only, not public `/api/v1/data` cutover or

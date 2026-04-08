@@ -617,9 +617,10 @@ work:
    `audit_backend_rust_storage_approval_readiness_truth.py`, and
    `audit_backend_rust_cleanup_handoff_missing_primitives.py` so the
    storage/artifact blocker stays decomposed into executable Python-owned stop
-   lines, including the candidate Rust cleanup-owner scaffold as
-   preparation-only context rather than proof, instead of collapsing back into
-   prose-only owner-transfer or decommission narration.
+   lines, including the optional Rust cleanup-owner candidate mount scaffold
+   remains preparation-only context and the optional resolved compose storage
+   visibility remains scaffold-only compose shape rather than proof, instead of
+   collapsing back into prose-only owner-transfer or decommission narration.
 29d. `prepare_backend_rust_tmp_drill_stack.py` now materializes the current
    `blackbox-rust-drill` repo-side tmp drill env/override entrypoint only:
    compose-safe env output, bind-mount override, the exact `docker compose`
