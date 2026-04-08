@@ -380,6 +380,16 @@ work:
    Python-only with rollback-side singularity checks, while old-cleaner
    disablement remains a still-missing future proof rather than a completed
    storage handoff.
+26a. `audit_backend_rust_cleanup_handoff_feasibility_truth.py` now audits
+   `backend/app/services/backup.py`,
+   `backend/app/services/backup_catalog.py`,
+   `storage-migration-adr-template.md`,
+   `storage-mixed-old-new-artifact-drill-20260331.md`,
+   `route-owner-manifest-v0.md`, and
+   `phase5-decommission-blockers-20260329.md` so the repo explicitly records
+   that no repo-executable Rust cleanup path or operator-controlled
+   old-cleaner disablement switch is currently recorded, and therefore no
+   truthful live cleanup-handoff proof runner can be claimed yet.
 27. `audit_backend_rust_media_owner_truth.py` now audits
    `backend/app/services/chat.py`,
    `backend/app/services/image_gen.py`,
@@ -851,6 +861,9 @@ work:
   handoff, **not** cleanup-handoff / old-cleaner-disablement proof completion,
   **not** broad public `/api` cutover, **not** Phase 5 decommission, and
   **not** Python retirement.
+- The cleanup-handoff feasibility truth audit is **not** cleanup-handoff /
+  old-cleaner-disablement proof completion, **not** storage/artifact ownership
+  handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The cleanup-authority live field evidence plus its same-stack repaired live
   boot/repair follow-up plus the fresh healthy-at-probe refresh are **not**
   cleanup-handoff / old-cleaner-disablement proof completion, **not**

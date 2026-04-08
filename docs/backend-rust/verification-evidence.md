@@ -786,6 +786,34 @@ This verification maps cleanup-authority live field evidence only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Cleanup-handoff feasibility truth audit
+
+Run
+`python3 scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py --artifacts-dir .omx/artifacts/cleanup-handoff-feasibility-truth-audit`
+to confirm `backend/app/services/backup.py`,
+`backend/app/services/backup_catalog.py`,
+`storage-migration-adr-template.md`,
+`storage-mixed-old-new-artifact-drill-20260331.md`,
+`route-owner-manifest-v0.md`,
+`phase5-decommission-blockers-20260329.md`,
+`README.md`, and `verification-evidence.md` still keep cleanup handoff grounded
+as a blocked future step rather than an executable current handoff path.
+Today the repo still records that no repo-executable Rust cleanup path or
+operator-controlled old-cleaner disablement switch is currently recorded.
+`backup.py` still aliases Python cleanup helpers from `backup_catalog.py`,
+`storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**
+enable any Rust cleanup path, and `route-owner-manifest-v0.md` still keeps
+storage/artifact owner = Python. No truthful live cleanup-handoff proof runner
+can be claimed yet.
+
+This verification maps cleanup-handoff feasibility truth only:
+
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove any Rust cleanup path
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Media/image owner-boundary truth audit
 
 Run

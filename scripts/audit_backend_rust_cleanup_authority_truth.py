@@ -99,6 +99,18 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
 def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> dict[str, bool]:
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
+    normalized_repo_rust = _normalize(
+        "\n".join(
+            [
+                line
+                for line in (
+                    (REPO_ROOT / "rust/crates/api-shell/src/backup_list_lookup.rs").read_text().splitlines()
+                    + (REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history_lookup.rs").read_text().splitlines()
+                    + (REPO_ROOT / "rust/crates/api-shell/src/async_job_backup_job_status_lookup.rs").read_text().splitlines()
+                )
+            ]
+        )
+    )
     return {
         "python_runtime_calls_python_cleanup_helpers": _has_all(
             normalized_service,
@@ -114,6 +126,23 @@ def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> di
             "file_path.unlink()",
             "def cleanup_old_exports(",
             "file_path.unlink(missing_ok=True)",
+        ),
+        "rust_side_has_no_cleanup_writer_or_retention_path": _has_all(
+            normalized_repo_rust,
+            'join("backups")',
+            'join("exports")',
+        )
+        and not _has_all(
+            normalized_repo_rust,
+            "cleanup_old_backups",
+        )
+        and not _has_all(
+            normalized_repo_rust,
+            "cleanup_old_exports",
+        )
+        and not _has_all(
+            normalized_repo_rust,
+            "unlink(",
         ),
     }
 

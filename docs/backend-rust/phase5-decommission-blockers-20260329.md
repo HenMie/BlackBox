@@ -196,6 +196,14 @@ remaining stop-line into a vague “approval pending” summary.
   `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and
   `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` have no
   `/app/backend/storage` bind mount in `docker inspect`.
+- No repo-executable Rust cleanup path or operator-controlled old-cleaner
+  disablement switch is recorded yet.
+  `backend/app/services/backup.py` still aliases `cleanup_old_backups` and
+  `cleanup_old_exports` from Python `backup_catalog.py`;
+  `storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**
+  enable any Rust cleanup path; `route-owner-manifest-v0.md` still keeps
+  storage/artifact owner = Python.
+  No truthful live cleanup-handoff proof runner can be claimed yet.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
 - Python retirement is also still blocked by open approval/review gates for the

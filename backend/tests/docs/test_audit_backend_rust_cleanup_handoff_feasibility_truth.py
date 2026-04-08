@@ -1,0 +1,188 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_cleanup_handoff_feasibility_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_cleanup_handoff_feasibility_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "backup_catalog": (
+            REPO_ROOT / "backend/app/services/backup_catalog.py"
+        ).read_text(),
+        "storage_migration_adr": (
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        "storage_mixed_drill": (
+            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_cleanup_handoff_feasibility_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "python_cleanup_sources_ready": True,
+        "storage_migration_adr_ready": True,
+        "storage_mixed_drift_ready": True,
+        "route_owner_manifest_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "cleanup_handoff_feasibility_truth_ready": True,
+    }
+    assert "cleanup-handoff feasibility truth is now explicit and executable" in (
+        summary["conclusion"].lower()
+    )
+
+
+def test_python_cleanup_alias_missing_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "cleanup_old_backups = _backup_catalog.cleanup_old_backups",
+            "cleanup_old_backups = local_cleanup_old_backups",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_storage_adr_missing_duplicate_deletion_guard_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            "without duplicate deletion",
+            "after rollback validation",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_storage_mixed_drill_missing_no_rust_cleanup_path_fails_audit():
+    module = _load_module()
+    drill = (
+        REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_mixed_drill=drill.replace(
+            "The drill does **not** enable any Rust cleanup path.",
+            "The drill keeps cleanup details out of scope.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_mixed_drift_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_manifest_missing_python_storage_owner_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "storage/artifact owner = Python",
+            "storage/artifact owner = Rust",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_phase5_missing_no_runner_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "No truthful live cleanup-handoff proof runner can be claimed yet.",
+            "Future cleanup proof remains pending.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_readme_missing_cleanup_handoff_feasibility_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_cleanup_handoff_feasibility_truth.py`",
+            "`removed_cleanup_handoff_feasibility_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_verification_missing_no_runner_statement_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "No truthful live cleanup-handoff proof runner\ncan be claimed yet.",
+            "Cleanup handoff remains pending.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
