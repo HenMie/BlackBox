@@ -391,8 +391,9 @@ work:
    that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
    exists with default `True`, while no repo-executable Rust cleanup path is
    recorded yet and the optional Rust cleanup-owner candidate scaffold remains
-   preparation-only context; therefore there is still no truthful live
-   cleanup-handoff proof runner.
+   preparation-only context, the optional resolved compose storage visibility
+   remains scaffold-only compose shape, and therefore there is still no
+   truthful live cleanup-handoff proof runner.
 26b. `audit_backend_rust_cleanup_handoff_missing_primitives.py` now audits
    `storage-migration-adr-template.md`,
    `storage-mixed-old-new-artifact-drill-20260331.md`,

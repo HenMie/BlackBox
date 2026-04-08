@@ -205,6 +205,9 @@ remaining stop-line into a vague “approval pending” summary.
   default `True`, and `backend/app/services/backup.py` routes cleanup through
   `cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`
   before delegating to Python `backup_catalog.py`;
+  the optional resolved compose storage visibility only records the generated
+  env/override pair as scaffold-only compose shape rather than live docker
+  inspect evidence;
   `storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**
   enable any Rust cleanup path; `route-owner-manifest-v0.md` still keeps
   storage/artifact owner = Python.

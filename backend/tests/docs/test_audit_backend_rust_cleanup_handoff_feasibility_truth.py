@@ -222,6 +222,24 @@ def test_phase5_missing_candidate_scaffold_preparation_context_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_phase5_missing_resolved_compose_shape_context_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "optional resolved compose storage visibility",
+            "optional compose visibility",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_readme_missing_candidate_scaffold_context_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -238,6 +256,22 @@ def test_readme_missing_candidate_scaffold_context_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_readme_missing_resolved_compose_shape_context_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "optional resolved compose storage visibility\n   remains scaffold-only compose shape",
+            "optional compose visibility exists",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_verification_missing_candidate_scaffold_context_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -246,6 +280,22 @@ def test_verification_missing_candidate_scaffold_context_fails_audit():
         verification_evidence=verification.replace(
             "optional Rust cleanup-owner candidate\nscaffold remains preparation-only context rather than proof",
             "optional Rust cleanup-owner candidate scaffold exists",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
+def test_verification_missing_resolved_compose_shape_context_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "resolved compose storage visibility remains scaffold-only compose shape rather\nthan live docker inspect evidence.",
+            "optional compose visibility exists",
             1,
         ),
     )
