@@ -181,14 +181,32 @@ def test_tmp_drill_helper_missing_candidate_scaffold_expression_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_tmp_drill_helper_missing_resolved_compose_visibility_expression_fails_audit():
+    module = _load_module()
+    helper = (REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py").read_text()
+    summary = _summary(
+        module,
+        tmp_drill_helper=helper.replace(
+            "--emit-resolved-compose-storage-visibility",
+            "--emit-compose-shape",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["tmp_drill_helper_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     module = _load_module()
     summary = _summary(module)
 
     first = summary["missing_primitives"][0]["current_repo_truth"]
     assert "candidate storage-mount scaffold" in first
+    assert "scaffold-only compose shape" in first
     assert "no live docker inspect evidence or owner-switch proof exists yet" in first
     assert summary["ready_now_next_steps"][0].startswith(
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only"
     )
-    assert "scaffold only as preparation context" in summary["ready_now_next_steps"][1]
+    assert "only as preparation context" in summary["ready_now_next_steps"][1]
+    assert "resolved compose storage visibility" in summary["ready_now_next_steps"][1]

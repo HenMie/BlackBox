@@ -227,9 +227,13 @@ def audit_tmp_drill_helper(content: str) -> dict[str, bool]:
             normalized,
             'RUST_CLEANUP_OWNER_CANDIDATE_SERVICES',
             '--include-rust-cleanup-owner-candidate-mounts',
+            '--emit-resolved-compose-storage-visibility',
             '"rust_cleanup_owner_candidate_scaffold"',
             '"enabled": include_rust_cleanup_owner_candidate_mounts',
+            '"resolved_compose_storage_visibility": resolved_compose_storage_visibility',
             'candidate Rust cleanup owner mount',
+            'resolved storage-mount visibility',
+            'scaffold-only compose shape',
             'without claiming any owner switch, disablement proof, rollback proof',
         ),
     }
@@ -253,7 +257,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
             "id": "new_owner_writes_every_artifact_class",
             "status": "missing",
             "required_by": "docs/backend-rust/storage-migration-adr-template.md#cleanup-handoff-rule",
-            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express a Rust cleanup-owner candidate storage-mount scaffold for the current Rust services, but no live docker inspect evidence or owner-switch proof exists yet.",
+            "current_repo_truth": "Storage / artifact ownership still remains Python. The repo can now express a Rust cleanup-owner candidate storage-mount scaffold for the current Rust services and resolve that generated env/override pair into a scaffold-only compose shape, but no live docker inspect evidence or owner-switch proof exists yet.",
         },
         {
             "id": "old_owner_stops_creating_new_artifacts",
@@ -285,7 +289,7 @@ def build_missing_primitives() -> list[dict[str, Any]]:
 def build_ready_now_next_steps() -> list[str]:
     return [
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
-        "Use the repo-side Rust cleanup-owner candidate mount scaffold only as preparation context; do not confuse that generated override shape with live docker inspect evidence or owner-switch proof.",
+        "Use the repo-side Rust cleanup-owner candidate mount scaffold and its optional resolved compose storage visibility only as preparation context; do not confuse that generated override shape or scaffold-only compose shape with live docker inspect evidence or owner-switch proof.",
         "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current scaffold-only candidate mount shape.",
         "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
         "Record live old-cleaner disablement proof for the target class, not just the default-enabled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold.",
