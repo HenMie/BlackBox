@@ -122,6 +122,7 @@ def audit_remaining_flow_ralplan(content: str) -> dict[str, bool]:
             "Python rollback 后仍能发现、读取、下载、恢复 Rust-produced artifacts。",
             "old cleaner disablement proof 完整。",
             "cleanup authority 单链明确。",
+            "任何 storage cleanup handoff 都不得早于 mixed old/new artifact drill + old-cleaner disablement proof。",
         ),
     }
 
@@ -186,9 +187,14 @@ def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
             normalized,
             "approval-ready with external verdict pending only",
             "same-stack repaired cleanup live boot/repair operational context",
-            "pending storage sign-off row",
-            "approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission,",
-            "and Python retirement remain outside the current scope.",
+            "route-owner / storage sign-off row remains pending-state repo truth",
+            "approved sign-off",
+            "broad public",
+            "public cutover",
+            "storage/artifact handoff",
+            "Phase 5 decommission",
+            "Python retirement remain outside the",
+            "current scope",
         ),
     }
 
@@ -209,6 +215,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "completed Phase A/B gates",
             "Gate B.5 closure",
             "Python-retirement claims",
+            "rollback discoverability / old-cleaner disablement / external storage sign-off still pending",
         ),
         "keeps_remaining_flow_plan_nonclaims_explicit": _has_all(
             normalized,
@@ -236,6 +243,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_route_owner_artifact_readiness_truth.py",
             "approval-first planning truth only",
             "route-owner / storage sign-off row remains pending-state repo truth",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Python retirement",
         ),
         "keeps_remaining_flow_plan_stop_line_truthful": _has_all(
             section,

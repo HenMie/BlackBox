@@ -120,6 +120,24 @@ def test_ralplan_missing_phase_e_blocker_exit_condition_fails_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
+def test_ralplan_missing_phase_e_hard_stop_line_fails_audit():
+    module = _load_module()
+    ralplan = (
+        REPO_ROOT
+        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        remaining_flow_ralplan=ralplan.replace(
+            "任何 storage cleanup handoff 都不得早于 mixed old/new artifact drill + old-cleaner disablement proof。",
+            "storage cleanup handoff 由 leader 视情况决定。",
+        ),
+    )
+
+    assert summary["stop_line"]["remaining_flow_ralplan_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_test_spec_missing_overclaim_guard_fails_audit():
     module = _load_module()
     test_spec = (
@@ -146,9 +164,12 @@ def test_route_owner_readiness_audit_missing_pending_storage_context_fails_audit
     summary = _summary(
         module,
         route_owner_artifact_readiness_audit=audit_script.replace(
-            "pending storage sign-off row",
+            "sign-off row stays pending-state repo truth rather than implied handoff readiness",
             "later runtime context",
             1,
+        ).replace(
+            "route-owner / storage sign-off row remains pending-state repo truth",
+            "later runtime context",
         ),
     )
 
@@ -171,14 +192,14 @@ def test_readme_missing_remaining_flow_truth_audit_index_fails_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
-def test_readme_missing_pending_route_owner_storage_truth_fails_audit():
+def test_readme_missing_phase_e_gap_pending_truth_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "pending route-owner / storage sign-off row",
-            "route-owner storage state handled elsewhere",
+            "rollback discoverability / old-cleaner disablement / external storage",
+            "storage cleanup details",
             1,
         ),
     )
@@ -214,12 +235,13 @@ def test_verification_missing_pending_route_owner_storage_truth_fails_audit():
         verification_evidence=verification.replace(
             "route-owner / storage sign-off row remains pending-state repo truth",
             "route-owner storage state handled elsewhere",
-            1,
         ),
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 
 
 def test_readme_missing_storage_blocker_nonclaim_fails_remaining_flow_audit():
