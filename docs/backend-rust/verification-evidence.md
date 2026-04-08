@@ -1281,6 +1281,33 @@ This verification maps Phase 3 execution-plan truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Phase E/G gap truth audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_g_gap_truth.py --artifacts-dir .omx/artifacts/phase-e-g-gap-truth-audit`
+to confirm `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
+`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
+`.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`,
+`phase5-decommission-blockers-20260329.md`, `route-owner-manifest-v0.md`,
+`storage-migration-adr-template.md`,
+`storage-mixed-old-new-artifact-drill-20260331.md`,
+`route-owner-approval-packet-20260328.md`, and the README/verification
+summary layers still keep Phase E exact remaining gaps explicit as rollback
+discoverability after a real handoff remains unproven, old-cleaner
+disablement remains unrecorded, cleanup authority single-chain transfer stays
+pending, and external storage sign-off is still missing, while Phase G exact
+remaining gaps still keep broad public `/api`, job runtime/scheduler,
+storage/artifact ownership migration, approval/review closure, and Python
+retirement blocked by current repo truth.
+
+This verification maps Phase E/G gap truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove old-cleaner disablement proof completion
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Remaining-flow plan truth audit
 
 Run

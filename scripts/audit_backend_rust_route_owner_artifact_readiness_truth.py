@@ -231,9 +231,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-switch-live-exercise-20260328.md`",
             "approval-ready with external verdict pending beneath the executable storage/artifact blocker decomposition",
             "route-owner / storage sign-off row remains pending-state repo truth",
+            "fresh healthy-at-probe refresh",
             "same-stack repaired cleanup live boot/repair operational context",
             "still lives only inside that pending row",
-            "fresh healthy-at-probe refresh",
+            "fresh healthy-at-probe refresh now",
             "also stays confined to that same pending row",
         ),
         "keeps_route_owner_readiness_nonclaims_explicit": _has_all(
@@ -314,10 +315,10 @@ def build_summary(
             "Route-owner artifact readiness truth is now explicit and executable across the approval packet, "
             "runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 "
-            "blocker matrix still points back to executable storage/artifact blocker decomposition while the route-owner / "
-            "storage sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, "
-            "route-owner / storage sign-off row closure, broad public cutover, storage/artifact handoff, Phase 5 "
-            "decommission, and Python retirement remain outside the current scope."
+            "blocker matrix still points back to executable storage/artifact blocker decomposition and the pending storage "
+            "sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, broad "
+            "public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the "
+            "current scope."
         )
     else:
         conclusion = (

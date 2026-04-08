@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+REMAINING_FLOW_RALPLAN = REPO_ROOT / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+REMAINING_FLOW_PRD = REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+REMAINING_FLOW_TEST_SPEC = REPO_ROOT / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+STORAGE_MIXED_DRILL = REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+ROUTE_OWNER_PACKET = REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+CLEANUP_MISSING_PRIMITIVES_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py"
+CLEANUP_FEASIBILITY_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py"
+REMAINING_FLOW_PLAN_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_remaining_flow_plan_truth.py"
+PHASE5_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
+STORAGE_ARTIFACT_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_blocker_truth.py"
+STORAGE_APPROVAL_READINESS_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_storage_approval_readiness_truth.py"
+ROUTE_OWNER_READINESS_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = REPO_ROOT / ".omx" / "artifacts" / f"backend-rust-phase-e-g-gap-truth-{now_utc_compact()}"
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str, route_owner_manifest: str, storage_migration_adr: str, storage_mixed_drill: str, route_owner_packet: str, cleanup_missing_primitives_audit: str, cleanup_feasibility_audit: str, storage_artifact_blocker_audit: str, storage_approval_readiness_audit: str) -> dict[str, bool]:
+    phase_e_section = _normalize(_section(remaining_flow_ralplan, "### Phase E — Storage / artifact ownership handoff（leader 主导，team 做 compatibility/drill/evidence）"))
+    manifest = _normalize(route_owner_manifest)
+    storage_adr = _normalize(storage_migration_adr)
+    mixed_drill = _normalize(storage_mixed_drill)
+    packet = _normalize(route_owner_packet)
+    missing_primitives = _normalize(cleanup_missing_primitives_audit)
+    feasibility = _normalize(cleanup_feasibility_audit)
+    return {
+        "phase_e_plan_keeps_handoff_as_future_state_only": _has_all(
+            phase_e_section,
+            "mixed old/new artifact drill 已记录",
+            "Python rollback 后仍能发现、读取、下载、恢复 Rust-produced artifacts。",
+            "old cleaner disablement proof 完整。",
+            "cleanup authority 单链明确。",
+        ),
+        "phase_e_gap_keeps_python_storage_owner_active": _has_all(
+            manifest,
+            "storage/artifact owner = Python",
+            "`/api/v1/data` backup/export/restore write + download/file-serving",
+            "| Python | Python | Python | Python |",
+        ),
+        "phase_e_gap_keeps_missing_cleanup_primitives_explicit": _has_all(
+            missing_primitives,
+            "old_cleanup_path_disabled",
+            "rollback_discoverability_after_real_handoff",
+            "external_storage_signoff_verdict",
+            "proof_runner_supported = False",
+            "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
+        ) and _has_all(
+            feasibility,
+            "the Python old-cleaner scaffold remains default-enabled",
+            "Rust cleanup path is recorded.",
+        ),
+        "phase_e_gap_keeps_rollback_discoverability_and_signoff_pending": _has_all(
+            storage_adr,
+            "keep cleanup authority excluded from any current sign-off until old-cleaner",
+            "disablement and rollback discoverability proof are both recorded",
+            "the old cleaner is disabled before the new cleaner becomes authoritative",
+            "any storage/artifact owner transfer approval",
+            "remaining cleanup-handoff preconditions",
+        ) and _has_all(
+            mixed_drill,
+            "Cleanup ownership remains",
+            "Python-only",
+            "old cleaner disabled before new cleaner becomes",
+            "authoritative” gate explicitly **unmet**",
+        ) and _has_all(
+            packet,
+            "cleaner-handoff proof and final external verdict still pending",
+            "remaining cleanup-handoff preconditions",
+        ),
+    }
+
+
+def audit_phase_g_gap_truth(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remaining_flow_test_spec: str, phase5_blockers: str, route_owner_manifest: str, route_owner_readiness_audit: str, remaining_flow_plan_audit: str, phase5_blocker_audit: str) -> dict[str, bool]:
+    phase_g_section = _normalize(_section(remaining_flow_ralplan, "### Phase G — Python retirement / Phase 5 decommission（最后单 owner 收尾）"))
+    prd = _normalize(remaining_flow_prd)
+    test_spec = _normalize(remaining_flow_test_spec)
+    blockers = _normalize(_section(phase5_blockers, "## Truthful current statement"))
+    manifest = _normalize(route_owner_manifest)
+    route_owner_readiness = _normalize(route_owner_readiness_audit)
+    remaining_flow = _normalize(remaining_flow_plan_audit)
+    return {
+        "phase_g_plan_keeps_python_retirement_as_final_owner_only_goal": _has_all(
+            phase_g_section,
+            "移除 Python backend、TaskIQ runtime、bridge envs、hybrid docs、fallback paths",
+            "Python backend 不再挂 public routers",
+            "Python TaskIQ broker/scheduler 不再承担生产 runtime 语义",
+            "Rust 成为唯一 uploads/storage/archive/cleanup owner",
+        ) and _has_all(prd, "8. Phase G Python retirement / Phase 5 decommission") and _has_all(
+            test_spec,
+            "最终 Phase G 完成时：Python backend / TaskIQ runtime / auth fallback / cleanup authority 全部退役",
+        ),
+        "phase_g_gap_keeps_broad_public_runtime_and_storage_blockers_open": _has_all(
+            blockers,
+            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is also still blocked by open approval/review gates",
+            "No truthful repo-side statement can currently claim:",
+            "- broad public `/api` cutover to Rust",
+            "- storage/artifact ownership handoff",
+            "- full scheduler/runtime ownership handoff",
+            "- completed Phase 5 Python decommission",
+        ) and _has_all(
+            manifest,
+            "`/api/v1/data` backup/export/restore write + download/file-serving",
+            "| Python | Python | Python | Python |",
+        ),
+        "phase_g_gap_keeps_auth_hybrid_and_approval_nonclaims_explicit": _has_all(
+            blockers,
+            "Python retirement is still blocked by active Python ownership in public route",
+            "job runtime, scheduler, and storage/artifact surfaces.",
+            "The Phase 4 review/approval packet set is materially prepared.",
+        ) and _has_all(
+            remaining_flow,
+            "completed Phase A/B gates",
+            "Gate B.5 closure",
+            "storage/artifact handoff",
+            "Python retirement remain outside the current scope.",
+        ) and _has_all(
+            route_owner_readiness,
+            "approval-ready with external verdict pending only",
+            "approved sign-off, broad",
+            "public cutover, storage/artifact handoff",
+            "Python retirement remain outside the",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_phase_e_g_gap_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_phase_e_g_gap_truth.py`",
+            "Phase E exact remaining gaps",
+            "Phase G exact remaining gaps",
+            "rollback discoverability / old-cleaner disablement / external storage",
+            "sign-off still pending",
+            "broad public `/api`, runtime/scheduler, storage/artifact, approval/review,",
+            "Python retirement truth still pending",
+        ),
+        "keeps_phase_e_g_gap_nonclaims_explicit": _has_all(
+            normalized,
+            "The Phase E/G gap truth audit is **not** storage/artifact ownership handoff",
+            "**not** broad public `/api` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Phase E/G gap truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_phase_e_g_gap_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_phase_e_g_gap_truth.py --artifacts-dir .omx/artifacts/phase-e-g-gap-truth-audit",
+            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md",
+            "phase5-decommission-blockers-20260329.md",
+            "route-owner-manifest-v0.md",
+            "storage-migration-adr-template.md",
+            "storage-mixed-old-new-artifact-drill-20260331.md",
+            "route-owner-approval-packet-20260328.md",
+            "rollback discoverability after a real handoff remains unproven",
+            "Python retirement",
+            "broad public `/api`",
+            "job runtime/scheduler",
+            "storage/artifact ownership",
+            "approval/review",
+        ),
+        "keeps_phase_e_g_gap_stop_line_truthful": _has_all(
+            section,
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove old-cleaner disablement proof completion",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remaining_flow_test_spec: str, phase5_blockers: str, route_owner_manifest: str, storage_migration_adr: str, storage_mixed_drill: str, route_owner_packet: str, backend_rust_readme: str, verification_evidence: str, cleanup_missing_primitives_audit: str, cleanup_feasibility_audit: str, remaining_flow_plan_audit: str, phase5_blocker_audit: str, storage_artifact_blocker_audit: str, storage_approval_readiness_audit: str, route_owner_readiness_audit: str) -> dict[str, Any]:
+    phase_e = audit_phase_e_gap_truth(
+        remaining_flow_ralplan=remaining_flow_ralplan,
+        phase5_blockers=phase5_blockers,
+        route_owner_manifest=route_owner_manifest,
+        storage_migration_adr=storage_migration_adr,
+        storage_mixed_drill=storage_mixed_drill,
+        route_owner_packet=route_owner_packet,
+        cleanup_missing_primitives_audit=cleanup_missing_primitives_audit,
+        cleanup_feasibility_audit=cleanup_feasibility_audit,
+        storage_artifact_blocker_audit=storage_artifact_blocker_audit,
+        storage_approval_readiness_audit=storage_approval_readiness_audit,
+    )
+    phase_g = audit_phase_g_gap_truth(
+        remaining_flow_ralplan=remaining_flow_ralplan,
+        remaining_flow_prd=remaining_flow_prd,
+        remaining_flow_test_spec=remaining_flow_test_spec,
+        phase5_blockers=phase5_blockers,
+        route_owner_manifest=route_owner_manifest,
+        route_owner_readiness_audit=route_owner_readiness_audit,
+        remaining_flow_plan_audit=remaining_flow_plan_audit,
+        phase5_blocker_audit=phase5_blocker_audit,
+    )
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+    stop_line = {
+        "phase_e_gap_ready": all(phase_e.values()),
+        "phase_g_gap_ready": all(phase_g.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["phase_e_g_gap_truth_ready"] = all(stop_line.values())
+    return {
+        "files": {
+            "remaining_flow_ralplan": display_path(REMAINING_FLOW_RALPLAN),
+            "remaining_flow_prd": display_path(REMAINING_FLOW_PRD),
+            "remaining_flow_test_spec": display_path(REMAINING_FLOW_TEST_SPEC),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
+            "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
+            "route_owner_packet": display_path(ROUTE_OWNER_PACKET),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "cleanup_missing_primitives_audit": display_path(CLEANUP_MISSING_PRIMITIVES_AUDIT),
+            "cleanup_feasibility_audit": display_path(CLEANUP_FEASIBILITY_AUDIT),
+            "remaining_flow_plan_audit": display_path(REMAINING_FLOW_PLAN_AUDIT),
+            "phase5_blocker_audit": display_path(PHASE5_BLOCKER_AUDIT),
+            "storage_artifact_blocker_audit": display_path(STORAGE_ARTIFACT_BLOCKER_AUDIT),
+            "storage_approval_readiness_audit": display_path(STORAGE_APPROVAL_READINESS_AUDIT),
+            "route_owner_readiness_audit": display_path(ROUTE_OWNER_READINESS_AUDIT),
+        },
+        "checks": {
+            "phase_e_gap": phase_e,
+            "phase_g_gap": phase_g,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "phase_e_missing_gaps": [
+            "python_storage_owner_still_active",
+            "old_cleaner_disablement_proof_missing",
+            "rollback_discoverability_after_real_handoff_unproven",
+            "cleanup_authority_single_chain_not_transferred",
+            "external_storage_signoff_pending",
+        ],
+        "phase_g_missing_gaps": [
+            "broad_public_api_default_still_python",
+            "auth_route_family_still_hybrid_not_retired",
+            "job_runtime_and_scheduler_still_partly_python",
+            "storage_artifact_owner_migration_incomplete",
+            "approval_review_gates_still_open",
+            "python_retirement_truth_not_ready",
+        ],
+        "conclusion": "Phase E/G gap truth is now explicit and executable across the remaining-flow plan, Phase 5 blocker matrix, storage ADR/drill, route-owner packet, README index, and verification map. The repo keeps both phases grounded as blocker-burn-down truth only: Phase E still lacks old-cleaner disablement, rollback discoverability after a real handoff, cleanup authority single-chain transfer, and external storage sign-off, while Phase G still lacks broad public `/api` cutover, full runtime/storage owner migration, approval closure, and Python retirement proof.",
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Audit whether Phase E / Phase G remaining gaps stay explicit and non-overclaiming across repo-facing artifacts.")
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        remaining_flow_ralplan=_read(REMAINING_FLOW_RALPLAN),
+        remaining_flow_prd=_read(REMAINING_FLOW_PRD),
+        remaining_flow_test_spec=_read(REMAINING_FLOW_TEST_SPEC),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
+        storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
+        route_owner_packet=_read(ROUTE_OWNER_PACKET),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+        cleanup_missing_primitives_audit=_read(CLEANUP_MISSING_PRIMITIVES_AUDIT),
+        cleanup_feasibility_audit=_read(CLEANUP_FEASIBILITY_AUDIT),
+        remaining_flow_plan_audit=_read(REMAINING_FLOW_PLAN_AUDIT),
+        phase5_blocker_audit=_read(PHASE5_BLOCKER_AUDIT),
+        storage_artifact_blocker_audit=_read(STORAGE_ARTIFACT_BLOCKER_AUDIT),
+        storage_approval_readiness_audit=_read(STORAGE_APPROVAL_READINESS_AUDIT),
+        route_owner_readiness_audit=_read(ROUTE_OWNER_READINESS_AUDIT),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+    print(f"[phase-e-g-gap-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["phase_e_g_gap_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_phase_e_g_gap_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location("audit_backend_rust_phase_e_g_gap_truth", SCRIPT_PATH)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "remaining_flow_ralplan": (REPO_ROOT / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md").read_text(),
+        "remaining_flow_prd": (REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md").read_text(),
+        "remaining_flow_test_spec": (REPO_ROOT / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md").read_text(),
+        "phase5_blockers": (REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md").read_text(),
+        "route_owner_manifest": (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text(),
+        "storage_migration_adr": (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text(),
+        "storage_mixed_drill": (REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md").read_text(),
+        "route_owner_packet": (REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md").read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text(),
+        "cleanup_missing_primitives_audit": (REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py").read_text(),
+        "cleanup_feasibility_audit": (REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py").read_text(),
+        "remaining_flow_plan_audit": (REPO_ROOT / "scripts/audit_backend_rust_remaining_flow_plan_truth.py").read_text(),
+        "phase5_blocker_audit": (REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py").read_text(),
+        "storage_artifact_blocker_audit": (REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_blocker_truth.py").read_text(),
+        "storage_approval_readiness_audit": (REPO_ROOT / "scripts/audit_backend_rust_storage_approval_readiness_truth.py").read_text(),
+        "route_owner_readiness_audit": (REPO_ROOT / "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py").read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_phase_e_g_gap_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+    assert summary["stop_line"] == {
+        "phase_e_gap_ready": True,
+        "phase_g_gap_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "phase_e_g_gap_truth_ready": True,
+    }
+    assert summary["phase_e_missing_gaps"][0] == "python_storage_owner_still_active"
+    assert summary["phase_g_missing_gaps"][-1] == "python_retirement_truth_not_ready"
+    assert "phase e/g gap truth is now explicit and executable" in summary["conclusion"].lower()
+
+
+def test_phase_e_missing_old_cleaner_disablement_phrase_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    target = (
+        "keep cleanup authority excluded from any current sign-off until old-cleaner\n"
+        "  disablement and rollback discoverability proof are both recorded"
+    )
+    summary = _summary(module, storage_migration_adr=adr.replace(target, "keep cleanup authority excluded until later cleanup evidence arrives", 1))
+    assert summary["stop_line"]["phase_e_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
+
+
+def test_phase_e_missing_real_handoff_rollback_discoverability_phrase_fails_audit():
+    module = _load_module()
+    drill = (REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md").read_text()
+    summary = _summary(
+        module,
+        storage_mixed_drill=drill.replace(
+            "Cleanup ownership remains\nPython-only",
+            "Cleanup ownership now appears shared",
+            1,
+        ),
+    )
+    assert summary["stop_line"]["phase_e_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
+
+
+def test_phase_g_missing_python_retirement_blocker_phrase_fails_audit():
+    module = _load_module()
+    blockers = (REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md").read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "Python retirement is still blocked by active Python ownership in public route",
+            "Python retirement status is tracked elsewhere",
+            1,
+        ),
+    )
+    assert summary["stop_line"]["phase_g_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
+
+
+def test_phase_g_missing_route_owner_pending_nonclaim_fails_audit():
+    module = _load_module()
+    route_owner = (REPO_ROOT / "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py").read_text()
+    summary = _summary(
+        module,
+        route_owner_readiness_audit=route_owner.replace(
+            "approved sign-off, broad ",
+            "later route-owner state, broad ",
+            1,
+        ),
+    )
+    assert summary["stop_line"]["phase_g_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
