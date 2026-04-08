@@ -163,3 +163,32 @@ def test_tmp_drill_helper_missing_cleanup_handoff_false_stop_line_fails_audit():
 
     assert summary["stop_line"]["tmp_drill_helper_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_tmp_drill_helper_missing_candidate_scaffold_expression_fails_audit():
+    module = _load_module()
+    helper = (REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py").read_text()
+    summary = _summary(
+        module,
+        tmp_drill_helper=helper.replace(
+            "--include-rust-cleanup-owner-candidate-mounts",
+            "--include-rust-storage-mounts",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["tmp_drill_helper_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
+    module = _load_module()
+    summary = _summary(module)
+
+    first = summary["missing_primitives"][0]["current_repo_truth"]
+    assert "candidate storage-mount scaffold" in first
+    assert "no live docker inspect evidence or owner-switch proof exists yet" in first
+    assert summary["ready_now_next_steps"][0].startswith(
+        "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only"
+    )
+    assert "scaffold only as preparation context" in summary["ready_now_next_steps"][1]

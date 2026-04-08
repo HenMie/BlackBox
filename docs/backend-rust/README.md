@@ -401,8 +401,10 @@ work:
    `prepare_backend_rust_tmp_drill_stack.py`, and
    `verification-evidence.md` so the repo explicitly records that the current
    `blackbox-rust-drill` tmp stack still does **not** truthfully support a
-   cleanup-handoff proof runner, and so the exact five missing primitives plus
-   ready-now next steps stay executable and non-overclaiming.
+   cleanup-handoff proof runner, while the new optional Rust cleanup-owner
+   candidate mount scaffold remains preparation-only context rather than live
+   owner-switch proof, and so the exact five missing primitives plus ready-now
+   next steps stay executable and non-overclaiming.
 27. `audit_backend_rust_media_owner_truth.py` now audits
    `backend/app/services/chat.py`,
    `backend/app/services/image_gen.py`,

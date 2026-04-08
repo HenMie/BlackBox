@@ -829,9 +829,10 @@ to confirm `storage-migration-adr-template.md`,
 `phase5-decommission-blockers-20260329.md`,
 `prepare_backend_rust_tmp_drill_stack.py`, and `verification-evidence.md`
 still keep the current `blackbox-rust-drill` tmp stack scoped as operational
-context only rather than a truthful cleanup-handoff proof runner.
-Today this audit must still report `proof_runner_supported = false` plus the
-exact five missing primitives:
+context only rather than a truthful cleanup-handoff proof runner, even after
+the repo-side helper gained an optional Rust cleanup-owner candidate mount
+scaffold. Today this audit must still report `proof_runner_supported = false`
+plus the exact five missing primitives:
 
 - new owner writes every artifact class
 - old owner stops creating new artifacts
@@ -840,10 +841,11 @@ exact five missing primitives:
 - external storage sign-off
 
 Its ready-now next steps stay equally narrow: keep the current tmp stack framed
-as operational context only, then record real owner-write proof, old-owner
-stop-writing proof, live old-cleaner disablement proof, a real post-handoff
-rollback/discoverability drill, and the external storage verdict before any
-truthful cleanup-handoff rollback support claim.
+as operational context only, treat the optional Rust cleanup-owner candidate
+mount scaffold as preparation context rather than proof, then record real
+owner-write proof, old-owner stop-writing proof, live old-cleaner disablement
+proof, a real post-handoff rollback/discoverability drill, and the external
+storage verdict before any truthful cleanup-handoff rollback support claim.
 
 This verification maps cleanup-handoff missing primitives only:
 
