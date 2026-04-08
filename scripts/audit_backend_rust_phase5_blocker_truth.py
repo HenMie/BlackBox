@@ -141,6 +141,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "still bind-mounting `/app/backend/storage`",
             "the current Rust services",
             "have no `/app/backend/storage` bind mount in `docker inspect`",
+            "same-stack Python cleanup probe as present-state operational context only",
+            "rollback discoverability after a real handoff",
+            "rollback-capable control plane",
         ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],
