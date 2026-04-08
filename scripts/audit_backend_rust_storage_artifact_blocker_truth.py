@@ -123,7 +123,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "storage/artifact blocker now points back to executable compatibility, cleanup-authority, media/image, export/restore, and approval-readiness audits",
             "prose-only handoff summary",
-            "optional Rust cleanup-owner candidate scaffold, and the optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than proof.",
+            "optional Rust cleanup-owner candidate scaffold, and the optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof.",
             "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
             "storage/artifact rollback handoff",
             "Rust now serves the narrow public `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped hybrid routing",
@@ -173,7 +173,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_public_read_live_rollback.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
             "same-stack repaired cleanup live boot/repair operational context without turning it into handoff proof",
-            "optional Rust cleanup-owner candidate mount scaffold remains preparation-only context and the optional resolved compose storage visibility remains scaffold-only compose shape rather than proof",
+            "optional Rust cleanup-owner candidate mount scaffold remains preparation-only context and the optional resolved compose storage visibility remains scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof",
             "fresh healthy-at-probe refresh now sits alongside that same-stack repaired context as additional operational context only",
             "current Python storage-visible services",
             "still bind-mounting `/app/backend/storage`",
@@ -286,7 +286,7 @@ def build_summary(
             "repo keeps storage compatibility, cleanup authority, media/image, "
             "export/restore, and approval-readiness stop lines decomposed as "
             "Python-owned blockers instead of drifting into owner-transfer or "
-            "decommission claims. The cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold and optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than proof."
+            "decommission claims. The cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold and optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof."
         )
     else:
         conclusion = (

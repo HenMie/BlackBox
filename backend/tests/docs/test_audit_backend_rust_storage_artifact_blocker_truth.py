@@ -302,7 +302,7 @@ def test_phase5_blocker_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "optional Rust cleanup-owner candidate scaffold,\n  and the optional resolved compose storage visibility nested as\n  preparation-only context and scaffold-only compose shape rather than proof.",
+            "optional Rust cleanup-owner candidate scaffold,\n  and the optional resolved compose storage visibility nested as\n  preparation-only context and scaffold-only compose shape rather than live\n  docker inspect evidence or owner-switch proof.",
             "optional compose visibility",
             1,
         ),
@@ -333,7 +333,7 @@ def test_readme_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner candidate mount scaffold\n   remains preparation-only context and the optional resolved compose storage\n   visibility remains scaffold-only compose shape rather than proof",
+            "optional Rust cleanup-owner candidate mount scaffold\n   remains preparation-only context and the optional resolved compose storage\n   visibility remains scaffold-only compose shape rather than live docker\n   inspect evidence or owner-switch proof",
             "optional compose visibility exists",
             1,
         ),

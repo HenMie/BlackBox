@@ -620,8 +620,9 @@ work:
    storage/artifact blocker stays decomposed into executable Python-owned stop
    lines, including the optional Rust cleanup-owner candidate mount scaffold
    remains preparation-only context and the optional resolved compose storage
-   visibility remains scaffold-only compose shape rather than proof, instead of
-   collapsing back into prose-only owner-transfer or decommission narration.
+   visibility remains scaffold-only compose shape rather than live docker
+   inspect evidence or owner-switch proof, instead of collapsing back into
+   prose-only owner-transfer or decommission narration.
    That same blocker chain also keeps the current same-stack Python cleanup
    probe framed as present-state operational context only, not rollback
    discoverability after a real handoff or a rollback-capable control plane;
