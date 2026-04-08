@@ -399,7 +399,7 @@ def test_verification_missing_storage_visibility_split_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "It also keeps the current Python-vs-Rust storage visibility\nsplit explicit: the Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`. The current same-stack\nPython cleanup probe still remains present-state operational context only, not\nrollback discoverability after a real handoff and not a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.\n",
+            "It also keeps the current Python-vs-Rust storage visibility\nsplit explicit: the Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`. The current same-stack\nPython cleanup probe still remains present-state operational context only, not\nrollback discoverability after a real handoff or a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.\n",
             "",
             1,
         ),
@@ -451,7 +451,7 @@ def test_verification_missing_post_handoff_rollback_boundary_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "present-state operational context only, not\nrollback discoverability after a real handoff and not a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.",
+            "present-state operational context only, not\nrollback discoverability after a real handoff or a rollback-capable\ncontrol plane; that future claim still requires a dedicated post-handoff\ncleanup rollback drill artifact.",
             "present-state operational context only.",
             1,
         ),

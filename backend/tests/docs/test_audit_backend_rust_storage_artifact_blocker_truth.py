@@ -628,7 +628,7 @@ def test_verification_missing_post_handoff_rollback_boundary_fails_audit():
         verification_evidence=verification.replace(
             """It also keeps the current same-stack Python cleanup probe framed as
 present-state operational context only, not rollback discoverability after a
-real handoff and not a rollback-capable control plane; that future claim still
+real handoff or a rollback-capable control plane; that future claim still
 requires a dedicated post-handoff cleanup rollback drill artifact.""",
             "It also keeps current cleanup context narrow.",
             1,

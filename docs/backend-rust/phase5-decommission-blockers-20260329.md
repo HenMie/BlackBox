@@ -220,12 +220,12 @@ remaining stop-line into a vague “approval pending” summary.
   storage/artifact owner = Python.
   That default-enabled scaffold is not old-cleaner disablement proof or
   cleanup-handoff completion. The current same-stack Python cleanup probe is
-  also not rollback discoverability after a real handoff and not a
+  also not rollback discoverability after a real handoff or a
   rollback-capable control plane; that future claim requires a dedicated
   post-handoff cleanup rollback drill artifact.
   The top-level storage/artifact blocker therefore still treats the current
   same-stack Python cleanup probe as present-state operational context only,
-  not rollback discoverability after a real handoff and not a
+  not rollback discoverability after a real handoff or a
   rollback-capable control plane.
   No truthful live cleanup-handoff proof runner can be claimed yet.
 - Python retirement is still blocked by active Python ownership in public route

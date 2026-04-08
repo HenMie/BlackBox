@@ -341,7 +341,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Python storage-visible services still bind-mount `/app/backend/storage`",
             "Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
             "present-state operational context only, not",
-            "rollback discoverability after a real handoff and not a rollback-capable",
+            "rollback discoverability after a real handoff or a rollback-capable",
             "control plane; that future claim still requires a dedicated post-handoff",
             "cleanup rollback drill artifact.",
             "degraded postgres and API siblings during that probe",
