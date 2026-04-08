@@ -581,3 +581,59 @@ def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+
+def test_phase5_blocker_missing_post_handoff_rollback_boundary_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "The top-level storage/artifact blocker therefore still treats the current",
+            "Removed top-level blocker phrasing",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_post_handoff_rollback_boundary_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "rollback-capable control",
+            "narrow cleanup context",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_post_handoff_rollback_boundary_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            """It also keeps the current same-stack Python cleanup probe framed as
+present-state operational context only, not rollback discoverability after a
+real handoff and not a rollback-capable control plane; that future claim still
+requires a dedicated post-handoff cleanup rollback drill artifact.""",
+            "It also keeps current cleanup context narrow.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False

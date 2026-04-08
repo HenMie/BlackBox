@@ -143,6 +143,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "still bind-mounting `/app/backend/storage`",
             "the current Rust services",
             "have no `/app/backend/storage` bind mount in `docker inspect`",
+            "The top-level storage/artifact blocker therefore still treats the current",
+            "same-stack Python cleanup probe as present-state operational context only",
+            "rollback discoverability after a real handoff",
+            "rollback-capable control plane",
         )
         and _has_all(
             normalized,
@@ -175,6 +179,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "still bind-mounting `/app/backend/storage`",
             "current Rust services",
             "have no `/app/backend/storage` bind mount in `docker inspect`",
+            "same-stack Python cleanup probe framed as present-state operational context only",
+            "rollback discoverability after a real handoff",
+            "rollback-capable control plane",
+            "dedicated post-handoff cleanup rollback drill artifact",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -226,6 +234,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Python-vs-Rust storage visibility split",
             "Python storage-visible services still bind-mount `/app/backend/storage`",
             "Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "same-stack Python cleanup probe framed as present-state operational context only",
+            "rollback discoverability after a real handoff",
+            "rollback-capable control plane",
+            "dedicated post-handoff cleanup rollback drill artifact",
             "optional Rust cleanup-owner candidate mount scaffold as preparation-only context",
             "optional resolved compose storage visibility as scaffold-only compose shape",
             "cleanup-handoff missing-primitives audit",

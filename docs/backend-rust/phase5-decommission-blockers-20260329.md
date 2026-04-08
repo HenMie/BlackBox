@@ -219,6 +219,10 @@ remaining stop-line into a vague “approval pending” summary.
   also not rollback discoverability after a real handoff and not a
   rollback-capable control plane; that future claim requires a dedicated
   post-handoff cleanup rollback drill artifact.
+  The top-level storage/artifact blocker therefore still treats the current
+  same-stack Python cleanup probe as present-state operational context only,
+  not rollback discoverability after a real handoff and not a
+  rollback-capable control plane.
   No truthful live cleanup-handoff proof runner can be claimed yet.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
