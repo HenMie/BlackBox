@@ -215,7 +215,10 @@ def audit_readme(content: str) -> dict[str, bool]:
             "completed Phase A/B gates",
             "Gate B.5 closure",
             "Python-retirement claims",
-            "rollback discoverability / old-cleaner disablement / external storage sign-off still pending",
+            "rollback discoverability after a real handoff remains unproven",
+            "old-cleaner disablement remains unrecorded",
+            "cleanup authority single-chain transfer stays pending",
+            "external storage sign-off is still missing",
         ),
         "keeps_remaining_flow_plan_nonclaims_explicit": _has_all(
             normalized,

@@ -198,8 +198,8 @@ def test_readme_missing_phase_e_gap_pending_truth_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "rollback discoverability / old-cleaner disablement / external storage",
-            "storage cleanup details",
+            "cleanup authority single-chain transfer\n   stays pending, and external storage sign-off is still missing",
+            "cleanup ownership details stay pending while external storage review continues",
             1,
         ),
     )
