@@ -28,10 +28,13 @@ from app.services.backup import (
     _serialize_value,
     backup_date_from_filename,
     cleanup_old_backups,
+    cleanup_old_backups_if_enabled,
     cleanup_old_exports,
+    cleanup_old_exports_if_enabled,
     export_record_from_job,
     import_user_data,
     list_backups,
+    python_storage_cleanup_enabled,
     public_job_error_message,
     public_job_result,
 )
@@ -474,6 +477,54 @@ class TestCleanupOldExports:
             assert result == 2
             assert files[0]._unlinked is True
             assert files[1]._unlinked is True
+
+
+class TestPythonCleanupDisablementScaffold:
+    def test_python_storage_cleanup_enabled_defaults_true(self):
+        with patch("app.services.backup.get_settings") as mock_get_settings:
+            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+
+            assert python_storage_cleanup_enabled() is True
+
+    def test_cleanup_old_backups_if_enabled_skips_when_disabled(self):
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch("app.services.backup.cleanup_old_backups") as mock_cleanup,
+        ):
+            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=False)
+
+            assert cleanup_old_backups_if_enabled(USER_ID, keep=5) == 0
+            mock_cleanup.assert_not_called()
+
+    def test_cleanup_old_backups_if_enabled_calls_python_cleanup_when_enabled(self):
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch("app.services.backup.cleanup_old_backups", return_value=3) as mock_cleanup,
+        ):
+            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+
+            assert cleanup_old_backups_if_enabled(USER_ID, keep=5) == 3
+            mock_cleanup.assert_called_once_with(USER_ID, keep=5)
+
+    def test_cleanup_old_exports_if_enabled_skips_when_disabled(self):
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch("app.services.backup.cleanup_old_exports") as mock_cleanup,
+        ):
+            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=False)
+
+            assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 0
+            mock_cleanup.assert_not_called()
+
+    def test_cleanup_old_exports_if_enabled_calls_python_cleanup_when_enabled(self):
+        with (
+            patch("app.services.backup.get_settings") as mock_get_settings,
+            patch("app.services.backup.cleanup_old_exports", return_value=2) as mock_cleanup,
+        ):
+            mock_get_settings.return_value = MagicMock(PYTHON_STORAGE_CLEANUP_ENABLED=True)
+
+            assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 2
+            mock_cleanup.assert_called_once_with(USER_ID, keep=9)
 
 
 # ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+SETTINGS = REPO_ROOT / "backend/app/config.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
 STORAGE_MIGRATION_ADR = (
@@ -99,6 +100,7 @@ def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
 def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> dict[str, bool]:
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
+    normalized_settings = _normalize(SETTINGS.read_text())
     normalized_repo_rust = _normalize(
         "\n".join(
             [
@@ -112,13 +114,23 @@ def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> di
         )
     )
     return {
-        "python_runtime_calls_python_cleanup_helpers": _has_all(
+        "python_runtime_routes_cleanup_through_default_enabled_scaffold": _has_all(
+            normalized_settings,
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+        )
+        and _has_all(
             normalized_service,
             "cleanup_old_backups = _backup_catalog.cleanup_old_backups",
             "cleanup_old_exports = _backup_catalog.cleanup_old_exports",
-            "cleaned = cleanup_old_backups(uid)",
-            "cleaned = cleanup_old_backups(user.id)",
-            "cleaned = cleanup_old_exports(uid)",
+            "def python_storage_cleanup_enabled() -> bool:",
+            "return get_settings().PYTHON_STORAGE_CLEANUP_ENABLED",
+            "def cleanup_old_backups_if_enabled(",
+            "return cleanup_old_backups(user_id, keep=keep)",
+            "def cleanup_old_exports_if_enabled(",
+            "return cleanup_old_exports(user_id, keep=keep)",
+            "cleaned = cleanup_old_backups_if_enabled(uid)",
+            "cleaned = cleanup_old_backups_if_enabled(user.id)",
+            "cleaned = cleanup_old_exports_if_enabled(uid)",
         ),
         "python_cleanup_helpers_are_live_delete_paths": _has_all(
             normalized_catalog,
@@ -250,12 +262,14 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_cleanup_authority_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_cleanup_authority_truth.py`",
+            "`backend/app/config.py`",
             "`backend/app/services/backup.py`",
             "`backend/app/services/backup_catalog.py`",
             "`storage-migration-adr-template.md`",
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
             "`route-owner-approval-packet-20260328.md`",
             "`phase5-decommission-blockers-20260329.md`",
+            "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now exists with default `True`",
         ),
         "keeps_cleanup_truth_nonclaims_explicit": _has_all(
             normalized,
@@ -275,12 +289,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_cleanup_truth_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_cleanup_authority_truth.py --artifacts-dir .omx/artifacts/cleanup-authority-truth-audit",
+            "backend/app/config.py",
             "backend/app/services/backup.py",
             "backend/app/services/backup_catalog.py",
             "storage-migration-adr-template.md",
             "storage-mixed-old-new-artifact-drill-20260331.md",
             "route-owner-approval-packet-20260328.md",
             "phase5-decommission-blockers-20260329.md",
+            "default-enabled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold",
         ),
         "keeps_cleanup_truth_stop_line": _has_all(
             section,
@@ -349,6 +365,7 @@ def build_summary(
 
     return {
         "files": {
+            "settings": display_path(SETTINGS),
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_catalog": display_path(BACKUP_CATALOG),
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),

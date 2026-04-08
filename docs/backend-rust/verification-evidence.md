@@ -719,7 +719,7 @@ This verification maps storage compatibility truth only:
 
 Run
 `python3 scripts/audit_backend_rust_cleanup_authority_truth.py --artifacts-dir .omx/artifacts/cleanup-authority-truth-audit`
-to confirm `backend/app/services/backup.py`,
+to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `backend/app/services/backup_catalog.py`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
@@ -727,8 +727,9 @@ to confirm `backend/app/services/backup.py`,
 `phase5-decommission-blockers-20260329.md`,
 `control-plane-rollback-runbook.md`, and
 `rollback-drill-dry-run-template.md` still keep cleanup authority grounded as a
-Python-only stop line while old-cleaner disablement remains a missing future
-proof.
+Python-only stop line while the default-enabled
+`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper,
+not completed old-cleaner disablement proof.
 
 This verification maps cleanup-authority truth only:
 
@@ -790,7 +791,7 @@ This verification maps cleanup-authority live field evidence only:
 
 Run
 `python3 scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py --artifacts-dir .omx/artifacts/cleanup-handoff-feasibility-truth-audit`
-to confirm `backend/app/services/backup.py`,
+to confirm `backend/app/config.py`, `backend/app/services/backup.py`,
 `backend/app/services/backup_catalog.py`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
@@ -798,13 +799,16 @@ to confirm `backend/app/services/backup.py`,
 `phase5-decommission-blockers-20260329.md`,
 `README.md`, and `verification-evidence.md` still keep cleanup handoff grounded
 as a blocked future step rather than an executable current handoff path.
-Today the repo still records that no repo-executable Rust cleanup path or
-operator-controlled old-cleaner disablement switch is currently recorded.
-`backup.py` still aliases Python cleanup helpers from `backup_catalog.py`,
+Today the repo records an operator-controlled
+`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`, but still no
+repo-executable Rust cleanup path.
+`backup.py` now routes Python cleanup through `cleanup_old_backups_if_enabled`
+and `cleanup_old_exports_if_enabled`,
 `storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not**
 enable any Rust cleanup path, and `route-owner-manifest-v0.md` still keeps
-storage/artifact owner = Python. No truthful live cleanup-handoff proof runner
-can be claimed yet.
+storage/artifact owner = Python. That scaffold is not old-cleaner disablement
+proof or cleanup-handoff completion, so no truthful live cleanup-handoff proof
+runner can be claimed yet.
 
 This verification maps cleanup-handoff feasibility truth only:
 

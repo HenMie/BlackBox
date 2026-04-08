@@ -65,3 +65,12 @@ def test_settings_accepts_valid_encryption_key():
     settings = Settings(_env_file=None)
 
     assert settings.ENCRYPTION_KEY == "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+
+def test_settings_defaults_python_storage_cleanup_enabled_true():
+    """默认仍保持 Python cleanup 开启，避免无显式切换时静默改变 owner。"""
+    os.environ["ENCRYPTION_KEY"] = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+    settings = Settings(_env_file=None)
+
+    assert settings.PYTHON_STORAGE_CLEANUP_ENABLED is True

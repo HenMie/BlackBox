@@ -84,6 +84,12 @@ def test_runtime_adrs_keep_phase_a_signoff_metadata_scaffolds_explicit():
     assert "remaining cleanup-handoff preconditions" in normalized_storage
     assert "cleanup-authority stop-line confirmation" in normalized_storage
     assert "keep cleanup authority excluded from any current sign-off" in normalized_storage
+    assert "`PYTHON_STORAGE_CLEANUP_ENABLED`" in normalized_storage
+    assert "default-enabled operator scaffold for step 3" in normalized_storage
+    assert (
+        "`cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`"
+        in normalized_storage
+    )
     assert (
         "`scripts/audit_backend_rust_cleanup_authority_truth.py`, "
         "`scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, and "

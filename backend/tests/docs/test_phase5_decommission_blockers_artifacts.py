@@ -212,6 +212,19 @@ def test_phase5_blocker_matrix_keeps_storage_approval_gate_as_pending_only():
     )
 
 
+def test_phase5_blocker_matrix_keeps_cleanup_disablement_scaffold_narrow():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "`backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with" in content
+    assert "`cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`" in content
+    assert (
+        "That default-enabled scaffold is not old-cleaner disablement proof or "
+        "cleanup-handoff completion."
+        in normalized
+    )
+
+
 def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
     content = _read(BLOCKERS_PATH)
     normalized = " ".join(content.split())

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+SETTINGS = REPO_ROOT / "backend/app/config.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
 STORAGE_MIGRATION_ADR = (
@@ -77,14 +78,25 @@ def _section(markdown: str, heading: str) -> str:
 def audit_python_cleanup_sources(backup_service: str, backup_catalog: str) -> dict[str, bool]:
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
+    normalized_settings = _normalize(SETTINGS.read_text())
     return {
-        "python_cleanup_paths_are_still_live": _has_all(
+        "python_cleanup_paths_are_default_enabled_but_switchable": _has_all(
+            normalized_settings,
+            "PYTHON_STORAGE_CLEANUP_ENABLED: bool = True",
+        )
+        and _has_all(
             normalized_service,
             "cleanup_old_backups = _backup_catalog.cleanup_old_backups",
             "cleanup_old_exports = _backup_catalog.cleanup_old_exports",
-            "cleaned = cleanup_old_backups(uid)",
-            "cleaned = cleanup_old_backups(user.id)",
-            "cleaned = cleanup_old_exports(uid)",
+            "def python_storage_cleanup_enabled() -> bool:",
+            "return get_settings().PYTHON_STORAGE_CLEANUP_ENABLED",
+            "def cleanup_old_backups_if_enabled(",
+            "return cleanup_old_backups(user_id, keep=keep)",
+            "def cleanup_old_exports_if_enabled(",
+            "return cleanup_old_exports(user_id, keep=keep)",
+            "cleaned = cleanup_old_backups_if_enabled(uid)",
+            "cleaned = cleanup_old_backups_if_enabled(user.id)",
+            "cleaned = cleanup_old_exports_if_enabled(uid)",
         )
         and _has_all(
             normalized_catalog,
@@ -102,6 +114,8 @@ def audit_storage_adr(content: str) -> dict[str, bool]:
         "storage_adr_requires_missing_cleanup_primitives": _has_all(
             normalized,
             "**Cleanup handoff requires positive disablement of the old cleaner.** No dual cleanup window is allowed.",
+            "`PYTHON_STORAGE_CLEANUP_ENABLED`",
+            "This is only a precondition scaffold.",
             "the old cleanup path is disabled",
             "a rollback drill proves Python can resume listing and serving remaining files without duplicate deletion",
             "no orphaned visibility metadata points to a removed file",
@@ -139,10 +153,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_blockers_record_cleanup_handoff_runner_missing": _has_all(
             truthful_statement,
-            "No repo-executable Rust cleanup path or operator-controlled old-cleaner disablement switch is recorded yet.",
-            "`backend/app/services/backup.py` still aliases `cleanup_old_backups` and `cleanup_old_exports` from Python `backup_catalog.py`",
+            "No repo-executable Rust cleanup path is recorded yet.",
+            "`backend/app/config.py` now exposes `PYTHON_STORAGE_CLEANUP_ENABLED` with default `True`",
+            "cleanup_old_backups_if_enabled(...)",
+            "cleanup_old_exports_if_enabled(...)",
             "`storage-mixed-old-new-artifact-drill-20260331.md` still says it does **not** enable any Rust cleanup path",
             "`route-owner-manifest-v0.md` still keeps storage/artifact owner = Python",
+            "That default-enabled scaffold is not old-cleaner disablement proof or cleanup-handoff completion.",
             "No truthful live cleanup-handoff proof runner can be claimed yet.",
         ),
     }
@@ -155,14 +172,16 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_cleanup_handoff_feasibility_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_cleanup_handoff_feasibility_truth.py`",
+            "`backend/app/config.py`",
             "`backend/app/services/backup.py`",
             "`backend/app/services/backup_catalog.py`",
             "`storage-migration-adr-template.md`",
             "`storage-mixed-old-new-artifact-drill-20260331.md`",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
-            "no repo-executable Rust cleanup path or operator-controlled old-cleaner disablement switch is currently recorded",
-            "no truthful live cleanup-handoff proof runner can be claimed yet",
+            "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now exists with default `True`",
+            "no repo-executable Rust cleanup path is recorded yet",
+            "no truthful live cleanup-handoff proof runner",
         ),
         "keeps_cleanup_handoff_feasibility_nonclaims_explicit": _has_all(
             normalized,
@@ -181,14 +200,16 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_cleanup_handoff_feasibility_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py --artifacts-dir .omx/artifacts/cleanup-handoff-feasibility-truth-audit",
+            "backend/app/config.py",
             "backend/app/services/backup.py",
             "backend/app/services/backup_catalog.py",
             "storage-migration-adr-template.md",
             "storage-mixed-old-new-artifact-drill-20260331.md",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
-            "no repo-executable Rust cleanup path or operator-controlled old-cleaner disablement switch is currently recorded",
-            "No truthful live cleanup-handoff proof runner can be claimed yet.",
+            "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
+            "still no repo-executable Rust cleanup path",
+            "no truthful live cleanup-handoff proof runner can be claimed yet.",
         ),
         "keeps_cleanup_handoff_feasibility_nonclaims_explicit": _has_all(
             section,
@@ -242,7 +263,8 @@ def build_summary(
             "the Python cleanup call sites, storage ADR, mixed old/new storage drill, "
             "route-owner manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo still lacks a truthful live cleanup-handoff proof runner because "
-            "no repo-executable Rust cleanup path or old-cleaner disablement switch is recorded."
+            "the Python old-cleaner scaffold remains default-enabled and no repo-executable "
+            "Rust cleanup path is recorded."
         )
     else:
         conclusion = (
@@ -253,6 +275,7 @@ def build_summary(
 
     return {
         "files": {
+            "settings": display_path(SETTINGS),
             "backup_service": display_path(BACKUP_SERVICE),
             "backup_catalog": display_path(BACKUP_CATALOG),
             "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),

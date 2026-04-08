@@ -191,6 +191,14 @@ Cleanup ownership may move only when all of the following are true:
 4. a rollback drill proves Python can resume listing and serving remaining files
    without duplicate deletion
 
+The repo now carries a default-enabled operator scaffold for step 3:
+`backend/app/config.py` exposes `PYTHON_STORAGE_CLEANUP_ENABLED`, and
+`backend/app/services/backup.py` routes cleanup through
+`cleanup_old_backups_if_enabled(...)` / `cleanup_old_exports_if_enabled(...)`.
+This is only a precondition scaffold. With the default still `True`, it does
+**not** prove old-cleaner disablement, cleanup-handoff completion, or any
+storage/artifact owner transfer.
+
 ### 4. Export/archive truth source
 
 Current truth sources that Rust must preserve during early migration:

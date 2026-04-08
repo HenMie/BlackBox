@@ -8,6 +8,7 @@ from datetime import date
 
 from sqlalchemy import select
 
+from app.config import get_settings
 from app.db import async_session
 from app.models.token_usage import AsyncJob
 from app.models.user import User
@@ -72,7 +73,9 @@ __all__ = [
     "backup_date_from_filename",
     "backup_user_task",
     "cleanup_old_backups",
+    "cleanup_old_backups_if_enabled",
     "cleanup_old_exports",
+    "cleanup_old_exports_if_enabled",
     "create_backup",
     "enqueue_vector_rebuilds",
     "export_file_path",
@@ -81,11 +84,44 @@ __all__ = [
     "import_user_data",
     "list_backups",
     "list_export_records",
+    "python_storage_cleanup_enabled",
     "public_job_error_message",
     "public_job_result",
     "restore_from_backup",
     "restore_user_task",
 ]
+
+
+def python_storage_cleanup_enabled() -> bool:
+    return get_settings().PYTHON_STORAGE_CLEANUP_ENABLED
+
+
+def cleanup_old_backups_if_enabled(
+    user_id: uuid.UUID,
+    keep: int = BACKUP_RETENTION_DAYS,
+) -> int:
+    if not python_storage_cleanup_enabled():
+        logger.info(
+            "Skipping Python backup cleanup for user %s because "
+            "PYTHON_STORAGE_CLEANUP_ENABLED=false",
+            user_id,
+        )
+        return 0
+    return cleanup_old_backups(user_id, keep=keep)
+
+
+def cleanup_old_exports_if_enabled(
+    user_id: uuid.UUID,
+    keep: int = EXPORT_RETENTION_COUNT,
+) -> int:
+    if not python_storage_cleanup_enabled():
+        logger.info(
+            "Skipping Python export cleanup for user %s because "
+            "PYTHON_STORAGE_CLEANUP_ENABLED=false",
+            user_id,
+        )
+        return 0
+    return cleanup_old_exports(user_id, keep=keep)
 
 
 @broker.task
@@ -96,7 +132,7 @@ async def backup_user_task(user_id: str, target_date: str) -> dict:
     async with async_session() as db:
         try:
             path = await create_backup(db, uid, target)
-            cleaned = cleanup_old_backups(uid)
+            cleaned = cleanup_old_backups_if_enabled(uid)
             return {
                 "status": "ok",
                 "path": str(path),
@@ -121,7 +157,7 @@ async def backup_cron_task() -> dict:
         try:
             async with async_session() as db:
                 path = await create_backup(db, user.id, today)
-                cleaned = cleanup_old_backups(user.id)
+                cleaned = cleanup_old_backups_if_enabled(user.id)
                 results.append(
                     {
                         "user_id": str(user.id),
@@ -193,7 +229,7 @@ async def export_user_task(user_id: str, job_id: str) -> dict:
             archive_path = export_file_path(uid, jid)
             payload = await _export_user_data(db, uid)
             size = await _write_archive(archive_path, payload, _uploads_dir(uid))
-            cleaned = cleanup_old_exports(uid)
+            cleaned = cleanup_old_exports_if_enabled(uid)
 
             if job is not None:
                 job.status = "completed"

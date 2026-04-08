@@ -86,6 +86,22 @@ def test_python_cleanup_alias_missing_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
 
 
+def test_python_cleanup_disablement_scaffold_missing_fails_audit():
+    module = _load_module()
+    backup_service = (REPO_ROOT / "backend/app/services/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_service=backup_service.replace(
+            "PYTHON_STORAGE_CLEANUP_ENABLED",
+            "PYTHON_STORAGE_CLEANUP_DISABLED",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_cleanup_sources_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_feasibility_truth_ready"] is False
+
+
 def test_storage_adr_missing_duplicate_deletion_guard_fails_audit():
     module = _load_module()
     adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
@@ -178,7 +194,7 @@ def test_verification_missing_no_runner_statement_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "No truthful live cleanup-handoff proof runner\ncan be claimed yet.",
+            "no truthful live cleanup-handoff proof\nrunner can be claimed yet.",
             "Cleanup handoff remains pending.",
             1,
         ),
