@@ -844,10 +844,13 @@ plus the exact five missing primitives:
 
 Its ready-now next steps stay equally narrow: keep the current tmp stack framed
 as operational context only, treat the optional Rust cleanup-owner candidate
-mount scaffold as preparation context rather than proof, then record real
-owner-write proof, old-owner stop-writing proof, live old-cleaner disablement
-proof, a real post-handoff rollback/discoverability drill, and the external
-storage verdict before any truthful cleanup-handoff rollback support claim.
+mount scaffold and optional resolved compose storage visibility as preparation
+context rather than proof, keep the generated compose result framed as
+scaffold-only compose shape instead of live docker inspect evidence, then
+record real owner-write proof, old-owner stop-writing proof, live old-cleaner
+disablement proof, a real post-handoff rollback/discoverability drill, and the
+external storage verdict before any truthful cleanup-handoff rollback support
+claim.
 
 This verification maps cleanup-handoff missing primitives only:
 

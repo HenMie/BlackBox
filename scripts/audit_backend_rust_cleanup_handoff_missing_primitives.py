@@ -23,6 +23,7 @@ ROUTE_OWNER_APPROVAL_PACKET = (
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 TMP_DRILL_HELPER = REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -239,12 +240,31 @@ def audit_tmp_drill_helper(content: str) -> dict[str, bool]:
     }
 
 
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "readme_indexes_resolved_compose_visibility_as_nonproof_context": _has_all(
+            normalized,
+            "`audit_backend_rust_cleanup_handoff_missing_primitives.py`",
+            "cleanup-handoff proof runner",
+            "optional Rust cleanup-owner candidate mount scaffold",
+            "optional resolved compose storage visibility",
+            "scaffold-only compose shape",
+            "exact five missing primitives",
+            "ready-now next steps",
+            "non-overclaiming",
+        ),
+    }
+
+
 def audit_verification_evidence(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
         "verification_evidence_indexes_missing_primitives_truth": _has_all(
             normalized,
             "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper",
+            "optional resolved compose storage visibility as preparation context rather than proof",
+            "scaffold-only compose shape",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
             "does **not** prove external approver sign-off",
         ),
@@ -304,6 +324,7 @@ def build_summary(
     live_field_evidence: str,
     route_owner_approval_packet: str,
     phase5_blockers: str,
+    backend_rust_readme: str,
     tmp_drill_helper: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
@@ -312,6 +333,7 @@ def build_summary(
     live_evidence = audit_live_field_evidence(live_field_evidence)
     approval_packet = audit_approval_packet(route_owner_approval_packet)
     phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
     tmp_drill = audit_tmp_drill_helper(tmp_drill_helper)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -321,6 +343,7 @@ def build_summary(
         "live_field_evidence_ready": all(live_evidence.values()),
         "route_owner_approval_packet_ready": all(approval_packet.values()),
         "phase5_blockers_ready": all(phase5.values()),
+        "backend_rust_readme_ready": all(readme.values()),
         "tmp_drill_helper_ready": all(tmp_drill.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -356,6 +379,7 @@ def build_summary(
             "live_field_evidence": display_path(LIVE_FIELD_EVIDENCE),
             "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
             "tmp_drill_helper": display_path(TMP_DRILL_HELPER),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -365,6 +389,7 @@ def build_summary(
             "live_field_evidence": live_evidence,
             "route_owner_approval_packet": approval_packet,
             "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
             "tmp_drill_helper": tmp_drill,
             "verification_evidence": verification,
         },
@@ -393,6 +418,7 @@ def main() -> int:
         live_field_evidence=_read(LIVE_FIELD_EVIDENCE),
         route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
         phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
         tmp_drill_helper=_read(TMP_DRILL_HELPER),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

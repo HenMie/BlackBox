@@ -41,6 +41,7 @@ def _summary(module, **overrides):
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "tmp_drill_helper": (
             REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py"
         ).read_text(),
@@ -62,6 +63,7 @@ def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
         "live_field_evidence_ready": True,
         "route_owner_approval_packet_ready": True,
         "phase5_blockers_ready": True,
+        "backend_rust_readme_ready": True,
         "tmp_drill_helper_ready": True,
         "verification_evidence_ready": True,
         "cleanup_handoff_missing_primitives_ready": True,
@@ -194,6 +196,40 @@ def test_tmp_drill_helper_missing_resolved_compose_visibility_expression_fails_a
     )
 
     assert summary["stop_line"]["tmp_drill_helper_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_readme_missing_resolved_compose_visibility_context_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "optional resolved compose storage visibility",
+            "optional compose visibility",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["backend_rust_readme_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_verification_missing_resolved_compose_visibility_context_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "optional resolved compose storage visibility as preparation\ncontext rather than proof",
+            "optional compose visibility exists",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
