@@ -248,7 +248,7 @@ def test_readme_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner candidate scaffold remains\n   preparation-only context",
+            "optional Rust cleanup-owner candidate scaffold remains\n   preparation-only context rather than proof",
             "optional Rust cleanup-owner candidate scaffold exists",
             1,
         ),
@@ -264,7 +264,7 @@ def test_readme_missing_resolved_compose_shape_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "the optional resolved compose storage visibility\n   remains scaffold-only compose shape, and therefore there is still no",
+            "the optional resolved compose\n   storage visibility remains scaffold-only compose shape rather than live\n   docker inspect evidence, and therefore there is still no truthful live\n   cleanup-handoff proof runner.",
             "optional compose visibility exists,",
             1,
         ),

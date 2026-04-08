@@ -205,8 +205,8 @@ def test_readme_missing_resolved_compose_visibility_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional resolved compose storage visibility",
-            "optional compose visibility",
+            "optional Rust cleanup-owner\n   candidate mount scaffold and optional resolved compose storage visibility",
+            "candidate mount scaffold with optional compose visibility",
             1,
         ),
     )
