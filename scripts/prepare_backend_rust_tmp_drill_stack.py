@@ -47,6 +47,11 @@ DEFAULT_TMP_ROOT = Path("/tmp/blackbox-rust-drill")
 DEFAULT_ENV_OUTPUT_PATH = Path("/tmp/blackbox-rust-drill.env")
 DEFAULT_OVERRIDE_OUTPUT_PATH = Path("/tmp/blackbox-rust-drill.override.yml")
 STORAGE_MOUNT_SERVICES = ("blackbox-api", "blackbox-worker", "blackbox-scheduler")
+RUST_CLEANUP_OWNER_CANDIDATE_SERVICES = (
+    "blackbox-rust-api",
+    "blackbox-rust-memory-writeback-worker",
+    "blackbox-rust-memory-rebuild-worker",
+)
 
 
 def now_utc_compact() -> str:
@@ -69,7 +74,11 @@ def ensure_artifact_dir(path: Path | None) -> Path:
     return artifact_dir
 
 
-def build_tmp_drill_override_content(tmp_root: Path) -> str:
+def build_tmp_drill_override_content(
+    tmp_root: Path,
+    *,
+    include_rust_cleanup_owner_candidate_mounts: bool = False,
+) -> str:
     root = tmp_root.as_posix()
     lines = [
         "services:",
@@ -88,12 +97,29 @@ def build_tmp_drill_override_content(tmp_root: Path) -> str:
                 f"      - {root}/storage:/app/backend/storage",
             ]
         )
+    if include_rust_cleanup_owner_candidate_mounts:
+        for service in RUST_CLEANUP_OWNER_CANDIDATE_SERVICES:
+            lines.extend(
+                [
+                    f"  {service}:",
+                    "    volumes:",
+                    f"      - {root}/storage:/app/backend/storage",
+                ]
+            )
     return "\n".join(lines) + "\n"
 
 
-def write_tmp_drill_override(path: Path, *, tmp_root: Path) -> str:
+def write_tmp_drill_override(
+    path: Path,
+    *,
+    tmp_root: Path,
+    include_rust_cleanup_owner_candidate_mounts: bool = False,
+) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
-    content = build_tmp_drill_override_content(tmp_root)
+    content = build_tmp_drill_override_content(
+        tmp_root,
+        include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
+    )
     path.write_text(content, encoding="utf-8")
     return content
 
@@ -136,6 +162,7 @@ def build_summary(
     created_dirs: list[str],
     start_command: list[str],
     artifact_dir: Path,
+    include_rust_cleanup_owner_candidate_mounts: bool,
 ) -> dict[str, Any]:
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -150,6 +177,20 @@ def build_summary(
         "services": {
             "all": ALL_SERVICES,
             "storage_mount_services": list(STORAGE_MOUNT_SERVICES),
+            "rust_cleanup_owner_candidate_services": list(
+                RUST_CLEANUP_OWNER_CANDIDATE_SERVICES
+            ),
+        },
+        "rust_cleanup_owner_candidate_scaffold": {
+            "enabled": include_rust_cleanup_owner_candidate_mounts,
+            "candidate_services": list(RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+            "storage_mount_path": "/app/backend/storage",
+            "meaning": (
+                "Repo-side tmp drill scaffold only: this optional override shape lets the"
+                " current tmp stack express a candidate Rust cleanup owner mount for future"
+                " drills without claiming any owner switch, disablement proof, rollback proof,"
+                " storage/artifact handoff, Phase 5 decommission, or Python retirement."
+            ),
         },
         "start_command": start_command,
         "stop_line": {
@@ -173,6 +214,7 @@ def prepare_tmp_drill_stack(
     tmp_root: Path,
     env_output_path: Path,
     override_output_path: Path,
+    include_rust_cleanup_owner_candidate_mounts: bool,
 ) -> dict[str, Any]:
     created_dirs = ensure_tmp_drill_dirs(tmp_root)
     env_output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -186,7 +228,11 @@ def prepare_tmp_drill_stack(
         },
         output_name=env_output_path.name,
     )
-    write_tmp_drill_override(override_output_path, tmp_root=tmp_root)
+    write_tmp_drill_override(
+        override_output_path,
+        tmp_root=tmp_root,
+        include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
+    )
     start_command = build_start_command(
         project_name=project_name,
         env_path=effective_env.path,
@@ -202,6 +248,7 @@ def prepare_tmp_drill_stack(
         created_dirs=created_dirs,
         start_command=start_command,
         artifact_dir=artifact_dir,
+        include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
     )
 
 
@@ -222,6 +269,15 @@ def main() -> int:
         "--override-output-path",
         type=Path,
         default=DEFAULT_OVERRIDE_OUTPUT_PATH,
+    )
+    parser.add_argument(
+        "--include-rust-cleanup-owner-candidate-mounts",
+        action="store_true",
+        help=(
+            "Extend the repo-side tmp drill override with storage mounts for the current"
+            " Rust service set as a candidate cleanup-owner scaffold only; this does not"
+            " claim a live owner switch or any handoff proof."
+        ),
     )
     args = parser.parse_args()
 
@@ -248,6 +304,9 @@ def main() -> int:
         tmp_root=tmp_root,
         env_output_path=env_output_path,
         override_output_path=override_output_path,
+        include_rust_cleanup_owner_candidate_mounts=(
+            args.include_rust_cleanup_owner_candidate_mounts
+        ),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

@@ -56,6 +56,7 @@ def test_prepare_tmp_drill_stack_materializes_compose_safe_env_and_override(tmp_
             tmp_root=tmp_root,
             env_output_path=env_output_path,
             override_output_path=override_output_path,
+            include_rust_cleanup_owner_candidate_mounts=False,
         )
     finally:
         module.REPO_ROOT = original_root
@@ -85,6 +86,9 @@ def test_prepare_tmp_drill_stack_materializes_compose_safe_env_and_override(tmp_
     assert summary["stop_line"]["postgres_bootstrap_recovery"] is False
     assert summary["stop_line"]["same_stack_api_recovery"] is False
     assert summary["stop_line"]["cleanup_handoff_proof"] is False
+    assert summary["stop_line"]["storage_artifact_handoff"] is False
+    assert summary["stop_line"]["phase5_decommission"] is False
+    assert summary["stop_line"]["python_retirement"] is False
     assert summary["start_command"][:7] == [
         "docker",
         "compose",
@@ -130,6 +134,7 @@ def test_build_summary_keeps_tmp_drill_entrypoint_scope_narrow():
             "-d",
         ],
         artifact_dir=Path("/tmp/artifacts"),
+        include_rust_cleanup_owner_candidate_mounts=False,
     )
 
     assert summary["tmp_root"] == "/tmp/blackbox-rust-drill"
@@ -173,3 +178,87 @@ def test_readme_and_verification_keep_tmp_drill_helper_nonclaim_boundary():
         "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion"
         in normalized_verification
     )
+
+
+def test_tmp_drill_helper_can_materialize_rust_cleanup_owner_candidate_scaffold(tmp_path):
+    module = _load_module()
+
+    override_output_path = tmp_path / "out" / "blackbox-rust-drill.override.yml"
+    content = module.write_tmp_drill_override(
+        override_output_path,
+        tmp_root=tmp_path / "tmp" / "blackbox-rust-drill",
+        include_rust_cleanup_owner_candidate_mounts=True,
+    )
+
+    for service in module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES:
+        assert f"  {service}:" in content
+    assert content.count("/app/backend/storage") == (
+        len(module.STORAGE_MOUNT_SERVICES)
+        + len(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES)
+    )
+
+
+def test_build_summary_records_rust_cleanup_owner_candidate_scaffold_as_nonclaim():
+    module = _load_module()
+
+    summary = module.build_summary(
+        source_env_file=".env.dev",
+        tmp_root=Path("/tmp/blackbox-rust-drill"),
+        env_path=Path("/tmp/blackbox-rust-drill.env"),
+        override_path=Path("/tmp/blackbox-rust-drill.override.yml"),
+        effective_env_rewrites={"DATABASE_URL": "postgres://postgres"},
+        effective_env_overrides={
+            "BLACKBOX_ENV_FILE": "/tmp/blackbox-rust-drill.env",
+            "COMPOSE_PROJECT_NAME": "blackbox-rust-drill",
+            "FRONTEND_PORT": "3300",
+        },
+        created_dirs=[
+            "/tmp/blackbox-rust-drill/postgres",
+            "/tmp/blackbox-rust-drill/redis",
+            "/tmp/blackbox-rust-drill/storage",
+        ],
+        start_command=[
+            "docker",
+            "compose",
+            "-p",
+            "blackbox-rust-drill",
+            "--env-file",
+            "/tmp/blackbox-rust-drill.env",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "/tmp/blackbox-rust-drill.override.yml",
+            "up",
+            "-d",
+        ],
+        artifact_dir=Path("/tmp/artifacts"),
+        include_rust_cleanup_owner_candidate_mounts=True,
+    )
+
+    assert summary["rust_cleanup_owner_candidate_scaffold"] == {
+        "enabled": True,
+        "candidate_services": list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+        "storage_mount_path": "/app/backend/storage",
+        "meaning": (
+            "Repo-side tmp drill scaffold only: this optional override shape lets the"
+            " current tmp stack express a candidate Rust cleanup owner mount for future"
+            " drills without claiming any owner switch, disablement proof, rollback proof,"
+            " storage/artifact handoff, Phase 5 decommission, or Python retirement."
+        ),
+    }
+    assert summary["stop_line"]["cleanup_handoff_proof"] is False
+
+
+def test_readme_and_verification_index_rust_cleanup_owner_candidate_scaffold_nonclaim():
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    normalized_readme = _normalize_whitespace(readme)
+    normalized_verification = _normalize_whitespace(verification)
+
+    assert "optional `--include-rust-cleanup-owner-candidate-mounts` scaffold" in normalized_readme
+    assert "candidate Rust cleanup owner mount shape only" in normalized_readme
+    assert "not a live owner switch" in normalized_readme
+    assert "not cleanup-handoff proof" in normalized_readme
+    assert "--include-rust-cleanup-owner-candidate-mounts" in normalized_verification
+    assert "optional Rust cleanup owner candidate mount scaffold only" in normalized_verification
+    assert "does **not** prove a live Rust cleanup owner switch" in verification
