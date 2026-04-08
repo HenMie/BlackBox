@@ -212,8 +212,10 @@ def test_phase5_missing_candidate_scaffold_preparation_context_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "preparation-only context rather than proof",
-            "candidate scaffold mentioned elsewhere",
+            "The optional Rust cleanup-owner candidate scaffold remains\n"
+            "  preparation-only context rather than live docker inspect evidence or\n"
+            "  owner-switch proof, and the optional resolved",
+            "The optional Rust cleanup-owner candidate scaffold is tracked elsewhere, and the optional resolved",
             1,
         ),
     )
@@ -248,7 +250,7 @@ def test_readme_missing_candidate_scaffold_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner candidate scaffold remains\n   preparation-only context rather than proof",
+            "optional Rust cleanup-owner candidate scaffold remains\n   preparation-only context rather than live docker inspect evidence or\n   owner-switch proof",
             "optional Rust cleanup-owner candidate scaffold exists",
             1,
         ),

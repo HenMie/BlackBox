@@ -130,7 +130,8 @@ remaining stop-line into a vague “approval pending” summary.
   preparation-only context and scaffold-only compose shape rather than live
   docker inspect evidence or owner-switch proof.
   The optional Rust cleanup-owner candidate scaffold remains
-  preparation-only context rather than proof, and the optional resolved
+  preparation-only context rather than live docker inspect evidence or
+  owner-switch proof, and the optional resolved
   compose storage visibility remains scaffold-only compose shape rather than
   live docker inspect evidence or owner-switch proof.
 - The landed `backup_restore_vector_rebuild_followup` anchor still stays

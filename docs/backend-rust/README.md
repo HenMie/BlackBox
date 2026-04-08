@@ -391,7 +391,8 @@ work:
    that an operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold now
    exists with default `True`, while no repo-executable Rust cleanup path is
    recorded yet and the optional Rust cleanup-owner candidate scaffold remains
-   preparation-only context rather than proof, the optional resolved compose
+   preparation-only context rather than live docker inspect evidence or
+   owner-switch proof, the optional resolved compose
    storage visibility remains scaffold-only compose shape rather than live
    docker inspect evidence, and therefore there is still no truthful live
    cleanup-handoff proof runner.
