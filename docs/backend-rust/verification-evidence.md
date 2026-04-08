@@ -1146,14 +1146,17 @@ to confirm the repo can re-materialize a compose-safe env file, tmp bind-mount
 override, and exact `docker compose` start command for the current
 `blackbox-rust-drill` recovery entrypoint without mutating the live `/tmp`
 files during verification. Add
-`--include-rust-cleanup-owner-candidate-mounts` only when you need the
-optional Rust cleanup owner candidate mount scaffold in that generated override
-shape.
+`--include-rust-cleanup-owner-candidate-mounts` when you need the optional
+Rust cleanup owner candidate mount scaffold in that generated override shape,
+and add `--emit-resolved-compose-storage-visibility` when you also need
+`docker compose config --format json` to record resolved storage visibility for
+that generated env/override pair.
 
 This verification maps repo-side tmp drill entrypoint only:
 
 - it does **not** prove same-stack postgres/bootstrap recovery
 - it does **not** prove same-stack API recovery
+- it does **not** prove live docker inspect evidence
 - it does **not** prove a live Rust cleanup owner switch
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove storage/artifact ownership handoff
@@ -1162,8 +1165,9 @@ This verification maps repo-side tmp drill entrypoint only:
 
 The optional Rust cleanup owner candidate mount scaffold only makes the
 repo-side override shape express candidate Rust storage visibility for future
-drills; it does not by itself flip owner truth, disable Python cleanup, or
-create rollback evidence.
+drills, and the optional resolved compose storage visibility only records the
+scaffold-only compose shape for that generated pair; neither by itself flips
+owner truth, disables Python cleanup, or creates rollback evidence.
 
 ## Storage/artifact blocker truth audit
 

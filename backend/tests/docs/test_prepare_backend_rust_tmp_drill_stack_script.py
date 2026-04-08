@@ -57,6 +57,7 @@ def test_prepare_tmp_drill_stack_materializes_compose_safe_env_and_override(tmp_
             env_output_path=env_output_path,
             override_output_path=override_output_path,
             include_rust_cleanup_owner_candidate_mounts=False,
+            emit_resolved_compose_storage_visibility=False,
         )
     finally:
         module.REPO_ROOT = original_root
@@ -135,6 +136,7 @@ def test_build_summary_keeps_tmp_drill_entrypoint_scope_narrow():
         ],
         artifact_dir=Path("/tmp/artifacts"),
         include_rust_cleanup_owner_candidate_mounts=False,
+        resolved_compose_storage_visibility=None,
     )
 
     assert summary["tmp_root"] == "/tmp/blackbox-rust-drill"
@@ -233,6 +235,7 @@ def test_build_summary_records_rust_cleanup_owner_candidate_scaffold_as_nonclaim
         ],
         artifact_dir=Path("/tmp/artifacts"),
         include_rust_cleanup_owner_candidate_mounts=True,
+        resolved_compose_storage_visibility=None,
     )
 
     assert summary["rust_cleanup_owner_candidate_scaffold"] == {
@@ -245,6 +248,7 @@ def test_build_summary_records_rust_cleanup_owner_candidate_scaffold_as_nonclaim
             " drills without claiming any owner switch, disablement proof, rollback proof,"
             " storage/artifact handoff, Phase 5 decommission, or Python retirement."
         ),
+        "resolved_compose_storage_visibility": None,
     }
     assert summary["stop_line"]["cleanup_handoff_proof"] is False
 
@@ -262,3 +266,123 @@ def test_readme_and_verification_index_rust_cleanup_owner_candidate_scaffold_non
     assert "--include-rust-cleanup-owner-candidate-mounts" in normalized_verification
     assert "optional Rust cleanup owner candidate mount scaffold only" in normalized_verification
     assert "does **not** prove a live Rust cleanup owner switch" in verification
+
+
+def test_build_resolved_compose_storage_visibility_reads_candidate_mount_shape(tmp_path):
+    module = _load_module()
+
+    original_run = module.subprocess.run
+    try:
+        payload = {
+            "services": {
+                "blackbox-api": {
+                    "volumes": [
+                        {
+                            "type": "bind",
+                            "source": "/tmp/storage",
+                            "target": "/app/backend/storage",
+                        }
+                    ]
+                },
+                "blackbox-rust-api": {
+                    "volumes": [
+                        {
+                            "type": "bind",
+                            "source": "/tmp/storage",
+                            "target": "/app/backend/storage",
+                        }
+                    ]
+                },
+                "blackbox-rust-memory-writeback-worker": {
+                    "volumes": [
+                        {
+                            "type": "bind",
+                            "source": "/tmp/storage",
+                            "target": "/app/backend/storage",
+                        }
+                    ]
+                },
+                "blackbox-rust-memory-rebuild-worker": {
+                    "volumes": [
+                        {
+                            "type": "bind",
+                            "source": "/tmp/storage",
+                            "target": "/app/backend/storage",
+                        }
+                    ]
+                },
+            }
+        }
+
+        def fake_run(cmd, cwd, text, capture_output, check):  # type: ignore[override]
+            return module.subprocess.CompletedProcess(cmd, 0, stdout=__import__('json').dumps(payload), stderr='')
+
+        module.subprocess.run = fake_run
+        result = module.build_resolved_compose_storage_visibility(
+            env_path=tmp_path / 'env',
+            override_path=tmp_path / 'override.yml',
+        )
+    finally:
+        module.subprocess.run = original_run
+
+    assert result['docker_compose_config_supported'] is True
+    assert result['python_storage_mount_services'] == ['blackbox-api']
+    assert result['rust_storage_mount_services'] == list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES)
+    assert result['storage_mount_target'] == '/app/backend/storage'
+    assert result['config_command'][-2:] == ['--format', 'json']
+
+
+def test_build_summary_can_index_resolved_compose_storage_visibility_as_nonclaim():
+    module = _load_module()
+
+    summary = module.build_summary(
+        source_env_file='.env.dev',
+        tmp_root=Path('/tmp/blackbox-rust-drill'),
+        env_path=Path('/tmp/blackbox-rust-drill.env'),
+        override_path=Path('/tmp/blackbox-rust-drill.override.yml'),
+        effective_env_rewrites={'DATABASE_URL': 'postgres://postgres'},
+        effective_env_overrides={
+            'BLACKBOX_ENV_FILE': '/tmp/blackbox-rust-drill.env',
+            'COMPOSE_PROJECT_NAME': 'blackbox-rust-drill',
+            'FRONTEND_PORT': '3300',
+        },
+        created_dirs=[
+            '/tmp/blackbox-rust-drill/postgres',
+            '/tmp/blackbox-rust-drill/redis',
+            '/tmp/blackbox-rust-drill/storage',
+        ],
+        start_command=['docker', 'compose'],
+        artifact_dir=Path('/tmp/artifacts'),
+        include_rust_cleanup_owner_candidate_mounts=True,
+        resolved_compose_storage_visibility={
+            'docker_compose_config_supported': True,
+            'python_storage_mount_services': ['blackbox-api', 'blackbox-worker'],
+            'rust_storage_mount_services': list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+            'storage_mount_target': '/app/backend/storage',
+            'config_command': ['docker', 'compose', 'config', '--format', 'json'],
+        },
+    )
+
+    assert summary['rust_cleanup_owner_candidate_scaffold']['resolved_compose_storage_visibility'] == {
+        'docker_compose_config_supported': True,
+        'python_storage_mount_services': ['blackbox-api', 'blackbox-worker'],
+        'rust_storage_mount_services': list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+        'storage_mount_target': '/app/backend/storage',
+        'config_command': ['docker', 'compose', 'config', '--format', 'json'],
+    }
+    assert summary['stop_line']['cleanup_handoff_proof'] is False
+
+
+def test_readme_and_verification_index_resolved_compose_visibility_nonclaim():
+    readme = (REPO_ROOT / 'docs/backend-rust/README.md').read_text()
+    verification = (REPO_ROOT / 'docs/backend-rust/verification-evidence.md').read_text()
+    normalized_readme = _normalize_whitespace(readme)
+    normalized_verification = _normalize_whitespace(verification)
+
+    assert '--emit-resolved-compose-storage-visibility' in normalized_readme
+    assert 'resolved docker compose storage-mount visibility' in normalized_readme
+    assert 'scaffold-only compose shape' in normalized_readme
+    assert 'not live docker inspect evidence' in normalized_readme
+    assert '--emit-resolved-compose-storage-visibility' in normalized_verification
+    assert 'docker compose config --format json' in normalized_verification
+    assert 'does **not** prove live docker inspect evidence' in verification

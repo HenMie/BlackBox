@@ -7,6 +7,7 @@ import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
+import subprocess
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -133,6 +134,60 @@ def ensure_tmp_drill_dirs(tmp_root: Path) -> list[str]:
     return created
 
 
+def build_resolved_compose_storage_visibility(*, env_path: Path, override_path: Path) -> dict[str, Any]:
+    cmd = [
+        "docker",
+        "compose",
+        "--env-file",
+        env_path.as_posix(),
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        override_path.as_posix(),
+        "config",
+        "--format",
+        "json",
+    ]
+    completed = subprocess.run(
+        cmd,
+        cwd=REPO_ROOT,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise RuntimeError(
+            "docker compose config failed for tmp drill scaffold shape: "
+            + (completed.stderr.strip() or completed.stdout.strip() or str(completed.returncode))
+        )
+    payload = json.loads(completed.stdout)
+    services = payload.get("services", {})
+
+    def _mounts(service_name: str) -> list[dict[str, Any]]:
+        service = services.get(service_name, {})
+        return [
+            mount
+            for mount in service.get("volumes", [])
+            if mount.get("target") == "/app/backend/storage"
+        ]
+
+    return {
+        "docker_compose_config_supported": True,
+        "python_storage_mount_services": [
+            service
+            for service in STORAGE_MOUNT_SERVICES
+            if _mounts(service)
+        ],
+        "rust_storage_mount_services": [
+            service
+            for service in RUST_CLEANUP_OWNER_CANDIDATE_SERVICES
+            if _mounts(service)
+        ],
+        "storage_mount_target": "/app/backend/storage",
+        "config_command": cmd,
+    }
+
+
 def build_start_command(*, project_name: str, env_path: Path, override_path: Path) -> list[str]:
     return [
         "docker",
@@ -163,6 +218,7 @@ def build_summary(
     start_command: list[str],
     artifact_dir: Path,
     include_rust_cleanup_owner_candidate_mounts: bool,
+    resolved_compose_storage_visibility: dict[str, Any] | None,
 ) -> dict[str, Any]:
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -191,6 +247,7 @@ def build_summary(
                 " drills without claiming any owner switch, disablement proof, rollback proof,"
                 " storage/artifact handoff, Phase 5 decommission, or Python retirement."
             ),
+            "resolved_compose_storage_visibility": resolved_compose_storage_visibility,
         },
         "start_command": start_command,
         "stop_line": {
@@ -215,6 +272,7 @@ def prepare_tmp_drill_stack(
     env_output_path: Path,
     override_output_path: Path,
     include_rust_cleanup_owner_candidate_mounts: bool,
+    emit_resolved_compose_storage_visibility: bool,
 ) -> dict[str, Any]:
     created_dirs = ensure_tmp_drill_dirs(tmp_root)
     env_output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -238,6 +296,12 @@ def prepare_tmp_drill_stack(
         env_path=effective_env.path,
         override_path=override_output_path,
     )
+    resolved_compose_storage_visibility = None
+    if emit_resolved_compose_storage_visibility:
+        resolved_compose_storage_visibility = build_resolved_compose_storage_visibility(
+            env_path=effective_env.path,
+            override_path=override_output_path,
+        )
     return build_summary(
         source_env_file=source_env_file,
         tmp_root=tmp_root,
@@ -249,6 +313,7 @@ def prepare_tmp_drill_stack(
         start_command=start_command,
         artifact_dir=artifact_dir,
         include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
+        resolved_compose_storage_visibility=resolved_compose_storage_visibility,
     )
 
 
@@ -279,6 +344,15 @@ def main() -> int:
             " claim a live owner switch or any handoff proof."
         ),
     )
+    parser.add_argument(
+        "--emit-resolved-compose-storage-visibility",
+        action="store_true",
+        help=(
+            "Also render docker compose config for the generated env/override pair so the"
+            " repo records resolved storage-mount visibility for Python and candidate Rust"
+            " services as scaffold-only compose shape, not live runtime proof."
+        ),
+    )
     args = parser.parse_args()
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
@@ -306,6 +380,9 @@ def main() -> int:
         override_output_path=override_output_path,
         include_rust_cleanup_owner_candidate_mounts=(
             args.include_rust_cleanup_owner_candidate_mounts
+        ),
+        emit_resolved_compose_storage_visibility=(
+            args.emit_resolved_compose_storage_visibility
         ),
     )
     summary_path = artifact_dir / "summary.json"
