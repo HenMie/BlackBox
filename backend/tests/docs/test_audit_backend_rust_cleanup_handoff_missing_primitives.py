@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_cleanup_handoff_missing_primitives.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_cleanup_handoff_missing_primitives",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "storage_migration_adr": (
+            REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+        ).read_text(),
+        "storage_mixed_drill": (
+            REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+        ).read_text(),
+        "live_field_evidence": (
+            REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+        ).read_text(),
+        "route_owner_approval_packet": (
+            REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "tmp_drill_helper": (
+            REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py"
+        ).read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_cleanup_handoff_missing_primitives_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "storage_migration_adr_ready": True,
+        "storage_mixed_drill_ready": True,
+        "live_field_evidence_ready": True,
+        "route_owner_approval_packet_ready": True,
+        "phase5_blockers_ready": True,
+        "tmp_drill_helper_ready": True,
+        "verification_evidence_ready": True,
+        "cleanup_handoff_missing_primitives_ready": True,
+    }
+    assert summary["proof_runner_supported"] is False
+    assert [item["id"] for item in summary["missing_primitives"]] == [
+        "new_owner_writes_every_artifact_class",
+        "old_owner_stops_creating_new_artifacts",
+        "old_cleanup_path_disabled",
+        "rollback_discoverability_after_real_handoff",
+        "external_storage_signoff_verdict",
+    ]
+    assert "not truthfully supported yet" in summary["conclusion"].lower()
+
+
+def test_verification_evidence_missing_precondition_helper_wording_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper",
+            "cleanup flag exists in repo",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+
+
+def test_storage_adr_missing_cleanup_handoff_prerequisite_fails_audit():
+    module = _load_module()
+    adr = (REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md").read_text()
+    summary = _summary(
+        module,
+        storage_migration_adr=adr.replace(
+            "3. the old cleanup path is disabled",
+            "3. cleanup state changes later",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["storage_migration_adr_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_live_field_evidence_missing_rust_storage_visibility_boundary_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "the current Rust services `blackbox-rust-drill-blackbox-rust-api-1`,\n  `blackbox-rust-drill-blackbox-rust-memory-writeback-worker-1`, and\n  `blackbox-rust-drill-blackbox-rust-memory-rebuild-worker-1` had no\n  `/app/backend/storage` bind mount in `docker inspect`",
+            "the current Rust services were inspected separately",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_approval_packet_missing_pending_signoff_state_fails_audit():
+    module = _load_module()
+    packet = (
+        REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        route_owner_approval_packet=packet.replace(
+            "keeps the ADR pending until cleaner-handoff proof exists",
+            "marks the ADR ready for handoff now",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_approval_packet_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
+def test_tmp_drill_helper_missing_cleanup_handoff_false_stop_line_fails_audit():
+    module = _load_module()
+    helper = (REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py").read_text()
+    summary = _summary(
+        module,
+        tmp_drill_helper=helper.replace(
+            '"cleanup_handoff_proof": False',
+            '"cleanup_handoff_proof": True',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["tmp_drill_helper_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
