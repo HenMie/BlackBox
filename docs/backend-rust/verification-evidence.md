@@ -735,6 +735,7 @@ This verification maps cleanup-authority truth only:
 
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove a live Rust cleanup owner switch
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
@@ -1176,8 +1177,9 @@ to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_export_restore_owner_truth.py`, and
 `audit_backend_rust_backup_restore_followup_truth.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`, and
-`audit_backend_rust_backup_public_read_live_rollback.py`, and
-`audit_backend_rust_storage_approval_readiness_truth.py` still keep the Phase 5
+`audit_backend_rust_backup_public_read_live_rollback.py`,
+`audit_backend_rust_storage_approval_readiness_truth.py`, and
+`audit_backend_rust_cleanup_handoff_missing_primitives.py` still keep the Phase 5
 storage/artifact blocker decomposed into executable Python-owned stop lines,
 including the recorded current worker-backed cleanup field evidence plus the
 later same-stack repaired live boot/repair operational context plus the fresh
@@ -1186,12 +1188,15 @@ healthy-at-probe refresh from
 It also keeps the current Python-vs-Rust storage visibility split explicit:
 the Python storage-visible services still bind-mount
 `/app/backend/storage`, while the current Rust services have no
-`/app/backend/storage` bind mount in `docker inspect`.
+`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional
+Rust cleanup-owner candidate mount scaffold as preparation-only context rather
+than proof beneath the cleanup-handoff missing-primitives audit.
 
 This verification maps storage/artifact blocker truth only:
 
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove a live Rust cleanup owner switch
 - it does **not** prove media/image runtime or storage ownership handoff
 - it does **not** prove backup/export/restore runtime or archive/storage
   ownership handoff

@@ -471,8 +471,58 @@ def test_verification_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "It also keeps the current Python-vs-Rust storage visibility split explicit:\nthe Python storage-visible services still bind-mount\n`/app/backend/storage`, while the current Rust services have no\n`/app/backend/storage` bind mount in `docker inspect`.\n",
-            "",
+            "`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan proof beneath the cleanup-handoff missing-primitives audit.",
+            "different storage visibility summary",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_cleanup_missing_primitives_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py",
+            "removed_cleanup_handoff_missing_primitives.py",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_cleanup_missing_primitives_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "The cleanup-handoff missing-primitives audit is **not** cleanup-handoff /\n  old-cleaner-disablement proof completion, **not** a live Rust cleanup owner\n  switch, **not** storage/artifact ownership handoff, **not** Phase 5\n  decommission, and **not** Python retirement.",
+            "The cleanup-handoff missing-primitives audit is informative only",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan proof beneath the cleanup-handoff missing-primitives audit",
+            "optional Rust cleanup-owner candidate mount scaffold",
             1,
         ),
     )

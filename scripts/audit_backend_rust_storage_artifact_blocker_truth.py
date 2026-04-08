@@ -104,6 +104,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_backup_public_read_review_evidence.py",
             "scripts/audit_backend_rust_backup_public_read_live_rollback.py",
             "scripts/audit_backend_rust_storage_approval_readiness_truth.py",
+            "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py",
         ),
         "keeps_storage_blocker_as_python_only_stop_line": _has_all(
             storage_row["Current ownership truth"],
@@ -167,6 +168,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_public_read_live_rollback.py`",
             "`audit_backend_rust_storage_approval_readiness_truth.py`",
             "same-stack repaired cleanup live boot/repair operational context without turning it into handoff proof",
+            "optional Rust cleanup-owner candidate mount scaffold remains preparation-only context",
             "fresh healthy-at-probe refresh now sits alongside that same-stack repaired context as additional operational context only",
             "current Python storage-visible services",
             "still bind-mounting `/app/backend/storage`",
@@ -191,6 +193,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         and _has_all(
             normalized,
             "The storage approval-readiness truth audit is **not** storage/artifact ownership handoff",
+            "The cleanup-handoff missing-primitives audit is **not** cleanup-handoff / old-cleaner-disablement proof completion",
             "The export/restore owner-boundary truth audit is **not**",
             "The media/image owner-boundary truth audit is **not** image job runtime",
         ),
@@ -214,6 +217,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_backup_public_read_review_evidence.py",
             "audit_backend_rust_backup_public_read_live_rollback.py",
             "audit_backend_rust_storage_approval_readiness_truth.py",
+            "audit_backend_rust_cleanup_handoff_missing_primitives.py",
             "phase5-decommission-blockers-20260329.md",
             "later same-stack repaired live boot/repair operational context",
             "fresh healthy-at-probe refresh",
@@ -221,11 +225,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Python-vs-Rust storage visibility split",
             "Python storage-visible services still bind-mount `/app/backend/storage`",
             "Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
+            "optional Rust cleanup-owner candidate mount scaffold as preparation-only context",
+            "cleanup-handoff missing-primitives audit",
         ),
         "keeps_storage_blocker_verification_nonclaims_explicit": _has_all(
             normalized,
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
+            "does **not** prove a live Rust cleanup owner switch",
             "does **not** prove media/image runtime or storage ownership handoff",
             "does **not** prove backup/export/restore runtime or archive/storage ownership handoff",
             "does **not** prove external approver sign-off",
@@ -265,7 +272,7 @@ def build_summary(
             "repo keeps storage compatibility, cleanup authority, media/image, "
             "export/restore, and approval-readiness stop lines decomposed as "
             "Python-owned blockers instead of drifting into owner-transfer or "
-            "decommission claims."
+            "decommission claims. The cleanup-handoff missing-primitives audit also keeps the optional Rust cleanup-owner candidate scaffold nested as preparation-only context rather than proof."
         )
     else:
         conclusion = (

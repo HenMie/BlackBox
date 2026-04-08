@@ -610,11 +610,13 @@ work:
    `audit_backend_rust_backup_restore_followup_truth.py`, and
    `audit_backend_rust_backup_public_helper_truth.py`, and
    `audit_backend_rust_backup_public_read_review_evidence.py`, and
-   `audit_backend_rust_backup_public_read_live_rollback.py`, and
-   `audit_backend_rust_storage_approval_readiness_truth.py` so the
+   `audit_backend_rust_backup_public_read_live_rollback.py`,
+   `audit_backend_rust_storage_approval_readiness_truth.py`, and
+   `audit_backend_rust_cleanup_handoff_missing_primitives.py` so the
    storage/artifact blocker stays decomposed into executable Python-owned stop
-   lines rather than collapsing back into prose-only owner-transfer or
-   decommission narration.
+   lines, including the candidate Rust cleanup-owner scaffold as
+   preparation-only context rather than proof, instead of collapsing back into
+   prose-only owner-transfer or decommission narration.
 29d. `prepare_backend_rust_tmp_drill_stack.py` now materializes the current
    `blackbox-rust-drill` repo-side tmp drill env/override entrypoint only:
    compose-safe env output, bind-mount override, the exact `docker compose`
@@ -881,6 +883,10 @@ work:
 - The cleanup-handoff feasibility truth audit is **not** cleanup-handoff /
   old-cleaner-disablement proof completion, **not** storage/artifact ownership
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
+- The cleanup-handoff missing-primitives audit is **not** cleanup-handoff /
+  old-cleaner-disablement proof completion, **not** a live Rust cleanup owner
+  switch, **not** storage/artifact ownership handoff, **not** Phase 5
+  decommission, and **not** Python retirement.
 - The cleanup-authority live field evidence plus its same-stack repaired live
   boot/repair follow-up plus the fresh healthy-at-probe refresh are **not**
   cleanup-handoff / old-cleaner-disablement proof completion, **not**
