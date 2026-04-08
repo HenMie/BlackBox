@@ -146,6 +146,28 @@ services while the current Rust services remain without that bind mount. It
 still does **not** convert into cleaner-handoff, owner-transfer, or Phase 5
 proof.
 
+A later mainline refresh summary now also lives under
+`.omx/artifacts/cleanup-live-field-evidence-20260408-mainline/summary.json`.
+That summary keeps
+`rollback_support_assessment.truthful_same_stack_cleanup_rollback_supported = false`.
+It does **not** prove cleanup rollback support for this same stack because:
+
+- Python services keep the `/app/backend/storage` bind mount
+- Rust services in the same stack still lack that mount
+- this runner still proves present-state cleanup execution only, not
+  cleanup-handoff and not a rollback-capable control plane
+
+Ready-now next steps stay narrow:
+
+- use this runner only to refresh present-state Python cleanup authority
+  evidence for the current `blackbox-rust-drill` stack
+- do not present the current `blackbox-rust-drill` stack as cleanup
+  rollback-capable until a Rust cleanup runtime in the same stack has a
+  verified `/app/backend/storage` path plus an explicit cleanup-owner switch
+- when those prerequisites exist, record a dedicated cleanup-handoff rollback
+  drill artifact instead of reusing this present-state cleanup probe as
+  rollback proof
+
 The retained backup filenames were:
 
 - `2026-04-04.tar.gz`

@@ -259,6 +259,60 @@ def test_live_doc_missing_rust_no_storage_mount_truth_fails_audit():
     assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
 
 
+def test_live_doc_missing_same_stack_rollback_support_stop_line_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "`rollback_support_assessment.truthful_same_stack_cleanup_rollback_supported = false`",
+            "`rollback_support_assessment` is recorded separately",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_live_doc_missing_same_stack_rollback_reason_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            "Rust services in the same stack still lack that mount",
+            "Rust services were inspected separately",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
+def test_live_doc_missing_mainline_refresh_summary_path_fails_audit():
+    module = _load_module()
+    live_doc = (
+        REPO_ROOT / "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        live_field_evidence=live_doc.replace(
+            ".omx/artifacts/cleanup-live-field-evidence-20260408-mainline/summary.json",
+            ".omx/artifacts/removed-cleanup-live-field-evidence-mainline/summary.json",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["live_field_evidence_ready"] is False
+    assert summary["stop_line"]["cleanup_authority_live_evidence_ready"] is False
+
+
 def test_phase5_missing_degraded_sibling_boundary_fails_audit():
     module = _load_module()
     blockers = (
