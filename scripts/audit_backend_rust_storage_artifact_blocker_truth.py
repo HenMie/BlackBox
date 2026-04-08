@@ -238,7 +238,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
             "dedicated post-handoff cleanup rollback drill artifact",
-            "optional Rust cleanup-owner candidate mount scaffold as preparation-only context",
+            "optional Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional resolved compose storage visibility as scaffold-only compose shape",
             "cleanup-handoff missing-primitives audit",
         ),

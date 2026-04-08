@@ -215,7 +215,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "phase5-decommission-blockers-20260329.md",
             "operator-controlled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold with default `True`",
             "still no repo-executable Rust cleanup path",
-            "optional Rust cleanup-owner candidate scaffold remains preparation-only context",
+            "optional Rust cleanup-owner candidate scaffold remains preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional resolved compose storage visibility remains scaffold-only compose shape",
             "no truthful live cleanup-handoff proof runner can be claimed yet.",
         ),

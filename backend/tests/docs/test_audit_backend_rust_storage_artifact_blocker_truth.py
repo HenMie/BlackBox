@@ -505,7 +505,7 @@ def test_verification_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan proof beneath the cleanup-handoff missing-primitives audit, plus the\noptional resolved compose storage visibility as scaffold-only compose shape\nrather than live docker inspect evidence.",
+            "`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan live docker inspect evidence or owner-switch proof beneath the\ncleanup-handoff missing-primitives audit, plus the\noptional resolved compose storage visibility as scaffold-only compose shape\nrather than live docker inspect evidence.",
             "different storage visibility summary",
             1,
         ),
@@ -573,7 +573,7 @@ def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan proof beneath the cleanup-handoff missing-primitives audit",
+            "optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan live docker inspect evidence or owner-switch proof beneath the\ncleanup-handoff missing-primitives audit",
             "optional Rust cleanup-owner candidate mount scaffold",
             1,
         ),
