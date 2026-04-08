@@ -392,6 +392,17 @@ work:
    exists with default `True`, while no repo-executable Rust cleanup path is
    recorded yet; therefore there is still no truthful live cleanup-handoff
    proof runner.
+26b. `audit_backend_rust_cleanup_handoff_missing_primitives.py` now audits
+   `storage-migration-adr-template.md`,
+   `storage-mixed-old-new-artifact-drill-20260331.md`,
+   `cleanup-authority-live-field-evidence-20260407.md`,
+   `route-owner-approval-packet-20260328.md`,
+   `phase5-decommission-blockers-20260329.md`,
+   `prepare_backend_rust_tmp_drill_stack.py`, and
+   `verification-evidence.md` so the repo explicitly records that the current
+   `blackbox-rust-drill` tmp stack still does **not** truthfully support a
+   cleanup-handoff proof runner, and so the exact five missing primitives plus
+   ready-now next steps stay executable and non-overclaiming.
 27. `audit_backend_rust_media_owner_truth.py` now audits
    `backend/app/services/chat.py`,
    `backend/app/services/image_gen.py`,

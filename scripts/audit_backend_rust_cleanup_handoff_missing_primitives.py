@@ -273,6 +273,16 @@ def build_missing_primitives() -> list[dict[str, Any]]:
     ]
 
 
+def build_ready_now_next_steps() -> list[str]:
+    return [
+        "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only; do not claim or attempt a truthful cleanup-handoff rollback drill yet.",
+        "Record a Rust-side artifact owner that really writes every target artifact class and exposes the storage path needed for cleanup ownership, rather than the current no-`/app/backend/storage` Rust runtime shape.",
+        "Record proof that the old Python owner has stopped creating new artifacts for the target class before any cleaner handoff is claimed.",
+        "Record live old-cleaner disablement proof for the target class, not just the default-enabled `PYTHON_STORAGE_CLEANUP_ENABLED` scaffold.",
+        "Record a real post-handoff rollback/discoverability drill proving Python can list, validate, and serve surviving artifacts without duplicate deletion or orphaned visibility metadata, then capture the external storage sign-off verdict.",
+    ]
+
+
 def build_summary(
     *,
     storage_migration_adr: str,
@@ -303,6 +313,7 @@ def build_summary(
     stop_line["cleanup_handoff_missing_primitives_ready"] = all(stop_line.values())
 
     missing_primitives = build_missing_primitives()
+    ready_now_next_steps = build_ready_now_next_steps()
     proof_runner_supported = False
 
     failing_checks = [
@@ -346,6 +357,7 @@ def build_summary(
         "stop_line": stop_line,
         "proof_runner_supported": proof_runner_supported,
         "missing_primitives": missing_primitives,
+        "ready_now_next_steps": ready_now_next_steps,
         "conclusion": conclusion,
     }
 
@@ -376,6 +388,7 @@ def main() -> int:
     print(f"[cleanup-handoff-missing-primitives] wrote {display_path(summary_path)}")
     print(json.dumps(summary["stop_line"], indent=2, ensure_ascii=False))
     print(json.dumps(summary["missing_primitives"], indent=2, ensure_ascii=False))
+    print(json.dumps(summary["ready_now_next_steps"], indent=2, ensure_ascii=False))
     print(summary["conclusion"])
     return 0 if summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] else 1
 

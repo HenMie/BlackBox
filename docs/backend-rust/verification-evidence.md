@@ -818,6 +818,42 @@ This verification maps cleanup-handoff feasibility truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Cleanup-handoff missing-primitives audit
+
+Run
+`python3 scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py --artifacts-dir .omx/artifacts/cleanup-handoff-missing-primitives-audit`
+to confirm `storage-migration-adr-template.md`,
+`storage-mixed-old-new-artifact-drill-20260331.md`,
+`cleanup-authority-live-field-evidence-20260407.md`,
+`route-owner-approval-packet-20260328.md`,
+`phase5-decommission-blockers-20260329.md`,
+`prepare_backend_rust_tmp_drill_stack.py`, and `verification-evidence.md`
+still keep the current `blackbox-rust-drill` tmp stack scoped as operational
+context only rather than a truthful cleanup-handoff proof runner.
+Today this audit must still report `proof_runner_supported = false` plus the
+exact five missing primitives:
+
+- new owner writes every artifact class
+- old owner stops creating new artifacts
+- old cleanup path disablement
+- rollback discoverability after a real handoff
+- external storage sign-off
+
+Its ready-now next steps stay equally narrow: keep the current tmp stack framed
+as operational context only, then record real owner-write proof, old-owner
+stop-writing proof, live old-cleaner disablement proof, a real post-handoff
+rollback/discoverability drill, and the external storage verdict before any
+truthful cleanup-handoff rollback support claim.
+
+This verification maps cleanup-handoff missing primitives only:
+
+- it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
+- it does **not** prove any Rust cleanup path
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove external approver sign-off
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Media/image owner-boundary truth audit
 
 Run

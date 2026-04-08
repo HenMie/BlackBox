@@ -475,6 +475,15 @@ def build_summary(
     artifact_dir: Path,
     log_path: Path,
 ) -> dict[str, Any]:
+    python_storage_mounted = runtime_storage_visibility.get(
+        "python_storage_mounted_containers", []
+    )
+    rust_storage_mounted = runtime_storage_visibility.get(
+        "rust_storage_mounted_containers", []
+    )
+    rust_without_storage_mount = runtime_storage_visibility.get(
+        "rust_without_storage_mount_containers", []
+    )
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "artifact_dir": display_path(artifact_dir),
@@ -483,6 +492,26 @@ def build_summary(
         "probe": probe,
         "same_stack_boundary": same_stack_boundary,
         "runtime_storage_visibility": runtime_storage_visibility,
+        "rollback_support_assessment": {
+            "truthful_same_stack_cleanup_rollback_supported": False,
+            "reason": (
+                "Current same-stack live evidence still shows cleanup authority on the "
+                "Python side only: Python services keep the `/app/backend/storage` bind "
+                "mount, Rust services in this compose stack still lack that mount, and "
+                "this runner proves present-state cleanup execution rather than a "
+                "cleanup-handoff or rollback-capable control plane."
+            ),
+            "supporting_facts": {
+                "python_storage_mounted_containers": python_storage_mounted,
+                "rust_storage_mounted_containers": rust_storage_mounted,
+                "rust_without_storage_mount_containers": rust_without_storage_mount,
+            },
+            "ready_now_next_steps": [
+                "Use this runner only to refresh present-state Python cleanup authority evidence for the current blackbox-rust-drill stack.",
+                "Do not present the current blackbox-rust-drill stack as cleanup rollback-capable until a Rust cleanup runtime in the same stack has a verified `/app/backend/storage` path plus an explicit cleanup-owner switch.",
+                "When those prerequisites exist, record a dedicated cleanup-handoff rollback drill artifact instead of reusing this present-state cleanup probe as rollback proof.",
+            ],
+        },
         "stop_line": {
             "python_owned_cleanup_live": True,
             "same_stack_broad_health_proof": False,
