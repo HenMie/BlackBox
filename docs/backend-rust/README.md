@@ -800,6 +800,10 @@ work:
    now explains how to assemble the existing Batch A bundle/shared/per-class
    templates into a future evidence packet while keeping all template-only and
    non-claim stop-lines intact.
+37r. `docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md`
+   now gives canonical example packet shapes for combined/export-only/backup-only
+   assembly, so future operators can see the intended result without turning
+   any template into implied live evidence.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
