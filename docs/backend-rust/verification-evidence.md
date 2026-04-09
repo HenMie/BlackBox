@@ -1180,6 +1180,32 @@ drills, and the optional resolved compose storage visibility only records the
 scaffold-only compose shape for that generated pair; neither by itself flips
 owner truth, disables Python cleanup, or creates rollback evidence.
 
+## Batch A evidence packet materialization helper
+
+Run
+`python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-combined --attempt-id combined-sample`
+or
+`python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode export-only --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-export --attempt-id export-sample`
+or
+`python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode backup-only --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-backup --attempt-id backup-sample`
+to confirm the repo can materialize the current combined/export-only/backup-only
+Batch A packet scaffold directly from the existing template/stub tree into a
+dedicated artifact directory while keeping `candidate_ready = false` and
+`ownership_handoff_claimable = false` in the generated packet summary layer.
+This helper records scaffold-only packet preparation so a future live attempt
+can start from copied files instead of reconstructing the tree by hand.
+
+This verification maps repo-side Batch A packet scaffold materialization only:
+
+- it does **not** prove live Batch A evidence
+- it does **not** prove live Rust write proof
+- it does **not** prove Python stop-writing proof
+- it does **not** prove rollback discoverability after a real handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove cleanup-handoff completion
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run

@@ -804,6 +804,15 @@ work:
    now gives canonical example packet shapes for combined/export-only/backup-only
    assembly, so future operators can see the intended result without turning
    any template into implied live evidence.
+37s. `prepare_backend_rust_batch_a_evidence_packet.py` now materializes the
+   current combined/export-only/backup-only Batch A packet scaffold directly
+   from the repo template/stub tree into a dedicated artifact directory, so
+   future live evidence work can start from a copyable packet root instead of
+   reassembling the tree by hand. That helper remains scaffold-only: it is
+   **not** live Batch A evidence, **not** live Rust write proof, **not**
+   Python stop-writing proof, **not** rollback discoverability after a real
+   handoff, **not** storage/artifact ownership handoff, **not** cleanup-handoff
+   completion, **not** Phase 5 decommission, and **not** Python retirement.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
