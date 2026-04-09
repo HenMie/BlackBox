@@ -23,6 +23,9 @@ ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+TEMPLATE_TREE_INDEX = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
+)
 
 
 def now_utc_compact() -> str:
@@ -267,6 +270,46 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
     }
 
 
+def audit_template_tree_index(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "indexes_current_batch_a_template_roots": _has_all(
+            normalized,
+            "p5-batch-a-live-evidence-bundle-template-20260409.md",
+            "p5-batch-a-live-evidence-bundle-stubs-20260409/shared/run-metadata.template.json",
+            "p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/",
+            "p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/",
+            "p5-batch-a-export-instance-stubs-20260409/run-metadata.template.json",
+            "p5-batch-a-backup-instance-stubs-20260409/run-metadata.template.json",
+        ),
+        "keeps_instantiation_order_and_fill_rules_explicit": _has_all(
+            normalized,
+            "Suggested instantiation order",
+            "choose bundle root from the bundle template",
+            "copy shared bundle stubs",
+            "copy export leaf stubs if export evidence is in scope",
+            "copy backup leaf stubs if backup evidence is in scope",
+            "populate files with exact observations only",
+            "keep `candidate_ready = false` until live evidence proves otherwise",
+            "keep `ownership_handoff_claimable = false` until the handoff is truthfully claimable",
+        ),
+        "keeps_template_tree_nonclaims_explicit": _has_all(
+            normalized,
+            "It does **not** claim that any live Batch A evidence exists yet.",
+            "This index is:",
+        )
+        and _has_all(
+            nonclaims,
+            "**not** live Batch A evidence",
+            "**not** storage/artifact ownership handoff",
+            "**not** cleanup-handoff completion",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
 def build_summary(
     *,
     remaining_flow_ralplan: str,
@@ -275,6 +318,7 @@ def build_summary(
     route_owner_artifact_readiness_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
+    template_tree_index: str,
 ) -> dict[str, Any]:
     ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
     prd = audit_remaining_flow_prd(remaining_flow_prd)
@@ -284,6 +328,7 @@ def build_summary(
     )
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
+    template_tree = audit_template_tree_index(template_tree_index)
 
     stop_line = {
         "remaining_flow_ralplan_ready": all(ralplan.values()),
@@ -292,6 +337,7 @@ def build_summary(
         "route_owner_readiness_audit_ready": all(route_owner_readiness.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
+        "template_tree_index_ready": all(template_tree.values()),
     }
     stop_line["remaining_flow_plan_truth_ready"] = all(stop_line.values())
 
@@ -325,6 +371,7 @@ def build_summary(
             ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "template_tree_index": display_path(TEMPLATE_TREE_INDEX),
         },
         "checks": {
             "remaining_flow_ralplan": ralplan,
@@ -333,6 +380,7 @@ def build_summary(
             "route_owner_artifact_readiness_audit": route_owner_readiness,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
+            "template_tree_index": template_tree,
         },
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -359,6 +407,7 @@ def main() -> int:
         ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
+        template_tree_index=_read(TEMPLATE_TREE_INDEX),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

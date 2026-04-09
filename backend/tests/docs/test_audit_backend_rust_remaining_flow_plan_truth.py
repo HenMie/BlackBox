@@ -44,6 +44,10 @@ def _summary(module, **overrides):
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
         ).read_text(),
+        "template_tree_index": (
+            REPO_ROOT
+            / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -60,6 +64,7 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "route_owner_readiness_audit_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
+        "template_tree_index_ready": True,
         "remaining_flow_plan_truth_ready": True,
     }
     assert "remaining-flow plan truth is now explicit and executable" in summary[
@@ -256,4 +261,41 @@ def test_readme_missing_storage_blocker_nonclaim_fails_remaining_flow_audit():
     )
 
     assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_template_tree_missing_backup_instance_stub_index_fails_audit():
+    module = _load_module()
+    template_tree = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_tree_index=template_tree.replace(
+            "p5-batch-a-backup-instance-stubs-20260409/run-metadata.template.json",
+            "removed-backup-instance-stub.json",
+        ),
+    )
+
+    assert summary["stop_line"]["template_tree_index_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_template_tree_missing_nonclaim_fails_audit():
+    module = _load_module()
+    template_tree = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_tree_index=template_tree.replace(
+            "- **not** cleanup-handoff completion",
+            "- cleanup follow-up note",
+            2,
+        ),
+    )
+
+    assert summary["stop_line"]["template_tree_index_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
