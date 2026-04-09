@@ -262,7 +262,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "verification_evidence_indexes_missing_primitives_truth": _has_all(
             normalized,
             "`PYTHON_STORAGE_CLEANUP_ENABLED` scaffold remains only a precondition helper",
-            "optional resolved compose storage visibility as preparation context rather than proof",
+            "optional resolved compose storage visibility as preparation context rather than live docker inspect evidence or owner-switch proof",
             "scaffold-only compose shape",
             "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion",
             "does **not** prove external approver sign-off",

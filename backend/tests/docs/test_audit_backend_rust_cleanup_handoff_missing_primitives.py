@@ -223,7 +223,7 @@ def test_verification_missing_resolved_compose_visibility_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional resolved compose storage visibility as preparation\ncontext rather than proof",
+            "optional resolved compose storage visibility as preparation\ncontext rather than live docker inspect evidence or owner-switch proof",
             "optional compose visibility exists",
             1,
         ),
