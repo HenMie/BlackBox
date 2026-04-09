@@ -749,6 +749,12 @@ work:
    backups: exact folder layout, required captures, per-class key questions,
    and `summary.json` fields, so the first live handoff attempt has a concrete
    artifact contract without being misreported as completed handoff evidence.
+37g. `docs/backend-rust/p5-storage-artifact-batch-a-export-first-evidence-instance-shape-20260409.md`
+   now freezes the first export-only evidence instance template beneath Batch A:
+   concrete `run-metadata.json`, `artifact-path.txt`, `producer-identity.md`,
+   `post-rollback-list.json`, and `summary.json` field shapes, while keeping
+   `candidate_ready = false` until real Rust write, Python stop-writing,
+   rollback discoverability, and external sign-off evidence all exist.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

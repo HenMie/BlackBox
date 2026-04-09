@@ -1,0 +1,184 @@
+# P5 Batch A export first evidence instance shape — 2026-04-09
+
+## Purpose
+
+Freeze the first concrete export evidence instance template for Batch A.
+This document sits one layer below the generic Batch A evidence shape and
+defines what the first export-focused live evidence attempt must look like.
+
+It does **not** claim that the export evidence exists yet.
+
+## Scope
+
+This instance shape covers export-only captures for the first live Batch A
+attempt.
+
+It does **not** cover:
+
+- backup instance details
+- restore / uploads / cleanup authority handoff
+- storage/artifact ownership handoff
+- Phase 5 decommission
+- Python retirement
+
+## Recommended export evidence tree
+
+- `exports/rust-write-proof/command.txt`
+- `exports/rust-write-proof/stdout.txt`
+- `exports/rust-write-proof/artifact-path.txt`
+- `exports/rust-write-proof/producer-identity.md`
+- `exports/rust-write-proof/list-visibility-after-write.json`
+- `exports/python-stop-writing-proof/pre-switch-python-producer.md`
+- `exports/python-stop-writing-proof/post-switch-artifact-origin.md`
+- `exports/python-stop-writing-proof/python-non-emission-check.md`
+- `exports/rollback-discoverability/pre-rollback-metadata.json`
+- `exports/rollback-discoverability/rollback-command.txt`
+- `exports/rollback-discoverability/post-rollback-list.json`
+- `exports/rollback-discoverability/post-rollback-read.md`
+- `exports/rollback-discoverability/duplicate-or-orphan-check.md`
+
+## `shared/run-metadata.json` export fields
+
+The first export evidence attempt should include at least:
+
+```json
+{
+  "attempt_id": "batch-a-export-first-live-evidence-<timestamp>",
+  "timestamp_utc": "YYYY-MM-DDTHH:MM:SSZ",
+  "artifact_classes": ["exports"],
+  "current_owner_truth": "python",
+  "target_owner_truth": "rust",
+  "rollback_target_truth": "python",
+  "scope_note": "First export-only live evidence attempt for Batch A",
+  "non_claims": [
+    "not storage/artifact ownership handoff",
+    "not Phase 5 decommission",
+    "not Python retirement"
+  ]
+}
+```
+
+## `artifact-path.txt` instance requirements
+
+This file should answer one question only:
+
+- what exact export artifact path was produced during the attempt?
+
+Expected content shape:
+
+```text
+storage/exports/<user_id>/<job_id>.tar.gz
+```
+
+Minimum companion facts that must be recoverable elsewhere in the bundle:
+
+- producing command
+- producer identity
+- timestamp
+- whether Python also produced the artifact
+
+## `producer-identity.md` instance requirements
+
+This file should minimally contain:
+
+- attempted producer runtime/service name
+- attempted codepath or entrypoint
+- why this path is considered Rust-side for the attempt
+- what remains unproven after this capture
+
+Recommended headings:
+
+```markdown
+# Producer identity
+
+- Attempted runtime/service:
+- Attempted entrypoint/codepath:
+- Why this counts as Rust-side candidate write evidence:
+- What this does not prove yet:
+```
+
+## `post-rollback-list.json` instance requirements
+
+This file should minimally capture:
+
+- export artifact id or path
+- rollback target identity
+- list success / failure status
+- visibility result after rollback
+
+Recommended field shape:
+
+```json
+{
+  "rollback_target": "python",
+  "artifact_path": "storage/exports/<user_id>/<job_id>.tar.gz",
+  "list_status": "success",
+  "visible_after_rollback": true,
+  "notes": "..."
+}
+```
+
+## `summary.json` export instance schema
+
+For an export-only attempt, the minimum shape should be:
+
+```json
+{
+  "attempt_scope": "batch-a-export-first-live-evidence",
+  "artifact_class": "exports",
+  "rust_write_proof_ready": false,
+  "python_stop_writing_ready": false,
+  "rollback_target_explicit": true,
+  "rollback_discoverability_ready": false,
+  "external_signoff_ready": false,
+  "candidate_ready": false,
+  "shared_blockers_remaining": [
+    "new_owner_writes_every_artifact_class",
+    "old_owner_stops_creating_new_artifacts",
+    "rollback_discoverability_after_real_handoff",
+    "external_storage_signoff_verdict"
+  ],
+  "notes": [
+    "shape frozen before live export evidence exists"
+  ],
+  "non_claims": [
+    "not storage/artifact ownership handoff",
+    "not Phase 5 decommission",
+    "not Python retirement"
+  ]
+}
+```
+
+## Candidate-ready gate for this instance
+
+This export instance remains `candidate_ready = false` unless all are true:
+
+- `artifact-path.txt` points to a real Rust-produced export artifact
+- `producer-identity.md` supports Rust-side write attribution
+- Python non-emission is captured
+- rollback list/read evidence succeeds after a real handoff
+- external sign-off no longer blocks the claimed transfer
+
+## What still does not count
+
+Even with this instance template frozen, the following still do **not** count as
+export handoff proof:
+
+- public-read GET success only
+- mixed old/new compatibility drill only
+- docs-only owner changes
+- artifact path without producer identity
+- rollback list success without prior Rust write proof
+
+## Non-claims
+
+This document is:
+
+- **not** live export evidence itself
+- **not** Rust write proof itself
+- **not** Python stop-writing proof itself
+- **not** rollback discoverability proof itself
+- **not** export ownership handoff
+- **not** storage/artifact ownership handoff
+- **not** Phase 5 decommission
+- **not** Python retirement
