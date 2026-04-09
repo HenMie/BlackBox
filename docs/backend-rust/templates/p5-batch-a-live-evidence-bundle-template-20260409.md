@@ -124,6 +124,15 @@ evidence, cleanup-handoff completion, or ownership handoff.
 
 ## Export/backup leaf templates
 
+Concrete companion export leaf stubs now live under:
+
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/python-stop-writing-proof/`
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rollback-discoverability/`
+
+These files remain template-only and do **not** upgrade Batch A to live
+evidence, cleanup-handoff completion, or ownership handoff.
+
 For every leaf file below, the template rule is simple:
 
 - record exact command or exact observed output

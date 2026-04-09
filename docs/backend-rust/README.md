@@ -776,6 +776,10 @@ work:
    now adds copy-ready shared-file and `summary.json` stub templates beneath
    the Batch A bundle template, so future live evidence capture can start from
    concrete files without changing the current non-claim boundaries.
+37l. `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/`
+   now adds copy-ready export leaf stub templates for rust-write proof,
+   Python stop-writing proof, and rollback-discoverability captures, while
+   keeping the whole directory template-only and non-claimable.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

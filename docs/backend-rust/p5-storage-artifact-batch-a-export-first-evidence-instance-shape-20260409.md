@@ -37,6 +37,16 @@ It does **not** cover:
 - `exports/rollback-discoverability/post-rollback-read.md`
 - `exports/rollback-discoverability/duplicate-or-orphan-check.md`
 
+Concrete companion stubs for this export-only tree now live under:
+
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/python-stop-writing-proof/`
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rollback-discoverability/`
+
+These files remain template-only and do **not** claim export ownership
+handoff, cleanup-handoff completion, Phase 5 decommission, or Python
+retirement.
+
 ## `shared/run-metadata.json` export fields
 
 The first export evidence attempt should include at least:
@@ -51,6 +61,7 @@ The first export evidence attempt should include at least:
   "rollback_target_truth": "python",
   "scope_note": "First export-only live evidence attempt for Batch A",
   "non_claims": [
+    "not cleanup-handoff completion",
     "not storage/artifact ownership handoff",
     "not Phase 5 decommission",
     "not Python retirement"
@@ -143,6 +154,7 @@ For an export-only attempt, the minimum shape should be:
     "shape frozen before live export evidence exists"
   ],
   "non_claims": [
+    "not cleanup-handoff completion",
     "not storage/artifact ownership handoff",
     "not Phase 5 decommission",
     "not Python retirement"
@@ -180,6 +192,7 @@ This document is:
 - **not** Python stop-writing proof itself
 - **not** rollback discoverability proof itself
 - **not** export ownership handoff
+- **not** cleanup-handoff completion
 - **not** storage/artifact ownership handoff
 - **not** Phase 5 decommission
 - **not** Python retirement

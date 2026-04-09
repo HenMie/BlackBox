@@ -1,0 +1,5 @@
+{
+  "artifact_path": "storage/exports/<user_id>/<job_id>.tar.gz",
+  "metadata_snapshot": "fill with exact observation",
+  "notes": "..."
+}
