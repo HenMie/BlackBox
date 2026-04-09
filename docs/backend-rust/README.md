@@ -744,6 +744,11 @@ work:
    acceptance checklist for exports + backups, while still keeping the existing
    compatibility drill and narrow public-read rollback drill beneath real write
    ownership and post-handoff discoverability proof.
+37f. `docs/backend-rust/p5-storage-artifact-batch-a-first-live-evidence-shape-20260409.md`
+   now freezes the first real Batch A evidence-bundle shape for exports +
+   backups: exact folder layout, required captures, per-class key questions,
+   and `summary.json` fields, so the first live handoff attempt has a concrete
+   artifact contract without being misreported as completed handoff evidence.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
