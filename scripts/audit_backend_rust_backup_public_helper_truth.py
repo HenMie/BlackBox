@@ -280,7 +280,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
-    current_status = _normalize(_section(content, "## Current auth route-family status"))
+    current_status = _normalize(_section(content, "## Current backup public-read route-family status"))
     return {
         "indexes_backup_public_helper_truth_audit": _has_all(
             execution_addendum,

@@ -56,7 +56,7 @@ def test_backup_service_missing_export_cleanup_call_fails_audit():
 
     summary = module.build_summary(
         backup_service=backup_service.replace(
-            "cleaned = cleanup_old_exports(uid)",
+            "cleaned = cleanup_old_exports_if_enabled(uid)",
             "cleaned = 0",
         ),
         backup_catalog=(REPO_ROOT / "backend/app/services/backup_catalog.py").read_text(),

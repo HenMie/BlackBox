@@ -99,7 +99,7 @@ def audit_export_restore_sources(
             "job.status = \"running\"",
             "archive_path = export_file_path(uid, jid)",
             "size = await _write_archive(archive_path, payload, _uploads_dir(uid))",
-            "cleaned = cleanup_old_exports(uid)",
+            "cleaned = cleanup_old_exports_if_enabled(uid)",
             "job.status = \"completed\"",
             "job.status = \"failed\"",
         ),
@@ -145,13 +145,16 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
-            "discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
+            "discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "helper materializers",
+            "do not equal owner transfer",
         )
         and _has_all(
             normalized,
             "backend/app/services/backup_restore.py",
-            "Python still serves the public `/api/v1/data` backup/export/restore route",
-            "not public route, runtime, file-serving, or storage/artifact ownership transfer",
+            "No truthful repo-side statement can currently claim:",
+            "- broad public `/api` cutover to Rust",
+            "- storage/artifact ownership handoff",
         ),
     }
 
