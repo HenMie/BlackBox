@@ -788,6 +788,10 @@ work:
    now adds export-only `run-metadata.json` and `summary.json` stub templates
    so the first per-class Batch A export evidence packet can start from
    copy-ready instance metadata without leaving template-only boundaries.
+37o. `docs/backend-rust/templates/p5-batch-a-backup-instance-stubs-20260409/`
+   now adds the matching backup-only `run-metadata.json` and `summary.json`
+   stub templates so both Batch A per-class packets share a fixed metadata
+   shape without implying live handoff evidence.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

@@ -48,6 +48,15 @@ retirement.
 
 ## `shared/run-metadata.json` backup fields
 
+Concrete backup-only metadata stubs for this instance now live under:
+
+- `docs/backend-rust/templates/p5-batch-a-backup-instance-stubs-20260409/run-metadata.template.json`
+- `docs/backend-rust/templates/p5-batch-a-backup-instance-stubs-20260409/summary.template.json`
+
+These files remain template-only and do **not** claim backup ownership
+handoff, cleanup-handoff completion, Phase 5 decommission, or Python
+retirement.
+
 The first backup evidence attempt should include at least:
 
 ```json
