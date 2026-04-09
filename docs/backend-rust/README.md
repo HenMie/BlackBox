@@ -738,6 +738,12 @@ work:
    write proof, what counts as Python stop-writing proof, and why the existing
    public-read rollback drill plus mixed old/new compatibility drill are still
    insufficient to claim write ownership handoff.
+37e. `docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md`
+   now turns that Batch A appendix into a command-level evidence board: exact
+   command families, artifact directory expectations, rollback proof shape, and
+   acceptance checklist for exports + backups, while still keeping the existing
+   compatibility drill and narrow public-read rollback drill beneath real write
+   ownership and post-handoff discoverability proof.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
