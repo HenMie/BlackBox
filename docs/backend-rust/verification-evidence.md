@@ -1413,7 +1413,8 @@ Run
 to confirm `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
 `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
 and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`,
-`audit_backend_rust_route_owner_artifact_readiness_truth.py`, plus the README
+`audit_backend_rust_route_owner_artifact_readiness_truth.py`,
+`audit_backend_rust_phase5_completion_readiness_truth.py`, plus the README
 execution addendum stay grounded as approval-first planning truth only while
 the route-owner / storage sign-off row remains pending-state repo truth.
 

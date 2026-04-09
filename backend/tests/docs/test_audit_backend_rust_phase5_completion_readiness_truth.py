@@ -153,7 +153,7 @@ def test_readme_missing_phase5_completion_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_phase5_completion_readiness_truth.py`",
             "`removed_phase5_completion_readiness_truth.py`",
-            1,
+            2,
         ),
     )
 

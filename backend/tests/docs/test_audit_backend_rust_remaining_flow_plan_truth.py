@@ -40,6 +40,9 @@ def _summary(module, **overrides):
             / "scripts"
             / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
         ).read_text(),
+        "phase5_completion_readiness_audit": (
+            REPO_ROOT / "scripts" / "audit_backend_rust_phase5_completion_readiness_truth.py"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -73,6 +76,7 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "remaining_flow_prd_ready": True,
         "remaining_flow_test_spec_ready": True,
         "route_owner_readiness_audit_ready": True,
+        "phase5_completion_readiness_audit_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "template_tree_index_ready": True,
@@ -420,4 +424,22 @@ def test_batch_a_packet_helper_missing_nonclaim_stopline_fails_audit():
     )
 
     assert summary["stop_line"]["batch_a_packet_helper_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_phase5_completion_readiness_audit_missing_truthful_no_phrase_fails_audit():
+    module = _load_module()
+    completion = (
+        REPO_ROOT / "scripts" / "audit_backend_rust_phase5_completion_readiness_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_completion_readiness_audit=completion.replace(
+            "truthful no",
+            "later answer",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_completion_readiness_audit_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False

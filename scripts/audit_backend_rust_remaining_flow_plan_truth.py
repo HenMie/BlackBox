@@ -23,6 +23,9 @@ ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE5_COMPLETION_READINESS_AUDIT = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_phase5_completion_readiness_truth.py"
+)
 TEMPLATE_TREE_INDEX = (
     REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
 )
@@ -211,6 +214,20 @@ def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
     }
 
 
+def audit_phase5_completion_readiness_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_phase5_completion_readiness_chain_ready": _has_all(
+            normalized,
+            "Phase 5 completion readiness truth is now explicit and executable",
+            "the repo can answer 'is P5 complete?' with a truthful no.",
+            "full runtime/scheduler handoff",
+            "approval/review closure",
+            "retirement all remain blocked.",
+        )
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -218,6 +235,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_remaining_flow_plan_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_remaining_flow_plan_truth.py`",
+            "`audit_backend_rust_phase5_completion_readiness_truth.py`",
             "`.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`",
             "`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`",
             "`.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`",
@@ -263,6 +281,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_remaining_flow_plan_truth_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_remaining_flow_plan_truth.py --artifacts-dir .omx/artifacts/remaining-flow-plan-truth-audit",
+            "audit_backend_rust_phase5_completion_readiness_truth.py",
             ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md",
             ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md",
             ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md",
@@ -469,6 +488,7 @@ def build_summary(
     remaining_flow_prd: str,
     remaining_flow_test_spec: str,
     route_owner_artifact_readiness_audit: str,
+    phase5_completion_readiness_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
     template_tree_index: str,
@@ -482,6 +502,9 @@ def build_summary(
     route_owner_readiness = audit_route_owner_readiness_audit(
         route_owner_artifact_readiness_audit
     )
+    phase5_completion = audit_phase5_completion_readiness_audit(
+        phase5_completion_readiness_audit
+    )
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
     template_tree = audit_template_tree_index(template_tree_index)
@@ -494,6 +517,7 @@ def build_summary(
         "remaining_flow_prd_ready": all(prd.values()),
         "remaining_flow_test_spec_ready": all(test_spec.values()),
         "route_owner_readiness_audit_ready": all(route_owner_readiness.values()),
+        "phase5_completion_readiness_audit_ready": all(phase5_completion.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
         "template_tree_index_ready": all(template_tree.values()),
@@ -531,6 +555,9 @@ def build_summary(
             "route_owner_artifact_readiness_audit": display_path(
                 ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
             ),
+            "phase5_completion_readiness_audit": display_path(
+                PHASE5_COMPLETION_READINESS_AUDIT
+            ),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "template_tree_index": display_path(TEMPLATE_TREE_INDEX),
@@ -543,6 +570,7 @@ def build_summary(
             "remaining_flow_prd": prd,
             "remaining_flow_test_spec": test_spec,
             "route_owner_artifact_readiness_audit": route_owner_readiness,
+            "phase5_completion_readiness_audit": phase5_completion,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "template_tree_index": template_tree,
@@ -572,6 +600,9 @@ def main() -> int:
         remaining_flow_test_spec=_read(REMAINING_FLOW_TEST_SPEC),
         route_owner_artifact_readiness_audit=_read(
             ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+        ),
+        phase5_completion_readiness_audit=_read(
+            PHASE5_COMPLETION_READINESS_AUDIT
         ),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),

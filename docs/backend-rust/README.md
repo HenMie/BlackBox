@@ -713,7 +713,8 @@ work:
    `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
    `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
    and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`
-   plus `audit_backend_rust_route_owner_artifact_readiness_truth.py` and the
+   plus `audit_backend_rust_route_owner_artifact_readiness_truth.py`,
+   `audit_backend_rust_phase5_completion_readiness_truth.py`, and the
    README/verification summary layers so the full replacement remaining-flow
    plan stays grounded as approval-first planning truth only, with the
    route-owner / storage sign-off row still pending, rather than drifting into
