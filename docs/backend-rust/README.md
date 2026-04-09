@@ -732,6 +732,12 @@ work:
    fact that every class remains blocked until real Rust write proof,
    old-owner stop-writing proof, rollback discoverability, and external
    storage sign-off exist.
+37d. `docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md`
+   now freezes the first Phase E execution batch for exports + backups: current
+   owner truth, target Rust scope, Python rollback target, what counts as Rust
+   write proof, what counts as Python stop-writing proof, and why the existing
+   public-read rollback drill plus mixed old/new compatibility drill are still
+   insufficient to claim write ownership handoff.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

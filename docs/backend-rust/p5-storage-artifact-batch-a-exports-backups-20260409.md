@@ -1,0 +1,171 @@
+# P5 Batch A execution appendix — exports + backups — 2026-04-09
+
+## Purpose
+
+Turn the Phase E inventory board into the first batch-level execution appendix.
+This appendix covers only:
+
+- exports
+- backups
+
+It exists to freeze what counts as:
+
+- current owner truth
+- target Rust owner scope
+- rollback target
+- acceptable Rust write proof
+- acceptable Python stop-writing proof
+- acceptable rollback discoverability proof
+
+It does **not** claim that exports or backups are already handed off.
+
+## Batch boundary
+
+Included:
+
+- export artifact write / list visibility
+- backup archive write / list visibility
+- narrow public-read GET rollback context for `/api/v1/data/backups`,
+  `/api/v1/data/exports`, and `/api/v1/data/jobs/{job_id}`
+
+Excluded:
+
+- `GET /api/v1/data/export/{job_id}/download` file-serving handoff
+- restore execution ownership handoff
+- uploads/media ownership handoff
+- cleanup authority handoff
+- broad public `/api` cutover
+
+## Current owner truth
+
+### Exports
+
+Current repo truth:
+
+- write owner: Python
+- cleanup owner: Python
+- narrow public-read GET route family: hybrid gateway default → Rust
+- rollback target: Python backup/export router + Python storage helpers
+
+Grounding:
+
+- `docs/backend-rust/route-owner-manifest-v0.md`
+- `backend/app/routers/backup.py`
+- `backend/app/services/backup.py`
+- `backend/app/services/backup_catalog.py`
+
+### Backups
+
+Current repo truth:
+
+- write owner: Python
+- archive/list owner: Python
+- cleanup owner: Python
+- rollback target: Python backup router + Python archive helpers
+
+Grounding:
+
+- `backend/app/routers/backup.py`
+- `backend/app/services/backup.py`
+- `backend/app/services/backup_catalog.py`
+- `docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md`
+
+## Existing evidence we can reuse
+
+### Evidence already available
+
+1. mixed old/new compatibility drill
+   - proves Python can discover and consume Rust-compatible archive shapes
+   - does **not** prove Rust is the live write owner
+
+2. narrow backup public-read live rollback drill
+   - proves route-family-specific Rust → Python rollback / restore for
+     `GET /api/v1/data/backups`, `GET /api/v1/data/exports`, and
+     `GET /api/v1/data/jobs/{job_id}`
+   - does **not** prove export/backup write handoff
+
+3. route-owner manifest hybrid row for backup public-read GET family
+   - proves narrow public-read ingress is already hybrid-scoped
+   - does **not** move write, cleanup, or download/file-serving ownership
+
+## Required proof mapping
+
+| Requirement | Exports | Backups | What is not enough |
+| --- | --- | --- | --- |
+| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence | real Rust-produced backup archive under normal backup root with repo-visible evidence | compatibility-shaped tarball only; gateway read-only probes only |
+| Python stop-writing proof | proof Python no longer creates new export artifacts for the selected class | proof Python no longer creates new backup archives for the selected class | docs intent, TODO notes, or target-owner wording only |
+| rollback target explicit | Python rollback target still documented and runnable | Python rollback target still documented and runnable | vague "can roll back later" wording |
+| rollback discoverability proof | post-handoff Python can still list / read export metadata correctly | post-handoff Python can still list backup archives correctly | same-stack operational context only; public-read rollback drill alone |
+| external sign-off | storage-facing verdict accepts export owner transfer | storage-facing verdict accepts backup owner transfer | approval-ready only / approver pending |
+
+## Candidate evidence commands
+
+These are the command categories Batch A must eventually satisfy.
+They are execution targets, not completion claims.
+
+### Rust write proof candidates
+
+- focused Rust-side artifact production command for exports
+- focused Rust-side artifact production command for backups
+- artifact capture under a dedicated Batch A evidence directory
+
+### Python stop-writing proof candidates
+
+- compare pre/post switch artifact production source
+- runtime or job trace showing selected class no longer originates from Python
+- exact owner-chain update in manifest / verification docs after proof exists
+
+### Rollback discoverability proof candidates
+
+- Python rollback list/read probe against Batch A Rust-produced exports/backups
+- artifact metadata capture before switch, after switch, after rollback
+- explicit proof that no duplicate deletion or visibility orphaning occurred
+
+## Artifact expectations
+
+### Export evidence bundle should capture
+
+- produced export path under `storage/exports/<user_id>/<job_id>.tar.gz`
+- producer identity / codepath
+- list visibility before and after owner flip
+- rollback read/list behavior
+
+### Backup evidence bundle should capture
+
+- produced backup path under `storage/backups/<user_id>/<date>.tar.gz`
+- producer identity / codepath
+- list visibility before and after owner flip
+- rollback archive discoverability
+
+## Stop-lines for Batch A
+
+Batch A must still stop if any of these are true:
+
+- Rust can only emit compatibility-shaped archives, but not live production artifacts
+- Python still creates new export/backup artifacts after the supposed handoff
+- rollback proof covers only gateway read routing, not post-handoff artifact discoverability
+- external storage verdict is still pending
+- cleanup authority would need to move early to make Batch A look complete
+
+## Completion definition for Batch A
+
+Batch A is candidate-ready only when:
+
+1. exports have real Rust write proof
+2. backups have real Rust write proof
+3. Python stop-writing proof exists for both classes
+4. Python rollback can still discover both classes after real handoff
+5. external storage verdict does not leave the transfer pending
+
+Until then, Batch A remains planning + evidence-prep truth only.
+
+## Non-claims
+
+This appendix is:
+
+- **not** export ownership handoff
+- **not** backup ownership handoff
+- **not** download/file-serving handoff
+- **not** cleanup authority handoff
+- **not** Phase 5 decommission
+- **not** Python retirement
