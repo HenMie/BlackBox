@@ -1,0 +1,7 @@
+{
+  "rollback_target": "python",
+  "artifact_path": "storage/backups/<user_id>/<backup_name>.tar.gz",
+  "list_status": "unknown",
+  "visible_after_rollback": false,
+  "notes": "fill with exact observation"
+}

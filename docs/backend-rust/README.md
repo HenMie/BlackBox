@@ -780,6 +780,10 @@ work:
    now adds copy-ready export leaf stub templates for rust-write proof,
    Python stop-writing proof, and rollback-discoverability captures, while
    keeping the whole directory template-only and non-claimable.
+37m. `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/`
+   now adds the matching backup leaf stub templates so exports and backups
+   share the same fixed capture structure without upgrading any template into
+   live handoff evidence.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

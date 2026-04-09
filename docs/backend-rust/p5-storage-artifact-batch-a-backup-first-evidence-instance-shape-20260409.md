@@ -36,6 +36,16 @@ It does **not** cover:
 - `backups/rollback-discoverability/post-rollback-read.md`
 - `backups/rollback-discoverability/duplicate-or-orphan-check.md`
 
+Concrete companion stubs for this backup-only tree now live under:
+
+- `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/python-stop-writing-proof/`
+- `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rollback-discoverability/`
+
+These files remain template-only and do **not** claim backup ownership
+handoff, cleanup-handoff completion, Phase 5 decommission, or Python
+retirement.
+
 ## `shared/run-metadata.json` backup fields
 
 The first backup evidence attempt should include at least:
@@ -50,6 +60,7 @@ The first backup evidence attempt should include at least:
   "rollback_target_truth": "python",
   "scope_note": "First backup-only live evidence attempt for Batch A",
   "non_claims": [
+    "not cleanup-handoff completion",
     "not storage/artifact ownership handoff",
     "not Phase 5 decommission",
     "not Python retirement"
@@ -142,6 +153,7 @@ For a backup-only attempt, the minimum shape should be:
     "shape frozen before live backup evidence exists"
   ],
   "non_claims": [
+    "not cleanup-handoff completion",
     "not storage/artifact ownership handoff",
     "not Phase 5 decommission",
     "not Python retirement"
@@ -179,6 +191,7 @@ This document is:
 - **not** Python stop-writing proof itself
 - **not** rollback discoverability proof itself
 - **not** backup ownership handoff
+- **not** cleanup-handoff completion
 - **not** storage/artifact ownership handoff
 - **not** Phase 5 decommission
 - **not** Python retirement
