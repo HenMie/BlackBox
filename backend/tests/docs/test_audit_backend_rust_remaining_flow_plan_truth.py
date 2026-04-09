@@ -48,6 +48,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
         ).read_text(),
+        "template_usage_guide": (
+            REPO_ROOT
+            / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -65,6 +69,7 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "readme_ready": True,
         "verification_evidence_ready": True,
         "template_tree_index_ready": True,
+        "template_usage_guide_ready": True,
         "remaining_flow_plan_truth_ready": True,
     }
     assert "remaining-flow plan truth is now explicit and executable" in summary[
@@ -298,4 +303,40 @@ def test_template_tree_missing_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["template_tree_index_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_template_usage_missing_per_class_mode_fails_audit():
+    module = _load_module()
+    usage = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_usage_guide=usage.replace(
+            "Mode B — Per-class packet",
+            "Mode B removed",
+        ),
+    )
+
+    assert summary["stop_line"]["template_usage_guide_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_template_usage_missing_nonclaim_fails_audit():
+    module = _load_module()
+    usage = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_usage_guide=usage.replace(
+            "- **not** cleanup-handoff completion",
+            "- cleanup follow-up note",
+        ),
+    )
+
+    assert summary["stop_line"]["template_usage_guide_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False

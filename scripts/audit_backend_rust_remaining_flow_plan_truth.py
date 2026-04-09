@@ -26,6 +26,9 @@ VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 TEMPLATE_TREE_INDEX = (
     REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
 )
+TEMPLATE_USAGE_GUIDE = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+)
 
 
 def now_utc_compact() -> str:
@@ -310,6 +313,47 @@ def audit_template_tree_index(content: str) -> dict[str, bool]:
     }
 
 
+def audit_template_usage_guide(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "keeps_usage_inputs_and_modes_explicit": _has_all(
+            normalized,
+            "Bundle root + global stop-lines",
+            "Shared bundle stubs",
+            "Export leaf stubs",
+            "Backup leaf stubs",
+            "Per-class instance metadata stubs",
+            "Mode A — Combined Batch A packet",
+            "Mode B — Per-class packet",
+        ),
+        "keeps_assembly_order_and_fill_rules_explicit": _has_all(
+            normalized,
+            "Suggested assembly sequence",
+            "choose whether the packet is combined or per-class",
+            "copy shared stubs if the packet is combined",
+            "copy the relevant export/backup leaf stubs",
+            "copy the relevant per-class metadata stubs if the packet is per-class",
+            "write exact observations only",
+            "do not flip `candidate_ready` to `true` until the required live evidence exists",
+            "do not flip `ownership_handoff_claimable` to `true` until the handoff is truthfully claimable",
+        ),
+        "keeps_usage_nonclaims_explicit": _has_all(
+            normalized,
+            "It does **not** claim that any live Batch A evidence exists yet.",
+            "Copying files is preparation only",
+        )
+        and _has_all(
+            nonclaims,
+            "**not** live Batch A evidence",
+            "**not** storage/artifact ownership handoff",
+            "**not** cleanup-handoff completion",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
 def build_summary(
     *,
     remaining_flow_ralplan: str,
@@ -319,6 +363,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
     template_tree_index: str,
+    template_usage_guide: str,
 ) -> dict[str, Any]:
     ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
     prd = audit_remaining_flow_prd(remaining_flow_prd)
@@ -329,6 +374,7 @@ def build_summary(
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
     template_tree = audit_template_tree_index(template_tree_index)
+    template_usage = audit_template_usage_guide(template_usage_guide)
 
     stop_line = {
         "remaining_flow_ralplan_ready": all(ralplan.values()),
@@ -338,6 +384,7 @@ def build_summary(
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
         "template_tree_index_ready": all(template_tree.values()),
+        "template_usage_guide_ready": all(template_usage.values()),
     }
     stop_line["remaining_flow_plan_truth_ready"] = all(stop_line.values())
 
@@ -372,6 +419,7 @@ def build_summary(
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "template_tree_index": display_path(TEMPLATE_TREE_INDEX),
+            "template_usage_guide": display_path(TEMPLATE_USAGE_GUIDE),
         },
         "checks": {
             "remaining_flow_ralplan": ralplan,
@@ -381,6 +429,7 @@ def build_summary(
             "backend_rust_readme": readme,
             "verification_evidence": verification,
             "template_tree_index": template_tree,
+            "template_usage_guide": template_usage,
         },
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -408,6 +457,7 @@ def main() -> int:
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         template_tree_index=_read(TEMPLATE_TREE_INDEX),
+        template_usage_guide=_read(TEMPLATE_USAGE_GUIDE),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
