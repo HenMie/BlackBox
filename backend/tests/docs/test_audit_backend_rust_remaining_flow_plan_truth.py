@@ -52,6 +52,10 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
         ).read_text(),
+        "packet_examples": (
+            REPO_ROOT
+            / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -70,6 +74,7 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "template_tree_index_ready": True,
         "template_usage_guide_ready": True,
+        "packet_examples_ready": True,
         "remaining_flow_plan_truth_ready": True,
     }
     assert "remaining-flow plan truth is now explicit and executable" in summary[
@@ -339,4 +344,40 @@ def test_template_usage_missing_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["template_usage_guide_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_packet_examples_missing_backup_packet_shape_fails_audit():
+    module = _load_module()
+    packet_examples = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        packet_examples=packet_examples.replace(
+            "Backup-only packet example",
+            "Backup packet removed",
+        ),
+    )
+
+    assert summary["stop_line"]["packet_examples_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_packet_examples_missing_nonclaim_fails_audit():
+    module = _load_module()
+    packet_examples = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        packet_examples=packet_examples.replace(
+            "- **not** cleanup-handoff completion",
+            "- cleanup follow-up note",
+        ),
+    )
+
+    assert summary["stop_line"]["packet_examples_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False

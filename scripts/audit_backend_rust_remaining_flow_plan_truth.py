@@ -29,6 +29,9 @@ TEMPLATE_TREE_INDEX = (
 TEMPLATE_USAGE_GUIDE = (
     REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
 )
+PACKET_EXAMPLES = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+)
 
 
 def now_utc_compact() -> str:
@@ -354,6 +357,52 @@ def audit_template_usage_guide(content: str) -> dict[str, bool]:
     }
 
 
+def audit_packet_examples(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "keeps_three_packet_shapes_explicit": _has_all(
+            normalized,
+            "Combined Batch A packet example",
+            "Export-only packet example",
+            "Backup-only packet example",
+            ".omx/artifacts/p5-batch-a-exports-backups-first-live-evidence-<timestamp>/",
+            ".omx/artifacts/p5-batch-a-export-first-live-evidence-<timestamp>/",
+            ".omx/artifacts/p5-batch-a-backup-first-live-evidence-<timestamp>/",
+        ),
+        "keeps_template_feeds_and_fill_rules_explicit": _has_all(
+            normalized,
+            "Which templates feed each example",
+            "bundle template:",
+            "shared bundle stubs",
+            "export leaf stubs",
+            "backup leaf stubs",
+            "export-only instance metadata stubs",
+            "backup-only instance metadata stubs",
+            "copy templates first",
+            "fill with exact observations only",
+            "never mark `candidate_ready = true` without real evidence",
+            "never mark `ownership_handoff_claimable = true` without truthful handoff proof",
+        ),
+        "keeps_packet_example_nonclaims_explicit": _has_all(
+            normalized,
+            "These examples exist to make the existing template tree easier to use. They do **not** claim that any live Batch A evidence exists yet.",
+            "These examples are:",
+            "not runtime evidence",
+            "not storage/artifact ownership handoff",
+            "not cleanup-handoff completion",
+        )
+        and _has_all(
+            nonclaims,
+            "**not** live Batch A evidence",
+            "**not** storage/artifact ownership handoff",
+            "**not** cleanup-handoff completion",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
 def build_summary(
     *,
     remaining_flow_ralplan: str,
@@ -364,6 +413,7 @@ def build_summary(
     verification_evidence: str,
     template_tree_index: str,
     template_usage_guide: str,
+    packet_examples: str,
 ) -> dict[str, Any]:
     ralplan = audit_remaining_flow_ralplan(remaining_flow_ralplan)
     prd = audit_remaining_flow_prd(remaining_flow_prd)
@@ -375,6 +425,7 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
     template_tree = audit_template_tree_index(template_tree_index)
     template_usage = audit_template_usage_guide(template_usage_guide)
+    packet_examples_checks = audit_packet_examples(packet_examples)
 
     stop_line = {
         "remaining_flow_ralplan_ready": all(ralplan.values()),
@@ -385,6 +436,7 @@ def build_summary(
         "verification_evidence_ready": all(verification.values()),
         "template_tree_index_ready": all(template_tree.values()),
         "template_usage_guide_ready": all(template_usage.values()),
+        "packet_examples_ready": all(packet_examples_checks.values()),
     }
     stop_line["remaining_flow_plan_truth_ready"] = all(stop_line.values())
 
@@ -420,6 +472,7 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
             "template_tree_index": display_path(TEMPLATE_TREE_INDEX),
             "template_usage_guide": display_path(TEMPLATE_USAGE_GUIDE),
+            "packet_examples": display_path(PACKET_EXAMPLES),
         },
         "checks": {
             "remaining_flow_ralplan": ralplan,
@@ -430,6 +483,7 @@ def build_summary(
             "verification_evidence": verification,
             "template_tree_index": template_tree,
             "template_usage_guide": template_usage,
+            "packet_examples": packet_examples_checks,
         },
         "stop_line": stop_line,
         "conclusion": conclusion,
@@ -458,6 +512,7 @@ def main() -> int:
         verification_evidence=_read(VERIFICATION_EVIDENCE),
         template_tree_index=_read(TEMPLATE_TREE_INDEX),
         template_usage_guide=_read(TEMPLATE_USAGE_GUIDE),
+        packet_examples=_read(PACKET_EXAMPLES),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
