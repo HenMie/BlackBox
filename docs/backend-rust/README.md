@@ -767,6 +767,11 @@ work:
    so export/backup instance templates cannot be misread as claimable handoff
    evidence before real Rust write, Python stop-writing, rollback discoverability,
    and external sign-off all land.
+37j. `docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-template-20260409.md`
+   now provides a reusable Batch A artifact template: shared metadata files,
+   export/backup leaf file templates, and a unified `summary.json` scaffold,
+   while keeping cleanup-handoff and ownership-handoff stop-lines explicit so
+   the template itself cannot be read as live handoff proof.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
