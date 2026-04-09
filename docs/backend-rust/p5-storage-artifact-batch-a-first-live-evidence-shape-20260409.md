@@ -156,6 +156,7 @@ Must include, per artifact class:
 - `rollback_discoverability_ready`
 - `external_signoff_ready`
 - `candidate_ready`
+- `ownership_handoff_claimable`
 - `notes`
 
 And top-level:
@@ -172,6 +173,7 @@ This first live evidence shape should be considered sufficient only if:
 - both exports and backups have all required folders populated
 - the populated captures answer the key ownership questions
 - `summary.json` still reports blocker truth honestly
+- `ownership_handoff_claimable = false` until the handoff is truthfully claimable
 - any missing field results in `candidate_ready = false`
 
 ## What still does not count

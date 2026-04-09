@@ -762,6 +762,11 @@ work:
    symmetric with exports and keeping `candidate_ready = false` until real Rust
    write, Python stop-writing, rollback discoverability, and external sign-off
    evidence all exist.
+37i. The Batch A first-live-evidence summary schemas now also reserve an explicit
+   `ownership_handoff_claimable = false` stop-line beside `candidate_ready = false`
+   so export/backup instance templates cannot be misread as claimable handoff
+   evidence before real Rust write, Python stop-writing, rollback discoverability,
+   and external sign-off all land.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

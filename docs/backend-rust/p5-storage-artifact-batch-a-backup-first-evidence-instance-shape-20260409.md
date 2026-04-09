@@ -131,6 +131,7 @@ For a backup-only attempt, the minimum shape should be:
   "rollback_discoverability_ready": false,
   "external_signoff_ready": false,
   "candidate_ready": false,
+  "ownership_handoff_claimable": false,
   "shared_blockers_remaining": [
     "new_owner_writes_every_artifact_class",
     "old_owner_stops_creating_new_artifacts",
@@ -150,7 +151,7 @@ For a backup-only attempt, the minimum shape should be:
 
 ## Candidate-ready gate for this instance
 
-This backup instance remains `candidate_ready = false` unless all are true:
+This backup instance must keep `candidate_ready = false` and `ownership_handoff_claimable = false` unless all are true:
 
 - `artifact-path.txt` points to a real Rust-produced backup archive
 - `producer-identity.md` supports Rust-side write attribution
