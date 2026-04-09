@@ -56,6 +56,9 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
         ).read_text(),
+        "batch_a_packet_helper_script": (
+            REPO_ROOT / "scripts" / "prepare_backend_rust_batch_a_evidence_packet.py"
+        ).read_text(),
     }
     payload.update(overrides)
     return module.build_summary(**payload)
@@ -75,6 +78,7 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
         "template_tree_index_ready": True,
         "template_usage_guide_ready": True,
         "packet_examples_ready": True,
+        "batch_a_packet_helper_ready": True,
         "remaining_flow_plan_truth_ready": True,
     }
     assert "remaining-flow plan truth is now explicit and executable" in summary[
@@ -380,4 +384,40 @@ def test_packet_examples_missing_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["packet_examples_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_batch_a_packet_helper_missing_mode_fails_audit():
+    module = _load_module()
+    helper = (
+        REPO_ROOT / "scripts" / "prepare_backend_rust_batch_a_evidence_packet.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_packet_helper_script=helper.replace(
+            '"backup-only": ModeConfig(',
+            '"backup-disabled": ModeConfig(',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_packet_helper_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_batch_a_packet_helper_missing_nonclaim_stopline_fails_audit():
+    module = _load_module()
+    helper = (
+        REPO_ROOT / "scripts" / "prepare_backend_rust_batch_a_evidence_packet.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_packet_helper_script=helper.replace(
+            '"live_batch_a_evidence": False',
+            '"live_batch_a_evidence": True',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_packet_helper_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
