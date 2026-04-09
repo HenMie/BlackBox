@@ -718,6 +718,13 @@ work:
    plan stays grounded as approval-first planning truth only, with the
    route-owner / storage sign-off row still pending, rather than drifting into
    completed Phase A/B gates, Gate B.5 closure, or Python-retirement claims.
+37b. `docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md`
+   now turns the current Phase E blocker truth into an executable implementation
+   board: per-artifact owner freeze first, then Rust write proof, old-owner
+   stop-writing proof, cleanup disablement proof, real rollback discoverability,
+   and external storage sign-off, while keeping explicit non-claims for
+   storage/artifact handoff, cleanup-handoff completion, Phase 5 decommission,
+   and Python retirement.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
