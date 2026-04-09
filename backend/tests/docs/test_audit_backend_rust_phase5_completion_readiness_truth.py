@@ -39,6 +39,9 @@ def _summary(module, **overrides):
             REPO_ROOT
             / "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
         ).read_text(),
+        "phase5_blocker_audit": (
+            REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
+        ).read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         "verification_evidence": (
             REPO_ROOT / "docs/backend-rust/verification-evidence.md"
@@ -57,6 +60,7 @@ def test_repo_phase5_completion_readiness_truth_audit_is_ready():
         "route_owner_manifest_ready": True,
         "phase_e_g_gap_audit_ready": True,
         "route_owner_readiness_audit_ready": True,
+        "phase5_blocker_audit_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
         "phase5_completion_truth_ready": True,
@@ -179,4 +183,22 @@ def test_verification_missing_auth_retirement_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_completion_truth_ready"] is False
+
+
+def test_phase5_blocker_audit_missing_executable_truth_phrase_fails_audit():
+    module = _load_module()
+    blocker_audit = (
+        REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blocker_audit=blocker_audit.replace(
+            '"Phase 5 blocker truth is now explicit and executable across the "',
+            '"Phase 5 blocker truth is summarized elsewhere "',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blocker_audit_ready"] is False
     assert summary["stop_line"]["phase5_completion_truth_ready"] is False

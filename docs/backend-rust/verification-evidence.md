@@ -475,6 +475,7 @@ This verification maps auth hybrid truth only:
 - it does **not** prove live approver sign-off
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Reviewer-facing auth evidence audit
 
@@ -517,6 +518,7 @@ This verification maps backup public-read hybrid truth only:
 - it does **not** prove export file-serving or storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Backup public-read reviewer-facing evidence audit
 
@@ -537,6 +539,7 @@ This verification maps reviewer-facing backup public-read evidence only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Backup public-read live rollback drill audit
 
@@ -563,6 +566,7 @@ This verification maps backup public-read live rollback evidence only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Gate B.5 release-proof verification
 
@@ -598,6 +602,7 @@ This verification maps deploy-unit restartability truth only:
 - it does **not** prove storage/artifact ownership transfer
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Phase A sign-off scaffold verification
 
@@ -666,6 +671,7 @@ This verification maps backup public-read shadow closeouts only:
 - it does **not** prove backup/export/restore runtime ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Memory rebuild Phase C truth audit
 
@@ -701,6 +707,7 @@ This verification maps backup shadow owner-boundary truth only:
 - it does **not** prove backup/export/restore runtime ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Storage compatibility truth audit
 
@@ -720,6 +727,7 @@ This verification maps storage compatibility truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Cleanup-authority truth audit
 
@@ -745,6 +753,7 @@ This verification maps cleanup-authority truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Cleanup-authority live field evidence audit
 
@@ -793,6 +802,7 @@ This verification maps cleanup-authority live field evidence only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Cleanup-handoff feasibility truth audit
 
@@ -828,6 +838,7 @@ This verification maps cleanup-handoff feasibility truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Cleanup-handoff missing-primitives audit
 
@@ -870,6 +881,7 @@ This verification maps cleanup-handoff missing primitives only:
 - it does **not** prove external approver sign-off
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Media/image owner-boundary truth audit
 
@@ -893,6 +905,7 @@ This verification maps media/image owner-boundary truth only:
 - it does **not** prove public media route cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Export/restore owner-boundary truth audit
 
@@ -913,6 +926,7 @@ This verification maps export/restore owner-boundary truth only:
 - it does **not** prove broad public `/api/v1/data` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Backup/restore vector-rebuild follow-up truth audit
 
@@ -937,6 +951,7 @@ This verification maps backup/restore vector-rebuild follow-up truth only:
 - it does **not** prove storage/artifact rollback handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Backup public-helper truth audit
 
@@ -960,6 +975,7 @@ This verification maps backup public-helper truth only:
 - it does **not** prove restore/import executor handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Backup creation / cron owner-boundary truth audit
 
@@ -981,6 +997,7 @@ This verification maps backup creation / cron owner-boundary truth only:
 - it does **not** prove scheduler owner transfer
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Moments/diary cron owner-boundary truth audit
 
@@ -1002,6 +1019,7 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it does **not** prove auto-post or auto-generation handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Table-fill / auto-fill orchestration owner-boundary truth audit
 
@@ -1028,6 +1046,7 @@ truth only:
 - it does **not** prove scheduler, schema, or storage owner handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Long-tail CRUD owner-boundary truth audit
 
@@ -1063,6 +1082,7 @@ This verification maps long-tail CRUD owner-boundary truth only:
 - it does **not** prove broader remaining-domain migration claim
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Admin owner-boundary truth audit
 
@@ -1093,6 +1113,7 @@ This verification maps admin owner-boundary truth only:
 - it does **not** prove broader remaining-domain migration claim
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Provider credentials / validation owner-boundary truth audit
 
@@ -1119,6 +1140,7 @@ only:
 - it does **not** prove broader remaining-domain migration claim
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Storage approval-readiness truth audit
 
@@ -1154,6 +1176,7 @@ This verification maps storage approval-readiness truth only:
 - it does **not** prove cleanup-handoff / old-cleaner-disablement proof completion
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Tmp drill materialization helper
 
@@ -1179,6 +1202,7 @@ This verification maps repo-side tmp drill entrypoint only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 The optional Rust cleanup owner candidate mount scaffold only makes the
 repo-side override shape express candidate Rust storage visibility for future
@@ -1211,6 +1235,7 @@ This verification maps repo-side Batch A packet scaffold materialization only:
 - it does **not** prove cleanup-handoff completion
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Storage/artifact blocker truth audit
 
@@ -1258,6 +1283,7 @@ This verification maps storage/artifact blocker truth only:
 - it does **not** prove external approver sign-off
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Narrow rollback/switch truth audit
 
@@ -1281,6 +1307,7 @@ This verification maps narrow rollback/switch truth only:
 - it does **not** prove public SSE route ownership transfer
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Route-owner artifact readiness truth audit
 
@@ -1303,6 +1330,7 @@ This verification maps route-owner artifact readiness truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Phase 3 execution-plan truth audit
 
@@ -1323,6 +1351,7 @@ This verification maps Phase 3 execution-plan truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Phase E/G gap truth audit
 
@@ -1351,6 +1380,7 @@ This verification maps Phase E/G gap truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Phase 5 completion readiness truth audit
 
@@ -1359,8 +1389,9 @@ Run
 to confirm `phase5-decommission-blockers-20260329.md`,
 `route-owner-manifest-v0.md`,
 `audit_backend_rust_phase_e_g_gap_truth.py`,
-`audit_backend_rust_route_owner_artifact_readiness_truth.py`, plus the README
-and verification summary layers still keep the simple completion-readiness
+`audit_backend_rust_route_owner_artifact_readiness_truth.py`,
+`audit_backend_rust_phase5_blocker_truth.py`, plus the README and verification
+summary layers still keep the simple completion-readiness
 answer executable: broad public `/api`, auth retirement, runtime/scheduler
 ownership, storage/artifact ownership, approval/review closure, and Python
 retirement are all still blocked by current repo truth.
@@ -1373,6 +1404,7 @@ This verification maps Phase 5 completion readiness truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Remaining-flow plan truth audit
 
@@ -1447,6 +1479,7 @@ This verification maps P0-P3 repo-side status truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Dry-run readiness truth audit
 
@@ -1468,6 +1501,7 @@ This verification maps dry-run readiness truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Shadow review truth audit
 
@@ -1488,3 +1522,4 @@ This verification maps shadow review truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure

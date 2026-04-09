@@ -18,6 +18,7 @@ ROUTE_OWNER_READINESS_AUDIT = (
 )
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+PHASE5_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
 
 
 def now_utc_compact() -> str:
@@ -211,6 +212,19 @@ def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
     }
 
 
+def audit_phase5_blocker_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_phase5_blocker_truth_audit_ready": _has_all(
+            normalized,
+            '"Phase 5 blocker truth is now explicit and executable across the "',
+            '"blocker matrix, README index, and verification map: auth hybrid, "',
+            "storage/artifact ownership handoff",
+            "Python retirement",
+        )
+    }
+
+
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
@@ -218,6 +232,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_phase5_completion_readiness_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_phase5_completion_readiness_truth.py`",
+            "`audit_backend_rust_phase5_blocker_truth.py`",
             "the repo can answer the simple “is Phase 5 actually complete?” question with executable blocker truth only: no",
             "Broad public `/api`",
             "auth retirement",
@@ -248,6 +263,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "audit_backend_rust_phase_e_g_gap_truth.py",
             "audit_backend_rust_route_owner_artifact_readiness_truth.py",
+            "audit_backend_rust_phase5_blocker_truth.py",
             "broad public `/api`",
             "auth retirement",
             "runtime/scheduler ownership",
@@ -263,6 +279,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
+            "does **not** prove Phase 5 blocker closure",
         ),
     }
 
@@ -273,6 +290,7 @@ def build_summary(
     route_owner_manifest: str,
     phase_e_g_gap_audit: str,
     route_owner_readiness_audit: str,
+    phase5_blocker_audit: str,
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
@@ -280,6 +298,7 @@ def build_summary(
     manifest = audit_route_owner_manifest(route_owner_manifest)
     phase_e_g = audit_phase_e_g_gap_audit(phase_e_g_gap_audit)
     route_owner = audit_route_owner_readiness_audit(route_owner_readiness_audit)
+    blocker_audit = audit_phase5_blocker_audit(phase5_blocker_audit)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
 
@@ -288,6 +307,7 @@ def build_summary(
         "route_owner_manifest_ready": all(manifest.values()),
         "phase_e_g_gap_audit_ready": all(phase_e_g.values()),
         "route_owner_readiness_audit_ready": all(route_owner.values()),
+        "phase5_blocker_audit_ready": all(blocker_audit.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
     }
@@ -360,6 +380,7 @@ def build_summary(
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
             "phase_e_g_gap_audit": display_path(PHASE_E_G_GAP_AUDIT),
             "route_owner_readiness_audit": display_path(ROUTE_OWNER_READINESS_AUDIT),
+            "phase5_blocker_audit": display_path(PHASE5_BLOCKER_AUDIT),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
@@ -368,6 +389,7 @@ def build_summary(
             "route_owner_manifest": manifest,
             "phase_e_g_gap_audit": phase_e_g,
             "route_owner_readiness_audit": route_owner,
+            "phase5_blocker_audit": blocker_audit,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
         },
@@ -399,6 +421,7 @@ def main() -> int:
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
         phase_e_g_gap_audit=_read(PHASE_E_G_GAP_AUDIT),
         route_owner_readiness_audit=_read(ROUTE_OWNER_READINESS_AUDIT),
+        phase5_blocker_audit=_read(PHASE5_BLOCKER_AUDIT),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),
     )

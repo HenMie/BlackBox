@@ -815,8 +815,9 @@ work:
    completion, **not** Phase 5 decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
-   route-owner readiness truth audit, and the README / verification summary
-   layers so the repo can answer the simple “is Phase 5 actually complete?”
+   route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,
+   and the README / verification summary layers so the repo can answer the
+   simple “is Phase 5 actually complete?”
    question with executable blocker truth only: no. Broad public `/api`, auth
    retirement, runtime/scheduler ownership, storage/artifact ownership,
    approval/review closure, and Python retirement still blocked. The Phase 5
