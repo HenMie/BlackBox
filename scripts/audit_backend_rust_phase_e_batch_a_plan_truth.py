@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+IMPLEMENTATION_PLAN = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md"
+)
+INVENTORY_BOARD = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-inventory-board-20260409.md"
+)
+BATCH_A_APPENDIX = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md"
+)
+BATCH_A_COMMAND_BOARD = (
+    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-phase-e-batch-a-plan-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def audit_implementation_plan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "keeps_phase_e_scope_and_five_primitives_explicit": _has_all(
+            normalized,
+            "Turn the current Phase E / P5 blocker truth into an executable implementation board.",
+            "new_owner_writes_every_artifact_class",
+            "old_owner_stops_creating_new_artifacts",
+            "old_cleanup_path_disabled",
+            "rollback_discoverability_after_real_handoff",
+            "external_storage_signoff_verdict",
+            "This plan covers Phase E only:",
+            "uploads",
+            "exports",
+            "backups",
+            "restores",
+            "cleanup authority",
+        ),
+        "keeps_workstream_order_and_batching_explicit": _has_all(
+            normalized,
+            "Workstream 1 — Artifact inventory freeze",
+            "Workstream 2 — Rust write proof by artifact class",
+            "Workstream 3 — Old owner stop-writing proof",
+            "Workstream 4 — Cleanup disablement proof",
+            "Workstream 5 — Real rollback discoverability drill",
+            "Workstream 6 — External storage sign-off closeout",
+            "Batch A — Lowest-risk artifact classes first",
+            "exports",
+            "backups",
+            "Batch B — Read / restore sensitive flows",
+            "restores",
+            "uploads / media",
+            "Batch C — Cleanup authority last",
+            "must not move before mixed old/new artifact drill truth",
+        ),
+        "keeps_plan_nonclaims_explicit": _has_all(
+            nonclaims,
+            "**not** storage / artifact ownership handoff",
+            "**not** cleanup-handoff completion",
+            "**not** broad public `/api` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_inventory_board(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "keeps_per_artifact_owner_rows_explicit": _has_all(
+            normalized,
+            "current owner",
+            "target owner",
+            "rollback target",
+            "Required evidence before handoff claim",
+            "Current blocker state",
+            "Exports (`storage/exports/<user_id>/`, export jobs, public-read listing)",
+            "Backups (`storage/backups/<user_id>/`, archive creation/listing)",
+            "Restores (stage-and-swap, upload extraction, restore side effects)",
+            "Uploads / media (`storage/uploads/<user_id>/...`, media path semantics)",
+            "Cleanup authority (`cleanup_old_backups_if_enabled`, `cleanup_old_exports_if_enabled`, old cleaner path)",
+            "blocked by all 5 blocker primitives",
+        ),
+        "keeps_batch_sequence_and_checklist_explicit": _has_all(
+            normalized,
+            "Batch A — exports + backups",
+            "Batch B — restores + uploads/media",
+            "Batch C — cleanup authority",
+            "Rust write proof exists",
+            "Python stop-writing proof exists",
+            "rollback target remains explicit",
+            "rollback discoverability evidence exists for that class",
+            "external storage verdict does not contradict the handoff",
+            "keep cleanup authority out of the first live owner flip attempt",
+        ),
+        "keeps_inventory_nonclaims_explicit": _has_all(
+            nonclaims,
+            "**not** storage / artifact ownership handoff",
+            "**not** cleanup-handoff completion",
+            "**not** broad public `/api` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_batch_a_appendix(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "keeps_exports_backups_freeze_and_existing_evidence_boundaries": _has_all(
+            normalized,
+            "This appendix covers only:",
+            "exports",
+            "backups",
+            "acceptable Rust write proof",
+            "acceptable Python stop-writing proof",
+            "acceptable rollback discoverability proof",
+            "mixed old/new compatibility drill",
+            "does **not** prove Rust is the live write owner",
+            "narrow backup public-read live rollback drill",
+            "does **not** prove export/backup write handoff",
+        ),
+        "keeps_batch_a_requirements_and_stop_lines_explicit": _has_all(
+            normalized,
+            "Rust write proof",
+            "Python stop-writing proof",
+            "rollback target explicit",
+            "rollback discoverability proof",
+            "external sign-off",
+            "Batch A must still stop if any of these are true:",
+            "Rust can only emit compatibility-shaped archives, but not live production artifacts",
+            "external storage verdict is still pending",
+            "cleanup authority would need to move early to make Batch A look complete",
+            "Until then, Batch A remains planning + evidence-prep truth only.",
+        ),
+        "keeps_batch_a_nonclaims_explicit": _has_all(
+            nonclaims,
+            "**not** export ownership handoff",
+            "**not** backup ownership handoff",
+            "**not** download/file-serving handoff",
+            "**not** cleanup authority handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_command_board(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    nonclaims = _normalize(_section(content, "## Non-claims"))
+    return {
+        "keeps_command_categories_and_artifact_shapes_explicit": _has_all(
+            normalized,
+            "Rust write proof — exports",
+            "Rust write proof — backups",
+            "Python stop-writing proof",
+            "Rollback target proof",
+            "Rollback discoverability proof after real handoff",
+            "trigger a Rust-side export artifact creation path",
+            "capture produced artifact path under `storage/exports/<user_id>/...`",
+            "trigger a Rust-side backup archive creation path",
+            "capture produced artifact path under `storage/backups/<user_id>/...`",
+            "capture pre-switch Python producer state for exports/backups",
+            "perform rollback to Python target",
+            "verify Python can still discover/list/read the Rust-produced export/backups",
+        ),
+        "keeps_batch_a_acceptance_and_missing_primitives_explicit": _has_all(
+            normalized,
+            "Batch A evidence collection is only candidate-ready when all checks below are true for both exports and backups:",
+            "Rust write proof exists",
+            "Python stop-writing proof exists",
+            "rollback target is explicit and operator-runnable",
+            "rollback discoverability proof exists after real handoff",
+            "external storage sign-off does not remain pending for the claimed transfer",
+            "`new_owner_writes_every_artifact_class` = missing",
+            "`old_owner_stops_creating_new_artifacts` = missing",
+            "`rollback_discoverability_after_real_handoff` = missing",
+            "`external_storage_signoff_verdict` = missing",
+            "`old_cleanup_path_disabled`",
+        ),
+        "keeps_command_board_nonclaims_explicit": _has_all(
+            nonclaims,
+            "**not** Rust write proof itself",
+            "**not** Python stop-writing proof itself",
+            "**not** rollback discoverability proof itself",
+            "**not** storage/artifact ownership handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_phase_e_batch_a_plan_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_phase_e_batch_a_plan_truth.py`",
+            "`p5-storage-artifact-handoff-implementation-plan-20260409.md`",
+            "`p5-storage-artifact-inventory-board-20260409.md`",
+            "`p5-storage-artifact-batch-a-exports-backups-20260409.md`",
+            "`p5-storage-artifact-batch-a-evidence-command-board-20260409.md`",
+            "Phase E planning / evidence-prep truth only",
+            "per-artifact owner freeze",
+            "exports + backups first batch",
+            "real Rust write proof",
+            "Python stop-writing proof",
+            "rollback discoverability after real handoff",
+            "external storage sign-off",
+        ),
+        "keeps_phase_e_batch_a_nonclaims_explicit": _has_all(
+            normalized,
+            "The Phase E / Batch A plan truth audit is **not** storage/artifact ownership handoff",
+            "**not** cleanup-handoff completion",
+            "**not** broad public `/api` cutover",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Phase E / Batch A plan truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_phase_e_batch_a_plan_truth_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-a-plan-truth-audit",
+            "p5-storage-artifact-handoff-implementation-plan-20260409.md",
+            "p5-storage-artifact-inventory-board-20260409.md",
+            "p5-storage-artifact-batch-a-exports-backups-20260409.md",
+            "p5-storage-artifact-batch-a-evidence-command-board-20260409.md",
+            "Phase E planning / evidence-prep truth only",
+            "per-artifact owner freeze",
+            "exports + backups first batch",
+            "real Rust write proof",
+            "Python stop-writing proof",
+            "rollback discoverability after real handoff",
+            "external storage sign-off",
+        ),
+        "keeps_phase_e_batch_a_verification_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove cleanup-handoff completion",
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    implementation_plan: str,
+    inventory_board: str,
+    batch_a_appendix: str,
+    batch_a_command_board: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    plan = audit_implementation_plan(implementation_plan)
+    inventory = audit_inventory_board(inventory_board)
+    appendix = audit_batch_a_appendix(batch_a_appendix)
+    command_board = audit_command_board(batch_a_command_board)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "implementation_plan_ready": all(plan.values()),
+        "inventory_board_ready": all(inventory.values()),
+        "batch_a_appendix_ready": all(appendix.values()),
+        "batch_a_command_board_ready": all(command_board.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["phase_e_batch_a_plan_truth_ready"] = all(stop_line.values())
+
+    failing_checks = [
+        name for name, ok in stop_line.items() if name != "phase_e_batch_a_plan_truth_ready" and not ok
+    ]
+    if stop_line["phase_e_batch_a_plan_truth_ready"]:
+        conclusion = (
+            "Phase E / Batch A plan truth is now explicit and executable across the implementation plan, "
+            "inventory board, Batch A appendix, command board, README index, and verification map. "
+            "The repo keeps this lane grounded as planning / evidence-prep truth only: per-artifact owner freeze, "
+            "exports + backups first batch, real Rust write proof, Python stop-writing proof, rollback discoverability "
+            "after real handoff, and external storage sign-off all remain future closure work rather than completed handoff."
+        )
+    else:
+        conclusion = (
+            "Phase E / Batch A plan truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "implementation_plan": display_path(IMPLEMENTATION_PLAN),
+            "inventory_board": display_path(INVENTORY_BOARD),
+            "batch_a_appendix": display_path(BATCH_A_APPENDIX),
+            "batch_a_command_board": display_path(BATCH_A_COMMAND_BOARD),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "implementation_plan": plan,
+            "inventory_board": inventory,
+            "batch_a_appendix": appendix,
+            "batch_a_command_board": command_board,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the Phase E / Batch A storage handoff planning artifacts stay explicit and non-overclaiming."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        implementation_plan=_read(IMPLEMENTATION_PLAN),
+        inventory_board=_read(INVENTORY_BOARD),
+        batch_a_appendix=_read(BATCH_A_APPENDIX),
+        batch_a_command_board=_read(BATCH_A_COMMAND_BOARD),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[phase-e-batch-a-plan-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

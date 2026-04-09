@@ -745,6 +745,17 @@ work:
    acceptance checklist for exports + backups, while still keeping the existing
    compatibility drill and narrow public-read rollback drill beneath real write
    ownership and post-handoff discoverability proof.
+37ea. `audit_backend_rust_phase_e_batch_a_plan_truth.py` now audits
+   `p5-storage-artifact-handoff-implementation-plan-20260409.md`,
+   `p5-storage-artifact-inventory-board-20260409.md`,
+   `p5-storage-artifact-batch-a-exports-backups-20260409.md`, and
+   `p5-storage-artifact-batch-a-evidence-command-board-20260409.md` plus the
+   README / verification summary layers so this lane stays grounded as Phase E
+   planning / evidence-prep truth only: per-artifact owner freeze first,
+   exports + backups first batch, then real Rust write proof, Python
+   stop-writing proof, rollback discoverability after real handoff, and
+   external storage sign-off, rather than drifting into completed
+   storage/artifact handoff claims.
 37f. `docs/backend-rust/p5-storage-artifact-batch-a-first-live-evidence-shape-20260409.md`
    now freezes the first real Batch A evidence-bundle shape for exports +
    backups: exact folder layout, required captures, per-class key questions,
@@ -1168,6 +1179,9 @@ work:
   and **not** Python retirement.
 - The Phase E/G gap truth audit is **not** storage/artifact ownership handoff,
   **not** old-cleaner disablement proof completion, **not** broad public `/api`
+  cutover, **not** Phase 5 decommission, and **not** Python retirement.
+- The Phase E / Batch A plan truth audit is **not** storage/artifact ownership
+  handoff, **not** cleanup-handoff completion, **not** broad public `/api`
   cutover, **not** Phase 5 decommission, and **not** Python retirement.
 - The prompt/model/provider internal-helper truth audit is **not** public
   `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or

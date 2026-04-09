@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_phase_e_batch_a_plan_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_phase_e_batch_a_plan_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "implementation_plan": (
+            REPO_ROOT / "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md"
+        ).read_text(),
+        "inventory_board": (
+            REPO_ROOT / "docs/backend-rust/p5-storage-artifact-inventory-board-20260409.md"
+        ).read_text(),
+        "batch_a_appendix": (
+            REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md"
+        ).read_text(),
+        "batch_a_command_board": (
+            REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_phase_e_batch_a_plan_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "implementation_plan_ready": True,
+        "inventory_board_ready": True,
+        "batch_a_appendix_ready": True,
+        "batch_a_command_board_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "phase_e_batch_a_plan_truth_ready": True,
+    }
+    assert "phase e / batch a plan truth is now explicit and executable" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_implementation_plan_missing_five_primitives_fails_audit():
+    module = _load_module()
+    plan = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        implementation_plan=plan.replace(
+            "rollback_discoverability_after_real_handoff",
+            "later_rollback_review",
+            2,
+        ),
+    )
+
+    assert summary["stop_line"]["implementation_plan_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_inventory_board_missing_cleanup_last_rule_fails_audit():
+    module = _load_module()
+    board = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-inventory-board-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        inventory_board=board.replace(
+            "keep cleanup authority out of the first live owner flip attempt",
+            "cleanup authority can move with the first live owner flip",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["inventory_board_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_batch_a_appendix_missing_existing_evidence_boundary_fails_audit():
+    module = _load_module()
+    appendix = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_appendix=appendix.replace(
+            "does **not** prove export/backup write handoff",
+            "records export/backup write handoff",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_appendix_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_command_board_missing_real_handoff_discoverability_requirement_fails_audit():
+    module = _load_module()
+    board = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_command_board=board.replace(
+            "rollback discoverability proof exists after real handoff",
+            "rollback review can be added later",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_command_board_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_readme_missing_phase_e_batch_a_audit_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_phase_e_batch_a_plan_truth.py`",
+            "`removed_phase_e_batch_a_plan_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_verification_missing_phase_e_batch_a_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Phase E / Batch A plan truth audit")
+    section_end = verification.index("## Prompt/model/provider internal-helper truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "does **not** prove storage/artifact ownership handoff",
+                "does **not** prove artifact progress",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False

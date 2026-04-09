@@ -1427,6 +1427,27 @@ This verification maps remaining-flow plan truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Python retirement
 
+## Phase E / Batch A plan truth audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-a-plan-truth-audit`
+to confirm `p5-storage-artifact-handoff-implementation-plan-20260409.md`,
+`p5-storage-artifact-inventory-board-20260409.md`,
+`p5-storage-artifact-batch-a-exports-backups-20260409.md`, and
+`p5-storage-artifact-batch-a-evidence-command-board-20260409.md` plus the README
+and verification summary layers still keep this lane grounded as Phase E
+planning / evidence-prep truth only: per-artifact owner freeze, exports +
+backups first batch, then real Rust write proof, Python stop-writing proof,
+rollback discoverability after real handoff, and external storage sign-off.
+
+This verification maps Phase E / Batch A plan truth only:
+
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove cleanup-handoff completion
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 
 
 ## Prompt/model/provider internal-helper truth audit
