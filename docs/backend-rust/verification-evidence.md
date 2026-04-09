@@ -627,13 +627,19 @@ to confirm `phase5-decommission-blockers-20260329.md` still grounds auth
 hybrid, approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_auth_review_evidence.py`,
 `audit_backend_rust_phase_a_signoff_scaffolds.py`, and
-`audit_backend_rust_backup_public_read_review_evidence.py`, and
+`audit_backend_rust_backup_public_read_review_evidence.py`,
+`audit_backend_rust_memory_rebuild_phase_c_truth.py`,
+`audit_backend_rust_backup_creation_cron_owner_truth.py`,
+`audit_backend_rust_moments_diary_cron_owner_truth.py`,
+`audit_backend_rust_table_fill_auto_fill_owner_truth.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
 `audit_backend_rust_gate_b5_release_proof.py`, while keeping the same-stack
 repaired cleanup live boot/repair operational context plus the fresh
 healthy-at-probe refresh plus the current Python-vs-Rust storage visibility
 split explicit as operational context only beneath the storage/artifact blocker
-chain.
+chain, and while keeping the job-runtime/scheduler blocker decomposition explicit across the
+vectors-only memory rebuild lane plus the still-Python backup cron,
+moments/diary cron, and table-fill / auto-fill follow-up lanes.
 
 This verification maps Phase 5 blocker truth only:
 

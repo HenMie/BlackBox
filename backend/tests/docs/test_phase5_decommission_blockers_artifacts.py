@@ -61,6 +61,10 @@ def test_phase5_blocker_matrix_names_exact_repo_truth_files():
         "docs/backend-rust/shadow-mirror-policy.md",
         "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
         "scripts/audit_backend_rust_phase_a_signoff_scaffolds.py",
+        "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py",
+        "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
+        "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py",
+        "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py",
         "docs/backend-rust/deploy-split-review.md",
         "docs/backend-rust/published-release-image-audit-20260401.md",
         "scripts/audit_backend_rust_gate_b5_release_proof.py",
@@ -259,10 +263,32 @@ def test_phase5_blocker_matrix_keeps_live_cleanup_field_evidence_narrow():
 
 def test_phase5_blocker_matrix_links_phase_a_and_gate_b5_executable_guards():
     content = _read(BLOCKERS_PATH)
-    normalized = " ".join(content.split())
 
     assert "scripts/audit_backend_rust_phase_a_signoff_scaffolds.py" in content
     assert "scripts/audit_backend_rust_gate_b5_release_proof.py" in content
+
+
+def test_phase5_blocker_matrix_keeps_runtime_scheduler_blocker_decomposed():
+    content = _read(BLOCKERS_PATH)
+    normalized = " ".join(content.split())
+
+    assert "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py" in content
+    assert "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py" in content
+    assert "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py" in content
+    assert "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py" in content
+    assert (
+        "job-runtime/scheduler blocker now points back to executable vectors-only "
+        "memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / "
+        "auto-fill owner-boundary audits instead of a single prose-only runtime blocker "
+        "summary."
+        in normalized
+    )
+    assert (
+        "backup creation runtime, moments/diary scheduled execution, table-fill / "
+        "auto-fill orchestration, and broader scheduler/runtime ownership remain "
+        "Python-owned."
+        in normalized
+    )
     assert "scripts/audit_backend_rust_auth_review_evidence.py" in content
     assert (
         "approval/shadow-review, and broader expansion blockers now point back to executable repo-backed audits rather than prose-only summaries."

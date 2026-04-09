@@ -88,6 +88,27 @@ def test_phase5_blocker_missing_gate_b5_audit_reference_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_runtime_blocker_audit_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
+            "removed_backup_creation_cron_owner_truth.py",
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_storage_blocker_audit_reference_fails_audit():
     module = _load_module()
     blockers = (
@@ -256,6 +277,72 @@ def test_phase5_blocker_missing_storage_visibility_truth_fails_audit():
     )
 
     assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_runtime_decomposition_truth_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "job-runtime/scheduler blocker now points back to executable vectors-only\n  memory-rebuild, backup creation / cron, moments/diary cron, and table-fill /\n  auto-fill owner-boundary audits instead of a single prose-only runtime\n  blocker summary.",
+            "job runtime details summarized elsewhere.",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_runtime_blocker_audit_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_table_fill_auto_fill_owner_truth.py`",
+            "`removed_table_fill_auto_fill_owner_truth.py`",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_verification_missing_runtime_blocker_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "audit_backend_rust_moments_diary_cron_owner_truth.py",
+            "removed_moments_diary_cron_owner_truth.py",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
@@ -456,7 +543,7 @@ def test_verification_missing_phase5_storage_visibility_context_fails_audit():
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
-            "healthy-at-probe refresh plus the current Python-vs-Rust storage visibility\nsplit explicit as operational context only beneath the storage/artifact blocker\nchain.",
+            "healthy-at-probe refresh plus the current Python-vs-Rust storage visibility\nsplit explicit as operational context only beneath the storage/artifact blocker\nchain, and while keeping the job-runtime/scheduler blocker decomposition explicit across the\nvectors-only memory rebuild lane plus the still-Python backup cron,\nmoments/diary cron, and table-fill / auto-fill follow-up lanes.",
             "healthy-at-probe refresh plus later runtime context beneath the storage/artifact blocker\nchain.",
             1,
         ),
