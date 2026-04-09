@@ -1346,6 +1346,28 @@ This verification maps Phase E/G gap truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Phase 5 completion readiness truth audit
+
+Run
+`python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/phase5-completion-readiness-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md`,
+`route-owner-manifest-v0.md`,
+`audit_backend_rust_phase_e_g_gap_truth.py`,
+`audit_backend_rust_route_owner_artifact_readiness_truth.py`, plus the README
+and verification summary layers still keep the simple completion-readiness
+answer executable: broad public `/api`, auth retirement, runtime/scheduler
+ownership, storage/artifact ownership, approval/review closure, and Python
+retirement are all still blocked by current repo truth.
+
+This verification maps Phase 5 completion readiness truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove auth retirement
+- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Remaining-flow plan truth audit
 
 Run

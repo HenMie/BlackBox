@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PHASE_E_G_GAP_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_phase_e_g_gap_truth.py"
+ROUTE_OWNER_READINESS_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-phase5-completion-readiness-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    truthful_statement = _normalize(_section(content, "## Truthful current statement"))
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    broad_api_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"]
+        == "Broad public `/api` route ownership still lands on Python"
+    )
+    auth_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Auth route-family is hybrid, not retired"
+    )
+    runtime_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"]
+        == "Job runtime and scheduler ownership still remain partly Python"
+    )
+    storage_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Storage / artifact ownership still remains Python"
+    )
+    approval_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Approval and shadow-review gates remain open"
+    )
+    return {
+        "keeps_broad_public_api_blocked": _has_all(
+            broad_api_row["Why Phase 5 is still blocked"],
+            "Rust has not taken broad public route ownership",
+            "Python cannot be retired",
+        ),
+        "keeps_auth_retirement_blocked": _has_all(
+            auth_row["Why Phase 5 is still blocked"],
+            "not yet a fully retired Python surface",
+            "this blocks truthful Phase 5 completion",
+        ),
+        "keeps_runtime_scheduler_blocked": _has_all(
+            runtime_row["Why Phase 5 is still blocked"],
+            "Python still owns real queue/runtime semantics",
+            "non-migrated domains",
+        ),
+        "keeps_storage_artifact_blocked": _has_all(
+            storage_row["Why Phase 5 is still blocked"],
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "do not equal owner transfer",
+        ),
+        "keeps_approval_closure_blocked": _has_all(
+            approval_row["Current ownership truth"],
+            "Required route-owner, job/runtime, storage, and shadow sample review sign-offs are still unchecked",
+        )
+        and _has_all(
+            approval_row["Why Phase 5 is still blocked"],
+            "not yet fully approved for broader handoff decisions",
+        )
+        and _has_all(
+            truthful_statement,
+            "Python retirement is still blocked by active Python ownership in public route ingress, job runtime, scheduler, and storage/artifact surfaces.",
+            "Python retirement is also still blocked by open approval/review gates",
+            "- broad public `/api` cutover to Rust",
+            "- storage/artifact ownership handoff",
+            "- full scheduler/runtime ownership handoff",
+            "- completed Phase 5 Python decommission",
+        ),
+    }
+
+
+def audit_route_owner_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_default_owner_chain_python": _has_all(
+            normalized,
+            "Until a domain is explicitly approved for migration:",
+            "- traffic owner = Python",
+            "- storage/artifact owner = Python",
+            "- rollback target = Python",
+        ),
+        "keeps_storage_write_surfaces_python_owned": _has_all(
+            normalized,
+            "`/api/v1/data` backup/export/restore write + download/file-serving",
+            "`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`",
+            "| Python | production | Python | Python | Python | Python | Python |",
+        ),
+        "keeps_media_pipeline_python_owned": _has_all(
+            normalized,
+            "`/api/v1/media` media/image pipeline",
+            "| Python | production | Python | Python | n/a | Python | Python |",
+        ),
+    }
+
+
+def audit_phase_e_g_gap_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_phase_e_gap_blocked": _has_all(
+            normalized,
+            "Phase E still lacks old-cleaner disablement, rollback discoverability after a real handoff, cleanup authority single-chain transfer, and external storage sign-off",
+        ),
+        "keeps_phase_g_gap_blocked": _has_all(
+            normalized,
+            "Phase G still lacks broad public `/api` cutover, full runtime/storage owner migration, approval closure, and Python retirement proof.",
+        ),
+    }
+
+
+def audit_route_owner_readiness_audit(content: str) -> dict[str, bool]:
+    normalized = _normalize(content).replace('" "', "")
+    return {
+        "keeps_route_owner_signoff_pending": _has_all(
+            normalized,
+            "approval-ready with external verdict pending only",
+            "sign-off row stays pending-state repo truth rather than implied handoff readiness",
+            "approved sign-off",
+            "broad public cutover",
+            "storage/artifact handoff",
+            "Phase 5 decommission",
+            "Python retirement remain outside the",
+        )
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_phase5_completion_readiness_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_phase5_completion_readiness_truth.py`",
+            "the repo can answer the simple “is Phase 5 actually complete?” question with executable blocker truth only: no",
+            "Broad public `/api`",
+            "auth retirement",
+            "runtime/scheduler ownership",
+            "storage/artifact ownership",
+            "approval/review closure",
+            "Python retirement still blocked",
+        ),
+        "keeps_phase5_completion_nonclaims_explicit": _has_all(
+            normalized,
+            "The Phase 5 completion readiness truth audit is **not** Phase 5 decommission",
+            "**not** broad public `/api` cutover",
+            "**not** auth retirement",
+            "**not** storage/artifact ownership handoff",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Phase 5 completion readiness truth audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_phase5_completion_readiness_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_phase5_completion_readiness_truth.py --artifacts-dir .omx/artifacts/phase5-completion-readiness-truth-audit",
+            "phase5-decommission-blockers-20260329.md",
+            "route-owner-manifest-v0.md",
+            "audit_backend_rust_phase_e_g_gap_truth.py",
+            "audit_backend_rust_route_owner_artifact_readiness_truth.py",
+            "broad public `/api`",
+            "auth retirement",
+            "runtime/scheduler ownership",
+            "storage/artifact ownership",
+            "approval/review closure",
+            "Python retirement",
+        ),
+        "keeps_phase5_completion_verification_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove auth retirement",
+            "does **not** prove full runtime/scheduler handoff",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    phase5_blockers: str,
+    route_owner_manifest: str,
+    phase_e_g_gap_audit: str,
+    route_owner_readiness_audit: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    blockers = audit_phase5_blockers(phase5_blockers)
+    manifest = audit_route_owner_manifest(route_owner_manifest)
+    phase_e_g = audit_phase_e_g_gap_audit(phase_e_g_gap_audit)
+    route_owner = audit_route_owner_readiness_audit(route_owner_readiness_audit)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "phase5_blockers_ready": all(blockers.values()),
+        "route_owner_manifest_ready": all(manifest.values()),
+        "phase_e_g_gap_audit_ready": all(phase_e_g.values()),
+        "route_owner_readiness_audit_ready": all(route_owner.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["phase5_completion_truth_ready"] = all(stop_line.values())
+
+    blocked_by: list[str] = []
+    if blockers["keeps_broad_public_api_blocked"]:
+        blocked_by.append("broad_public_api_cutover_ready")
+    if blockers["keeps_auth_retirement_blocked"]:
+        blocked_by.append("auth_retirement_ready")
+    if blockers["keeps_runtime_scheduler_blocked"]:
+        blocked_by.append("runtime_scheduler_handoff_ready")
+    if (
+        blockers["keeps_storage_artifact_blocked"]
+        or manifest["keeps_storage_write_surfaces_python_owned"]
+        or manifest["keeps_media_pipeline_python_owned"]
+        or phase_e_g["keeps_phase_e_gap_blocked"]
+    ):
+        blocked_by.append("storage_artifact_handoff_ready")
+    if (
+        blockers["keeps_approval_closure_blocked"]
+        or route_owner["keeps_route_owner_signoff_pending"]
+    ):
+        blocked_by.append("approval_review_closure_ready")
+    if (
+        blockers["keeps_broad_public_api_blocked"]
+        or blockers["keeps_auth_retirement_blocked"]
+        or blockers["keeps_runtime_scheduler_blocked"]
+        or blockers["keeps_storage_artifact_blocked"]
+        or blockers["keeps_approval_closure_blocked"]
+        or phase_e_g["keeps_phase_g_gap_blocked"]
+    ):
+        blocked_by.append("python_retirement_ready")
+
+    readiness = {
+        "broad_public_api_cutover_ready": "broad_public_api_cutover_ready"
+        not in blocked_by,
+        "auth_retirement_ready": "auth_retirement_ready" not in blocked_by,
+        "runtime_scheduler_handoff_ready": "runtime_scheduler_handoff_ready"
+        not in blocked_by,
+        "storage_artifact_handoff_ready": "storage_artifact_handoff_ready"
+        not in blocked_by,
+        "approval_review_closure_ready": "approval_review_closure_ready"
+        not in blocked_by,
+        "python_retirement_ready": "python_retirement_ready" not in blocked_by,
+    }
+
+    if stop_line["phase5_completion_truth_ready"]:
+        conclusion = (
+            "Phase 5 completion readiness truth is now explicit and executable: "
+            "the repo can answer 'is P5 complete?' with a truthful no. Broad "
+            "public `/api`, auth retirement, full runtime/scheduler handoff, "
+            "storage/artifact handoff, approval/review closure, and Python "
+            "retirement all remain blocked."
+        )
+    else:
+        failing_checks = [
+            name
+            for name, ok in stop_line.items()
+            if name != "phase5_completion_truth_ready" and not ok
+        ]
+        conclusion = (
+            "Phase 5 completion readiness truth still drifts across repo-facing "
+            "artifacts: " + ", ".join(failing_checks) + "."
+        )
+
+    return {
+        "files": {
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "phase_e_g_gap_audit": display_path(PHASE_E_G_GAP_AUDIT),
+            "route_owner_readiness_audit": display_path(ROUTE_OWNER_READINESS_AUDIT),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "phase5_blockers": blockers,
+            "route_owner_manifest": manifest,
+            "phase_e_g_gap_audit": phase_e_g,
+            "route_owner_readiness_audit": route_owner,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "phase5_completion_ready": all(readiness.values()),
+        "readiness": readiness,
+        "blocked_by": blocked_by,
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the repo keeps the Phase 5 completion readiness answer "
+            "truthful and executable."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        help="Optional artifact directory path.",
+    )
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        phase_e_g_gap_audit=_read(PHASE_E_G_GAP_AUDIT),
+        route_owner_readiness_audit=_read(ROUTE_OWNER_READINESS_AUDIT),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[phase5-completion-readiness-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(json.dumps(summary["readiness"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["phase5_completion_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

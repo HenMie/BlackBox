@@ -813,6 +813,16 @@ work:
    Python stop-writing proof, **not** rollback discoverability after a real
    handoff, **not** storage/artifact ownership handoff, **not** cleanup-handoff
    completion, **not** Phase 5 decommission, and **not** Python retirement.
+37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
+   Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
+   route-owner readiness truth audit, and the README / verification summary
+   layers so the repo can answer the simple “is Phase 5 actually complete?”
+   question with executable blocker truth only: no. Broad public `/api`, auth
+   retirement, runtime/scheduler ownership, storage/artifact ownership,
+   approval/review closure, and Python retirement still blocked. The Phase 5
+   completion readiness truth audit is **not** Phase 5 decommission, **not**
+   broad public `/api` cutover, **not** auth retirement, **not**
+   storage/artifact ownership handoff, and **not** Python retirement.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
