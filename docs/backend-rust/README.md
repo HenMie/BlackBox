@@ -772,6 +772,10 @@ work:
    export/backup leaf file templates, and a unified `summary.json` scaffold,
    while keeping cleanup-handoff and ownership-handoff stop-lines explicit so
    the template itself cannot be read as live handoff proof.
+37k. `docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-stubs-20260409/`
+   now adds copy-ready shared-file and `summary.json` stub templates beneath
+   the Batch A bundle template, so future live evidence capture can start from
+   concrete files without changing the current non-claim boundaries.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /

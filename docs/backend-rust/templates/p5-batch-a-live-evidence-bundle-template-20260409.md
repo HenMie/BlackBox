@@ -68,6 +68,16 @@ p5-batch-a-exports-backups-first-live-evidence-<timestamp>/
 
 ## Shared templates
 
+Concrete companion stub files for the shared bundle layer now live under:
+
+- `docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-stubs-20260409/shared/run-metadata.template.json`
+- `docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-stubs-20260409/shared/pre-switch-owner-state.template.md`
+- `docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-stubs-20260409/shared/post-switch-owner-state.template.md`
+- `docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-stubs-20260409/summary.template.json`
+
+These files remain template-only and do **not** upgrade Batch A to live
+evidence, cleanup-handoff completion, or ownership handoff.
+
 ### `shared/run-metadata.json`
 
 ```json

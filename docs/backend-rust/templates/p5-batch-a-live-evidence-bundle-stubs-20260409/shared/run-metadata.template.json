@@ -1,0 +1,18 @@
+{
+  "attempt_id": "p5-batch-a-exports-backups-first-live-evidence-<timestamp>",
+  "timestamp_utc": "YYYY-MM-DDTHH:MM:SSZ",
+  "artifact_classes": [
+    "exports",
+    "backups"
+  ],
+  "current_owner_truth": "python",
+  "target_owner_truth": "rust",
+  "rollback_target_truth": "python",
+  "scope_note": "First Batch A live evidence attempt for exports and backups",
+  "non_claims": [
+    "not cleanup-handoff completion",
+    "not storage/artifact ownership handoff",
+    "not Phase 5 decommission",
+    "not Python retirement"
+  ]
+}
