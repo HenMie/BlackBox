@@ -28,6 +28,8 @@ BATCH_A_BACKUP_INSTANCE_STUBS = (
     REPO_ROOT / "docs/backend-rust/templates/p5-batch-a-backup-instance-stubs-20260409"
 )
 DEFAULT_ARTIFACT_DIR_PREFIX = "backend-rust-batch-a-evidence-packet-prep"
+
+
 @dataclass(frozen=True)
 class ModeConfig:
     packet_root_prefix: str
@@ -57,7 +59,7 @@ MODE_CONFIGS = {
         packet_summary_relative_path=Path("summary.json"),
     ),
     "export-only": ModeConfig(
-        packet_root_prefix="batch-a-export-first-live-evidence",
+        packet_root_prefix="p5-batch-a-export-first-live-evidence",
         artifact_classes=("exports",),
         template_roots=(
             BATCH_A_EXPORT_LEAF_STUBS,
@@ -71,7 +73,7 @@ MODE_CONFIGS = {
         packet_summary_relative_path=Path("summary.json"),
     ),
     "backup-only": ModeConfig(
-        packet_root_prefix="batch-a-backup-first-live-evidence",
+        packet_root_prefix="p5-batch-a-backup-first-live-evidence",
         artifact_classes=("backups",),
         template_roots=(
             BATCH_A_BACKUP_LEAF_STUBS,

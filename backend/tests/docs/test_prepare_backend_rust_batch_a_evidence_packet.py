@@ -142,7 +142,7 @@ def test_prepare_batch_a_packet_export_only_mode_materializes_single_class_scaff
         timestamp_utc="2026-04-09T06:10:00Z",
     )
 
-    packet_root = artifact_dir / "batch-a-export-first-live-evidence-attempt-456"
+    packet_root = artifact_dir / "p5-batch-a-export-first-live-evidence-attempt-456"
     run_metadata = json.loads((packet_root / "run-metadata.json").read_text())
     packet_summary = json.loads((packet_root / "summary.json").read_text())
 
@@ -192,7 +192,7 @@ def test_prepare_batch_a_packet_backup_only_mode_materializes_single_class_scaff
         timestamp_utc="2026-04-09T06:20:00Z",
     )
 
-    packet_root = artifact_dir / "batch-a-backup-first-live-evidence-attempt-789"
+    packet_root = artifact_dir / "p5-batch-a-backup-first-live-evidence-attempt-789"
     run_metadata = json.loads((packet_root / "run-metadata.json").read_text())
     packet_summary = json.loads((packet_root / "summary.json").read_text())
 
@@ -235,7 +235,7 @@ def test_prepare_batch_a_packet_refuses_to_overwrite_nonempty_packet_root(tmp_pa
     module = _load_module()
 
     artifact_dir = tmp_path / "artifacts"
-    packet_root = artifact_dir / "batch-a-export-first-live-evidence-attempt-locked"
+    packet_root = artifact_dir / "p5-batch-a-export-first-live-evidence-attempt-locked"
     packet_root.mkdir(parents=True)
     (packet_root / "keep.txt").write_text("existing", encoding="utf-8")
 
