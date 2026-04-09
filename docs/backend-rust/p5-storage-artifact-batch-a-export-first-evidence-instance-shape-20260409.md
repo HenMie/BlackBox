@@ -49,6 +49,15 @@ retirement.
 
 ## `shared/run-metadata.json` export fields
 
+Concrete export-only metadata stubs for this instance now live under:
+
+- `docs/backend-rust/templates/p5-batch-a-export-instance-stubs-20260409/run-metadata.template.json`
+- `docs/backend-rust/templates/p5-batch-a-export-instance-stubs-20260409/summary.template.json`
+
+These files remain template-only and do **not** claim export ownership
+handoff, cleanup-handoff completion, Phase 5 decommission, or Python
+retirement.
+
 The first export evidence attempt should include at least:
 
 ```json

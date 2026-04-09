@@ -784,6 +784,10 @@ work:
    now adds the matching backup leaf stub templates so exports and backups
    share the same fixed capture structure without upgrading any template into
    live handoff evidence.
+37n. `docs/backend-rust/templates/p5-batch-a-export-instance-stubs-20260409/`
+   now adds export-only `run-metadata.json` and `summary.json` stub templates
+   so the first per-class Batch A export evidence packet can start from
+   copy-ready instance metadata without leaving template-only boundaries.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
