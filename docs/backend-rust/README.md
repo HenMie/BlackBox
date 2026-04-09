@@ -725,6 +725,13 @@ work:
    and external storage sign-off, while keeping explicit non-claims for
    storage/artifact handoff, cleanup-handoff completion, Phase 5 decommission,
    and Python retirement.
+37c. `docs/backend-rust/p5-storage-artifact-inventory-board-20260409.md`
+   now breaks Phase E into a per-artifact execution board for exports, backups,
+   restores, uploads/media, and cleanup authority, recording current owner,
+   target owner, rollback target, required evidence, execution order, and the
+   fact that every class remains blocked until real Rust write proof,
+   old-owner stop-writing proof, rollback discoverability, and external
+   storage sign-off exist.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
