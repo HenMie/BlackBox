@@ -50,6 +50,31 @@ def _summary(module, **overrides):
     return module.build_summary(**payload)
 
 
+def _replace_in_section(
+    content: str,
+    heading: str,
+    old: str,
+    new: str,
+    *,
+    count: int = 1,
+) -> str:
+    marker = f"{heading}\n"
+    before, sep, after = content.partition(marker)
+    assert sep, f"missing section heading: {heading}"
+
+    next_heading = after.find("\n## ")
+    if next_heading == -1:
+        section = after
+        tail = ""
+    else:
+        section = after[:next_heading]
+        tail = after[next_heading:]
+
+    updated = section.replace(old, new, count)
+    assert updated != section, f"missing section content to replace: {old}"
+    return f"{before}{sep}{updated}{tail}"
+
+
 def test_repo_route_owner_artifact_readiness_truth_audit_is_ready():
     module = _load_module()
     summary = _summary(module)
@@ -256,7 +281,9 @@ def test_verification_missing_approved_signoff_nonclaim_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
+        verification_evidence=_replace_in_section(
+            verification,
+            "## Route-owner artifact readiness truth audit",
             "does **not** prove approved route-owner / rollback-owner sign-off",
             "does **not** prove approval state",
         ),
@@ -273,10 +300,11 @@ def test_verification_missing_pending_signoff_row_binding_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
+        verification_evidence=_replace_in_section(
+            verification,
+            "## Route-owner artifact readiness truth audit",
             "route-owner / storage sign-off row remains pending-state repo truth",
             "follow-up row remains pending-state repo truth",
-            1,
         ),
     )
 
@@ -291,10 +319,11 @@ def test_verification_missing_route_owner_repaired_context_binding_fails_audit()
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
+        verification_evidence=_replace_in_section(
+            verification,
+            "## Route-owner artifact readiness truth audit",
             "same-stack repaired cleanup live boot/repair operational context",
             "later runtime context",
-            1,
         ),
     )
 
@@ -309,10 +338,11 @@ def test_verification_missing_pending_signoff_row_nonclaim_fails_audit():
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
+        verification_evidence=_replace_in_section(
+            verification,
+            "## Route-owner artifact readiness truth audit",
             "does **not** prove route-owner / storage sign-off row closure",
             "does **not** prove sign-off progress",
-            1,
         ),
     )
 
@@ -327,10 +357,11 @@ def test_verification_missing_storage_blocker_decomposition_binding_fails_audit(
     ).read_text()
     summary = _summary(
         module,
-        verification_evidence=verification.replace(
+        verification_evidence=_replace_in_section(
+            verification,
+            "## Route-owner artifact readiness truth audit",
             "approval-ready with external verdict\npending beneath the executable storage/artifact blocker decomposition only",
             "approval-ready with external verdict pending only.",
-            1,
         ),
     )
 
