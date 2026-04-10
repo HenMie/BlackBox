@@ -71,7 +71,7 @@ def test_backup_service_missing_cleanup_call_fails_audit():
     summary = _summary(
         module,
         backup_service=backup_service.replace(
-            "cleaned = cleanup_old_backups(uid)",
+            "cleaned = cleanup_old_backups_if_enabled(uid)",
             "cleaned = 0",
             1,
         ),

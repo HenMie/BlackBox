@@ -167,13 +167,38 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
 
 
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
-    normalized = _normalize(content)
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    storage_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Storage / artifact ownership still remains Python"
+    )
     return {
         "phase5_keeps_storage_and_cleanup_python_owned": _has_all(
-            normalized,
-            "Storage / artifact ownership still remains Python",
+            storage_row["Current ownership truth"],
+            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+        )
+        and _has_all(
+            storage_row["Exact repo evidence"],
             "backend/app/services/media.py",
-            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers do not equal owner transfer",
+            "docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md",
+            "docs/backend-rust/public-backup-read-gateway-verification.md",
+            "docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md",
+            "scripts/audit_backend_rust_media_owner_truth.py",
+            "scripts/audit_backend_rust_cleanup_authority_live_evidence.py",
+            "scripts/audit_backend_rust_backup_public_read_hybrid_truth.py",
+            "scripts/audit_backend_rust_backup_public_read_review_evidence.py",
+            "scripts/audit_backend_rust_backup_public_read_live_rollback.py",
+        )
+        and _has_all(
+            storage_row["Why Phase 5 is still blocked"],
+            "Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts",
+            "helper materializers",
+            "live cleanup field evidence",
+            "reviewer-facing narrow backup public-read evidence",
+            "narrow public-read routing",
+            "live rollback drill",
+            "do not equal owner transfer",
         ),
     }
 

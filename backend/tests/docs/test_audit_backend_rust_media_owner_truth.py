@@ -169,3 +169,123 @@ def test_verification_missing_media_nonclaim_fails_audit():
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_live_cleanup_field_evidence_stop_line_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "helper materializers, live cleanup field evidence, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
+            "helper materializers, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_live_rollback_audit_evidence_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_backup_public_read_live_rollback.py",
+            "scripts/removed_backup_public_read_live_rollback.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_public_read_hybrid_audit_evidence_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
+        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
+        route_owner_manifest=(
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_backup_public_read_hybrid_truth.py",
+            "scripts/removed_backup_public_read_hybrid_truth.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
