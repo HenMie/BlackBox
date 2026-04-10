@@ -693,9 +693,10 @@ to confirm `phase5-decommission-blockers-20260329.md`,
 `audit_backend_rust_moments_diary_cron_owner_truth.py`,
 `audit_backend_rust_table_fill_auto_fill_owner_truth.py`, plus the README and
 verification summary layers still keep the job-runtime/scheduler blocker
-grounded as top-level aggregated blocker truth only: the vectors-only memory
-rebuild lane plus backup creation / cron, moments/diary cron, and table-fill /
-auto-fill remain explicit still-Python-owned runtime/scheduler stop lines.
+wording synchronized as top-level aggregated blocker consistency only: the
+vectors-only memory rebuild lane plus backup creation / cron, moments/diary
+cron, and table-fill / auto-fill remain explicit still-Python-owned
+runtime/scheduler stop lines.
 
 This verification maps runtime/scheduler blocker truth only:
 
@@ -704,6 +705,7 @@ This verification maps runtime/scheduler blocker truth only:
 - it does **not** prove backup runtime migration to Rust
 - it does **not** prove moments/diary cron runtime migration to Rust
 - it does **not** prove Rust table-fill / auto-fill orchestration migration
+- it does **not** directly prove live runtime ownership in broker, scheduler, or worker implementation files
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure

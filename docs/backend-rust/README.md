@@ -501,10 +501,11 @@ work:
    `audit_backend_rust_backup_creation_cron_owner_truth.py`,
    `audit_backend_rust_moments_diary_cron_owner_truth.py`,
    `audit_backend_rust_table_fill_auto_fill_owner_truth.py`, and the README /
-   verification summary layers so the job-runtime/scheduler blocker stays
-   grounded as aggregated still-Python-owned runtime/scheduler truth rather
-   than drifting into full runtime/scheduler handoff, Phase 5 decommission, or
-   Python retirement claims.
+   verification summary layers so the job-runtime/scheduler blocker wording
+   stays synchronized as aggregated still-Python-owned runtime/scheduler
+   stop-line guidance rather than drifting into full runtime/scheduler
+   handoff, direct live broker/scheduler/worker ownership proof, Phase 5
+   decommission, or Python retirement claims.
 28d. `audit_backend_rust_long_tail_crud_owner_truth.py` now audits
    `backend/app/main.py`,
    `backend/app/routers/characters.py`,
@@ -1157,7 +1158,8 @@ work:
   handoff, **not** full `memory_rebuild_runtime` domain handoff, **not**
   backup runtime migration to Rust, **not** moments/diary cron runtime
   migration to Rust, **not** Rust table-fill / auto-fill orchestration
-  migration, **not** Phase 5 decommission, and **not** Python retirement.
+  migration, **not** direct live broker/scheduler/worker ownership proof,
+  **not** Phase 5 decommission, and **not** Python retirement.
 - The long-tail CRUD owner-boundary truth audit is **not** Rust long-tail
   CRUD route cutover, **not** Rust long-tail CRUD runtime migration, **not**
   public/admin boundary merge, **not** broader remaining-domain migration

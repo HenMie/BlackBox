@@ -64,7 +64,7 @@ def test_repo_runtime_scheduler_blocker_truth_audit_is_ready():
         "verification_evidence_ready": True,
         "runtime_scheduler_blocker_truth_ready": True,
     }
-    assert "runtime/scheduler blocker truth is now explicit and executable" in summary[
+    assert "runtime/scheduler blocker wording consistency is now explicit and executable" in summary[
         "conclusion"
     ].lower()
 
@@ -95,7 +95,7 @@ def test_phase5_blocker_missing_runtime_scheduler_top_level_statement_fails_audi
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The job-runtime/scheduler blocker now also points back to executable\n  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` blocker truth\n  only: the vectors-only memory-rebuild, backup creation / cron,\n  moments/diary cron, and table-fill / auto-fill lanes remain aggregated as\n  still-Python-owned runtime/scheduler stop lines rather than implied full\n  runtime/scheduler handoff, Phase 5 completion, or Python retirement.",
+            "The job-runtime/scheduler blocker now also points back to executable\n  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n  audit only: it keeps the vectors-only memory-rebuild, backup creation / cron,\n  moments/diary cron, and table-fill / auto-fill blocker wording synchronized\n  across the blocker matrix, sub-audits, README, and verification map, and\n  does not by itself directly prove live runtime ownership in broker,\n  scheduler, or worker implementation files.",
             "runtime scheduler truth is tracked elsewhere.",
             1,
         ),
@@ -221,6 +221,24 @@ def test_verification_missing_runtime_scheduler_handoff_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove full runtime/scheduler handoff",
             "does **not** prove later runtime status",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["runtime_scheduler_blocker_truth_ready"] is False
+
+
+def test_verification_missing_direct_live_ownership_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "does **not** directly prove live runtime ownership in broker, scheduler, or worker implementation files",
+            "does **not** prove direct runtime status",
             1,
         ),
     )

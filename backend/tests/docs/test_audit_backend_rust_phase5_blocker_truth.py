@@ -508,11 +508,12 @@ def test_phase5_blocker_missing_top_level_runtime_scheduler_truth_statement_fail
     summary = module.build_summary(
         phase5_blockers=blockers.replace(
             "The job-runtime/scheduler blocker now also points back to executable\n"
-            "  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` blocker truth\n"
-            "  only: the vectors-only memory-rebuild, backup creation / cron,\n"
-            "  moments/diary cron, and table-fill / auto-fill lanes remain aggregated as\n"
-            "  still-Python-owned runtime/scheduler stop lines rather than implied full\n"
-            "  runtime/scheduler handoff, Phase 5 completion, or Python retirement.",
+            "  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n"
+            "  audit only: it keeps the vectors-only memory-rebuild, backup creation / cron,\n"
+            "  moments/diary cron, and table-fill / auto-fill blocker wording synchronized\n"
+            "  across the blocker matrix, sub-audits, README, and verification map, and\n"
+            "  does not by itself directly prove live runtime ownership in broker,\n"
+            "  scheduler, or worker implementation files.",
             "runtime scheduler truth is tracked elsewhere.",
             1,
         ),

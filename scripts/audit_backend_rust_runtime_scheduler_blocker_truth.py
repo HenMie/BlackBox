@@ -137,7 +137,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "The job-runtime/scheduler blocker now points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
-            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` blocker truth only: the vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill lanes remain aggregated as still-Python-owned runtime/scheduler stop lines rather than implied full runtime/scheduler handoff, Phase 5 completion, or Python retirement.",
+            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
             "The landed vectors-only `memory_rebuild_runtime` cutover still stays narrow; backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned.",
         )
         and _has_all(
@@ -213,7 +213,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_creation_cron_owner_truth.py`",
             "`audit_backend_rust_moments_diary_cron_owner_truth.py`",
             "`audit_backend_rust_table_fill_auto_fill_owner_truth.py`",
-            "job-runtime/scheduler blocker stays grounded as aggregated still-Python-owned runtime/scheduler truth rather than drifting into full runtime/scheduler handoff, Phase 5 decommission, or Python retirement claims.",
+            "job-runtime/scheduler blocker wording stays synchronized as aggregated still-Python-owned runtime/scheduler stop-line guidance rather than drifting into full runtime/scheduler handoff, direct live broker/scheduler/worker ownership proof, Phase 5 decommission, or Python retirement claims.",
         ),
         "keeps_runtime_scheduler_blocker_nonclaims_explicit": _has_all(
             normalized,
@@ -222,6 +222,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "**not** backup runtime migration to Rust",
             "**not** moments/diary cron runtime migration to Rust",
             "**not** Rust table-fill / auto-fill orchestration migration",
+            "**not** direct live broker/scheduler/worker ownership proof",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
         ),
@@ -240,7 +241,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_backup_creation_cron_owner_truth.py",
             "audit_backend_rust_moments_diary_cron_owner_truth.py",
             "audit_backend_rust_table_fill_auto_fill_owner_truth.py",
-            "job-runtime/scheduler blocker grounded as top-level aggregated blocker truth only",
+            "job-runtime/scheduler blocker wording synchronized as top-level aggregated blocker consistency only",
             "vectors-only memory rebuild lane",
             "backup creation / cron",
             "moments/diary cron",
@@ -254,6 +255,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove backup runtime migration to Rust",
             "does **not** prove moments/diary cron runtime migration to Rust",
             "does **not** prove Rust table-fill / auto-fill orchestration migration",
+            "does **not** directly prove live runtime ownership in broker, scheduler, or worker implementation files",
             "does **not** prove Phase 5 decommission",
             "does **not** prove Python retirement",
             "does **not** prove Phase 5 blocker closure",
@@ -297,13 +299,13 @@ def build_summary(
     ]
     if stop_line["runtime_scheduler_blocker_truth_ready"]:
         conclusion = (
-            "Runtime/scheduler blocker truth is now explicit and executable across the "
-            "Phase 5 blocker matrix, the vectors-only memory rebuild cutover truth, "
-            "backup creation / cron, moments/diary cron, and table-fill / auto-fill "
-            "owner-boundary audits, plus the README index and verification map. The "
-            "repo keeps the landed vectors-only lane narrow while broader scheduler, "
-            "cron, and follow-up runtime ownership remain on Python without overstating "
-            "full runtime/scheduler handoff, Phase 5 decommission, or Python retirement."
+            "Runtime/scheduler blocker wording consistency is now explicit and "
+            "executable across the Phase 5 blocker matrix, the vectors-only memory "
+            "rebuild cutover truth, backup creation / cron, moments/diary cron, "
+            "and table-fill / auto-fill owner-boundary audits, plus the README "
+            "index and verification map. This audit validates audit-layer "
+            "consistency only; it does not directly prove live runtime ownership "
+            "in broker, scheduler, or worker implementation files."
         )
     else:
         conclusion = (
