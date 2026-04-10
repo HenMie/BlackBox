@@ -130,6 +130,50 @@ def test_phase5_blocker_missing_storage_blocker_audit_reference_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_cleanup_handoff_feasibility_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py",
+            "removed_cleanup_handoff_feasibility_truth.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_phase_e_storage_gap_truth_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "remaining-flow planning truth",
+            "remaining-flow prep truth",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_followup_audit_reference_fails_audit():
     module = _load_module()
     blockers = (

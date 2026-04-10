@@ -145,6 +145,22 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
         ),
+        "indexes_phase_e_storage_gap_truth_chain": _has_all(
+            normalized,
+            "scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py",
+            "scripts/audit_backend_rust_remaining_flow_plan_truth.py",
+            "scripts/audit_backend_rust_phase_e_g_gap_truth.py",
+            "scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py",
+        )
+        and _has_all(
+            truthful_statement,
+            "Batch A scaffold-only truth",
+            "remaining-flow planning truth",
+            "Phase E/G exact remaining-gap truth",
+            "cleanup-handoff feasibility truth",
+            "no-proof-runner state",
+            "implied handoff/readiness claims",
+        ),
         "indexes_runtime_scheduler_blocker_evidence": _has_all(
             normalized,
             "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py",
