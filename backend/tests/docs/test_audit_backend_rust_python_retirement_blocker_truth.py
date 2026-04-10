@@ -121,9 +121,9 @@ def test_auth_retirement_blocker_missing_python_retirement_nonclaim_fails_audit(
     summary = _summary(
         module,
         auth_retirement_blocker_audit=audit.replace(
-            "Phase 5 decommission, or Python retirement.",
-            "Phase 5 decommission, or later retirement handling.",
-            1,
+            "does **not** prove Python retirement",
+            "does **not** prove later retirement handling",
+            3,
         ),
     )
 

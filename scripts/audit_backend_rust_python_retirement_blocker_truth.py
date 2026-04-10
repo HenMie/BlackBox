@@ -187,8 +187,10 @@ def audit_auth_retirement_blocker(content: str) -> dict[str, bool]:
     return {
         "keeps_auth_blocker_distinct_from_python_retirement": _has_all(
             normalized,
-            "auth retirement blocked by current repo truth",
-            "Phase 5 decommission, or Python retirement.",
+            "This keeps auth retirement blocked by current repo truth without",
+            "drifting into broad public `/api` cutover, live approver sign-off,",
+            "Phase 5 decommission, or Python retirement",
+            "does **not** prove Python retirement",
         )
     }
 
