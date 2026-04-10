@@ -1333,6 +1333,15 @@ pre-switch Python producer notes, and rollback-grounding step files are
 materialized from current repo truth while the readiness flags remain false.
 This grounding pass is still repo-side baseline preparation only.
 
+Run
+`python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --populate-current-owner-baseline --populate-compatibility-probe --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-compatibility --attempt-id compatibility-sample`
+to confirm the helper can also run the existing Rust
+`storage_mixed_artifact_probe` and fill the compatibility-only
+`rust-write-proof/{command,stdout,artifact-path,producer-identity,list-visibility-after-write}`
+captures for exports/backups into the packet while all readiness flags remain
+false. This probe grounding still records compatibility evidence only at a
+probe storage root, not a live owner flip.
+
 This verification maps repo-side Batch A packet scaffold materialization only:
 
 - it does **not** prove live Batch A evidence

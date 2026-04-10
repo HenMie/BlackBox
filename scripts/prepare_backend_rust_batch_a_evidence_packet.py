@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
+import subprocess
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,6 +30,8 @@ BATCH_A_BACKUP_INSTANCE_STUBS = (
     REPO_ROOT / "docs/backend-rust/templates/p5-batch-a-backup-instance-stubs-20260409"
 )
 DEFAULT_ARTIFACT_DIR_PREFIX = "backend-rust-batch-a-evidence-packet-prep"
+DEFAULT_PROBE_USER_ID = "00000000-0000-0000-0000-000000000123"
+DEFAULT_PROBE_EXPORT_JOB_ID = "00000000-0000-0000-0000-000000000456"
 
 CURRENT_BATCH_A_BLOCKERS = (
     "new_owner_writes_every_artifact_class",
@@ -240,6 +244,128 @@ def _write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def _run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        command,
+        check=True,
+        capture_output=True,
+        text=True,
+        cwd=REPO_ROOT,
+    )
+
+
+def _probe_storage_root(attempt_token: str, override: Path | None) -> Path:
+    if override is not None:
+        return override
+    return Path("/tmp") / f"backend-rust-batch-a-compat-probe-{attempt_token}"
+
+
+def _probe_backup_filename(timestamp_utc: str, override: str | None) -> str:
+    if override:
+        return override
+    return f"rust-mixed-{timestamp_utc[:10]}.tar.gz"
+
+
+def _probe_label(attempt_token: str, override: str | None) -> str:
+    if override:
+        return override
+    return f"batch-a-{attempt_token}"
+
+
+def _storage_probe_base_command() -> list[str]:
+    return [
+        "cargo",
+        "run",
+        "--manifest-path",
+        str(REPO_ROOT / "rust/Cargo.toml"),
+        "-p",
+        "blackbox-api-shell",
+        "--bin",
+        "storage_mixed_artifact_probe",
+        "--quiet",
+        "--",
+    ]
+
+
+def _storage_probe_command(
+    subcommand: str,
+    *,
+    storage_root: Path,
+    user_id: str,
+    export_job_id: str,
+    backup_filename: str,
+    label: str,
+) -> list[str]:
+    command = _storage_probe_base_command()
+    if subcommand == "write-compatible-artifacts":
+        return command + [
+            subcommand,
+            "--storage-root",
+            str(storage_root),
+            "--user-id",
+            user_id,
+            "--backup-filename",
+            backup_filename,
+            "--export-job-id",
+            export_job_id,
+            "--label",
+            label,
+        ]
+    if subcommand == "list-backups":
+        return command + [
+            subcommand,
+            "--storage-root",
+            str(storage_root),
+            "--user-id",
+            user_id,
+        ]
+    if subcommand == "export-exists":
+        return command + [
+            subcommand,
+            "--storage-root",
+            str(storage_root),
+            "--user-id",
+            user_id,
+            "--job-id",
+            export_job_id,
+        ]
+    raise ValueError(f"Unsupported storage probe subcommand: {subcommand}")
+
+
+def _parse_json_output(
+    stdout: str,
+    *,
+    description: str,
+) -> dict[str, Any] | list[dict[str, Any]]:
+    try:
+        return json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"Failed to parse {description} JSON output") from exc
+
+
+def _compatibility_producer_identity(
+    artifact_class: str,
+    *,
+    storage_root: Path,
+    user_id: str,
+    export_job_id: str,
+    backup_filename: str,
+    label: str,
+) -> str:
+    artifact_path = (
+        f"{storage_root}/exports/{user_id}/{export_job_id}.tar.gz"
+        if artifact_class == "exports"
+        else f"{storage_root}/backups/{user_id}/{backup_filename}"
+    )
+    return (
+        "# Producer identity\n\n"
+        "- Attempted runtime/service: `cargo run -p blackbox-api-shell --bin storage_mixed_artifact_probe`\n"
+        "- Attempted entrypoint/codepath: `rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs::write-compatible-artifacts`\n"
+        f"- Why this counts as Rust-side candidate write evidence: the Rust probe materialized a {artifact_class} compatibility artifact under `{artifact_path}` using label `{label}` without going through the Python backup/export task handlers.\n"
+        "- What this does not prove yet: live production write ownership, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n"
+    )
+
+
 def _shared_pre_switch_owner_state(timestamp_utc: str) -> str:
     refs = "\n".join(f"  - `{ref}`" for ref in CURRENT_BATCH_A_GROUNDING_REFERENCES)
     blockers = "\n".join(f"  - `{blocker}`" for blocker in CURRENT_BATCH_A_BLOCKERS)
@@ -342,6 +468,212 @@ def populate_current_owner_baseline(
     return grounded_files, packet_summary
 
 
+def populate_compatibility_probe_baseline(
+    *,
+    packet_root: Path,
+    mode: str,
+    attempt_token: str,
+    timestamp_utc: str,
+    packet_summary: dict[str, Any],
+    storage_root: Path | None,
+    user_id: str | None,
+    export_job_id: str | None,
+    backup_filename: str | None,
+    label: str | None,
+    run_command=_run_command,
+) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
+    artifact_classes = MODE_CONFIGS[mode].artifact_classes
+    resolved_storage_root = _probe_storage_root(attempt_token, storage_root)
+    resolved_user_id = user_id or DEFAULT_PROBE_USER_ID
+    resolved_export_job_id = export_job_id or DEFAULT_PROBE_EXPORT_JOB_ID
+    resolved_backup_filename = _probe_backup_filename(timestamp_utc, backup_filename)
+    resolved_label = _probe_label(attempt_token, label)
+
+    write_command = _storage_probe_command(
+        "write-compatible-artifacts",
+        storage_root=resolved_storage_root,
+        user_id=resolved_user_id,
+        export_job_id=resolved_export_job_id,
+        backup_filename=resolved_backup_filename,
+        label=resolved_label,
+    )
+    write_result = run_command(write_command)
+    write_payload = _parse_json_output(
+        write_result.stdout,
+        description="storage_mixed_artifact_probe write-compatible-artifacts",
+    )
+    if not isinstance(write_payload, dict):
+        raise ValueError(
+            "storage_mixed_artifact_probe write-compatible-artifacts must return an object"
+        )
+
+    list_backups_command = _storage_probe_command(
+        "list-backups",
+        storage_root=resolved_storage_root,
+        user_id=resolved_user_id,
+        export_job_id=resolved_export_job_id,
+        backup_filename=resolved_backup_filename,
+        label=resolved_label,
+    )
+    list_backups_result = run_command(list_backups_command)
+    list_backups_payload = _parse_json_output(
+        list_backups_result.stdout,
+        description="storage_mixed_artifact_probe list-backups",
+    )
+    if not isinstance(list_backups_payload, list):
+        raise ValueError("storage_mixed_artifact_probe list-backups must return a list")
+
+    export_exists_command = _storage_probe_command(
+        "export-exists",
+        storage_root=resolved_storage_root,
+        user_id=resolved_user_id,
+        export_job_id=resolved_export_job_id,
+        backup_filename=resolved_backup_filename,
+        label=resolved_label,
+    )
+    export_exists_result = run_command(export_exists_command)
+    export_exists_payload = _parse_json_output(
+        export_exists_result.stdout,
+        description="storage_mixed_artifact_probe export-exists",
+    )
+    if not isinstance(export_exists_payload, dict):
+        raise ValueError("storage_mixed_artifact_probe export-exists must return an object")
+
+    grounded_files: list[str] = []
+    commands = {
+        "write": shlex.join(write_command),
+        "list_backups": shlex.join(list_backups_command),
+        "export_exists": shlex.join(export_exists_command),
+    }
+
+    if "exports" in artifact_classes:
+        export_root = packet_root / "exports" / "rust-write-proof"
+        export_command = export_root / "command.txt"
+        _write_text(export_command, commands["write"] + "\n")
+        grounded_files.append(export_command.relative_to(packet_root).as_posix())
+
+        export_stdout = export_root / "stdout.txt"
+        _write_text(
+            export_stdout,
+            "# write-compatible-artifacts\n"
+            + write_result.stdout
+            + "\n# export-exists\n"
+            + export_exists_result.stdout,
+        )
+        grounded_files.append(export_stdout.relative_to(packet_root).as_posix())
+
+        export_artifact = export_root / "artifact-path.txt"
+        _write_text(export_artifact, f"{write_payload['export_path']}\n")
+        grounded_files.append(export_artifact.relative_to(packet_root).as_posix())
+
+        export_producer = export_root / "producer-identity.md"
+        _write_text(
+            export_producer,
+            _compatibility_producer_identity(
+                "exports",
+                storage_root=resolved_storage_root,
+                user_id=resolved_user_id,
+                export_job_id=resolved_export_job_id,
+                backup_filename=resolved_backup_filename,
+                label=resolved_label,
+            ),
+        )
+        grounded_files.append(export_producer.relative_to(packet_root).as_posix())
+
+        export_visibility = export_root / "list-visibility-after-write.json"
+        _write_json(
+            export_visibility,
+            {
+                "probe_storage_root": str(resolved_storage_root),
+                "visibility_check": "export-exists",
+                "job_id": resolved_export_job_id,
+                "exists_after_write": bool(export_exists_payload.get("exists")),
+                "notes": (
+                    "Compatibility probe confirms the export archive exists under the probe root; "
+                    "export history/list visibility remains unproven for live owner transfer."
+                ),
+            },
+        )
+        grounded_files.append(export_visibility.relative_to(packet_root).as_posix())
+
+    if "backups" in artifact_classes:
+        backup_root = packet_root / "backups" / "rust-write-proof"
+        backup_command = backup_root / "command.txt"
+        _write_text(backup_command, commands["write"] + "\n")
+        grounded_files.append(backup_command.relative_to(packet_root).as_posix())
+
+        backup_stdout = backup_root / "stdout.txt"
+        _write_text(
+            backup_stdout,
+            "# write-compatible-artifacts\n"
+            + write_result.stdout
+            + "\n# list-backups\n"
+            + list_backups_result.stdout,
+        )
+        grounded_files.append(backup_stdout.relative_to(packet_root).as_posix())
+
+        backup_artifact = backup_root / "artifact-path.txt"
+        _write_text(backup_artifact, f"{write_payload['backup_path']}\n")
+        grounded_files.append(backup_artifact.relative_to(packet_root).as_posix())
+
+        backup_producer = backup_root / "producer-identity.md"
+        _write_text(
+            backup_producer,
+            _compatibility_producer_identity(
+                "backups",
+                storage_root=resolved_storage_root,
+                user_id=resolved_user_id,
+                export_job_id=resolved_export_job_id,
+                backup_filename=resolved_backup_filename,
+                label=resolved_label,
+            ),
+        )
+        grounded_files.append(backup_producer.relative_to(packet_root).as_posix())
+
+        backup_visibility = backup_root / "list-visibility-after-write.json"
+        _write_json(
+            backup_visibility,
+            {
+                "probe_storage_root": str(resolved_storage_root),
+                "list_backups": list_backups_payload,
+                "expected_filename": resolved_backup_filename,
+                "visible_after_write": any(
+                    item.get("filename") == resolved_backup_filename
+                    for item in list_backups_payload
+                    if isinstance(item, dict)
+                ),
+                "notes": (
+                    "Compatibility probe confirms Rust-compatible backup archives are listable "
+                    "under the probe root only; live owner transfer remains unproven."
+                ),
+            },
+        )
+        grounded_files.append(backup_visibility.relative_to(packet_root).as_posix())
+
+    compatibility_note = (
+        "Rust compatibility probe captured artifact paths and probe-root visibility only; "
+        "readiness flags stay false until real live write, Python stop-writing, and "
+        "post-handoff rollback evidence exist"
+    )
+    if "artifact_class" in packet_summary:
+        packet_summary["notes"] = [*packet_summary.get("notes", []), compatibility_note]
+    else:
+        for artifact_class in artifact_classes:
+            packet_summary[artifact_class]["notes"] = [
+                *packet_summary[artifact_class].get("notes", []),
+                compatibility_note,
+            ]
+
+    return grounded_files, packet_summary, {
+        "storage_root": str(resolved_storage_root),
+        "user_id": resolved_user_id,
+        "export_job_id": resolved_export_job_id,
+        "backup_filename": resolved_backup_filename,
+        "label": resolved_label,
+        "commands": commands,
+    }
+
+
 def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
     if "artifact_class" in packet_summary:
         return {
@@ -436,6 +768,7 @@ def build_summary(
     packet_run_metadata: dict[str, Any],
     packet_summary: dict[str, Any],
     grounded_files: list[str] | None = None,
+    compatibility_probe: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     flags = _packet_flags(packet_summary)
     summary = {
@@ -499,6 +832,15 @@ def build_summary(
             display_path(packet_root / rel) for rel in grounded_files
         ]
         summary["stop_line"]["current_owner_baseline_grounded"] = True
+    if compatibility_probe:
+        summary["compatibility_probe_grounded"] = True
+        summary["compatibility_probe"] = compatibility_probe
+        summary["stop_line"]["compatibility_probe_grounded"] = True
+        summary["conclusion"] = (
+            "Batch A packet scaffold plus current repo baseline and Rust-compatible artifact "
+            "probe evidence were grounded without claiming a live owner flip, "
+            "storage/artifact handoff, Phase 5 decommission, or Python retirement."
+        )
     return summary
 
 
@@ -509,6 +851,13 @@ def prepare_batch_a_evidence_packet(
     attempt_token: str,
     timestamp_utc: str,
     populate_current_truth: bool = False,
+    populate_compatibility_probe: bool = False,
+    probe_storage_root: Path | None = None,
+    probe_user_id: str | None = None,
+    probe_export_job_id: str | None = None,
+    probe_backup_filename: str | None = None,
+    probe_label: str | None = None,
+    run_command=_run_command,
 ) -> dict[str, Any]:
     config = MODE_CONFIGS[mode]
     packet_root = artifact_dir / f"{config.packet_root_prefix}-{attempt_token}"
@@ -532,6 +881,7 @@ def prepare_batch_a_evidence_packet(
     packet_run_metadata = _load_json(packet_root / config.run_metadata_relative_path)
     packet_summary = _load_json(packet_root / config.packet_summary_relative_path)
     grounded_files: list[str] | None = None
+    compatibility_probe: dict[str, Any] | None = None
     if populate_current_truth:
         grounded_files, packet_summary = populate_current_owner_baseline(
             packet_root=packet_root,
@@ -539,6 +889,24 @@ def prepare_batch_a_evidence_packet(
             timestamp_utc=timestamp_utc,
             packet_summary=packet_summary,
         )
+    if populate_compatibility_probe:
+        compatibility_grounded_files, packet_summary, compatibility_probe = (
+            populate_compatibility_probe_baseline(
+                packet_root=packet_root,
+                mode=mode,
+                attempt_token=attempt_token,
+                timestamp_utc=timestamp_utc,
+                packet_summary=packet_summary,
+                storage_root=probe_storage_root,
+                user_id=probe_user_id,
+                export_job_id=probe_export_job_id,
+                backup_filename=probe_backup_filename,
+                label=probe_label,
+                run_command=run_command,
+            )
+        )
+        grounded_files = [*(grounded_files or []), *compatibility_grounded_files]
+    if populate_current_truth or populate_compatibility_probe:
         _write_json(packet_root / config.packet_summary_relative_path, packet_summary)
     return build_summary(
         artifact_dir=artifact_dir,
@@ -551,6 +919,7 @@ def prepare_batch_a_evidence_packet(
         packet_run_metadata=packet_run_metadata,
         packet_summary=packet_summary,
         grounded_files=grounded_files,
+        compatibility_probe=compatibility_probe,
     )
 
 
@@ -558,10 +927,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Materialize the current Batch A template/stub tree into a scaffold-only "
-            "evidence packet, with an optional current-owner baseline grounding pass, "
-            "without claiming live Rust write proof, stop-writing proof, rollback "
-            "discoverability after a real handoff, storage/artifact ownership handoff, "
-            "Phase 5 decommission, or Python retirement."
+            "evidence packet, with optional current-owner baseline and compatibility-probe "
+            "grounding passes, without claiming live Rust write proof, stop-writing proof, "
+            "rollback discoverability after a real handoff, storage/artifact ownership "
+            "handoff, Phase 5 decommission, or Python retirement."
         )
     )
     parser.add_argument(
@@ -595,6 +964,48 @@ def main() -> int:
             "without claiming any live Rust write proof, owner flip, or handoff."
         ),
     )
+    parser.add_argument(
+        "--populate-compatibility-probe",
+        action="store_true",
+        help=(
+            "After materializing the scaffold, run the Rust storage_mixed_artifact_probe to "
+            "fill compatibility-only rust-write-proof captures for exports/backups while "
+            "keeping all readiness and handoff flags false."
+        ),
+    )
+    parser.add_argument(
+        "--probe-storage-root",
+        type=Path,
+        help=(
+            "Optional storage root for the compatibility probe. Defaults to a /tmp path "
+            "derived from the attempt id."
+        ),
+    )
+    parser.add_argument(
+        "--probe-user-id",
+        help=(
+            "Optional user id for the compatibility probe. "
+            f"Defaults to {DEFAULT_PROBE_USER_ID}."
+        ),
+    )
+    parser.add_argument(
+        "--probe-export-job-id",
+        help=(
+            "Optional export job id for the compatibility probe. "
+            f"Defaults to {DEFAULT_PROBE_EXPORT_JOB_ID}."
+        ),
+    )
+    parser.add_argument(
+        "--probe-backup-filename",
+        help=(
+            "Optional backup filename for the compatibility probe. Defaults to "
+            "rust-mixed-<date>.tar.gz."
+        ),
+    )
+    parser.add_argument(
+        "--probe-label",
+        help="Optional label for the compatibility probe payload.",
+    )
     args = parser.parse_args()
 
     timestamp_utc = now_utc_iso()
@@ -606,6 +1017,12 @@ def main() -> int:
         attempt_token=attempt_token,
         timestamp_utc=timestamp_utc,
         populate_current_truth=args.populate_current_owner_baseline,
+        populate_compatibility_probe=args.populate_compatibility_probe,
+        probe_storage_root=args.probe_storage_root,
+        probe_user_id=args.probe_user_id,
+        probe_export_job_id=args.probe_export_job_id,
+        probe_backup_filename=args.probe_backup_filename,
+        probe_label=args.probe_label,
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -873,6 +873,15 @@ work:
    rollback discoverability after a real handoff, **not** storage/artifact
    ownership handoff, **not** Phase 5 decommission, and **not** Python
    retirement.
+37s2. The Batch A packet helper can now also run the existing Rust
+   `storage_mixed_artifact_probe` and materialize Rust-compatible
+   export/backup artifact captures directly into the generated packet:
+   `rust-write-proof/{command,stdout,artifact-path,producer-identity,list-visibility-after-write}`
+   can now be filled from a probe-root compatibility run while all readiness
+   flags remain false. That probe grounding is still **not** live Rust write
+   proof, **not** Python stop-writing proof, **not** rollback discoverability
+   after a real handoff, **not** storage/artifact ownership handoff, **not**
+   Phase 5 decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
    route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,

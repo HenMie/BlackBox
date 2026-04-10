@@ -316,6 +316,116 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert summary["stop_line"]["current_owner_baseline_grounded"] is True
 
 
+def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
+    module = _load_module()
+
+    class _Result:
+        def __init__(self, stdout: str):
+            self.stdout = stdout
+
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str]):
+        calls.append(command)
+        if "write-compatible-artifacts" in command:
+            return _Result(
+                json.dumps(
+                    {
+                        "backup_path": "/tmp/probe-root/backups/user-1/rust-mixed-2026-04-10.tar.gz",
+                        "export_path": "/tmp/probe-root/exports/user-1/export-job.tar.gz",
+                    }
+                )
+            )
+        if "list-backups" in command:
+            return _Result(
+                json.dumps(
+                    [
+                        {
+                            "filename": "rust-mixed-2026-04-10.tar.gz",
+                            "size_bytes": 123,
+                        }
+                    ]
+                )
+            )
+        if "export-exists" in command:
+            return _Result(
+                json.dumps(
+                    {
+                        "job_id": "export-job",
+                        "exists": True,
+                    }
+                )
+            )
+        raise AssertionError(f"unexpected command: {command}")
+
+    artifact_dir = tmp_path / "artifacts"
+    summary = module.prepare_batch_a_evidence_packet(
+        mode="combined",
+        artifact_dir=artifact_dir,
+        attempt_token="compat-123",
+        timestamp_utc="2026-04-10T05:00:00Z",
+        populate_current_truth=True,
+        populate_compatibility_probe=True,
+        probe_storage_root=Path("/tmp/probe-root"),
+        probe_user_id="user-1",
+        probe_export_job_id="export-job",
+        probe_backup_filename="rust-mixed-2026-04-10.tar.gz",
+        probe_label="compat-label",
+        run_command=fake_run,
+    )
+
+    packet_root = (
+        artifact_dir / "p5-batch-a-exports-backups-first-live-evidence-compat-123"
+    )
+    packet_summary = json.loads((packet_root / "summary.json").read_text())
+    export_command = (
+        packet_root / "exports/rust-write-proof/command.txt"
+    ).read_text()
+    export_artifact = (
+        packet_root / "exports/rust-write-proof/artifact-path.txt"
+    ).read_text()
+    export_stdout = (
+        packet_root / "exports/rust-write-proof/stdout.txt"
+    ).read_text()
+    export_visibility = json.loads(
+        (packet_root / "exports/rust-write-proof/list-visibility-after-write.json").read_text()
+    )
+    backup_command = (
+        packet_root / "backups/rust-write-proof/command.txt"
+    ).read_text()
+    backup_artifact = (
+        packet_root / "backups/rust-write-proof/artifact-path.txt"
+    ).read_text()
+    backup_visibility = json.loads(
+        (packet_root / "backups/rust-write-proof/list-visibility-after-write.json").read_text()
+    )
+
+    assert len(calls) == 3
+    assert "write-compatible-artifacts" in export_command
+    assert "/tmp/probe-root" in export_command
+    assert export_artifact == "/tmp/probe-root/exports/user-1/export-job.tar.gz\n"
+    assert "export-exists" in export_stdout
+    assert export_visibility["exists_after_write"] is True
+
+    assert "write-compatible-artifacts" in backup_command
+    assert backup_artifact == "/tmp/probe-root/backups/user-1/rust-mixed-2026-04-10.tar.gz\n"
+    assert backup_visibility["visible_after_write"] is True
+    assert backup_visibility["expected_filename"] == "rust-mixed-2026-04-10.tar.gz"
+
+    assert packet_summary["exports"]["candidate_ready"] is False
+    assert packet_summary["backups"]["candidate_ready"] is False
+    assert "Rust compatibility probe captured artifact paths and probe-root visibility only" in packet_summary["exports"]["notes"][-1]
+    assert "Rust compatibility probe captured artifact paths and probe-root visibility only" in packet_summary["backups"]["notes"][-1]
+
+    assert summary["compatibility_probe_grounded"] is True
+    assert summary["current_owner_baseline_grounded"] is True
+    assert summary["compatibility_probe"]["storage_root"] == "/tmp/probe-root"
+    assert summary["compatibility_probe"]["backup_filename"] == "rust-mixed-2026-04-10.tar.gz"
+    assert summary["grounded_file_count"] == 16
+    assert summary["stop_line"]["compatibility_probe_grounded"] is True
+    assert "Rust-compatible artifact probe evidence" in summary["conclusion"]
+
+
 def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -326,6 +436,7 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "combined/export-only/backup-only Batch A packet scaffold" in normalized_readme
     assert "template/stub tree" in normalized_readme
     assert "current Python owner baseline" in normalized_readme
+    assert "Rust-compatible export/backup artifact captures" in normalized_readme
     assert "**not** live Batch A evidence" in readme
     assert "**not** storage/artifact ownership handoff" in readme
     assert "**not** Phase 5 decommission" in readme
@@ -338,6 +449,7 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "--mode export-only" in normalized_verification
     assert "--mode backup-only" in normalized_verification
     assert "--populate-current-owner-baseline" in normalized_verification
+    assert "--populate-compatibility-probe" in normalized_verification
     assert "does **not** prove live Batch A evidence" in verification
     assert "does **not** prove live Rust write proof" in verification
     assert "does **not** prove Python stop-writing proof" in verification
