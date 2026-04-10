@@ -19,7 +19,7 @@ remaining stop-line into a vague “approval pending” summary.
 | Blocker | Current ownership truth | Exact repo evidence | Why Phase 5 is still blocked |
 | --- | --- | --- | --- |
 | Broad public `/api` route ownership still lands on Python | Python is still the default public traffic owner for the shipped API surface, even though `/api/v1/auth` and the narrow backup public-read GET family are now gateway default → Rust hybrid exceptions | `backend/app/main.py`, `nginx.conf`, `docker-entrypoint.sh`, `docs/backend-rust/route-owner-manifest-v0.md`, `docs/backend-rust/public-auth-gateway-verification.md`, `docs/backend-rust/public-backup-read-gateway-verification.md`, `scripts/audit_backend_rust_broad_public_api_blocker_truth.py` | Rust has not taken broad public route ownership, so Python cannot be retired |
-| Auth route-family is hybrid, not retired | `/api/v1/auth` now routes to Rust by default at the gateway, but Python still remains mounted as the rollback target and final retirement evidence is not complete | `nginx.conf`, `docker-entrypoint.sh`, `rust/crates/api-shell/src/public_api/auth.rs`, `docs/backend-rust/route-owner-manifest-v0.md`, `docs/backend-rust/control-plane-rollback-runbook.md`, `docs/backend-rust/public-auth-gateway-verification.md`, `scripts/audit_backend_rust_auth_hybrid_truth.py`, `scripts/audit_backend_rust_auth_review_evidence.py` | Auth is no longer Python-only, but it is also not yet a fully retired Python surface; this blocks truthful Phase 5 completion |
+| Auth route-family is hybrid, not retired | `/api/v1/auth` now routes to Rust by default at the gateway, but Python still remains mounted as the rollback target and final retirement evidence is not complete | `nginx.conf`, `docker-entrypoint.sh`, `rust/crates/api-shell/src/public_api/auth.rs`, `docs/backend-rust/route-owner-manifest-v0.md`, `docs/backend-rust/control-plane-rollback-runbook.md`, `docs/backend-rust/public-auth-gateway-verification.md`, `scripts/audit_backend_rust_auth_hybrid_truth.py`, `scripts/audit_backend_rust_auth_review_evidence.py`, `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` | Auth is no longer Python-only, but it is also not yet a fully retired Python surface; this blocks truthful Phase 5 completion |
 | Candidate-write routing is still narrow and hybrid | Rust only owns the reviewed internal candidate-write slice; the public route and rollback target remain Python | `backend/app/services/rust_candidate_write.py`, `rust/crates/api-shell/src/runtime_domain_ownership.rs`, `docs/backend-rust/route-owner-manifest-v0.md` | The current code proves a narrow hybrid cut, not full-route or full-runtime replacement |
 | Job runtime and scheduler ownership still remain partly Python | TaskIQ broker discovery, scheduler execution, and multiple worker task domains still run through Python; `memory_rebuild_runtime` now has a Rust-owned vectors lane, but backup creation / cron, moments/diary scheduled execution, `table_fill` / `all`, scheduler ownership, and broad public memory route ownership still remain Python-owned | `backend/app/taskiq_broker.py`, `backend/app/taskiq_scheduler.py`, `backend/app/routers/memory.py`, `backend/app/services/memory_rebuild.py`, `rust/crates/api-shell/src/candidate_write.rs`, `docs/backend-rust/job-semantics-adr-template.md`, `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`, `scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py`, `scripts/audit_backend_rust_backup_creation_cron_owner_truth.py`, `scripts/audit_backend_rust_moments_diary_cron_owner_truth.py`, `scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py`, `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` | Python still owns real queue/runtime semantics for non-migrated domains, so removing it would orphan active job domains; the vectors-only memory rebuild lane is the only landed Rust runtime-owner slice, while backup creation / cron, moments/diary scheduled execution, `table_fill` / auto-fill orchestration, scheduler ownership, and broader job-runtime/scheduler ownership remain on Python |
 | Storage / artifact ownership still remains Python | Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists | `backend/app/services/backup_catalog.py`, `backend/app/services/backup_restore.py`, `backend/app/services/media.py`, `backend/app/routers/backup.py`, `backend/app/services/rust_candidate_write.py`, `docs/backend-rust/storage-migration-adr-template.md`, `docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md`, `docs/backend-rust/cleanup-authority-live-field-evidence-20260407.md`, `docs/backend-rust/public-backup-read-gateway-verification.md`, `docs/backend-rust/backup-public-read-live-rollback-drill-20260406.md`, `scripts/audit_backend_rust_storage_compatibility_truth.py`, `scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, `scripts/audit_backend_rust_media_owner_truth.py`, `scripts/audit_backend_rust_export_restore_owner_truth.py`, `scripts/audit_backend_rust_backup_restore_followup_truth.py`, `scripts/audit_backend_rust_backup_public_helper_truth.py`, `scripts/audit_backend_rust_backup_public_read_hybrid_truth.py`, `scripts/audit_backend_rust_backup_public_read_review_evidence.py`, `scripts/audit_backend_rust_backup_public_read_live_rollback.py`, `scripts/audit_backend_rust_storage_approval_readiness_truth.py`, `scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py`, `scripts/audit_backend_rust_remaining_flow_plan_truth.py`, `scripts/audit_backend_rust_phase_e_g_gap_truth.py`, `scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py`, `scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py`, `scripts/audit_backend_rust_storage_artifact_blocker_truth.py` | Python still owns discoverability, archive layout, restore safety, cleanup, and public `/api/v1/data` route authority for storage-backed artifacts; helper materializers, live cleanup field evidence, reviewer-facing narrow backup public-read evidence, narrow public-read routing, and the live rollback drill do not equal owner transfer |
@@ -132,6 +132,13 @@ remaining stop-line into a vague “approval pending” summary.
   rollback dependency and lacks final retirement proof; treat the executable
   auth truth audit as route-family-specific confidence only, not as approval
   for auth retirement, broader route-owner expansion, or Phase 5 decommission.
+- The auth retirement blocker now also points back to executable
+  `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` blocker
+  truth only: it keeps the route-family-specific auth hybrid, Python
+  rollback dependency, reviewer-facing auth packet/blocker evidence, README
+  index, and verification map synchronized as auth retirement blocked by
+  current repo truth rather than drifting into broad public `/api` cutover,
+  live approver sign-off, Phase 5 decommission, or Python retirement.
 - Auth, approval/shadow-review, and broader expansion blockers now point back
   to executable repo-backed audits rather than prose-only summaries.
 - The job-runtime/scheduler blocker now points back to executable vectors-only
@@ -286,12 +293,21 @@ remaining stop-line into a vague “approval pending” summary.
 - Python retirement is also still blocked by open approval/review gates for the
   route-owner artifact set, job semantics ADR, storage migration ADR, and first
   live shadow sample-set review.
+- The Python retirement blocker now also points back to executable
+  `scripts/audit_backend_rust_python_retirement_blocker_truth.py` blocker
+  truth only: it keeps the active Python ownership surfaces, open
+  approval/review gates, Phase E/G exact remaining gaps, Phase 5
+  completion-readiness answer, README index, and verification map synchronized
+  as Python retirement blocked by current repo truth rather than drifting into
+  implied owner-handoff closure or Phase 5 decommission.
 - The recorded narrow switch/drill evidence is still not approval for broader
   route-owner expansion beyond the reviewed candidate-write lanes.
 
 No truthful repo-side statement can currently claim:
 
 - broad public `/api` cutover to Rust
+- auth retirement
 - storage/artifact ownership handoff
 - full scheduler/runtime ownership handoff
+- Python retirement
 - completed Phase 5 Python decommission

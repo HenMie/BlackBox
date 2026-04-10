@@ -517,6 +517,27 @@ This verification maps reviewer-facing auth evidence only:
 - it does **not** prove live approver sign-off
 - it does **not** prove Python retirement
 
+## Auth-retirement blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_auth_retirement_blocker_truth.py --artifacts-dir .omx/artifacts/auth-retirement-blocker-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md`,
+`audit_backend_rust_auth_hybrid_truth.py`, and
+`audit_backend_rust_auth_review_evidence.py` plus the README and verification
+summary layers still keep the top-level auth-retirement stop-line grounded as
+route-family-specific auth hybrid + Python rollback dependency +
+reviewer-facing auth evidence only, with auth retirement blocked by current
+repo truth.
+
+This verification maps auth-retirement blocker truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove auth retirement
+- it does **not** prove live approver sign-off
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
+
 ## Public backup-read gateway verification (operator checklist)
 
 For repeatable steps to validate the narrow public backup-read GET family
@@ -657,6 +678,7 @@ to confirm `phase5-decommission-blockers-20260329.md` still grounds the broad
 public `/api` Python-default blocker plus auth hybrid,
 approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_broad_public_api_blocker_truth.py`,
+`audit_backend_rust_auth_retirement_blocker_truth.py`,
 `audit_backend_rust_auth_review_evidence.py`,
 `audit_backend_rust_approval_review_blocker_truth.py`,
 `audit_backend_rust_phase_a_signoff_scaffolds.py`, and
@@ -667,7 +689,8 @@ approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_table_fill_auto_fill_owner_truth.py`,
 `audit_backend_rust_runtime_scheduler_blocker_truth.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
-`audit_backend_rust_gate_b5_release_proof.py`, while keeping the same-stack
+`audit_backend_rust_gate_b5_release_proof.py`, and
+`audit_backend_rust_python_retirement_blocker_truth.py`, while keeping the same-stack
 repaired cleanup live boot/repair operational context plus the fresh
 healthy-at-probe refresh plus the current Python-vs-Rust storage visibility
 split explicit as operational context only beneath the storage/artifact blocker
@@ -1481,6 +1504,31 @@ This verification maps Phase 5 completion readiness truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
+
+## Python-retirement blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_python_retirement_blocker_truth.py --artifacts-dir .omx/artifacts/python-retirement-blocker-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md`,
+`audit_backend_rust_broad_public_api_blocker_truth.py`,
+`audit_backend_rust_auth_retirement_blocker_truth.py`,
+`audit_backend_rust_runtime_scheduler_blocker_truth.py`,
+`audit_backend_rust_storage_artifact_blocker_truth.py`,
+`audit_backend_rust_approval_review_blocker_truth.py`, and
+`audit_backend_rust_phase5_completion_readiness_truth.py` plus the README and
+verification summary layers still keep Python retirement blocked by current
+repo truth.
+
+This verification maps Python-retirement blocker truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove auth retirement
+- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove approval/review closure
+- it does **not** prove Phase 5 decommission
+- it does **not** prove completed Python retirement
 - it does **not** prove Phase 5 blocker closure
 
 ## Remaining-flow plan truth audit

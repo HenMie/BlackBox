@@ -14,6 +14,12 @@ PHASE5_BLOCKERS = (
 BROAD_PUBLIC_API_BLOCKER_AUDIT = (
     REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
 )
+AUTH_RETIREMENT_BLOCKER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_auth_retirement_blocker_truth.py"
+)
+PYTHON_RETIREMENT_BLOCKER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_python_retirement_blocker_truth.py"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -137,8 +143,17 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             auth_row["Exact repo evidence"],
             "scripts/audit_backend_rust_auth_hybrid_truth.py",
             "scripts/audit_backend_rust_auth_review_evidence.py",
+            "scripts/audit_backend_rust_auth_retirement_blocker_truth.py",
             "docs/backend-rust/public-auth-gateway-verification.md",
             "docs/backend-rust/control-plane-rollback-runbook.md",
+        ),
+        "indexes_auth_retirement_blocker_evidence": _has_all(
+            truthful_statement,
+            "The auth retirement blocker now also points back to executable `scripts/audit_backend_rust_auth_retirement_blocker_truth.py` blocker truth only",
+            "auth retirement blocked by current repo truth",
+            "broad public `/api` cutover",
+            "live approver sign-off",
+            "Python retirement",
         ),
         "indexes_phase_a_signoff_evidence": _has_all(
             approval_row["Exact repo evidence"],
@@ -218,12 +233,22 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "indexes_phase5_completion_answer_truth": _has_all(
             normalized,
             "scripts/audit_backend_rust_phase5_completion_readiness_truth.py",
+            "scripts/audit_backend_rust_python_retirement_blocker_truth.py",
         )
         and _has_all(
             truthful_statement,
             "simple “is Phase 5 actually complete?” answer",
             "blocker truth only: no",
             "Broad public `/api`, auth retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.",
+        ),
+        "indexes_python_retirement_blocker_evidence": _has_all(
+            truthful_statement,
+            "The Python retirement blocker now also points back to executable `scripts/audit_backend_rust_python_retirement_blocker_truth.py` blocker truth only",
+            "Python retirement blocked by current repo truth",
+            "active Python ownership surfaces",
+            "approval/review gates",
+            "Phase E/G exact remaining gaps",
+            "Phase 5 decommission",
         ),
         "indexes_runtime_scheduler_blocker_evidence": _has_all(
             runtime_row["Exact repo evidence"],
@@ -297,6 +322,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_phase5_blocker_truth.py`",
             "`phase5-decommission-blockers-20260329.md`",
             "`audit_backend_rust_auth_review_evidence.py`",
+            "`audit_backend_rust_auth_retirement_blocker_truth.py`",
             "`audit_backend_rust_backup_public_read_review_evidence.py`",
             "`audit_backend_rust_memory_rebuild_phase_c_truth.py`",
             "`audit_backend_rust_backup_creation_cron_owner_truth.py`",
@@ -307,12 +333,15 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_approval_review_blocker_truth.py`",
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`audit_backend_rust_gate_b5_release_proof.py`",
+            "`audit_backend_rust_python_retirement_blocker_truth.py`",
             "including the same-stack repaired cleanup live boot/repair operational context plus the fresh healthy-at-probe refresh and the current Python-vs-Rust storage visibility split that still sit beneath the storage/artifact blocker chain as operational context only rather than handoff proof",
         ),
         "keeps_phase5_index_truthful": _has_all(
             normalized,
             "Phase 5 decommission is still blocked.",
             "route-family-specific confidence only",
+            "The auth-retirement blocker truth audit is **not** broad public `/api` cutover",
+            "The Python-retirement blocker truth audit is **not** broad public `/api`",
             "The Phase A sign-off scaffold audit is **not** external approver sign-off",
             "The reviewer-facing backup public-read evidence audit is **not** broad public `/api` cutover",
             "The storage/artifact blocker truth audit is **not** storage/artifact",
@@ -330,6 +359,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_phase5_blocker_truth.py --artifacts-dir .omx/artifacts/phase5-blocker-truth-audit",
             "phase5-decommission-blockers-20260329.md",
             "audit_backend_rust_broad_public_api_blocker_truth.py",
+            "audit_backend_rust_auth_retirement_blocker_truth.py",
             "audit_backend_rust_auth_review_evidence.py",
             "audit_backend_rust_backup_public_read_review_evidence.py",
             "audit_backend_rust_memory_rebuild_phase_c_truth.py",
@@ -341,6 +371,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_approval_review_blocker_truth.py",
             "audit_backend_rust_storage_artifact_blocker_truth.py",
             "audit_backend_rust_gate_b5_release_proof.py",
+            "audit_backend_rust_python_retirement_blocker_truth.py",
             "same-stack repaired cleanup live boot/repair operational context",
             "fresh healthy-at-probe refresh",
             "Python-vs-Rust storage visibility split",
@@ -383,10 +414,11 @@ def build_summary(
         conclusion = (
             "Phase 5 blocker truth is now explicit and executable across the "
             "blocker matrix, README index, and verification map: auth hybrid, "
-            "Phase A approval scaffolds, storage/artifact blocker decomposition, "
-            "and Gate B.5 release-proof remain grounded without overstating "
-            "decommission, broad public `/api` cutover, storage/artifact "
-            "ownership handoff, external approver sign-off, or Python retirement."
+            "the auth-retirement blocker, Phase A approval scaffolds, "
+            "storage/artifact blocker decomposition, and Gate B.5 release-proof "
+            "remain grounded without overstating decommission, broad public "
+            "`/api` cutover, storage/artifact ownership handoff, external "
+            "approver sign-off, or Python retirement."
         )
     else:
         conclusion = (

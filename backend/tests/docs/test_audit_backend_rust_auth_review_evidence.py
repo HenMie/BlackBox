@@ -131,8 +131,9 @@ def test_route_owner_packet_missing_python_rollback_target_fails_review_evidence
 
     summary = module.build_summary(
         route_owner_approval_packet=packet.replace(
-            "still retains Python rollback target and ",
-            "",
+            "route-family-specific\n   exception that still retains Python rollback target and does not imply broad\n   public `/api` cutover or auth retirement",
+            "route-family-specific\n   exception that keeps rollback detail elsewhere",
+            1,
         ),
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -305,8 +306,8 @@ def test_readme_missing_auth_retirement_nonclaim_fails_review_evidence_audit():
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
         backend_rust_readme=readme.replace(
-            "cutover, **not** auth retirement, **not** live approver sign-off",
-            "cutover, **not** live approver sign-off",
+            "The reviewer-facing auth packet/blocker audit is **not** broad public `/api`\n  cutover, **not** auth retirement, **not** live approver sign-off, and **not**\n  Python retirement.",
+            "The reviewer-facing auth packet/blocker audit is review-only.",
             1,
         ),
         verification_evidence=(

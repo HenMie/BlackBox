@@ -324,6 +324,14 @@ work:
    matrix so the broad public `/api` Python-default stop-line stays
    executable, with auth and backup public-read still framed as narrow hybrid
    exceptions only rather than broad cutover progress.
+19h. `audit_backend_rust_auth_retirement_blocker_truth.py` now audits
+   `phase5-decommission-blockers-20260329.md`,
+   `audit_backend_rust_auth_hybrid_truth.py`,
+   `audit_backend_rust_auth_review_evidence.py`, and the README /
+   verification summary layers so the top-level auth-retirement stop-line
+   stays executable as route-family-specific hybrid + Python rollback
+   dependency + reviewer-facing evidence only, rather than drifting into broad
+   public `/api` cutover, live approver sign-off, or retirement claims.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs — including the storage row’s
@@ -335,8 +343,9 @@ work:
    approved-state narration.
 21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level
    `phase5-decommission-blockers-20260329.md` matrix against the executable
-   auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`
-   storage/artifact blocker decomposition, and
+   auth review, auth-retirement blocker, Phase A sign-off,
+   `audit_backend_rust_storage_artifact_blocker_truth.py` storage/artifact
+   blocker decomposition, and
    `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,
    including the same-stack repaired cleanup live boot/repair operational
    context plus the fresh healthy-at-probe refresh and the current
@@ -866,6 +875,13 @@ work:
    completion readiness truth audit is **not** Phase 5 decommission, **not**
    broad public `/api` cutover, **not** auth retirement, **not**
    storage/artifact ownership handoff, and **not** Python retirement.
+37u. `audit_backend_rust_python_retirement_blocker_truth.py` now audits the
+   top-level Python-retirement blocker across the Phase 5 blocker matrix, the
+   broad public `/api`, auth-retirement, runtime/scheduler, storage/artifact,
+   approval/review, and Phase 5 completion-readiness truth audits, plus the
+   README / verification summary layers so Python retirement stays executable
+   as blocked-by-current-repo-truth rather than drifting into decommission or
+   handoff claims.
 38. `audit_backend_rust_prompt_model_provider_internal_truth.py` now audits
    `route-owner-manifest-v0.md`, `phase5-decommission-blockers-20260329.md`,
    and the README/verification summary layers so the repo keeps prompt /
@@ -1006,6 +1022,10 @@ work:
 - `audit_backend_rust_auth_review_evidence.py` records the reviewer-facing auth
   packet/blocker audit tying `route-owner-approval-packet-20260328.md` and
   `phase5-decommission-blockers-20260329.md` back to executable repo truth.
+- `audit_backend_rust_auth_retirement_blocker_truth.py` records the top-level
+  Phase 5 auth-retirement blocker audit tying the route-family-specific auth
+  hybrid, Python rollback dependency, reviewer-facing auth packet/blocker
+  evidence, README index, and verification map back to executable repo truth.
 - `audit_backend_rust_phase_a_signoff_scaffolds.py` records the remaining
   Phase A sign-off scaffold audit tying
   `route-owner-approval-packet-20260328.md`,
@@ -1033,6 +1053,14 @@ work:
 - The auth hybrid truth audit is **not** broad public `/api` cutover, **not**
   auth retirement, **not** live approver sign-off, **not** Phase 5
   decommission, and **not** Python retirement.
+- The auth-retirement blocker truth audit is **not** broad public `/api`
+  cutover, **not** auth retirement, **not** live approver sign-off, **not**
+  Phase 5 decommission, and **not** Python retirement.
+- The Python-retirement blocker truth audit is **not** broad public `/api`
+  cutover, **not** auth retirement, **not** full runtime/scheduler handoff,
+  **not** storage/artifact ownership handoff, **not** approval/review
+  closure, **not** Phase 5 decommission, and **not** completed Python
+  retirement.
 - The reviewer-facing auth packet/blocker audit is **not** broad public `/api`
   cutover, **not** auth retirement, **not** live approver sign-off, and **not**
   Python retirement.

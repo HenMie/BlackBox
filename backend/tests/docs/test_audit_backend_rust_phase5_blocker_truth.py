@@ -89,6 +89,50 @@ def test_phase5_blocker_missing_broad_public_api_audit_reference_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_auth_retirement_blocker_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_auth_retirement_blocker_truth.py",
+            "removed_auth_retirement_blocker_truth.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_python_retirement_blocker_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_python_retirement_blocker_truth.py",
+            "removed_python_retirement_blocker_truth.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_gate_b5_audit_reference_fails_audit():
     module = _load_module()
     blockers = (
@@ -99,6 +143,28 @@ def test_phase5_blocker_missing_gate_b5_audit_reference_fails_audit():
         phase5_blockers=blockers.replace(
             "scripts/audit_backend_rust_gate_b5_release_proof.py",
             "removed_gate_b5_audit.py",
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_phase5_blocker_missing_auth_retirement_top_level_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "The auth retirement blocker now also points back to executable",
+            "The auth retirement blocker status is tracked elsewhere",
+            1,
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=(
@@ -592,6 +658,94 @@ def test_readme_missing_broad_public_api_truth_index_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_readme_missing_auth_retirement_blocker_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_auth_retirement_blocker_truth.py`",
+            "`removed_auth_retirement_blocker_truth.py`",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_auth_retirement_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "The auth-retirement blocker truth audit is **not** broad public `/api`",
+            "The auth-retirement blocker truth audit is **not** route expansion",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_python_retirement_blocker_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_python_retirement_blocker_truth.py`",
+            "`removed_python_retirement_blocker_truth.py`",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_python_retirement_nonclaim_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "The Python-retirement blocker truth audit is **not** broad public `/api`",
+            "The Python-retirement blocker truth audit is **not** route expansion",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_verification_missing_runtime_blocker_command_fails_audit():
     module = _load_module()
     verification = (
@@ -649,6 +803,50 @@ def test_verification_missing_broad_public_api_truth_command_fails_audit():
         verification_evidence=verification.replace(
             "audit_backend_rust_broad_public_api_blocker_truth.py",
             "removed_broad_public_api_blocker_truth.py",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_verification_missing_auth_retirement_blocker_truth_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "`audit_backend_rust_broad_public_api_blocker_truth.py`,\n`audit_backend_rust_auth_retirement_blocker_truth.py`,\n`audit_backend_rust_auth_review_evidence.py`,",
+            "`audit_backend_rust_broad_public_api_blocker_truth.py`,\n`removed_auth_retirement_blocker_truth.py`,\n`audit_backend_rust_auth_review_evidence.py`,",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_verification_missing_python_retirement_blocker_truth_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "audit_backend_rust_python_retirement_blocker_truth.py",
+            "removed_python_retirement_blocker_truth.py",
             1,
         ),
     )
@@ -732,8 +930,9 @@ def test_readme_missing_phase5_fresh_refresh_context_fails_audit():
     target = (
         "21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level\n"
         "   `phase5-decommission-blockers-20260329.md` matrix against the executable\n"
-        "   auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`\n"
-        "   storage/artifact blocker decomposition, and\n"
+        "   auth review, auth-retirement blocker, Phase A sign-off,\n"
+        "   `audit_backend_rust_storage_artifact_blocker_truth.py` storage/artifact\n"
+        "   blocker decomposition, and\n"
         "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
         "   including the same-stack repaired cleanup live boot/repair operational\n"
         "   context plus the fresh healthy-at-probe refresh and the current\n"
@@ -771,8 +970,9 @@ def test_readme_missing_phase5_storage_visibility_context_fails_audit():
     target = (
         "21. `audit_backend_rust_phase5_blocker_truth.py` now audits the top-level\n"
         "   `phase5-decommission-blockers-20260329.md` matrix against the executable\n"
-        "   auth review, Phase A sign-off, `audit_backend_rust_storage_artifact_blocker_truth.py`\n"
-        "   storage/artifact blocker decomposition, and\n"
+        "   auth review, auth-retirement blocker, Phase A sign-off,\n"
+        "   `audit_backend_rust_storage_artifact_blocker_truth.py` storage/artifact\n"
+        "   blocker decomposition, and\n"
         "   `audit_backend_rust_gate_b5_release_proof.py` Gate B.5 release-proof guards,\n"
         "   including the same-stack repaired cleanup live boot/repair operational\n"
         "   context plus the fresh healthy-at-probe refresh and the current\n"
