@@ -337,7 +337,7 @@ def test_phase5_blocker_missing_phase_e_storage_gap_truth_statement_fails_audit(
         phase5_blockers=blockers.replace(
             "remaining-flow planning truth",
             "remaining-flow prep truth",
-            1,
+            2,
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=(
@@ -1047,16 +1047,29 @@ def test_verification_evidence_missing_no_decommission_stop_line_fails_audit():
 def test_verification_missing_phase5_storage_visibility_context_fails_audit():
     module = _load_module()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Phase 5 blocker truth audit")
+    section_end = verification.index("## Runtime/scheduler blocker truth audit")
+    section = verification[section_start:section_end]
 
     summary = module.build_summary(
         phase5_blockers=(
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=verification.replace(
-            "healthy-at-probe refresh plus the current Python-vs-Rust storage visibility\nsplit explicit as operational context only beneath the storage/artifact blocker\nchain, and while keeping the job-runtime/scheduler blocker decomposition explicit across the\nvectors-only memory rebuild lane plus the still-Python backup cron,\nmoments/diary cron, and table-fill / auto-fill follow-up lanes.",
-            "healthy-at-probe refresh plus later runtime context beneath the storage/artifact blocker\nchain.",
-            1,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "healthy-at-probe refresh plus the current Python-vs-Rust storage visibility\n"
+                "split explicit as operational context only beneath the storage/artifact blocker\n"
+                "chain, while also keeping export-first candidate-selection and live-writer-feasibility\n"
+                "truth explicit beneath that same storage/artifact blocker chain, and while keeping the\n"
+                "job-runtime/scheduler blocker decomposition explicit across the\n"
+                "vectors-only memory rebuild lane plus the still-Python backup cron,\n"
+                "moments/diary cron, and table-fill / auto-fill follow-up lanes.",
+                "healthy-at-probe refresh plus later runtime context beneath the storage/artifact blocker chain.",
+                1,
+            )
+            + verification[section_end:]
         ),
     )
 

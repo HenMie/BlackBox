@@ -892,6 +892,28 @@ work:
    stop-writing proof, **not** rollback discoverability after a real handoff,
    **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
    and **not** Python retirement.
+37s4. `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`
+   now turns the next bigger Batch A stop-line into executable repo truth:
+   exports may be the first truthful Batch A live owner-flip candidate, but the
+   repo still has no live Rust export writer path. `rust/crates/runtime-kernel/src/candidate_write.rs`
+   still exposes no Rust export write domain, `rust/crates/api-shell/src/public_api/mod.rs`
+   still exposes no public Rust `POST /api/v1/data/export` or
+   `GET /api/v1/data/export/{job_id}/download` endpoint,
+   `rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only
+   GET handlers, and `rust/crates/api-shell/src/app.rs` keeps backup/export
+   surfaces at lookup/materialize helper scope only while Python still owns
+   `backend/app/routers/backup.py::trigger_export` ->
+   `backend/app/services/backup.py::export_user_task` ->
+   `backend/app/services/backup_catalog.py::_export_user_data` /
+   `_write_archive` / `_uploads_dir`; there is still no Rust replacement for
+   the Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`
+   chain, and existing Rust backup/export surfaces are still lookup/materialize
+   helpers plus the compatibility probe only. The export-first live writer
+   feasibility audit is **not** live Rust export write proof, **not** Python
+   stop-writing proof, **not** a live owner flip, **not**
+   download/file-serving handoff, **not** rollback discoverability after a
+   real handoff, **not** storage/artifact ownership handoff, **not** Phase 5
+   decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
    route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,
@@ -1072,7 +1094,11 @@ work:
   approval-readiness stop lines, including the same-stack repaired cleanup
   live boot/repair operational context without turning it into handoff proof;
   the fresh healthy-at-probe refresh now sits alongside that same-stack
-  repaired context as additional operational context only.
+  repaired context as additional operational context only. That same blocker
+  chain now also keeps `audit_backend_rust_batch_a_live_candidate_selection.py`
+  plus `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`
+  nested as export-first candidate-selection and missing-primitives truth only,
+  not live writer or handoff proof.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not
@@ -1237,6 +1263,11 @@ work:
   ownership handoff, **not** cleanup-handoff / old-cleaner-disablement proof
   completion, **not** media/image runtime or storage ownership handoff, **not**
   backup/export/restore runtime or archive/storage ownership handoff, **not**
+  Phase 5 decommission, and **not** Python retirement.
+- The export-first live writer feasibility audit is **not** live Rust export
+  write proof, **not** Python stop-writing proof, **not** a live owner flip,
+  **not** download/file-serving handoff, **not** rollback discoverability
+  after a real handoff, **not** storage/artifact ownership handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact

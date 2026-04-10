@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_batch_a_export_first_live_writer_feasibility.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_batch_a_export_first_live_writer_feasibility",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
+        "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "backup_catalog": (
+            REPO_ROOT / "backend/app/services/backup_catalog.py"
+        ).read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
+        ).read_text(),
+        "rust_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "rust_public_api_mod": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+        ).read_text(),
+        "rust_public_api_backup": (
+            REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+        ).read_text(),
+        "rust_export_history_lookup": (
+            REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history_lookup.rs"
+        ).read_text(),
+        "rust_backup_job_status_lookup": (
+            REPO_ROOT / "rust/crates/api-shell/src/async_job_backup_job_status_lookup.rs"
+        ).read_text(),
+        "rust_storage_probe": (
+            REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_export_first_live_writer_feasibility_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["feasibility"] == {
+        "selected_candidate": "exports",
+        "status": "blocked",
+        "missing_primitives": [
+            "no Rust export write domain in candidate-write catalog",
+            "no public Rust POST /api/v1/data/export endpoint",
+            "no public Rust GET /api/v1/data/export/{job_id}/download endpoint",
+            "no Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir",
+            "no post-handoff rollback discoverability proof after a real export owner flip",
+        ],
+    }
+    assert summary["stop_line"] == {
+        "python_export_owner_chain_ready": True,
+        "candidate_write_domain_catalog_ready": True,
+        "rust_route_surfaces_ready": True,
+        "rust_lookup_ports_ready": True,
+        "compatibility_probe_boundary_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "batch_a_export_first_live_writer_feasibility_ready": True,
+    }
+    assert "export-first live writer feasibility is now explicit and executable" in (
+        summary["conclusion"].lower()
+    )
+
+
+def test_candidate_write_domain_catalog_with_export_lane_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_candidate_write=candidate_write.replace(
+            "pub enum CandidateWriteDomain {\n    ChatMessageStream,\n    TokenUsageLedger,\n    MemoryWriteback,\n}",
+            "pub enum CandidateWriteDomain {\n    ChatMessageStream,\n    TokenUsageLedger,\n    MemoryWriteback,\n    ExportArtifact,\n}",
+            1,
+        ).replace(
+            "pub const ALL: [Self; 3] = [\n        Self::ChatMessageStream,\n        Self::TokenUsageLedger,\n        Self::MemoryWriteback,\n    ];",
+            "pub const ALL: [Self; 4] = [\n        Self::ChatMessageStream,\n        Self::TokenUsageLedger,\n        Self::MemoryWriteback,\n        Self::ExportArtifact,\n    ];",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["candidate_write_domain_catalog_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_public_api_mod_with_export_write_route_fails_audit():
+    module = _load_module()
+    public_api_mod = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_api_mod.replace(
+            ".route(\"/api/v1/data/jobs/{job_id}\", get(backup::get_job_status))",
+            ".route(\"/api/v1/data/jobs/{job_id}\", get(backup::get_job_status))\n        .route(\"/api/v1/data/export\", post(backup::trigger_export))",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_route_surfaces_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_python_router_missing_export_enqueue_fails_audit():
+    module = _load_module()
+    backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=backup_router.replace(
+            "await export_user_task.kiq(str(user.id), str(job.id))",
+            "await enqueue_elsewhere(str(user.id), str(job.id))",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_export_owner_chain_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_phase5_missing_export_first_feasibility_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py",
+            "removed_batch_a_export_first_live_writer_feasibility.py",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_readme_missing_export_first_feasibility_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
+            "`removed_batch_a_export_first_live_writer_feasibility.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_verification_missing_export_first_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    section_start = verification.index(
+        "## Batch A export-first live writer feasibility audit"
+    )
+    section_end = verification.index("## Storage/artifact blocker truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "does **not** prove storage/artifact ownership handoff",
+                "does **not** prove artifact progress",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False

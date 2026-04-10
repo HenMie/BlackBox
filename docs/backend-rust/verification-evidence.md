@@ -689,12 +689,16 @@ approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_table_fill_auto_fill_owner_truth.py`,
 `audit_backend_rust_runtime_scheduler_blocker_truth.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
+`audit_backend_rust_batch_a_live_candidate_selection.py`, and
+`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`, and
 `audit_backend_rust_gate_b5_release_proof.py`, and
 `audit_backend_rust_python_retirement_blocker_truth.py`, while keeping the same-stack
 repaired cleanup live boot/repair operational context plus the fresh
 healthy-at-probe refresh plus the current Python-vs-Rust storage visibility
 split explicit as operational context only beneath the storage/artifact blocker
-chain, and while keeping the job-runtime/scheduler blocker decomposition explicit across the
+chain, while also keeping export-first candidate-selection and live-writer-feasibility
+truth explicit beneath that same storage/artifact blocker chain, and while keeping the
+job-runtime/scheduler blocker decomposition explicit across the
 vectors-only memory rebuild lane plus the still-Python backup cron,
 moments/diary cron, and table-fill / auto-fill follow-up lanes.
 
@@ -1373,6 +1377,31 @@ This verification maps candidate selection only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Batch A export-first live writer feasibility audit
+
+Run
+`python3 scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-export-first-live-writer-feasibility-audit`
+to confirm exports may be the first truthful Batch A live owner-flip candidate
+but the repo still has no live Rust export writer path: there is still no Rust
+export write domain in `rust/crates/runtime-kernel/src/candidate_write.rs`,
+still no public Rust `POST /api/v1/data/export` or
+`GET /api/v1/data/export/{job_id}/download` endpoint, still no Rust
+replacement for Python `trigger_export -> export_user_task ->
+_export_user_data/_write_archive/_uploads_dir`, and Rust backup/export
+surfaces remain lookup/materialize helpers plus `storage_mixed_artifact_probe`
+compatibility tooling only.
+
+This verification maps export-first live writer feasibility only:
+
+- it does **not** prove live Rust export write proof
+- it does **not** prove Python stop-writing proof
+- it does **not** prove a live owner flip
+- it does **not** prove download/file-serving handoff
+- it does **not** prove rollback discoverability after real handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run
@@ -1394,6 +1423,10 @@ including the recorded current worker-backed cleanup field evidence plus the
 later same-stack repaired live boot/repair operational context plus the fresh
 healthy-at-probe refresh from
 `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.
+It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus
+`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` nested as
+export-first candidate-selection and live-writer-feasibility truth only, not
+live writer or handoff proof.
 It also keeps the current same-stack Python cleanup probe framed as
 present-state operational context only, not rollback discoverability after a
 real handoff or a rollback-capable control plane; that future claim still

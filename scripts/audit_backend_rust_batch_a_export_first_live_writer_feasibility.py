@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
+BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
+BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
+RUST_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
+RUST_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
+RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+RUST_EXPORT_HISTORY_LOOKUP = (
+    REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history_lookup.rs"
+)
+RUST_BACKUP_JOB_STATUS_LOOKUP = (
+    REPO_ROOT / "rust/crates/api-shell/src/async_job_backup_job_status_lookup.rs"
+)
+RUST_STORAGE_PROBE = (
+    REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
+)
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-batch-a-export-first-live-writer-feasibility-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _extract_candidate_variants(content: str) -> list[str]:
+    match = re.search(
+        r"pub enum CandidateWriteDomain \{(?P<body>.*?)\n\}",
+        content,
+        re.S,
+    )
+    if match is None:
+        return []
+    return re.findall(r"^\s*([A-Za-z0-9_]+),$", match.group("body"), re.M)
+
+
+def _extract_candidate_all_members(content: str) -> list[str]:
+    match = re.search(
+        r"pub const ALL: \[Self; \d+\] = \[(?P<body>.*?)\];",
+        content,
+        re.S,
+    )
+    if match is None:
+        return []
+    return re.findall(r"Self::([A-Za-z0-9_]+)", match.group("body"))
+
+
+def audit_python_export_owner_chain(
+    backup_router: str,
+    backup_service: str,
+    backup_catalog: str,
+) -> dict[str, bool]:
+    normalized_router = _normalize(backup_router)
+    normalized_service = _normalize(backup_service)
+    normalized_catalog = _normalize(backup_catalog)
+    return {
+        "python_router_still_starts_export_jobs": _has_all(
+            normalized_router,
+            '@router.post("/export", response_model=ExportResponse)',
+            "job = AsyncJob(",
+            "job_type=JobType.EXPORT",
+            "await export_user_task.kiq(str(user.id), str(job.id))",
+        ),
+        "python_export_task_still_owns_archive_write": _has_all(
+            normalized_service,
+            "async def export_user_task(",
+            "archive_path = export_file_path(uid, jid)",
+            "payload = await _export_user_data(db, uid)",
+            "size = await _write_archive(archive_path, payload, _uploads_dir(uid))",
+            "cleaned = cleanup_old_exports_if_enabled(uid)",
+        ),
+        "python_export_discoverability_and_download_still_depend_on_catalog_paths": _has_all(
+            normalized_router,
+            '@router.get("/export/{job_id}/download")',
+            "file_path = export_file_path(user.id, job_id)",
+            "return FileResponse(",
+        )
+        and _has_all(
+            normalized_catalog,
+            "def export_file_path(user_id: uuid.UUID, job_id: uuid.UUID) -> Path:",
+            "async def _export_user_data(db: AsyncSession, user_id: uuid.UUID) -> dict:",
+            "async def _write_archive(",
+            "async def list_export_records(",
+            "download_ready=job.status == JobStatus.COMPLETED and file_exists",
+            'file_exists = export_file_path(job.user_id, job.id).exists()',
+        ),
+    }
+
+
+def audit_rust_candidate_domain_catalog(content: str) -> dict[str, bool]:
+    variants = _extract_candidate_variants(content)
+    all_members = _extract_candidate_all_members(content)
+    expected = ["ChatMessageStream", "TokenUsageLedger", "MemoryWriteback"]
+    return {
+        "candidate_write_domain_catalog_has_no_export_lane": variants == expected
+        and all_members == expected,
+    }
+
+
+def audit_rust_route_surfaces(
+    public_api_mod: str,
+    public_api_backup: str,
+    app: str,
+) -> dict[str, bool]:
+    normalized_mod = _normalize(public_api_mod)
+    normalized_backup = _normalize(public_api_backup)
+    normalized_app = _normalize(app)
+    return {
+        "rust_public_backup_routes_stay_read_only": _has_all(
+            normalized_mod,
+            '.route("/api/v1/data/backups", get(backup::get_backup_list))',
+            '.route("/api/v1/data/exports", get(backup::get_export_history))',
+            '.route("/api/v1/data/jobs/{job_id}", get(backup::get_job_status))',
+        )
+        and '.route("/api/v1/data/export",' not in public_api_mod
+        and '.route("/api/v1/data/export/{job_id}/download",' not in public_api_mod
+        and _has_all(
+            normalized_backup,
+            "pub async fn get_backup_list(",
+            "load_backup_list(&BackupListLookupRequest { user_id: user.id })",
+            "pub async fn get_export_history(",
+            "load_export_history(&ExportHistoryLookupRequest { user_id: user.id })",
+            "pub async fn get_job_status(",
+            "load_backup_job_status(&AsyncJobBackupStatusLookupRequest {",
+        )
+        and "FileResponse" not in public_api_backup,
+        "rust_internal_backup_export_surfaces_are_lookup_or_materialize_only": _has_all(
+            normalized_app,
+            '"/_internal/backup/job-status/lookup"',
+            '"/_internal/backup/export-history/lookup"',
+            '"/_internal/backup/list/lookup"',
+            '"/_internal/backup/export-start/materialize"',
+            '"/_internal/backup/export-download/not-ready/materialize"',
+            '"/_internal/backup/export-download/missing-file/materialize"',
+            "async fn export_history_lookup(",
+            "load_export_history(&request)",
+            "async fn export_start_materialize(",
+            "Json(materialize_export_start_response(&request.job_id))",
+        ),
+    }
+
+
+def audit_rust_lookup_ports(
+    export_history_lookup: str,
+    backup_job_status_lookup: str,
+) -> dict[str, bool]:
+    normalized_history = _normalize(export_history_lookup)
+    normalized_status = _normalize(backup_job_status_lookup)
+    return {
+        "rust_lookup_ports_only_read_async_jobs_and_filesystem_visibility": _has_all(
+            normalized_history,
+            "async fn load_export_history(",
+            "FROM async_jobs",
+            "job_type = 'export'",
+            "self.export_file_path(user_id, job_id).exists()",
+            "export_file_exists:",
+        )
+        and _has_all(
+            normalized_status,
+            "async fn load_backup_job_status(",
+            "FROM async_jobs",
+            'bind(vec!["export", "restore", "import"])',
+            'export_file_exists: job_type == "export"',
+            'self.export_file_path(user_id, job_id).exists()',
+        ),
+    }
+
+
+def audit_probe_only(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "rust_storage_probe_stays_compatibility_tooling_only": _has_all(
+            normalized,
+            "storage_mixed_artifact_probe write-compatible-artifacts",
+            '"write-compatible-artifacts" => write_compatible_artifacts(&args[2..])',
+            '"list-backups" => list_backups(&args[2..])',
+            '"export-exists" => export_exists(&args[2..])',
+            "create_archive(&backup_path",
+            "create_archive(&export_path",
+            "build_backup_list_lookup_service(&storage_root)",
+        )
+        and '"/api/v1/data/export"' not in content,
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    truthful_statement = _normalize(_section(content, "## Truthful current statement"))
+    matrix_rows = _table_rows(content, "## Current blocker matrix")
+    storage_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Storage / artifact ownership still remains Python"
+    )
+    return {
+        "phase5_storage_blocker_indexes_export_first_feasibility_audit": _has_all(
+            storage_row["Exact repo evidence"],
+            "scripts/audit_backend_rust_batch_a_live_candidate_selection.py",
+            "scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py",
+        ),
+        "phase5_storage_blocker_keeps_export_first_below_live_writer_claims": _has_all(
+            truthful_statement,
+            "Batch A live candidate selection truth, export-first live writer feasibility truth",
+            "first truthful candidate",
+            "current missing-primitives state",
+            "live writer/handoff/readiness claims",
+            "Exports may now be the first truthful Batch A live owner-flip candidate, but the repo still has no live Rust export writer path",
+            "`rust/crates/runtime-kernel/src/candidate_write.rs` exposes no export write domain",
+            "`rust/crates/api-shell/src/public_api/mod.rs` exposes no public Rust `POST /api/v1/data/export` or `GET /api/v1/data/export/{job_id}/download` endpoint",
+            "`rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only GET handlers",
+            "`rust/crates/api-shell/src/app.rs` keeps backup/export surfaces at lookup/materialize helper scope only",
+            "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
+            "export-first remains missing-primitives / feasibility truth only, not live writer or handoff proof.",
+        )
+        and _has_all(
+            normalized,
+            "This artifact does **not** approve Phase 5 decommission.",
+            "completed Phase 5 Python decommission",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_export_first_live_writer_feasibility_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
+            "no Rust export write domain",
+            "no public Rust `POST /api/v1/data/export` or `GET /api/v1/data/export/{job_id}/download` endpoint",
+            "no Rust replacement for the Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` chain",
+            "existing Rust backup/export surfaces are still lookup/materialize helpers plus the compatibility probe only",
+            "export-first live writer feasibility audit is **not** live Rust export write proof",
+        )
+        and _has_all(
+            normalized,
+            "`audit_backend_rust_storage_artifact_blocker_truth.py` records the top-level",
+            "`audit_backend_rust_batch_a_live_candidate_selection.py` plus `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
+            "export-first candidate-selection and missing-primitives truth only",
+            "not live writer or handoff proof",
+        ),
+        "keeps_export_first_live_writer_feasibility_nonclaims_explicit": _has_all(
+            normalized,
+            "The export-first live writer feasibility audit is **not** live Rust export write proof",
+            "**not** Python stop-writing proof",
+            "**not** a live owner flip",
+            "**not** download/file-serving handoff",
+            "**not** rollback discoverability after a real handoff",
+            "**not** storage/artifact ownership handoff",
+            "**not** Phase 5 decommission",
+            "**not** Python retirement",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _section(content, "## Batch A export-first live writer feasibility audit")
+    normalized = _normalize(section)
+    return {
+        "indexes_export_first_live_writer_feasibility_command": _has_all(
+            normalized,
+            "python3 scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-export-first-live-writer-feasibility-audit",
+            "still no Rust export write domain in `rust/crates/runtime-kernel/src/candidate_write.rs`",
+            "still no public Rust `POST /api/v1/data/export` or `GET /api/v1/data/export/{job_id}/download` endpoint",
+            "still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
+            "Rust backup/export surfaces remain lookup/materialize helpers plus `storage_mixed_artifact_probe` compatibility tooling only",
+        ),
+        "keeps_export_first_live_writer_feasibility_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove live Rust export write proof",
+            "does **not** prove Python stop-writing proof",
+            "does **not** prove a live owner flip",
+            "does **not** prove download/file-serving handoff",
+            "does **not** prove rollback discoverability after real handoff",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    backup_router: str,
+    backup_service: str,
+    backup_catalog: str,
+    rust_candidate_write: str,
+    rust_app: str,
+    rust_public_api_mod: str,
+    rust_public_api_backup: str,
+    rust_export_history_lookup: str,
+    rust_backup_job_status_lookup: str,
+    rust_storage_probe: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    python_owner_chain = audit_python_export_owner_chain(
+        backup_router,
+        backup_service,
+        backup_catalog,
+    )
+    candidate_domains = audit_rust_candidate_domain_catalog(rust_candidate_write)
+    route_surfaces = audit_rust_route_surfaces(
+        rust_public_api_mod,
+        rust_public_api_backup,
+        rust_app,
+    )
+    lookup_ports = audit_rust_lookup_ports(
+        rust_export_history_lookup,
+        rust_backup_job_status_lookup,
+    )
+    probe_only = audit_probe_only(rust_storage_probe)
+    phase5 = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "python_export_owner_chain_ready": all(python_owner_chain.values()),
+        "candidate_write_domain_catalog_ready": all(candidate_domains.values()),
+        "rust_route_surfaces_ready": all(route_surfaces.values()),
+        "rust_lookup_ports_ready": all(lookup_ports.values()),
+        "compatibility_probe_boundary_ready": all(probe_only.values()),
+        "phase5_blockers_ready": all(phase5.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["batch_a_export_first_live_writer_feasibility_ready"] = all(
+        stop_line.values()
+    )
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "batch_a_export_first_live_writer_feasibility_ready" and not ok
+    ]
+    if stop_line["batch_a_export_first_live_writer_feasibility_ready"]:
+        conclusion = (
+            "Batch A export-first live writer feasibility is now explicit and executable "
+            "across the current Python export owner chain, Rust candidate-domain catalog, "
+            "Rust public/internal backup-export surfaces, top-level Phase 5 blocker wording, "
+            "README index, and verification map. Exports may be the first truthful Batch A "
+            "live owner-flip candidate, but the repo still lacks a real Rust export write "
+            "domain, a public Rust export write/download surface, and a Rust replacement for "
+            "the Python export writer chain."
+        )
+    else:
+        conclusion = (
+            "Batch A export-first live writer feasibility truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "backup_router": display_path(BACKUP_ROUTER),
+            "backup_service": display_path(BACKUP_SERVICE),
+            "backup_catalog": display_path(BACKUP_CATALOG),
+            "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "rust_app": display_path(RUST_APP),
+            "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
+            "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
+            "rust_export_history_lookup": display_path(RUST_EXPORT_HISTORY_LOOKUP),
+            "rust_backup_job_status_lookup": display_path(RUST_BACKUP_JOB_STATUS_LOOKUP),
+            "rust_storage_probe": display_path(RUST_STORAGE_PROBE),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "feasibility": {
+            "selected_candidate": "exports",
+            "status": "blocked",
+            "missing_primitives": [
+                "no Rust export write domain in candidate-write catalog",
+                "no public Rust POST /api/v1/data/export endpoint",
+                "no public Rust GET /api/v1/data/export/{job_id}/download endpoint",
+                "no Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir",
+                "no post-handoff rollback discoverability proof after a real export owner flip",
+            ],
+        },
+        "checks": {
+            "python_export_owner_chain": python_owner_chain,
+            "candidate_write_domain_catalog": candidate_domains,
+            "rust_route_surfaces": route_surfaces,
+            "rust_lookup_ports": lookup_ports,
+            "compatibility_probe_boundary": probe_only,
+            "phase5_blockers": phase5,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "non_claims": [
+            "not live Rust export write proof",
+            "not Python stop-writing proof",
+            "not a live owner flip",
+            "not download/file-serving handoff",
+            "not rollback discoverability after a real handoff",
+            "not storage/artifact ownership handoff",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ],
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether export-first Batch A work is still blocked at live-writer "
+            "feasibility rather than overstated as a Rust handoff."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        backup_router=_read(BACKUP_ROUTER),
+        backup_service=_read(BACKUP_SERVICE),
+        backup_catalog=_read(BACKUP_CATALOG),
+        rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        rust_app=_read(RUST_APP),
+        rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
+        rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
+        rust_export_history_lookup=_read(RUST_EXPORT_HISTORY_LOOKUP),
+        rust_backup_job_status_lookup=_read(RUST_BACKUP_JOB_STATUS_LOOKUP),
+        rust_storage_probe=_read(RUST_STORAGE_PROBE),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(f"[batch-a-export-first-live-writer-feasibility] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
