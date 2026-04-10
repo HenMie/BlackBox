@@ -29,6 +29,79 @@ BATCH_A_BACKUP_INSTANCE_STUBS = (
 )
 DEFAULT_ARTIFACT_DIR_PREFIX = "backend-rust-batch-a-evidence-packet-prep"
 
+CURRENT_BATCH_A_BLOCKERS = (
+    "new_owner_writes_every_artifact_class",
+    "old_owner_stops_creating_new_artifacts",
+    "rollback_discoverability_after_real_handoff",
+    "external_storage_signoff_verdict",
+)
+
+CURRENT_BATCH_A_GROUNDING_REFERENCES = (
+    "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md",
+    "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md",
+    "docs/backend-rust/route-owner-manifest-v0.md",
+    "backend/app/routers/backup.py",
+    "backend/app/services/backup.py",
+    "backend/app/services/backup_catalog.py",
+)
+
+CLASS_BASELINES: dict[str, dict[str, str]] = {
+    "exports": {
+        "pre_switch_python_producer": (
+            "# Pre-switch Python producer\n\n"
+            "- Python producer path: `backend/app/routers/backup.py::trigger_export` -> "
+            "`app.services.backup.export_user_task` -> "
+            "`app.services.backup_catalog.export_file_path` / `_export_user_data` / "
+            "`_write_archive`\n"
+            "- Why it is currently authoritative: `POST /api/v1/data/export` still lands on "
+            "Python, `AsyncJob` status/attempt updates remain Python-owned, archive creation "
+            "still runs through the Python backup/export service, and the narrow hybrid "
+            "`GET /api/v1/data/exports` family does not transfer export write ownership.\n"
+            "- Baseline observation captured at: {timestamp_utc}\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
+        "rollback_command": (
+            "1. Restore the selected export write trigger to the Python route "
+            "`backend/app/routers/backup.py::trigger_export`.\n"
+            "2. Restore job execution to `app.services.backup.export_user_task` so archive "
+            "creation returns to "
+            "`app.services.backup_catalog.export_file_path(...)` / `_write_archive(...)`.\n"
+            "3. Re-check Python-owned export visibility through `GET /api/v1/data/exports` "
+            "and `GET /api/v1/data/jobs/{job_id}` before claiming rollback success.\n"
+        ),
+        "summary_note": (
+            "current repo baseline still shows Python owning export job creation, "
+            "archive write, and export cleanup"
+        ),
+    },
+    "backups": {
+        "pre_switch_python_producer": (
+            "# Pre-switch Python producer\n\n"
+            "- Python producer path: `app.services.backup.backup_user_task` / "
+            "`app.services.backup.backup_cron_task` -> "
+            "`app.services.backup_catalog.create_backup` -> `_write_archive`\n"
+            "- Why it is currently authoritative: backup archive creation and retention cleanup "
+            "still run through Python, `create_backup(...)` still writes under "
+            "`storage/backups/<user_id>/...`, and the narrow hybrid backup public-read GET "
+            "family does not transfer backup archive write ownership.\n"
+            "- Baseline observation captured at: {timestamp_utc}\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
+        "rollback_command": (
+            "1. Restore the selected backup archive trigger to the Python producer path "
+            "`app.services.backup.backup_user_task` and/or `backup_cron_task`.\n"
+            "2. Restore archive creation to `app.services.backup_catalog.create_backup(...)` "
+            "and Python cleanup to `cleanup_old_backups_if_enabled(...)`.\n"
+            "3. Re-check Python-owned archive visibility through `GET /api/v1/data/backups` "
+            "before claiming rollback success.\n"
+        ),
+        "summary_note": (
+            "current repo baseline still shows Python owning backup archive creation, "
+            "cron/manual backup emission, and backup cleanup"
+        ),
+    },
+}
+
 
 @dataclass(frozen=True)
 class ModeConfig:
@@ -159,6 +232,116 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def _write_text(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+
+
+def _shared_pre_switch_owner_state(timestamp_utc: str) -> str:
+    refs = "\n".join(f"  - `{ref}`" for ref in CURRENT_BATCH_A_GROUNDING_REFERENCES)
+    blockers = "\n".join(f"  - `{blocker}`" for blocker in CURRENT_BATCH_A_BLOCKERS)
+    return (
+        "# Pre-switch owner state\n\n"
+        "- Current write owner truth: Python still owns Batch A export/backup writes through "
+        "`backend/app/routers/backup.py`, `app.services.backup`, and "
+        "`app.services.backup_catalog`.\n"
+        "- Current cleanup owner truth: Python still owns export/backup cleanup through "
+        "`cleanup_old_exports_if_enabled(...)` and `cleanup_old_backups_if_enabled(...)`.\n"
+        "- Current rollback target: Python backup/export router + Python storage helpers remain "
+        "the current owner floor and rollback target.\n"
+        "- Grounding references:\n"
+        f"{refs}\n"
+        "- What is still blocked before this attempt:\n"
+        f"{blockers}\n"
+        f"- Baseline observation captured at: {timestamp_utc}\n\n"
+        "If any item is unknown, write `unknown` rather than implying success.\n"
+    )
+
+
+def _shared_post_switch_owner_state(timestamp_utc: str) -> str:
+    blockers = ", ".join(f"`{blocker}`" for blocker in CURRENT_BATCH_A_BLOCKERS)
+    return (
+        "# Post-switch owner state\n\n"
+        "- Selected Rust write path under test: unknown (this grounding pass does not execute a "
+        "Rust write attempt).\n"
+        "- Did Python still emit any artifact for exports: unknown (no owner flip was executed "
+        "during baseline grounding).\n"
+        "- Did Python still emit any artifact for backups: unknown (no owner flip was executed "
+        "during baseline grounding).\n"
+        f"- Remaining blockers after this attempt: {blockers}\n"
+        "- What this attempt does not prove yet: live Rust write proof, Python stop-writing "
+        "proof, rollback discoverability after a real handoff, storage/artifact ownership "
+        "handoff, Phase 5 decommission, and Python retirement.\n"
+        f"- Baseline observation captured at: {timestamp_utc}\n\n"
+        "If any item is unknown, write `unknown` rather than implying success.\n"
+    )
+
+
+def populate_current_owner_baseline(
+    *,
+    packet_root: Path,
+    mode: str,
+    timestamp_utc: str,
+    packet_summary: dict[str, Any],
+) -> tuple[list[str], dict[str, Any]]:
+    grounded_files: list[str] = []
+    artifact_classes = MODE_CONFIGS[mode].artifact_classes
+
+    if mode == "combined":
+        shared_pre = packet_root / "shared/pre-switch-owner-state.md"
+        _write_text(shared_pre, _shared_pre_switch_owner_state(timestamp_utc))
+        grounded_files.append(shared_pre.relative_to(packet_root).as_posix())
+
+        shared_post = packet_root / "shared/post-switch-owner-state.md"
+        _write_text(shared_post, _shared_post_switch_owner_state(timestamp_utc))
+        grounded_files.append(shared_post.relative_to(packet_root).as_posix())
+
+    for artifact_class in artifact_classes:
+        baseline = CLASS_BASELINES[artifact_class]
+
+        pre_switch = (
+            packet_root
+            / artifact_class
+            / "python-stop-writing-proof"
+            / "pre-switch-python-producer.md"
+        )
+        _write_text(
+            pre_switch,
+            baseline["pre_switch_python_producer"].format(timestamp_utc=timestamp_utc),
+        )
+        grounded_files.append(pre_switch.relative_to(packet_root).as_posix())
+
+        rollback_command = (
+            packet_root
+            / artifact_class
+            / "rollback-discoverability"
+            / "rollback-command.txt"
+        )
+        _write_text(rollback_command, baseline["rollback_command"])
+        grounded_files.append(rollback_command.relative_to(packet_root).as_posix())
+
+    grounding_note = (
+        "current-owner baseline grounded from repo truth only; no Rust write attempt was executed"
+    )
+    if "artifact_class" in packet_summary:
+        artifact_class = packet_summary["artifact_class"]
+        packet_summary["notes"] = [
+            CLASS_BASELINES[artifact_class]["summary_note"],
+            grounding_note,
+        ]
+    else:
+        for artifact_class in artifact_classes:
+            packet_summary[artifact_class]["notes"] = [
+                CLASS_BASELINES[artifact_class]["summary_note"],
+                grounding_note,
+            ]
+
+    return grounded_files, packet_summary
+
+
 def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
     if "artifact_class" in packet_summary:
         return {
@@ -252,9 +435,10 @@ def build_summary(
     source_templates: list[Path],
     packet_run_metadata: dict[str, Any],
     packet_summary: dict[str, Any],
+    grounded_files: list[str] | None = None,
 ) -> dict[str, Any]:
     flags = _packet_flags(packet_summary)
-    return {
+    summary = {
         "generated_at": timestamp_utc,
         "artifact_dir": display_path(artifact_dir),
         "mode": mode,
@@ -291,6 +475,10 @@ def build_summary(
         "conclusion": (
             "Batch A packet scaffold prepared from repo template roots only; "
             "no live evidence or ownership-handoff claim was created."
+            if not grounded_files
+            else "Batch A packet scaffold plus current Python owner baseline grounded "
+            "from repo truth only; no live Rust write proof or ownership-handoff claim "
+            "was created."
         ),
         "stop_line": {
             "repo_side_batch_a_packet_scaffold_materialized": True,
@@ -304,6 +492,14 @@ def build_summary(
             "python_retirement": False,
         },
     }
+    if grounded_files:
+        summary["current_owner_baseline_grounded"] = True
+        summary["grounded_file_count"] = len(grounded_files)
+        summary["grounded_files"] = [
+            display_path(packet_root / rel) for rel in grounded_files
+        ]
+        summary["stop_line"]["current_owner_baseline_grounded"] = True
+    return summary
 
 
 def prepare_batch_a_evidence_packet(
@@ -312,6 +508,7 @@ def prepare_batch_a_evidence_packet(
     artifact_dir: Path,
     attempt_token: str,
     timestamp_utc: str,
+    populate_current_truth: bool = False,
 ) -> dict[str, Any]:
     config = MODE_CONFIGS[mode]
     packet_root = artifact_dir / f"{config.packet_root_prefix}-{attempt_token}"
@@ -334,6 +531,15 @@ def prepare_batch_a_evidence_packet(
 
     packet_run_metadata = _load_json(packet_root / config.run_metadata_relative_path)
     packet_summary = _load_json(packet_root / config.packet_summary_relative_path)
+    grounded_files: list[str] | None = None
+    if populate_current_truth:
+        grounded_files, packet_summary = populate_current_owner_baseline(
+            packet_root=packet_root,
+            mode=mode,
+            timestamp_utc=timestamp_utc,
+            packet_summary=packet_summary,
+        )
+        _write_json(packet_root / config.packet_summary_relative_path, packet_summary)
     return build_summary(
         artifact_dir=artifact_dir,
         packet_root=packet_root,
@@ -344,6 +550,7 @@ def prepare_batch_a_evidence_packet(
         source_templates=list(config.reference_paths),
         packet_run_metadata=packet_run_metadata,
         packet_summary=packet_summary,
+        grounded_files=grounded_files,
     )
 
 
@@ -351,9 +558,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Materialize the current Batch A template/stub tree into a scaffold-only "
-            "evidence packet without claiming live Rust write proof, stop-writing proof, "
-            "rollback discoverability after a real handoff, storage/artifact ownership "
-            "handoff, Phase 5 decommission, or Python retirement."
+            "evidence packet, with an optional current-owner baseline grounding pass, "
+            "without claiming live Rust write proof, stop-writing proof, rollback "
+            "discoverability after a real handoff, storage/artifact ownership handoff, "
+            "Phase 5 decommission, or Python retirement."
         )
     )
     parser.add_argument(
@@ -378,6 +586,15 @@ def main() -> int:
             "the current UTC compact timestamp."
         ),
     )
+    parser.add_argument(
+        "--populate-current-owner-baseline",
+        action="store_true",
+        help=(
+            "After materializing the scaffold, populate the current Python owner baseline "
+            "for exports/backups into the generated pre-switch and rollback-grounding files "
+            "without claiming any live Rust write proof, owner flip, or handoff."
+        ),
+    )
     args = parser.parse_args()
 
     timestamp_utc = now_utc_iso()
@@ -388,6 +605,7 @@ def main() -> int:
         artifact_dir=artifact_dir,
         attempt_token=attempt_token,
         timestamp_utc=timestamp_utc,
+        populate_current_truth=args.populate_current_owner_baseline,
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

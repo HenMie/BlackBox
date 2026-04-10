@@ -248,6 +248,74 @@ def test_prepare_batch_a_packet_refuses_to_overwrite_nonempty_packet_root(tmp_pa
         )
 
 
+def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
+    module = _load_module()
+
+    artifact_dir = tmp_path / "artifacts"
+    summary = module.prepare_batch_a_evidence_packet(
+        mode="combined",
+        artifact_dir=artifact_dir,
+        attempt_token="grounded-123",
+        timestamp_utc="2026-04-10T04:00:00Z",
+        populate_current_truth=True,
+    )
+
+    packet_root = (
+        artifact_dir / "p5-batch-a-exports-backups-first-live-evidence-grounded-123"
+    )
+    packet_summary = json.loads((packet_root / "summary.json").read_text())
+    pre_switch = (packet_root / "shared/pre-switch-owner-state.md").read_text()
+    post_switch = (packet_root / "shared/post-switch-owner-state.md").read_text()
+    export_pre_switch = (
+        packet_root
+        / "exports/python-stop-writing-proof/pre-switch-python-producer.md"
+    ).read_text()
+    export_rollback = (
+        packet_root / "exports/rollback-discoverability/rollback-command.txt"
+    ).read_text()
+    backup_pre_switch = (
+        packet_root
+        / "backups/python-stop-writing-proof/pre-switch-python-producer.md"
+    ).read_text()
+    backup_rollback = (
+        packet_root / "backups/rollback-discoverability/rollback-command.txt"
+    ).read_text()
+
+    assert "Current write owner truth: Python still owns Batch A export/backup writes" in pre_switch
+    assert "`backend/app/routers/backup.py`" in pre_switch
+    assert "`new_owner_writes_every_artifact_class`" in pre_switch
+    assert "Selected Rust write path under test: unknown" in post_switch
+    assert "live Rust write proof" in post_switch
+
+    assert "`backend/app/routers/backup.py::trigger_export`" in export_pre_switch
+    assert "`GET /api/v1/data/exports` family does not transfer export write ownership" in export_pre_switch
+    assert "`backend/app/routers/backup.py::trigger_export`" in export_rollback
+    assert "`GET /api/v1/data/exports`" in export_rollback
+
+    assert "`app.services.backup.backup_user_task`" in backup_pre_switch
+    assert "`storage/backups/<user_id>/...`" in backup_pre_switch
+    assert "`app.services.backup.backup_user_task`" in backup_rollback
+    assert "`GET /api/v1/data/backups`" in backup_rollback
+
+    assert packet_summary["exports"]["candidate_ready"] is False
+    assert packet_summary["backups"]["candidate_ready"] is False
+    assert packet_summary["exports"]["notes"] == [
+        "current repo baseline still shows Python owning export job creation, archive write, and export cleanup",
+        "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
+    ]
+    assert packet_summary["backups"]["notes"] == [
+        "current repo baseline still shows Python owning backup archive creation, cron/manual backup emission, and backup cleanup",
+        "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
+    ]
+
+    assert summary["current_owner_baseline_grounded"] is True
+    assert summary["grounded_file_count"] == 6
+    assert summary["packet_candidate_ready"] is False
+    assert summary["packet_ownership_handoff_claimable"] is False
+    assert "current Python owner baseline grounded from repo truth only" in summary["conclusion"]
+    assert summary["stop_line"]["current_owner_baseline_grounded"] is True
+
+
 def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -257,6 +325,7 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "`prepare_backend_rust_batch_a_evidence_packet.py` now materializes" in readme
     assert "combined/export-only/backup-only Batch A packet scaffold" in normalized_readme
     assert "template/stub tree" in normalized_readme
+    assert "current Python owner baseline" in normalized_readme
     assert "**not** live Batch A evidence" in readme
     assert "**not** storage/artifact ownership handoff" in readme
     assert "**not** Phase 5 decommission" in readme
@@ -268,6 +337,7 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     )
     assert "--mode export-only" in normalized_verification
     assert "--mode backup-only" in normalized_verification
+    assert "--populate-current-owner-baseline" in normalized_verification
     assert "does **not** prove live Batch A evidence" in verification
     assert "does **not** prove live Rust write proof" in verification
     assert "does **not** prove Python stop-writing proof" in verification

@@ -1325,6 +1325,14 @@ dedicated artifact directory while keeping `candidate_ready = false` and
 This helper records scaffold-only packet preparation so a future live attempt
 can start from copied files instead of reconstructing the tree by hand.
 
+Run
+`python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --populate-current-owner-baseline --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-grounded --attempt-id grounded-sample`
+to confirm the same helper can additionally ground the current Python owner
+baseline into the generated packet: shared pre-switch owner truth, export/backup
+pre-switch Python producer notes, and rollback-grounding step files are
+materialized from current repo truth while the readiness flags remain false.
+This grounding pass is still repo-side baseline preparation only.
+
 This verification maps repo-side Batch A packet scaffold materialization only:
 
 - it does **not** prove live Batch A evidence
