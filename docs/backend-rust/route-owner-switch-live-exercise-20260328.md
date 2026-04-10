@@ -21,11 +21,13 @@ the reviewed route-owner / rollback-owner artifact been approved yet?”
 The current draft narrow candidate-write scaffold has now been live exercised
 for all three reviewed Phase 3 candidate domains:
 
+<!-- markdownlint-disable MD013 -->
 | Candidate domain | Switch env | Recorded drill |
 | --- | --- | --- |
 | `chat_message_stream` | `CHAT_API_UPSTREAM` | `chat-message-stream-rollback-drill-20260328.md` |
 | `token_usage_ledger` | `TOKEN_USAGE_API_UPSTREAM` | `token-usage-rollback-drill-20260328.md` |
 | `memory_writeback` | `MEMORY_WRITEBACK_API_UPSTREAM` | `memory-writeback-rollback-drill-20260328.md` |
+<!-- markdownlint-enable MD013 -->
 
 ## What was exercised live
 
