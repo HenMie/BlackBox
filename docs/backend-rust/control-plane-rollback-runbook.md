@@ -138,16 +138,23 @@ can roll auth traffic back to the Python API **without rebuilding images**:
    `docker-entrypoint.sh` into `nginx.conf`.
 2. Recreate only the gateway service, for example:
    `docker compose up -d --no-deps --force-recreate blackbox-gateway`
-3. Verify with an unauthenticated request:
-   `curl -sS -X POST "http://<gateway-host>:<port>/api/v1/auth/login" \
-   -H 'Content-Type: application/json' \
-   -d '{"email":"known@example.com","password":"..."}'`
-   Expect `200` and a token payload when credentials match the shared database.
-4. Record operator, timestamp, previous/new `AUTH_API_UPSTREAM` values, and
-   confirm `DEFAULT_API_UPSTREAM` stayed unchanged in your change ticket. This
-   rollback is route-family-specific; the broader `/api/` default remains on
-   `DEFAULT_API_UPSTREAM`, so the exercise is not broad public `/api/` cutover
-   or Phase 5 proof.
+3. Verify that the gateway now serves the narrow auth route-family through the
+   Python rollback target by running the same operator bundle documented in
+   `docs/backend-rust/public-auth-gateway-verification.md`:
+   - `GET /api/v1/auth/register-status`
+   - `POST /api/v1/auth/register` (if public registration is enabled)
+   - `POST /api/v1/auth/login`
+   - `POST /api/v1/auth/refresh`
+   - `GET /api/v1/auth/me`
+   - `PATCH /api/v1/auth/me`
+4. For the rollback record, capture operator, timestamp, previous/new
+   `AUTH_API_UPSTREAM` values, and the status/outcome for each endpoint above.
+   Explicitly confirm `DEFAULT_API_UPSTREAM` stayed unchanged and that the
+   mounted Python auth router (`backend/app/routers/auth.py`) remains the
+   rollback target.
+5. This rollback is route-family-specific; the broader `/api/` default remains
+   on `DEFAULT_API_UPSTREAM`, so the exercise is not broad public `/api/`
+   cutover or Phase 5 proof.
 
 For a fuller manual checklist (register → login → refresh → `/me`), see
 `docs/backend-rust/public-auth-gateway-verification.md`.
