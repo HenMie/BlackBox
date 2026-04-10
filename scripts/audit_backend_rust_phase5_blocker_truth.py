@@ -161,6 +161,16 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "no-proof-runner state",
             "implied handoff/readiness claims",
         ),
+        "indexes_phase5_completion_answer_truth": _has_all(
+            normalized,
+            "scripts/audit_backend_rust_phase5_completion_readiness_truth.py",
+        )
+        and _has_all(
+            truthful_statement,
+            "simple “is Phase 5 actually complete?” answer",
+            "blocker truth only: no",
+            "Broad public `/api`, auth retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.",
+        ),
         "indexes_runtime_scheduler_blocker_evidence": _has_all(
             normalized,
             "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py",

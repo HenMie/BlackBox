@@ -251,6 +251,9 @@ remaining stop-line into a vague “approval pending” summary.
   not rollback discoverability after a real handoff or a
   rollback-capable control plane.
   No truthful live cleanup-handoff proof runner can be claimed yet.
+- The simple “is Phase 5 actually complete?” answer now also points back to
+  executable `scripts/audit_backend_rust_phase5_completion_readiness_truth.py`
+  blocker truth only: no. Broad public `/api`, auth retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.
 - Python retirement is still blocked by active Python ownership in public route
   ingress, job runtime, scheduler, and storage/artifact surfaces.
 - Python retirement is also still blocked by open approval/review gates for the
