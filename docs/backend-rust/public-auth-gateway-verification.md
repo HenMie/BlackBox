@@ -16,6 +16,10 @@ This checklist is **operational evidence**, not a substitute for Phase 5 formal 
 
 ## Steps (happy path)
 
+Run the same temporary user through steps 2-6 so one operator bundle covers the
+full route-family path: register-status gate → register → login → refresh →
+`GET /me` → `PATCH /me`.
+
 | Step | Action | Expected |
 |------|--------|----------|
 | 1 | `GET {gateway}/api/v1/auth/register-status` | `200`, `allow_public_registration` boolean. If it is `false`, stop here and record that public registration is intentionally disabled in this environment. |
@@ -25,20 +29,43 @@ This checklist is **operational evidence**, not a substitute for Phase 5 formal 
 | 5 | `GET {gateway}/api/v1/auth/me` with `Authorization: Bearer <access_token>` | `200`, user JSON (`id`, `email`, `username`, …). |
 | 6 | `PATCH {gateway}/api/v1/auth/me` with a small change (e.g. `username`) | `200`, updated user. |
 
+## Evidence to record
+
+Capture the following in the operator ticket or reviewer packet:
+
+- gateway base URL, operator, timestamp, and current `AUTH_API_UPSTREAM`
+- the `GET /api/v1/auth/register-status` result used to decide whether public
+  registration was expected in this environment
+- status code + concise response note for register, login, refresh, `GET /me`,
+  and `PATCH /me`
+- confirmation that the broader public `/api/` default still remained on
+  `DEFAULT_API_UPSTREAM` throughout the exercise
+- whether the bundle was executed with auth on Rust (default hybrid path) or
+  after rollback to the Python auth router
+
 ## Parity spot-check (optional)
 
 With the same database, compare **gateway → Rust** responses to **direct FastAPI** `POST http://blackbox-api:8000/api/v1/auth/login` (or host-mapped port) for the same user. Status codes and token semantics should align; JWTs must verify with the same `SECRET_KEY`.
 
 ## Rollback drill pointer
 
-To send auth traffic back to the Python API at the gateway, set `AUTH_API_UPSTREAM` to the Python API upstream (e.g. `blackbox-api:8000` in compose) and recreate the gateway container. Full steps: `docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth: public `/api/v1/auth` gateway rollback**).
+To send auth traffic back to the Python API at the gateway, set
+`AUTH_API_UPSTREAM` to the Python API upstream (for example
+`blackbox-api:8000` in compose), recreate only the gateway container, then
+rerun the same register-status → register/login/refresh/`GET /me`/`PATCH /me`
+bundle through the gateway. Record the previous/new `AUTH_API_UPSTREAM` values,
+confirm `DEFAULT_API_UPSTREAM` stayed unchanged, and keep the rollback framed as
+the narrow `/api/v1/auth/*` route-family only. Full steps:
+`docs/backend-rust/control-plane-rollback-runbook.md` (section **Auth: public
+`/api/v1/auth` gateway rollback**).
 
 ## Truthful boundary
 
 This checklist verifies only the current auth route-family hybrid. It does
 **not** prove broad public `/api` cutover, auth retirement, or Python
-retirement. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader
-`DEFAULT_API_UPSTREAM` public `/api/` default unchanged.
+retirement. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the
+broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged, and the Python
+auth router in `backend/app/routers/auth.py` remains the rollback target.
 
 ## Repo-backed truth-source audit
 
