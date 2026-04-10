@@ -11,6 +11,9 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
+BROAD_PUBLIC_API_BLOCKER_AUDIT = (
+    REPO_ROOT / "scripts/audit_backend_rust_broad_public_api_blocker_truth.py"
+)
 BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
 VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
@@ -87,6 +90,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     truthful_statement = _normalize(_section(content, "## Truthful current statement"))
     matrix_rows = _table_rows(content, "## Current blocker matrix")
+    broad_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+    )
     auth_row = next(
         row
         for row in matrix_rows
@@ -103,6 +111,23 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         if row["Blocker"] == "Broader expansion beyond the reviewed narrow lanes is still unapproved"
     )
     return {
+        "indexes_broad_public_api_blocker_evidence": _has_all(
+            broad_row["Exact repo evidence"],
+            "backend/app/main.py",
+            "nginx.conf",
+            "docker-entrypoint.sh",
+            "docs/backend-rust/route-owner-manifest-v0.md",
+            "docs/backend-rust/public-auth-gateway-verification.md",
+            "docs/backend-rust/public-backup-read-gateway-verification.md",
+            "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
+        )
+        and _has_all(
+            truthful_statement,
+            "The broad public `/api` blocker now also points back to executable",
+            "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
+            "default public `/api` gateway surface still lands on Python",
+            "auth and the narrow backup public-read GET family remain route-family-specific hybrid exceptions only",
+        ),
         "indexes_auth_review_evidence": _has_all(
             auth_row["Exact repo evidence"],
             "scripts/audit_backend_rust_auth_hybrid_truth.py",
@@ -239,6 +264,9 @@ def audit_readme(content: str) -> dict[str, bool]:
     return {
         "indexes_phase5_blocker_truth_audit": _has_all(
             execution_addendum,
+            "`audit_backend_rust_broad_public_api_blocker_truth.py`",
+            "`docker-entrypoint.sh`",
+            "`backend/app/main.py`",
             "`audit_backend_rust_phase5_blocker_truth.py`",
             "`phase5-decommission-blockers-20260329.md`",
             "`audit_backend_rust_auth_review_evidence.py`",
@@ -272,6 +300,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_phase5_blocker_truth.py --artifacts-dir .omx/artifacts/phase5-blocker-truth-audit",
             "phase5-decommission-blockers-20260329.md",
+            "audit_backend_rust_broad_public_api_blocker_truth.py",
             "audit_backend_rust_auth_review_evidence.py",
             "audit_backend_rust_backup_public_read_review_evidence.py",
             "audit_backend_rust_memory_rebuild_phase_c_truth.py",

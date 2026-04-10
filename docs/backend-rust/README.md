@@ -317,6 +317,13 @@ work:
    packet, Phase 5 blocker matrix, operator checklist, README, and verification
    map so summary layers keep it framed as route-family-specific rollback proof
    only.
+19g. `audit_backend_rust_broad_public_api_blocker_truth.py` now audits
+   `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
+   `route-owner-manifest-v0.md`, `public-auth-gateway-verification.md`,
+   `public-backup-read-gateway-verification.md`, and the Phase 5 blocker
+   matrix so the broad public `/api` Python-default stop-line stays
+   executable, with auth and backup public-read still framed as narrow hybrid
+   exceptions only rather than broad cutover progress.
 20. `audit_backend_rust_phase_a_signoff_scaffolds.py` now audits the pending
    Phase A sign-off metadata across the route-owner packet, first shadow review
    packet, and job/storage ADRs — including the storage row’s

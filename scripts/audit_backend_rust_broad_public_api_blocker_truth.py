@@ -1,0 +1,444 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NGINX_CONF = REPO_ROOT / "nginx.conf"
+DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
+PYTHON_MAIN = REPO_ROOT / "backend/app/main.py"
+ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+PUBLIC_AUTH_GATEWAY_VERIFICATION = (
+    REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+)
+PUBLIC_BACKUP_READ_GATEWAY_VERIFICATION = (
+    REPO_ROOT / "docs/backend-rust/public-backup-read-gateway-verification.md"
+)
+PHASE5_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"backend-rust-broad-public-api-blocker-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def _section(markdown: str, heading: str) -> str:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    end = len(lines)
+    for idx in range(start, len(lines)):
+        if lines[idx].startswith("## "):
+            end = idx
+            break
+    return "\n".join(lines[start:end])
+
+
+def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
+    lines = markdown.splitlines()
+    start = lines.index(heading)
+    table_start = start + 1
+    while table_start < len(lines) and not lines[table_start].startswith("|"):
+        table_start += 1
+    headers = [cell.strip() for cell in lines[table_start].split("|")[1:-1]]
+    rows: list[dict[str, str]] = []
+    for line in lines[table_start + 2 :]:
+        if not line.startswith("|"):
+            break
+        values = [cell.strip() for cell in line.split("|")[1:-1]]
+        rows.append(dict(zip(headers, values, strict=True)))
+    return rows
+
+
+def _public_api_location_lines(nginx_conf: str) -> list[str]:
+    return [
+        line.strip()
+        for line in nginx_conf.splitlines()
+        if line.strip().startswith("location") and "/api" in line
+    ]
+
+
+def audit_gateway(nginx_conf: str) -> dict[str, bool]:
+    normalized = _normalize(nginx_conf)
+    public_locations = _public_api_location_lines(nginx_conf)
+    expected_locations = {
+        "location = /api/v1/data/backups {",
+        "location = /api/v1/data/exports {",
+        "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+        "location ^~ /api/v1/auth/ {",
+        "location /api/ {",
+    }
+    return {
+        "keeps_default_public_api_upstream_python_scoped": _has_all(
+            normalized,
+            "env DEFAULT_API_UPSTREAM;",
+            "location /api/ {",
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+        ),
+        "keeps_auth_and_backup_as_narrow_exceptions_only": _has_all(
+            normalized,
+            "location ^~ /api/v1/auth/ {",
+            "proxy_pass http://${AUTH_API_UPSTREAM};",
+            "location = /api/v1/data/backups {",
+            "location = /api/v1/data/exports {",
+            "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
+            "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
+        )
+        and set(public_locations) == expected_locations
+        and len(public_locations) == len(expected_locations),
+        "keeps_no_extra_public_rust_route_exceptions": not any(
+            line not in expected_locations for line in public_locations
+        ),
+    }
+
+
+def audit_entrypoint(entrypoint: str) -> dict[str, bool]:
+    normalized = _normalize(entrypoint)
+    return {
+        "keeps_default_public_api_upstream_on_python": _has_all(
+            normalized,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'default_api_upstream="blackbox-api:${PYTHON_API_PORT:-8000}"',
+        )
+        or _has_all(
+            normalized,
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'export BACKUP_READ_API_UPSTREAM="${BACKUP_READ_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            'default_api_upstream="127.0.0.1:${PYTHON_API_PORT:-8000}"',
+        ),
+    }
+
+
+def audit_python_main(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_python_public_router_mounts_active": _has_all(
+            normalized,
+            "app.include_router(auth.router)",
+            "app.include_router(backup.router)",
+            "app.include_router(conversations.router)",
+            "app.include_router(media.router)",
+            "app.include_router(memory.router)",
+            "app.include_router(prompts.router)",
+            "app.include_router(model_presets.router)",
+        ),
+    }
+
+
+def audit_manifest(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    rows = _table_rows(content, "## Domain manifest v0")
+    auth_row = next(row for row in rows if "/api/v1/auth" in row["Route prefix / domain"])
+    backup_row = next(
+        row
+        for row in rows
+        if "backup public-read GET family" in row["Route prefix / domain"]
+    )
+    return {
+        "keeps_default_rule_python_until_explicit_approval": _has_all(
+            normalized,
+            "Until a domain is explicitly approved for migration:",
+            "- traffic owner = Python",
+            "- storage/artifact owner = Python",
+            "- rollback target = Python",
+        ),
+        "keeps_auth_and_backup_rows_as_exceptions_only": (
+            auth_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and backup_row["Traffic owner"] == "hybrid (gateway default → Rust)"
+            and auth_row["Rollback target"] == "Python"
+            and backup_row["Rollback target"] == "Python"
+        )
+        and _has_all(
+            auth_row["Evidence"],
+            "broader public `/api/` remains on `DEFAULT_API_UPSTREAM`",
+            "without widening auth hybrid into broad `/api` owner flip",
+        )
+        and _has_all(
+            backup_row["Evidence"],
+            "broader `/api/` default remains on `DEFAULT_API_UPSTREAM`",
+            "without widening into POST/download/file-serving cutover",
+        ),
+    }
+
+
+def audit_gateway_docs(
+    public_auth_gateway_verification: str,
+    public_backup_read_gateway_verification: str,
+) -> dict[str, bool]:
+    auth = _normalize(public_auth_gateway_verification)
+    backup = _normalize(public_backup_read_gateway_verification)
+    return {
+        "keeps_auth_and_backup_docs_scoped_beneath_default_public_api": _has_all(
+            auth,
+            "broader `location /api/` still points to `DEFAULT_API_UPSTREAM`",
+            "does **not** prove broad public `/api` cutover",
+            "Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged.",
+        )
+        and _has_all(
+            backup,
+            "broader `location /api/` still points to `DEFAULT_API_UPSTREAM`",
+            "does **not** prove broad public `/api` cutover",
+            "`BACKUP_READ_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged",
+        ),
+    }
+
+
+def audit_phase5_blockers(content: str) -> dict[str, bool]:
+    rows = _table_rows(content, "## Current blocker matrix")
+    broad_row = next(
+        row
+        for row in rows
+        if row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+    ) if any(
+        row["Blocker"] == "Broad public `/api` route ownership still lands on Python"
+        for row in rows
+    ) else None
+    truthful_statement = _normalize(_section(content, "## Truthful current statement"))
+    if broad_row is None:
+        return {
+            "keeps_broad_public_api_blocker_row_explicit": False,
+            "keeps_broad_public_api_blocker_narrow_from_hybrid_exceptions": False,
+        }
+    return {
+        "keeps_broad_public_api_blocker_row_explicit": _has_all(
+            broad_row["Current ownership truth"],
+            "default public traffic owner",
+            "gateway default → Rust hybrid exception",
+            "narrow backup public-read GET family",
+        )
+        and _has_all(
+            broad_row["Exact repo evidence"],
+            "backend/app/main.py",
+            "nginx.conf",
+            "docker-entrypoint.sh",
+            "docs/backend-rust/route-owner-manifest-v0.md",
+            "docs/backend-rust/public-auth-gateway-verification.md",
+            "docs/backend-rust/public-backup-read-gateway-verification.md",
+            "scripts/audit_backend_rust_broad_public_api_blocker_truth.py",
+        )
+        and _has_all(
+            broad_row["Why Phase 5 is still blocked"],
+            "Rust has not taken broad public route ownership",
+            "Python cannot be retired",
+        )
+        and _has_all(
+            truthful_statement,
+            "default public `/api` gateway surface still lands on Python",
+            "route-family-specific hybrid exceptions only",
+        ),
+        "keeps_broad_public_api_blocker_narrow_from_hybrid_exceptions": _has_all(
+            truthful_statement,
+            "The auth route-family is materially in hybrid operation, but still has Python rollback dependency and lacks final retirement proof",
+            "Rust now serves the narrow public `/api/v1/data` backup public-read GET family",
+            "route-family-specific confidence only",
+        ),
+    }
+
+
+def audit_readme(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    return {
+        "indexes_broad_public_api_blocker_truth_audit": _has_all(
+            execution_addendum,
+            "`audit_backend_rust_broad_public_api_blocker_truth.py`",
+            "`nginx.conf`",
+            "`docker-entrypoint.sh`",
+            "`backend/app/main.py`",
+            "`route-owner-manifest-v0.md`",
+            "`public-auth-gateway-verification.md`",
+            "`public-backup-read-gateway-verification.md`",
+            "the broad public `/api` Python-default stop-line stays executable",
+        ),
+        "keeps_broad_public_api_nonclaims_explicit": _has_all(
+            normalized,
+            "Treat the auth hybrid evidence as route-family-specific confidence only, not as approval for broader route-owner expansion or broad public `/api` cutover.",
+            "The auth hybrid truth audit is **not** broad public `/api` cutover",
+            "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
+        ),
+    }
+
+
+def audit_verification_evidence(content: str) -> dict[str, bool]:
+    section = _normalize(_section(content, "## Broad public `/api` blocker truth audit"))
+    return {
+        "indexes_broad_public_api_blocker_truth_command": _has_all(
+            section,
+            "python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-public-api-blocker-truth-audit",
+            "nginx.conf",
+            "docker-entrypoint.sh",
+            "backend/app/main.py",
+            "route-owner-manifest-v0.md",
+            "public-auth-gateway-verification.md",
+            "public-backup-read-gateway-verification.md",
+            "phase5-decommission-blockers-20260329.md",
+        ),
+        "keeps_broad_public_api_verification_nonclaims_explicit": _has_all(
+            section,
+            "does **not** prove broad public `/api` cutover",
+            "does **not** prove auth retirement",
+            "does **not** prove backup/export/restore write ownership handoff",
+            "does **not** prove storage/artifact ownership handoff",
+            "does **not** prove Phase 5 decommission",
+            "does **not** prove Python retirement",
+        ),
+    }
+
+
+def build_summary(
+    *,
+    nginx_conf: str,
+    entrypoint: str,
+    python_main: str,
+    route_owner_manifest: str,
+    public_auth_gateway_verification: str,
+    public_backup_read_gateway_verification: str,
+    phase5_blockers: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, Any]:
+    gateway = audit_gateway(nginx_conf)
+    entrypoint_checks = audit_entrypoint(entrypoint)
+    python_main_checks = audit_python_main(python_main)
+    manifest = audit_manifest(route_owner_manifest)
+    gateway_docs = audit_gateway_docs(
+        public_auth_gateway_verification,
+        public_backup_read_gateway_verification,
+    )
+    blockers = audit_phase5_blockers(phase5_blockers)
+    readme = audit_readme(backend_rust_readme)
+    verification = audit_verification_evidence(verification_evidence)
+
+    stop_line = {
+        "gateway_ready": all(gateway.values()),
+        "entrypoint_ready": all(entrypoint_checks.values()),
+        "python_main_ready": all(python_main_checks.values()),
+        "manifest_ready": all(manifest.values()),
+        "gateway_docs_ready": all(gateway_docs.values()),
+        "phase5_blockers_ready": all(blockers.values()),
+        "readme_ready": all(readme.values()),
+        "verification_evidence_ready": all(verification.values()),
+    }
+    stop_line["broad_public_api_blocker_truth_ready"] = all(stop_line.values())
+
+    conclusion = (
+        "Broad public `/api` blocker truth is now explicit and executable across "
+        "gateway wiring, entrypoint defaults, Python router mounting, owner "
+        "manifest, route-family exception docs, the Phase 5 blocker matrix, "
+        "README index, and verification map: the default public `/api` surface "
+        "still lands on Python while auth and backup public-read remain narrow "
+        "hybrid exceptions only."
+        if stop_line["broad_public_api_blocker_truth_ready"]
+        else "Broad public `/api` blocker truth still drifts across repo-facing artifacts."
+    )
+
+    return {
+        "files": {
+            "nginx_conf": display_path(NGINX_CONF),
+            "entrypoint": display_path(DOCKER_ENTRYPOINT),
+            "python_main": display_path(PYTHON_MAIN),
+            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "public_auth_gateway_verification": display_path(
+                PUBLIC_AUTH_GATEWAY_VERIFICATION
+            ),
+            "public_backup_read_gateway_verification": display_path(
+                PUBLIC_BACKUP_READ_GATEWAY_VERIFICATION
+            ),
+            "phase5_blockers": display_path(PHASE5_BLOCKERS),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+        },
+        "checks": {
+            "gateway": gateway,
+            "entrypoint": entrypoint_checks,
+            "python_main": python_main_checks,
+            "route_owner_manifest": manifest,
+            "gateway_docs": gateway_docs,
+            "phase5_blockers": blockers,
+            "backend_rust_readme": readme,
+            "verification_evidence": verification,
+        },
+        "stop_line": stop_line,
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether the broad public `/api` Python-default blocker stays "
+            "explicit and non-overclaiming across repo-facing artifacts."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        nginx_conf=_read(NGINX_CONF),
+        entrypoint=_read(DOCKER_ENTRYPOINT),
+        python_main=_read(PYTHON_MAIN),
+        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
+        public_auth_gateway_verification=_read(PUBLIC_AUTH_GATEWAY_VERIFICATION),
+        public_backup_read_gateway_verification=_read(
+            PUBLIC_BACKUP_READ_GATEWAY_VERIFICATION
+        ),
+        phase5_blockers=_read(PHASE5_BLOCKERS),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+
+    print(f"[broad-public-api-blocker-truth] wrote {display_path(summary_path)}")
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["broad_public_api_blocker_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,257 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_broad_public_api_blocker_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_broad_public_api_blocker_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "nginx_conf": (REPO_ROOT / "nginx.conf").read_text(),
+        "entrypoint": (REPO_ROOT / "docker-entrypoint.sh").read_text(),
+        "python_main": (REPO_ROOT / "backend/app/main.py").read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "public_auth_gateway_verification": (
+            REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+        ).read_text(),
+        "public_backup_read_gateway_verification": (
+            REPO_ROOT / "docs/backend-rust/public-backup-read-gateway-verification.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_broad_public_api_blocker_truth_audit_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "gateway_ready": True,
+        "entrypoint_ready": True,
+        "python_main_ready": True,
+        "manifest_ready": True,
+        "gateway_docs_ready": True,
+        "phase5_blockers_ready": True,
+        "readme_ready": True,
+        "verification_evidence_ready": True,
+        "broad_public_api_blocker_truth_ready": True,
+    }
+    assert "default public `/api` surface still lands on python" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_gateway_missing_default_api_proxy_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "proxy_pass http://${DEFAULT_API_UPSTREAM};",
+            "proxy_pass http://${REMOVED_DEFAULT_API_UPSTREAM};",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_gateway_extra_public_rust_exception_fails_audit():
+    module = _load_module()
+    nginx_conf = (REPO_ROOT / "nginx.conf").read_text()
+    summary = _summary(
+        module,
+        nginx_conf=nginx_conf.replace(
+            "        location /api/ {\n",
+            "        location ^~ /api/v1/admin/ {\n"
+            "            proxy_pass http://${RUST_API_UPSTREAM};\n"
+            "        }\n\n"
+            "        location /api/ {\n",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_entrypoint_missing_default_public_api_upstream_fails_audit():
+    module = _load_module()
+    entrypoint = (REPO_ROOT / "docker-entrypoint.sh").read_text()
+    summary = _summary(
+        module,
+        entrypoint=entrypoint.replace(
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$default_api_upstream}"',
+            'export DEFAULT_API_UPSTREAM="${DEFAULT_API_UPSTREAM:-$RUST_API_UPSTREAM}"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["entrypoint_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_python_main_missing_backup_router_mount_fails_audit():
+    module = _load_module()
+    python_main = (REPO_ROOT / "backend/app/main.py").read_text()
+    summary = _summary(
+        module,
+        python_main=python_main.replace(
+            "app.include_router(backup.router)",
+            "app.include_router(removed_backup.router)",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_main_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_manifest_missing_default_python_rule_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "- traffic owner = Python",
+            "- traffic owner = Rust",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["manifest_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_auth_doc_missing_default_api_boundary_fails_audit():
+    module = _load_module()
+    doc = (
+        REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        public_auth_gateway_verification=doc.replace(
+            "broader `location /api/` still points to `DEFAULT_API_UPSTREAM`",
+            "route ownership handled elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_docs_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_backup_doc_missing_default_api_boundary_fails_audit():
+    module = _load_module()
+    doc = (
+        REPO_ROOT / "docs/backend-rust/public-backup-read-gateway-verification.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        public_backup_read_gateway_verification=doc.replace(
+            "Rolling this route family back by changing\n`BACKUP_READ_API_UPSTREAM` should leave the broader `DEFAULT_API_UPSTREAM`\npublic `/api/` default unchanged",
+            "backup route handled elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["gateway_docs_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_phase5_blockers_missing_broad_public_python_owner_phrase_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "Broad public `/api` route ownership still lands on Python",
+            "Public route ownership handled elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_phase5_blockers_missing_broad_public_backup_exception_evidence_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "docs/backend-rust/public-backup-read-gateway-verification.md",
+            "removed-public-backup-read-gateway-verification.md",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_readme_missing_broad_public_api_truth_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_broad_public_api_blocker_truth.py`",
+            "`removed_broad_public_api_blocker_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False
+
+
+def test_verification_missing_broad_public_api_truth_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-public-api-blocker-truth-audit",
+            "python3 scripts/removed_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-public-api-blocker-truth-audit",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["broad_public_api_blocker_truth_ready"] is False

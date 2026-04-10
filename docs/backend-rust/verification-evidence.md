@@ -628,8 +628,10 @@ This verification maps Phase A sign-off scaffolds only:
 
 Run
 `python3 scripts/audit_backend_rust_phase5_blocker_truth.py --artifacts-dir .omx/artifacts/phase5-blocker-truth-audit`
-to confirm `phase5-decommission-blockers-20260329.md` still grounds auth
-hybrid, approval/shadow-review, and broader expansion blockers in
+to confirm `phase5-decommission-blockers-20260329.md` still grounds the broad
+public `/api` Python-default blocker plus auth hybrid,
+approval/shadow-review, and broader expansion blockers in
+`audit_backend_rust_broad_public_api_blocker_truth.py`,
 `audit_backend_rust_auth_review_evidence.py`,
 `audit_backend_rust_phase_a_signoff_scaffolds.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`,
@@ -652,6 +654,27 @@ This verification maps Phase 5 blocker truth only:
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove external approver sign-off
+- it does **not** prove Python retirement
+
+## Broad public `/api` blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_broad_public_api_blocker_truth.py --artifacts-dir .omx/artifacts/broad-public-api-blocker-truth-audit`
+to confirm `nginx.conf`, `docker-entrypoint.sh`, `backend/app/main.py`,
+`route-owner-manifest-v0.md`,
+`public-auth-gateway-verification.md`,
+`public-backup-read-gateway-verification.md`, and
+`phase5-decommission-blockers-20260329.md` still keep the default public
+`/api` gateway surface on Python while auth and the narrow backup public-read
+GET family remain route-family-specific hybrid exceptions only.
+
+This verification maps broad public `/api` blocker truth only:
+
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove auth retirement
+- it does **not** prove backup/export/restore write ownership handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
 ## Backup public-read shadow closeout verification
