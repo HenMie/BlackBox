@@ -8,32 +8,28 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-NGINX_CONF = REPO_ROOT / "nginx.conf"
-DOCKER_ENTRYPOINT = REPO_ROOT / "docker-entrypoint.sh"
-ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-PUBLIC_AUTH_GATEWAY_VERIFICATION = (
-    REPO_ROOT / "docs/backend-rust/public-auth-gateway-verification.md"
+NGINX_CONF = Path("nginx.conf")
+DOCKER_ENTRYPOINT = Path("docker-entrypoint.sh")
+ROUTE_OWNER_MANIFEST = Path("docs/backend-rust/route-owner-manifest-v0.md")
+PUBLIC_AUTH_GATEWAY_VERIFICATION = Path(
+    "docs/backend-rust/public-auth-gateway-verification.md"
 )
-ROLLBACK_RUNBOOK = REPO_ROOT / "docs/backend-rust/control-plane-rollback-runbook.md"
-AUTH_COMPAT_GATE = REPO_ROOT / "docs/backend-rust/auth-compat-gate-notes.md"
-AUTH_OWNER_BOUNDARY_PRD = (
-    REPO_ROOT
-    / ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+ROLLBACK_RUNBOOK = Path("docs/backend-rust/control-plane-rollback-runbook.md")
+AUTH_COMPAT_GATE = Path("docs/backend-rust/auth-compat-gate-notes.md")
+AUTH_OWNER_BOUNDARY_PRD = Path(
+    ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
 )
-AUTH_OWNER_BOUNDARY_TEST_SPEC = (
-    REPO_ROOT
-    / ".omx/plans/test-spec-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+AUTH_OWNER_BOUNDARY_TEST_SPEC = Path(
+    ".omx/plans/test-spec-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
 )
-AUTH_GUARDRAILS_PRD = (
-    REPO_ROOT
-    / ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
+AUTH_GUARDRAILS_PRD = Path(
+    ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
 )
-AUTH_GUARDRAILS_TEST_SPEC = (
-    REPO_ROOT
-    / ".omx/plans/test-spec-backend-rust-auth-session-contract-only-parity-guardrails.md"
+AUTH_GUARDRAILS_TEST_SPEC = Path(
+    ".omx/plans/test-spec-backend-rust-auth-session-contract-only-parity-guardrails.md"
 )
-BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
-VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+BACKEND_RUST_README = Path("docs/backend-rust/README.md")
+VERIFICATION_EVIDENCE = Path("docs/backend-rust/verification-evidence.md")
 
 
 def now_utc_compact() -> str:
@@ -61,6 +57,18 @@ def display_path(path: Path) -> str:
         return str(path.relative_to(REPO_ROOT))
     except ValueError:
         return str(path)
+
+
+def repo_path(path: Path) -> Path:
+    return REPO_ROOT / path
+
+
+def resolve_repo_overlay(path: Path) -> Path:
+    for base in (REPO_ROOT, *REPO_ROOT.parents):
+        candidate = base / path
+        if candidate.exists():
+            return candidate
+    return repo_path(path)
 
 
 def _read(path: Path) -> str:
@@ -377,22 +385,22 @@ def build_summary(
 
     return {
         "files": {
-            "nginx_conf": display_path(NGINX_CONF),
-            "docker_entrypoint": display_path(DOCKER_ENTRYPOINT),
-            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
+            "nginx_conf": display_path(repo_path(NGINX_CONF)),
+            "docker_entrypoint": display_path(repo_path(DOCKER_ENTRYPOINT)),
+            "route_owner_manifest": display_path(repo_path(ROUTE_OWNER_MANIFEST)),
             "public_auth_gateway_verification": display_path(
-                PUBLIC_AUTH_GATEWAY_VERIFICATION
+                repo_path(PUBLIC_AUTH_GATEWAY_VERIFICATION)
             ),
-            "rollback_runbook": display_path(ROLLBACK_RUNBOOK),
-            "auth_compat_gate": display_path(AUTH_COMPAT_GATE),
-            "auth_owner_boundary_prd": display_path(AUTH_OWNER_BOUNDARY_PRD),
+            "rollback_runbook": display_path(repo_path(ROLLBACK_RUNBOOK)),
+            "auth_compat_gate": display_path(repo_path(AUTH_COMPAT_GATE)),
+            "auth_owner_boundary_prd": display_path(repo_path(AUTH_OWNER_BOUNDARY_PRD)),
             "auth_owner_boundary_test_spec": display_path(
-                AUTH_OWNER_BOUNDARY_TEST_SPEC
+                repo_path(AUTH_OWNER_BOUNDARY_TEST_SPEC)
             ),
-            "auth_guardrails_prd": display_path(AUTH_GUARDRAILS_PRD),
-            "auth_guardrails_test_spec": display_path(AUTH_GUARDRAILS_TEST_SPEC),
-            "backend_rust_readme": display_path(BACKEND_RUST_README),
-            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "auth_guardrails_prd": display_path(repo_path(AUTH_GUARDRAILS_PRD)),
+            "auth_guardrails_test_spec": display_path(repo_path(AUTH_GUARDRAILS_TEST_SPEC)),
+            "backend_rust_readme": display_path(repo_path(BACKEND_RUST_README)),
+            "verification_evidence": display_path(repo_path(VERIFICATION_EVIDENCE)),
         },
         "checks": {
             "gateway": gateway,
@@ -426,18 +434,18 @@ def main() -> int:
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
-        nginx_conf=_read(NGINX_CONF),
-        entrypoint=_read(DOCKER_ENTRYPOINT),
-        manifest=_read(ROUTE_OWNER_MANIFEST),
-        public_auth_verification=_read(PUBLIC_AUTH_GATEWAY_VERIFICATION),
-        rollback_runbook=_read(ROLLBACK_RUNBOOK),
-        auth_compat_gate=_read(AUTH_COMPAT_GATE),
-        auth_owner_boundary_prd=_read(AUTH_OWNER_BOUNDARY_PRD),
-        auth_owner_boundary_test_spec=_read(AUTH_OWNER_BOUNDARY_TEST_SPEC),
-        auth_guardrails_prd=_read(AUTH_GUARDRAILS_PRD),
-        auth_guardrails_test_spec=_read(AUTH_GUARDRAILS_TEST_SPEC),
-        backend_rust_readme=_read(BACKEND_RUST_README),
-        verification_evidence=_read(VERIFICATION_EVIDENCE),
+        nginx_conf=_read(repo_path(NGINX_CONF)),
+        entrypoint=_read(repo_path(DOCKER_ENTRYPOINT)),
+        manifest=_read(repo_path(ROUTE_OWNER_MANIFEST)),
+        public_auth_verification=_read(repo_path(PUBLIC_AUTH_GATEWAY_VERIFICATION)),
+        rollback_runbook=_read(repo_path(ROLLBACK_RUNBOOK)),
+        auth_compat_gate=_read(repo_path(AUTH_COMPAT_GATE)),
+        auth_owner_boundary_prd=_read(resolve_repo_overlay(AUTH_OWNER_BOUNDARY_PRD)),
+        auth_owner_boundary_test_spec=_read(resolve_repo_overlay(AUTH_OWNER_BOUNDARY_TEST_SPEC)),
+        auth_guardrails_prd=_read(resolve_repo_overlay(AUTH_GUARDRAILS_PRD)),
+        auth_guardrails_test_spec=_read(resolve_repo_overlay(AUTH_GUARDRAILS_TEST_SPEC)),
+        backend_rust_readme=_read(repo_path(BACKEND_RUST_README)),
+        verification_evidence=_read(repo_path(VERIFICATION_EVIDENCE)),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")
