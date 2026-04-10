@@ -77,7 +77,7 @@ def audit_backup_service(content: str) -> dict[str, bool]:
             normalized,
             "@broker.task async def backup_user_task(",
             "path = await create_backup(db, uid, target)",
-            "cleaned = cleanup_old_backups(uid)",
+            "cleaned = cleanup_old_backups_if_enabled(uid)",
             "\"old_backups_cleaned\": cleaned",
         ),
         "backup_cron_task_keeps_python_scheduler_runtime_and_cleanup_chain": _has_all(
@@ -85,7 +85,7 @@ def audit_backup_service(content: str) -> dict[str, bool]:
             "@broker.task async def backup_cron_task(",
             "stmt = select(User).where(User.status == \"active\")",
             "path = await create_backup(db, user.id, today)",
-            "cleaned = cleanup_old_backups(user.id)",
+            "cleaned = cleanup_old_backups_if_enabled(user.id)",
             "\"old_backups_cleaned\": cleaned",
         ),
     }
@@ -122,7 +122,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "route_owner_manifest_keeps_backup_route_and_scheduler_python_owned": _has_all(
             normalized,
-            "| `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python | production | Python | Python | Python | Python | Python |",
             "- scheduler owner = Python",
             "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
