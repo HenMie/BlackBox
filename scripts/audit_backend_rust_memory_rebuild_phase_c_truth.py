@@ -199,8 +199,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],
-            "only the vectors lane moved to Rust",
-            "`table_fill` / `all`",
+            "vectors-only memory rebuild lane is the only landed Rust runtime-owner slice",
+            "`table_fill` / auto-fill orchestration",
             "broader job-runtime/scheduler ownership remain on Python",
         ),
         "links_phase_c_supporting_record": _has_all(

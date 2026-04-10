@@ -191,8 +191,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "phase5_blockers_keep_table_fill_runtime_on_python": _has_all(
             normalized,
             "Job runtime and scheduler ownership still remain partly Python",
-            "`memory_rebuild_runtime` now has a Rust-owned vectors lane, but `table_fill` / `all`, scheduler ownership, and broad public memory route ownership still remain Python-owned",
-            "Python still owns real queue/runtime semantics for non-migrated domains, so removing it would orphan active job domains",
+            "`memory_rebuild_runtime` now has a Rust-owned vectors lane",
+            "`table_fill` / `all`",
+            "scheduler ownership",
+            "broad public memory route ownership still remain Python-owned",
+            "vectors-only memory rebuild lane is the only landed Rust runtime-owner slice",
+            "`table_fill` / auto-fill orchestration",
+            "broader job-runtime/scheduler ownership remain on Python",
         ),
     }
 
