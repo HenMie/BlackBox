@@ -658,7 +658,7 @@ work:
    drill artifact.
 29d. `prepare_backend_rust_tmp_drill_stack.py` now materializes the current
    `blackbox-rust-drill` repo-side tmp drill env/override entrypoint only:
-   compose-safe env output, bind-mount override, the exact `docker compose`
+   compose-safe env output, bind-mount override, and the exact `docker compose`
    start command for repo-local recovery setup attempts, an optional
    `--include-rust-cleanup-owner-candidate-mounts` scaffold for a candidate
    Rust cleanup owner mount shape only, and optional

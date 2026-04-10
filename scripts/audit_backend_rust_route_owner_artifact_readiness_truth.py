@@ -311,15 +311,7 @@ def build_summary(
         if name != "route_owner_artifact_readiness_truth_ready" and not ok
     ]
     if stop_line["route_owner_artifact_readiness_truth_ready"]:
-        conclusion = (
-            "Route-owner artifact readiness truth is now explicit and executable across the approval packet, "
-            "runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. "
-            "The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 "
-            "blocker matrix still points back to executable storage/artifact blocker decomposition and the pending storage "
-            "sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, broad "
-            "public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the "
-            "current scope."
-        )
+        conclusion = """Route-owner artifact readiness truth is now explicit and executable across the approval packet, runbook, rollback plan, live switch exercise, Phase 5 blocker matrix, README index, and verification map. The repo keeps this lane grounded as approval-ready with external verdict pending only while the Phase 5 blocker matrix still points back to executable storage/artifact blocker decomposition and the pending storage sign-off row stays pending-state repo truth rather than implied handoff readiness; approved sign-off, broad public cutover, storage/artifact handoff, Phase 5 decommission, and Python retirement remain outside the current scope."""
     else:
         conclusion = (
             "Route-owner artifact readiness truth still drifts across repo-facing artifacts: "
