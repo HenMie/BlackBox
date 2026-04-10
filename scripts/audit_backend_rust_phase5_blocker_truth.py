@@ -117,6 +117,13 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "docs/backend-rust/first-live-shadow-sample-set-packet-20260328.md",
             "scripts/audit_backend_rust_phase_a_signoff_scaffolds.py",
         ),
+        "indexes_route_owner_readiness_evidence": _has_all(
+            normalized,
+            "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py",
+            "approval-ready with external verdict pending only",
+            "route-owner / storage sign-off row remains pending-state repo truth",
+            "storage/artifact blocker decomposition",
+        ),
         "indexes_storage_artifact_blocker_evidence": _has_all(
             normalized,
             "scripts/audit_backend_rust_storage_artifact_blocker_truth.py",

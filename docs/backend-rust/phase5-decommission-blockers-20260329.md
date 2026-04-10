@@ -182,6 +182,11 @@ remaining stop-line into a vague “approval pending” summary.
   gateway origin `http://127.0.0.1:4301`, distinct from the current
   `blackbox-rust-drill` tmp cleanup probe.
 - The Phase 4 review/approval packet set is materially prepared.
+- The route-owner / rollback-owner artifact set now also points back to
+  executable `scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py`
+  readiness truth only: approval-ready with external verdict pending only,
+  while the route-owner / storage sign-off row remains pending-state repo
+  truth beneath the storage/artifact blocker decomposition.
 - The storage migration ADR still remains approval-ready plus approver-pending
   only: mixed old/new compatibility evidence exists, but cleanup authority
   stays Python-owned and cleaner-handoff proof is still missing.
