@@ -185,10 +185,11 @@ def test_readme_missing_auth_hybrid_truth_audit_index_fails_truth_audit():
 
 def test_guardrails_prd_reverting_to_python_only_stop_line_fails_truth_audit():
     module = _load_module()
-    guardrails_prd = (
-        REPO_ROOT
-        / ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
-    ).read_text()
+    guardrails_prd = _read_repo_overlay(
+        Path(
+            ".omx/plans/prd-backend-rust-auth-session-contract-only-parity-guardrails.md"
+        )
+    )
     summary = _summary(
         module,
         auth_guardrails_prd=guardrails_prd.replace(
@@ -204,10 +205,11 @@ def test_guardrails_prd_reverting_to_python_only_stop_line_fails_truth_audit():
 
 def test_historical_auth_owner_boundary_prd_missing_superseded_marker_fails_truth_audit():
     module = _load_module()
-    owner_prd = (
-        REPO_ROOT
-        / ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
-    ).read_text()
+    owner_prd = _read_repo_overlay(
+        Path(
+            ".omx/plans/prd-backend-rust-auth-session-compatibility-owner-boundary-re-evaluation.md"
+        )
+    )
     summary = _summary(
         module,
         auth_owner_boundary_prd=owner_prd.replace(
