@@ -31,4 +31,5 @@ def test_auth_b3_evidence_note_stays_truthful_and_non_overclaiming():
     assert "./frontend/node_modules/.bin/eslint --config frontend/eslint.config.mjs e2e/tests/auth-gateway.spec.ts" in content
     assert "cd frontend && npm run lint -- --file ../e2e/tests/auth-gateway.spec.ts" in content
     assert "flat-config ESLint no longer supports `--file`" in content
+    assert "File ignored because outside of base path" in content
     assert "before test assertions run" in normalized

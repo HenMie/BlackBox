@@ -85,7 +85,7 @@ Result:
 
 - exited `0`
 
-### PASS — lint for gateway auth E2E spec with current flat config
+### WARN / PARTIAL — lint invocation exits 0 but does not fully lint the gateway auth E2E spec in-place
 
 Command:
 
@@ -95,7 +95,7 @@ Command:
 
 Result:
 
-- exited `0`
+- command exited `0`, but ESLint warned `File ignored because outside of base path`, so this is only a tooling-surface check, not a clean in-scope lint pass
 - prior attempt `cd frontend && npm run lint -- --file ../e2e/tests/auth-gateway.spec.ts` failed because flat-config ESLint no longer supports `--file`
 
 ### SKIP — direct Rust auth smoke has no live target in this worktree
@@ -136,7 +136,7 @@ Root cause observed in `e2e/playwright.config.ts`:
 command: "cd ..\\backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000"
 ```
 
-This is Windows-path shaped and resolves to `..backend` under the current macOS worker worktree, so the auth gateway E2E is currently blocked **before** test assertions run.
+This is Windows-path shaped and resolves to `..backend` under the current macOS worker worktree, so the auth gateway E2E is currently blocked **before test assertions run**.
 
 ## Current truthful boundary
 
