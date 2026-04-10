@@ -1354,6 +1354,25 @@ This verification maps repo-side Batch A packet scaffold materialization only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+## Batch A live candidate selection audit
+
+Run
+`python3 scripts/audit_backend_rust_batch_a_live_candidate_selection.py --artifacts-dir .omx/artifacts/batch-a-live-candidate-selection-audit`
+to confirm the current repo still selects exports as the first truthful Batch A
+live owner-flip candidate: the export lane is still a single route-driven
+export write path, while backups still carry both manual + cron archive
+emitters plus Python cleanup and the landed backup public-read hybrid remains
+read/control-plane context only.
+
+This verification maps candidate selection only:
+
+- it does **not** prove live Rust write proof
+- it does **not** prove Python stop-writing proof
+- it does **not** prove rollback discoverability after a real handoff
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run

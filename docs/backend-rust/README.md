@@ -882,6 +882,16 @@ work:
    proof, **not** Python stop-writing proof, **not** rollback discoverability
    after a real handoff, **not** storage/artifact ownership handoff, **not**
    Phase 5 decommission, and **not** Python retirement.
+37s3. `audit_backend_rust_batch_a_live_candidate_selection.py` now turns the
+   next Phase E / Batch A move into executable repo truth: exports remain the
+   first truthful Batch A live owner-flip candidate because the current repo
+   still shows one route-driven Python export write path, while backups still
+   carry manual + cron archive producers plus Python cleanup and the backup
+   public-read hybrid still stays below write ownership. The Batch A live
+   candidate selection audit is **not** live Rust write proof, **not** Python
+   stop-writing proof, **not** rollback discoverability after a real handoff,
+   **not** storage/artifact ownership handoff, **not** Phase 5 decommission,
+   and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
    route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,
