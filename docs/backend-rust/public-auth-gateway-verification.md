@@ -63,9 +63,9 @@ the narrow `/api/v1/auth/*` route-family only. Full steps:
 
 This checklist verifies only the current auth route-family hybrid. It does
 **not** prove broad public `/api` cutover, auth retirement, or Python
-retirement. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the
-broader `DEFAULT_API_UPSTREAM` public `/api/` default unchanged, and the Python
-auth router in `backend/app/routers/auth.py` remains the rollback target.
+retirement. Rolling auth back by changing `AUTH_API_UPSTREAM` should leave the broader
+`DEFAULT_API_UPSTREAM` public `/api/` default unchanged. The Python auth router in
+`backend/app/routers/auth.py` remains the rollback target.
 
 ## Repo-backed truth-source audit
 
