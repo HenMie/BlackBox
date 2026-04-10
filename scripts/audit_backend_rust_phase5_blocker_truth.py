@@ -105,6 +105,11 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         for row in matrix_rows
         if row["Blocker"] == "Approval and shadow-review gates remain open"
     )
+    runtime_row = next(
+        row
+        for row in matrix_rows
+        if row["Blocker"] == "Job runtime and scheduler ownership still remain partly Python"
+    )
     broader_row = next(
         row
         for row in matrix_rows
@@ -221,6 +226,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Broad public `/api`, auth retirement, runtime/scheduler ownership, storage/artifact ownership, approval/review closure, and Python retirement all remain blocked by current repo truth.",
         ),
         "indexes_runtime_scheduler_blocker_evidence": _has_all(
+            runtime_row["Exact repo evidence"],
+            "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py",
+        )
+        and _has_all(
             normalized,
             "scripts/audit_backend_rust_memory_rebuild_phase_c_truth.py",
             "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
@@ -228,6 +237,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py",
             "job-runtime/scheduler blocker now points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits",
             "backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned",
+            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` blocker truth only: the vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill lanes remain aggregated as still-Python-owned runtime/scheduler stop lines rather than implied full runtime/scheduler handoff, Phase 5 completion, or Python retirement.",
         ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],
@@ -292,6 +302,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_creation_cron_owner_truth.py`",
             "`audit_backend_rust_moments_diary_cron_owner_truth.py`",
             "`audit_backend_rust_table_fill_auto_fill_owner_truth.py`",
+            "`audit_backend_rust_runtime_scheduler_blocker_truth.py`",
             "`audit_backend_rust_phase_a_signoff_scaffolds.py`",
             "`audit_backend_rust_approval_review_blocker_truth.py`",
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
@@ -325,6 +336,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_backup_creation_cron_owner_truth.py",
             "audit_backend_rust_moments_diary_cron_owner_truth.py",
             "audit_backend_rust_table_fill_auto_fill_owner_truth.py",
+            "audit_backend_rust_runtime_scheduler_blocker_truth.py",
             "audit_backend_rust_phase_a_signoff_scaffolds.py",
             "audit_backend_rust_approval_review_blocker_truth.py",
             "audit_backend_rust_storage_artifact_blocker_truth.py",

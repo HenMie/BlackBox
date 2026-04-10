@@ -130,6 +130,27 @@ def test_phase5_blocker_missing_runtime_blocker_audit_reference_fails_audit():
     assert summary["stop_line"]["phase5_blockers_ready"] is False
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
+def test_phase5_blocker_missing_top_level_runtime_scheduler_blocker_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py",
+            "removed_runtime_scheduler_blocker_truth.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
 
 def test_phase5_blocker_missing_storage_blocker_audit_reference_fails_audit():
     module = _load_module()
@@ -478,6 +499,33 @@ def test_phase5_blocker_missing_runtime_decomposition_truth_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_top_level_runtime_scheduler_truth_statement_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "The job-runtime/scheduler blocker now also points back to executable\n"
+            "  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` blocker truth\n"
+            "  only: the vectors-only memory-rebuild, backup creation / cron,\n"
+            "  moments/diary cron, and table-fill / auto-fill lanes remain aggregated as\n"
+            "  still-Python-owned runtime/scheduler stop lines rather than implied full\n"
+            "  runtime/scheduler handoff, Phase 5 completion, or Python retirement.",
+            "runtime scheduler truth is tracked elsewhere.",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_readme_missing_runtime_blocker_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -489,6 +537,27 @@ def test_readme_missing_runtime_blocker_audit_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_table_fill_auto_fill_owner_truth.py`",
             "`removed_table_fill_auto_fill_owner_truth.py`",
+            2,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+def test_readme_missing_top_level_runtime_scheduler_blocker_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_runtime_scheduler_blocker_truth.py`",
+            "`removed_runtime_scheduler_blocker_truth.py`",
             1,
         ),
         verification_evidence=(
@@ -536,6 +605,27 @@ def test_verification_missing_runtime_blocker_command_fails_audit():
         verification_evidence=verification.replace(
             "audit_backend_rust_moments_diary_cron_owner_truth.py",
             "removed_moments_diary_cron_owner_truth.py",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+def test_verification_missing_top_level_runtime_scheduler_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "audit_backend_rust_runtime_scheduler_blocker_truth.py",
+            "removed_runtime_scheduler_blocker_truth.py",
             1,
         ),
     )

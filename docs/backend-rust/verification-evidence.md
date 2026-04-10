@@ -664,7 +664,8 @@ approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_memory_rebuild_phase_c_truth.py`,
 `audit_backend_rust_backup_creation_cron_owner_truth.py`,
 `audit_backend_rust_moments_diary_cron_owner_truth.py`,
-`audit_backend_rust_table_fill_auto_fill_owner_truth.py`, and
+`audit_backend_rust_table_fill_auto_fill_owner_truth.py`,
+`audit_backend_rust_runtime_scheduler_blocker_truth.py`, and
 `audit_backend_rust_storage_artifact_blocker_truth.py`, and
 `audit_backend_rust_gate_b5_release_proof.py`, while keeping the same-stack
 repaired cleanup live boot/repair operational context plus the fresh
@@ -681,6 +682,31 @@ This verification maps Phase 5 blocker truth only:
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove external approver sign-off
 - it does **not** prove Python retirement
+
+## Runtime/scheduler blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py --artifacts-dir .omx/artifacts/runtime-scheduler-blocker-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md`,
+`audit_backend_rust_memory_rebuild_phase_c_truth.py`,
+`audit_backend_rust_backup_creation_cron_owner_truth.py`,
+`audit_backend_rust_moments_diary_cron_owner_truth.py`,
+`audit_backend_rust_table_fill_auto_fill_owner_truth.py`, plus the README and
+verification summary layers still keep the job-runtime/scheduler blocker
+grounded as top-level aggregated blocker truth only: the vectors-only memory
+rebuild lane plus backup creation / cron, moments/diary cron, and table-fill /
+auto-fill remain explicit still-Python-owned runtime/scheduler stop lines.
+
+This verification maps runtime/scheduler blocker truth only:
+
+- it does **not** prove full runtime/scheduler handoff
+- it does **not** prove full `memory_rebuild_runtime` domain handoff
+- it does **not** prove backup runtime migration to Rust
+- it does **not** prove moments/diary cron runtime migration to Rust
+- it does **not** prove Rust table-fill / auto-fill orchestration migration
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Broad public `/api` blocker truth audit
 
