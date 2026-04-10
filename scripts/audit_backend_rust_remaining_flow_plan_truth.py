@@ -8,35 +8,34 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-REMAINING_FLOW_RALPLAN = (
-    REPO_ROOT / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+REMAINING_FLOW_RALPLAN = Path(
+    ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
 )
-REMAINING_FLOW_PRD = (
-    REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+REMAINING_FLOW_PRD = Path(
+    ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
 )
-REMAINING_FLOW_TEST_SPEC = (
-    REPO_ROOT
-    / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+REMAINING_FLOW_TEST_SPEC = Path(
+    ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
 )
-ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = (
-    REPO_ROOT / "scripts" / "audit_backend_rust_route_owner_artifact_readiness_truth.py"
+ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = Path(
+    "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
 )
-BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
-VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-PHASE5_COMPLETION_READINESS_AUDIT = (
-    REPO_ROOT / "scripts" / "audit_backend_rust_phase5_completion_readiness_truth.py"
+BACKEND_RUST_README = Path("docs/backend-rust/README.md")
+VERIFICATION_EVIDENCE = Path("docs/backend-rust/verification-evidence.md")
+PHASE5_COMPLETION_READINESS_AUDIT = Path(
+    "scripts/audit_backend_rust_phase5_completion_readiness_truth.py"
 )
-TEMPLATE_TREE_INDEX = (
-    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
+TEMPLATE_TREE_INDEX = Path(
+    "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
 )
-TEMPLATE_USAGE_GUIDE = (
-    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+TEMPLATE_USAGE_GUIDE = Path(
+    "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
 )
-PACKET_EXAMPLES = (
-    REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+PACKET_EXAMPLES = Path(
+    "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
 )
-BATCH_A_PACKET_HELPER = (
-    REPO_ROOT / "scripts/prepare_backend_rust_batch_a_evidence_packet.py"
+BATCH_A_PACKET_HELPER = Path(
+    "scripts/prepare_backend_rust_batch_a_evidence_packet.py"
 )
 
 
@@ -65,6 +64,18 @@ def display_path(path: Path) -> str:
         return str(path.relative_to(REPO_ROOT))
     except ValueError:
         return str(path)
+
+
+def repo_path(path: Path) -> Path:
+    return REPO_ROOT / path
+
+
+def resolve_repo_overlay(path: Path) -> Path:
+    for base in (REPO_ROOT, *REPO_ROOT.parents):
+        candidate = base / path
+        if candidate.exists():
+            return candidate
+    return repo_path(path)
 
 
 def _read(path: Path) -> str:
@@ -549,21 +560,25 @@ def build_summary(
 
     return {
         "files": {
-            "remaining_flow_ralplan": display_path(REMAINING_FLOW_RALPLAN),
-            "remaining_flow_prd": display_path(REMAINING_FLOW_PRD),
-            "remaining_flow_test_spec": display_path(REMAINING_FLOW_TEST_SPEC),
+            "remaining_flow_ralplan": display_path(
+                resolve_repo_overlay(REMAINING_FLOW_RALPLAN)
+            ),
+            "remaining_flow_prd": display_path(resolve_repo_overlay(REMAINING_FLOW_PRD)),
+            "remaining_flow_test_spec": display_path(
+                resolve_repo_overlay(REMAINING_FLOW_TEST_SPEC)
+            ),
             "route_owner_artifact_readiness_audit": display_path(
-                ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+                repo_path(ROUTE_OWNER_ARTIFACT_READINESS_AUDIT)
             ),
             "phase5_completion_readiness_audit": display_path(
-                PHASE5_COMPLETION_READINESS_AUDIT
+                repo_path(PHASE5_COMPLETION_READINESS_AUDIT)
             ),
-            "backend_rust_readme": display_path(BACKEND_RUST_README),
-            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
-            "template_tree_index": display_path(TEMPLATE_TREE_INDEX),
-            "template_usage_guide": display_path(TEMPLATE_USAGE_GUIDE),
-            "packet_examples": display_path(PACKET_EXAMPLES),
-            "batch_a_packet_helper": display_path(BATCH_A_PACKET_HELPER),
+            "backend_rust_readme": display_path(repo_path(BACKEND_RUST_README)),
+            "verification_evidence": display_path(repo_path(VERIFICATION_EVIDENCE)),
+            "template_tree_index": display_path(repo_path(TEMPLATE_TREE_INDEX)),
+            "template_usage_guide": display_path(repo_path(TEMPLATE_USAGE_GUIDE)),
+            "packet_examples": display_path(repo_path(PACKET_EXAMPLES)),
+            "batch_a_packet_helper": display_path(repo_path(BATCH_A_PACKET_HELPER)),
         },
         "checks": {
             "remaining_flow_ralplan": ralplan,
@@ -595,21 +610,21 @@ def main() -> int:
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
-        remaining_flow_ralplan=_read(REMAINING_FLOW_RALPLAN),
-        remaining_flow_prd=_read(REMAINING_FLOW_PRD),
-        remaining_flow_test_spec=_read(REMAINING_FLOW_TEST_SPEC),
+        remaining_flow_ralplan=_read(resolve_repo_overlay(REMAINING_FLOW_RALPLAN)),
+        remaining_flow_prd=_read(resolve_repo_overlay(REMAINING_FLOW_PRD)),
+        remaining_flow_test_spec=_read(resolve_repo_overlay(REMAINING_FLOW_TEST_SPEC)),
         route_owner_artifact_readiness_audit=_read(
-            ROUTE_OWNER_ARTIFACT_READINESS_AUDIT
+            repo_path(ROUTE_OWNER_ARTIFACT_READINESS_AUDIT)
         ),
         phase5_completion_readiness_audit=_read(
-            PHASE5_COMPLETION_READINESS_AUDIT
+            repo_path(PHASE5_COMPLETION_READINESS_AUDIT)
         ),
-        backend_rust_readme=_read(BACKEND_RUST_README),
-        verification_evidence=_read(VERIFICATION_EVIDENCE),
-        template_tree_index=_read(TEMPLATE_TREE_INDEX),
-        template_usage_guide=_read(TEMPLATE_USAGE_GUIDE),
-        packet_examples=_read(PACKET_EXAMPLES),
-        batch_a_packet_helper_script=_read(BATCH_A_PACKET_HELPER),
+        backend_rust_readme=_read(repo_path(BACKEND_RUST_README)),
+        verification_evidence=_read(repo_path(VERIFICATION_EVIDENCE)),
+        template_tree_index=_read(repo_path(TEMPLATE_TREE_INDEX)),
+        template_usage_guide=_read(repo_path(TEMPLATE_USAGE_GUIDE)),
+        packet_examples=_read(repo_path(PACKET_EXAMPLES)),
+        batch_a_packet_helper_script=_read(repo_path(BATCH_A_PACKET_HELPER)),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2) + "\n")

@@ -8,23 +8,41 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-REMAINING_FLOW_RALPLAN = REPO_ROOT / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
-REMAINING_FLOW_PRD = REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
-REMAINING_FLOW_TEST_SPEC = REPO_ROOT / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
-PHASE5_BLOCKERS = REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
-STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
-STORAGE_MIXED_DRILL = REPO_ROOT / "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
-ROUTE_OWNER_PACKET = REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
-BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
-VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-CLEANUP_MISSING_PRIMITIVES_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py"
-CLEANUP_FEASIBILITY_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py"
-REMAINING_FLOW_PLAN_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_remaining_flow_plan_truth.py"
-PHASE5_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_phase5_blocker_truth.py"
-STORAGE_ARTIFACT_BLOCKER_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_blocker_truth.py"
-STORAGE_APPROVAL_READINESS_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_storage_approval_readiness_truth.py"
-ROUTE_OWNER_READINESS_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
+REMAINING_FLOW_RALPLAN = Path(
+    ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+)
+REMAINING_FLOW_PRD = Path(
+    ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+)
+REMAINING_FLOW_TEST_SPEC = Path(
+    ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+)
+PHASE5_BLOCKERS = Path("docs/backend-rust/phase5-decommission-blockers-20260329.md")
+ROUTE_OWNER_MANIFEST = Path("docs/backend-rust/route-owner-manifest-v0.md")
+STORAGE_MIGRATION_ADR = Path("docs/backend-rust/storage-migration-adr-template.md")
+STORAGE_MIXED_DRILL = Path(
+    "docs/backend-rust/storage-mixed-old-new-artifact-drill-20260331.md"
+)
+ROUTE_OWNER_PACKET = Path("docs/backend-rust/route-owner-approval-packet-20260328.md")
+BACKEND_RUST_README = Path("docs/backend-rust/README.md")
+VERIFICATION_EVIDENCE = Path("docs/backend-rust/verification-evidence.md")
+CLEANUP_MISSING_PRIMITIVES_AUDIT = Path(
+    "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py"
+)
+CLEANUP_FEASIBILITY_AUDIT = Path(
+    "scripts/audit_backend_rust_cleanup_handoff_feasibility_truth.py"
+)
+REMAINING_FLOW_PLAN_AUDIT = Path("scripts/audit_backend_rust_remaining_flow_plan_truth.py")
+PHASE5_BLOCKER_AUDIT = Path("scripts/audit_backend_rust_phase5_blocker_truth.py")
+STORAGE_ARTIFACT_BLOCKER_AUDIT = Path(
+    "scripts/audit_backend_rust_storage_artifact_blocker_truth.py"
+)
+STORAGE_APPROVAL_READINESS_AUDIT = Path(
+    "scripts/audit_backend_rust_storage_approval_readiness_truth.py"
+)
+ROUTE_OWNER_READINESS_AUDIT = Path(
+    "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
+)
 
 
 def now_utc_compact() -> str:
@@ -47,6 +65,18 @@ def display_path(path: Path) -> str:
         return str(path.relative_to(REPO_ROOT))
     except ValueError:
         return str(path)
+
+
+def repo_path(path: Path) -> Path:
+    return REPO_ROOT / path
+
+
+def resolve_repo_overlay(path: Path) -> Path:
+    for base in (REPO_ROOT, *REPO_ROOT.parents):
+        candidate = base / path
+        if candidate.exists():
+            return candidate
+    return repo_path(path)
 
 
 def _read(path: Path) -> str:
@@ -274,23 +304,35 @@ def build_summary(*, remaining_flow_ralplan: str, remaining_flow_prd: str, remai
     stop_line["phase_e_g_gap_truth_ready"] = all(stop_line.values())
     return {
         "files": {
-            "remaining_flow_ralplan": display_path(REMAINING_FLOW_RALPLAN),
-            "remaining_flow_prd": display_path(REMAINING_FLOW_PRD),
-            "remaining_flow_test_spec": display_path(REMAINING_FLOW_TEST_SPEC),
-            "phase5_blockers": display_path(PHASE5_BLOCKERS),
-            "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
-            "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
-            "storage_mixed_drill": display_path(STORAGE_MIXED_DRILL),
-            "route_owner_packet": display_path(ROUTE_OWNER_PACKET),
-            "backend_rust_readme": display_path(BACKEND_RUST_README),
-            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
-            "cleanup_missing_primitives_audit": display_path(CLEANUP_MISSING_PRIMITIVES_AUDIT),
-            "cleanup_feasibility_audit": display_path(CLEANUP_FEASIBILITY_AUDIT),
-            "remaining_flow_plan_audit": display_path(REMAINING_FLOW_PLAN_AUDIT),
-            "phase5_blocker_audit": display_path(PHASE5_BLOCKER_AUDIT),
-            "storage_artifact_blocker_audit": display_path(STORAGE_ARTIFACT_BLOCKER_AUDIT),
-            "storage_approval_readiness_audit": display_path(STORAGE_APPROVAL_READINESS_AUDIT),
-            "route_owner_readiness_audit": display_path(ROUTE_OWNER_READINESS_AUDIT),
+            "remaining_flow_ralplan": display_path(
+                resolve_repo_overlay(REMAINING_FLOW_RALPLAN)
+            ),
+            "remaining_flow_prd": display_path(resolve_repo_overlay(REMAINING_FLOW_PRD)),
+            "remaining_flow_test_spec": display_path(
+                resolve_repo_overlay(REMAINING_FLOW_TEST_SPEC)
+            ),
+            "phase5_blockers": display_path(repo_path(PHASE5_BLOCKERS)),
+            "route_owner_manifest": display_path(repo_path(ROUTE_OWNER_MANIFEST)),
+            "storage_migration_adr": display_path(repo_path(STORAGE_MIGRATION_ADR)),
+            "storage_mixed_drill": display_path(repo_path(STORAGE_MIXED_DRILL)),
+            "route_owner_packet": display_path(repo_path(ROUTE_OWNER_PACKET)),
+            "backend_rust_readme": display_path(repo_path(BACKEND_RUST_README)),
+            "verification_evidence": display_path(repo_path(VERIFICATION_EVIDENCE)),
+            "cleanup_missing_primitives_audit": display_path(
+                repo_path(CLEANUP_MISSING_PRIMITIVES_AUDIT)
+            ),
+            "cleanup_feasibility_audit": display_path(repo_path(CLEANUP_FEASIBILITY_AUDIT)),
+            "remaining_flow_plan_audit": display_path(repo_path(REMAINING_FLOW_PLAN_AUDIT)),
+            "phase5_blocker_audit": display_path(repo_path(PHASE5_BLOCKER_AUDIT)),
+            "storage_artifact_blocker_audit": display_path(
+                repo_path(STORAGE_ARTIFACT_BLOCKER_AUDIT)
+            ),
+            "storage_approval_readiness_audit": display_path(
+                repo_path(STORAGE_APPROVAL_READINESS_AUDIT)
+            ),
+            "route_owner_readiness_audit": display_path(
+                repo_path(ROUTE_OWNER_READINESS_AUDIT)
+            ),
         },
         "checks": {
             "phase_e_gap": phase_e,
@@ -324,23 +366,23 @@ def main() -> int:
     args = parser.parse_args()
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
-        remaining_flow_ralplan=_read(REMAINING_FLOW_RALPLAN),
-        remaining_flow_prd=_read(REMAINING_FLOW_PRD),
-        remaining_flow_test_spec=_read(REMAINING_FLOW_TEST_SPEC),
-        phase5_blockers=_read(PHASE5_BLOCKERS),
-        route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),
-        storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
-        storage_mixed_drill=_read(STORAGE_MIXED_DRILL),
-        route_owner_packet=_read(ROUTE_OWNER_PACKET),
-        backend_rust_readme=_read(BACKEND_RUST_README),
-        verification_evidence=_read(VERIFICATION_EVIDENCE),
-        cleanup_missing_primitives_audit=_read(CLEANUP_MISSING_PRIMITIVES_AUDIT),
-        cleanup_feasibility_audit=_read(CLEANUP_FEASIBILITY_AUDIT),
-        remaining_flow_plan_audit=_read(REMAINING_FLOW_PLAN_AUDIT),
-        phase5_blocker_audit=_read(PHASE5_BLOCKER_AUDIT),
-        storage_artifact_blocker_audit=_read(STORAGE_ARTIFACT_BLOCKER_AUDIT),
-        storage_approval_readiness_audit=_read(STORAGE_APPROVAL_READINESS_AUDIT),
-        route_owner_readiness_audit=_read(ROUTE_OWNER_READINESS_AUDIT),
+        remaining_flow_ralplan=_read(resolve_repo_overlay(REMAINING_FLOW_RALPLAN)),
+        remaining_flow_prd=_read(resolve_repo_overlay(REMAINING_FLOW_PRD)),
+        remaining_flow_test_spec=_read(resolve_repo_overlay(REMAINING_FLOW_TEST_SPEC)),
+        phase5_blockers=_read(repo_path(PHASE5_BLOCKERS)),
+        route_owner_manifest=_read(repo_path(ROUTE_OWNER_MANIFEST)),
+        storage_migration_adr=_read(repo_path(STORAGE_MIGRATION_ADR)),
+        storage_mixed_drill=_read(repo_path(STORAGE_MIXED_DRILL)),
+        route_owner_packet=_read(repo_path(ROUTE_OWNER_PACKET)),
+        backend_rust_readme=_read(repo_path(BACKEND_RUST_README)),
+        verification_evidence=_read(repo_path(VERIFICATION_EVIDENCE)),
+        cleanup_missing_primitives_audit=_read(repo_path(CLEANUP_MISSING_PRIMITIVES_AUDIT)),
+        cleanup_feasibility_audit=_read(repo_path(CLEANUP_FEASIBILITY_AUDIT)),
+        remaining_flow_plan_audit=_read(repo_path(REMAINING_FLOW_PLAN_AUDIT)),
+        phase5_blocker_audit=_read(repo_path(PHASE5_BLOCKER_AUDIT)),
+        storage_artifact_blocker_audit=_read(repo_path(STORAGE_ARTIFACT_BLOCKER_AUDIT)),
+        storage_approval_readiness_audit=_read(repo_path(STORAGE_APPROVAL_READINESS_AUDIT)),
+        route_owner_readiness_audit=_read(repo_path(ROUTE_OWNER_READINESS_AUDIT)),
     )
     summary_path = artifact_dir / "summary.json"
     summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")

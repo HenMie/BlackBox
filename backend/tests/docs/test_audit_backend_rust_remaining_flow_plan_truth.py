@@ -22,19 +22,34 @@ def _load_module():
     return module
 
 
-def _summary(module, **overrides):
+def _read_repo_overlay(path: Path) -> str:
+    candidate = REPO_ROOT / path
+    if candidate.exists():
+        return candidate.read_text()
+    for parent in REPO_ROOT.parents:
+        fallback = parent / path
+        if fallback.exists():
+            return fallback.read_text()
+    return candidate.read_text()
+
+
+def _payload(**overrides):
     payload = {
-        "remaining_flow_ralplan": (
-            REPO_ROOT
-            / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
-        ).read_text(),
-        "remaining_flow_prd": (
-            REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
-        ).read_text(),
-        "remaining_flow_test_spec": (
-            REPO_ROOT
-            / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
-        ).read_text(),
+        "remaining_flow_ralplan": _read_repo_overlay(
+            Path(
+                ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+            )
+        ),
+        "remaining_flow_prd": _read_repo_overlay(
+            Path(
+                ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+            )
+        ),
+        "remaining_flow_test_spec": _read_repo_overlay(
+            Path(
+                ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+            )
+        ),
         "route_owner_artifact_readiness_audit": (
             REPO_ROOT
             / "scripts"
@@ -64,6 +79,11 @@ def _summary(module, **overrides):
         ).read_text(),
     }
     payload.update(overrides)
+    return payload
+
+
+def _summary(module, **overrides):
+    payload = _payload(**overrides)
     return module.build_summary(**payload)
 
 
@@ -92,10 +112,11 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
 
 def test_ralplan_missing_planning_only_guardrail_fails_audit():
     module = _load_module()
-    ralplan = (
-        REPO_ROOT
-        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
-    ).read_text()
+    ralplan = _read_repo_overlay(
+        Path(
+            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+        )
+    )
     summary = _summary(
         module,
         remaining_flow_ralplan=ralplan.replace(
@@ -110,9 +131,11 @@ def test_ralplan_missing_planning_only_guardrail_fails_audit():
 
 def test_prd_missing_gate_b5_nonclaim_fails_audit():
     module = _load_module()
-    prd = (
-        REPO_ROOT / ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
-    ).read_text()
+    prd = _read_repo_overlay(
+        Path(
+            ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+        )
+    )
     summary = _summary(
         module,
         remaining_flow_prd=prd.replace(
@@ -127,10 +150,11 @@ def test_prd_missing_gate_b5_nonclaim_fails_audit():
 
 def test_ralplan_missing_phase_e_blocker_exit_condition_fails_audit():
     module = _load_module()
-    ralplan = (
-        REPO_ROOT
-        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
-    ).read_text()
+    ralplan = _read_repo_overlay(
+        Path(
+            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+        )
+    )
     summary = _summary(
         module,
         remaining_flow_ralplan=ralplan.replace(
@@ -145,10 +169,11 @@ def test_ralplan_missing_phase_e_blocker_exit_condition_fails_audit():
 
 def test_ralplan_missing_phase_e_hard_stop_line_fails_audit():
     module = _load_module()
-    ralplan = (
-        REPO_ROOT
-        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
-    ).read_text()
+    ralplan = _read_repo_overlay(
+        Path(
+            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+        )
+    )
     summary = _summary(
         module,
         remaining_flow_ralplan=ralplan.replace(
@@ -163,10 +188,11 @@ def test_ralplan_missing_phase_e_hard_stop_line_fails_audit():
 
 def test_test_spec_missing_overclaim_guard_fails_audit():
     module = _load_module()
-    test_spec = (
-        REPO_ROOT
-        / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
-    ).read_text()
+    test_spec = _read_repo_overlay(
+        Path(
+            ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+        )
+    )
     summary = _summary(
         module,
         remaining_flow_test_spec=test_spec.replace(
@@ -443,3 +469,38 @@ def test_phase5_completion_readiness_audit_missing_truthful_no_phrase_fails_audi
 
     assert summary["stop_line"]["phase5_completion_readiness_audit_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_remaining_flow_overlay_fallback_resolves_parent_repo_plan(tmp_path, monkeypatch):
+    module = _load_module()
+    parent_repo = tmp_path / "repo-root"
+    fallback = (
+        parent_repo
+        / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+    )
+    fallback.parent.mkdir(parents=True, exist_ok=True)
+    fallback.write_text("parent repo test spec")
+    worktree_root = parent_repo / ".omx/team/demo/worktrees/worker-2"
+    worktree_root.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(module, "REPO_ROOT", worktree_root)
+
+    assert module.resolve_repo_overlay(module.REMAINING_FLOW_TEST_SPEC) == fallback
+
+
+def test_remaining_flow_summary_reports_overlay_plan_path(tmp_path, monkeypatch):
+    module = _load_module()
+    parent_repo = tmp_path / "repo-root"
+    fallback = (
+        parent_repo
+        / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+    )
+    fallback.parent.mkdir(parents=True, exist_ok=True)
+    fallback.write_text("parent repo test spec")
+    worktree_root = parent_repo / ".omx/team/demo/worktrees/worker-2"
+    worktree_root.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(module, "REPO_ROOT", worktree_root)
+    summary = module.build_summary(**_payload())
+
+    assert summary["files"]["remaining_flow_test_spec"] == str(fallback)
