@@ -698,6 +698,18 @@ work:
    also stays confined to that same pending row rather than drifting into approved sign-off,
    broader route-owner readiness, or handoff proof
    or broader cutover claims.
+35a. `audit_backend_rust_approval_review_blocker_truth.py` now audits
+   `phase5-decommission-blockers-20260329.md`,
+   `audit_backend_rust_phase_a_signoff_scaffolds.py`,
+   `audit_backend_rust_route_owner_artifact_readiness_truth.py`,
+   `audit_backend_rust_shadow_review_truth.py`,
+   `audit_backend_rust_storage_approval_readiness_truth.py`, and the README /
+   verification summary layers so the Phase 5 approval/review closure blocker
+   stays grounded as Phase A scaffold, route-owner readiness, storage
+   approval-readiness, and shadow review pending-state truth only rather than
+   drifting into external approver sign-off, route-owner / storage sign-off row
+   closure, external shadow review completion, live shadow enablement,
+   storage/artifact ownership handoff, or broader cutover claims.
 36. `audit_backend_rust_phase3_execution_plan_truth.py` now audits
    `phase3-prereq-execution-plan.md` plus the README/verification summary
    layers so the main execution addendum stays grounded as prerequisite
@@ -1174,6 +1186,11 @@ work:
   sign-off row closure, **not** broad public `/api` cutover, **not**
   storage/artifact ownership handoff, **not** Phase 5 decommission, and
   **not** Python retirement.
+- The approval/review blocker truth audit is **not** external approver
+  sign-off, **not** route-owner / storage sign-off row closure, **not**
+  external shadow review completion, **not** live shadow enablement, **not**
+  broad public `/api` cutover, **not** storage/artifact ownership handoff,
+  **not** Phase 5 decommission, and **not** Python retirement.
 - The Phase 3 execution-plan truth audit is **not** an approved Phase 3
   cutover design review, **not** route-owner / storage sign-off row closure,
   **not** broad public `/api` cutover, **not** approved route-owner /

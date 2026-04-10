@@ -174,6 +174,28 @@ def test_phase5_blocker_missing_route_owner_readiness_reference_fails_audit():
     assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_approval_review_blocker_audit_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_approval_review_blocker_truth.py",
+            "removed_approval_review_blocker_truth.py",
+            1,
+        ),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
 def test_phase5_blocker_missing_route_owner_pending_verdict_statement_fails_audit():
     module = _load_module()
     blockers = (
@@ -782,6 +804,50 @@ def test_verification_evidence_missing_phase5_repaired_cleanup_context_fails_aud
         verification_evidence=verification.replace(
             "same-stack\nrepaired cleanup live boot/repair operational context",
             "later runtime context",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_readme_missing_approval_review_blocker_audit_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_approval_review_blocker_truth.py`",
+            "`removed_approval_review_blocker_truth.py`",
+            1,
+        ),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase5_blocker_truth_ready"] is False
+
+
+def test_verification_missing_approval_review_blocker_truth_command_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+
+    summary = module.build_summary(
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=verification.replace(
+            "`audit_backend_rust_approval_review_blocker_truth.py`,\n`audit_backend_rust_phase_a_signoff_scaffolds.py`,",
+            "`removed_approval_review_blocker_truth.py`,\n`audit_backend_rust_phase_a_signoff_scaffolds.py`,",
             1,
         ),
     )

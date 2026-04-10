@@ -477,6 +477,31 @@ This verification maps auth hybrid truth only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+## Approval/review blocker truth audit
+
+Run
+`python3 scripts/audit_backend_rust_approval_review_blocker_truth.py --artifacts-dir .omx/artifacts/approval-review-blocker-truth-audit`
+to confirm `phase5-decommission-blockers-20260329.md`,
+`audit_backend_rust_phase_a_signoff_scaffolds.py`,
+`audit_backend_rust_route_owner_artifact_readiness_truth.py`,
+`audit_backend_rust_shadow_review_truth.py`,
+`audit_backend_rust_storage_approval_readiness_truth.py`, plus the README and
+verification summary layers still keep approval/review closure grounded as
+Phase A scaffold, route-owner readiness, storage approval-readiness, and
+shadow review pending-state truth only.
+
+This verification maps approval/review blocker truth only:
+
+- it does **not** prove external approver sign-off
+- it does **not** prove route-owner / storage sign-off row closure
+- it does **not** prove external shadow review completion
+- it does **not** prove live shadow enablement
+- it does **not** prove broad public `/api` cutover
+- it does **not** prove storage/artifact ownership handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
+
 ## Reviewer-facing auth evidence audit
 
 Run
@@ -633,6 +658,7 @@ public `/api` Python-default blocker plus auth hybrid,
 approval/shadow-review, and broader expansion blockers in
 `audit_backend_rust_broad_public_api_blocker_truth.py`,
 `audit_backend_rust_auth_review_evidence.py`,
+`audit_backend_rust_approval_review_blocker_truth.py`,
 `audit_backend_rust_phase_a_signoff_scaffolds.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`,
 `audit_backend_rust_memory_rebuild_phase_c_truth.py`,
