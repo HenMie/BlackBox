@@ -452,6 +452,16 @@ work:
    archive/storage visibility, and restore/import closeout stay grounded as
    Python-owned truth rather than drifting into runtime handoff, storage owner
    transfer, `/api/v1/data` cutover, or decommission claims.
+28a. Phase D backup/export/restore runtime prep also stays narrow in shared
+   integration docs: `backend/app/routers/backup.py::trigger_export` still
+   creates the public `AsyncJob` and enqueues Python `export_user_task`,
+   `backend/app/services/backup.py::export_user_task` still owns the
+   running/completed/failed export job transitions plus archive write path, and
+   `backend/app/services/backup_restore.py` still owns restore/import status
+   closeout while only the landed `backup_restore_vector_rebuild_followup`
+   anchor is Rust-internal. Shared D2 sync here is therefore **not** export or
+   restore runtime handoff, **not** storage/artifact handoff, and **not**
+   public `/api` cutover.
 28b. `audit_backend_rust_backup_restore_followup_truth.py` now audits
    `backend/app/services/backup_restore.py`,
    `backend/app/services/rust_candidate_write.py`,

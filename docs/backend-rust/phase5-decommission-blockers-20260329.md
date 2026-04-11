@@ -219,6 +219,15 @@ remaining stop-line into a vague “approval pending” summary.
   beneath those Python-owned export/restore and storage/artifact stop lines; it
   is an internal follow-up reduction only, not public `/api/v1/data` cutover or
   storage/artifact rollback handoff.
+- Shared Phase D backup/export/restore runtime prep likewise stays beneath
+  those same stop lines: `backend/app/routers/backup.py::trigger_export` still
+  creates the public export `AsyncJob` and queues Python `export_user_task`,
+  `backend/app/services/backup.py::export_user_task` still owns export
+  running/completed/failed state plus archive creation, and
+  `backend/app/services/backup_restore.py` still owns restore/import status
+  closeout. This shared sync work is therefore **not** backup/export/restore
+  runtime handoff, **not** storage/artifact handoff, and **not** public
+  `/api/v1/data` cutover.
 - Rust now serves the narrow public `/api/v1/data` backup public-read GET
   family (`/backups`, `/exports`, `/jobs/{job_id}`) through gateway-scoped
   hybrid routing, while Python still owns backup/export/restore writes,

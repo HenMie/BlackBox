@@ -1086,6 +1086,15 @@ This verification maps backup/restore vector-rebuild follow-up truth only:
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
 
+Current shared D2 runtime prep stays equally narrow: `backend/app/routers/backup.py`
+still creates the public export/import `AsyncJob` records,
+`backend/app/services/backup.py::export_user_task` still owns export job
+status/result writes plus `_export_user_data/_write_archive/_uploads_dir`, and
+`backend/app/services/backup_restore.py` still owns restore/import closeout
+while the Rust `backup_restore_vector_rebuild_followup` anchor stays internal
+only. This prep is **not** export runtime handoff, **not** restore runtime
+handoff, **not** storage/artifact handoff, and **not** public `/api` cutover.
+
 ## Backup public-helper truth audit
 
 Run

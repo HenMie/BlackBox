@@ -323,3 +323,31 @@ def test_phase_d_cron_domain_prep_stays_prep_only_across_shared_sync_docs():
         in normalized_verification
     )
     assert "That prep is **not** a serial owner flip, **not** a scheduler handoff, and **not** additional Phase 5 progress." in normalized_verification
+
+
+def test_phase_d_backup_restore_runtime_prep_stays_prep_only_across_shared_sync_docs():
+    blockers = _read(BLOCKERS_PATH)
+    readme = _read(README_PATH)
+    verification = _read(VERIFICATION_PATH)
+    normalized_blockers = " ".join(blockers.split())
+    normalized_readme = " ".join(readme.split())
+    normalized_verification = " ".join(verification.split())
+
+    assert (
+        "Shared Phase D backup/export/restore runtime prep likewise stays beneath those same stop lines"
+        in normalized_blockers
+    )
+    assert "trigger_export` still creates the public export `AsyncJob` and queues Python `export_user_task`" in normalized_blockers
+    assert "This shared sync work is therefore **not** backup/export/restore runtime handoff, **not** storage/artifact handoff, and **not** public `/api/v1/data` cutover." in normalized_blockers
+
+    assert (
+        "Phase D backup/export/restore runtime prep also stays narrow in shared integration docs"
+        in normalized_readme
+    )
+    assert "Shared D2 sync here is therefore **not** export or restore runtime handoff" in normalized_readme
+
+    assert (
+        "Current shared D2 runtime prep stays equally narrow"
+        in normalized_verification
+    )
+    assert "This prep is **not** export runtime handoff, **not** restore runtime handoff, **not** storage/artifact handoff, and **not** public `/api` cutover." in normalized_verification
