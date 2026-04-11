@@ -92,6 +92,7 @@ def test_compose_up_command_can_request_no_deps_force_recreate():
     command = module.build_compose_up_command(
         ".omx/artifacts/effective.env",
         services=["blackbox-api"],
+        no_build=True,
         no_deps=True,
         force_recreate=True,
     )
@@ -103,6 +104,7 @@ def test_compose_up_command_can_request_no_deps_force_recreate():
         ".omx/artifacts/effective.env",
         "up",
         "-d",
+        "--no-build",
         "--no-deps",
         "--force-recreate",
         "blackbox-api",

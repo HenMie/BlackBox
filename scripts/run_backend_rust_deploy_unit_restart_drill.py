@@ -488,12 +488,15 @@ def build_compose_up_command(
     *,
     services: list[str],
     build: bool = False,
+    no_build: bool = False,
     no_deps: bool = False,
     force_recreate: bool = False,
 ) -> list[str]:
     cmd = ["docker", "compose", "--env-file", env_file, "up", "-d"]
     if build:
         cmd.append("--build")
+    if no_build:
+        cmd.append("--no-build")
     if no_deps:
         cmd.append("--no-deps")
     if force_recreate:
@@ -790,6 +793,7 @@ def main() -> int:
         str(baseline_env.path),
         services=ALL_SERVICES,
         build=args.build,
+        no_build=not args.build,
     )
     run_command(
         ["docker", "compose", "--env-file", str(baseline_env.path), "down", "--remove-orphans"],
@@ -831,6 +835,7 @@ def main() -> int:
         step_cmd = build_compose_up_command(
             str(step_env_path),
             services=[service],
+            no_build=True,
             no_deps=True,
             force_recreate=True,
         )

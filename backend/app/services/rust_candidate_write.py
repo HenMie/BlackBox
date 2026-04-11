@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 
 from app.config import get_settings
-from app.services.llm.base import UsageInfo
+if TYPE_CHECKING:
+    from app.services.llm.base import UsageInfo
 
 _REQUEST_TIMEOUT_SECONDS = 15
 _CHAT_CANDIDATE_WRITE_PATHS = {
