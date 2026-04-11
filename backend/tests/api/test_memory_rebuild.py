@@ -282,7 +282,7 @@ async def test_get_rebuild_estimate_with_auto_fill_config(client, mock_db):
         "message_count": 100,
         "context_depth": 5,
         "update_frequency": 2,
-        "table_fill_batches": 24,
+        "table_fill_batches": 25,
     }
 
     with (
@@ -303,7 +303,7 @@ async def test_get_rebuild_estimate_with_auto_fill_config(client, mock_db):
     assert data["message_count"] == 100
     assert data["context_depth"] == 5
     assert data["update_frequency"] == 2
-    assert data["table_fill_batches"] == 24
+    assert data["table_fill_batches"] == 25
 
 
 @pytest.mark.asyncio
@@ -412,7 +412,7 @@ async def test_get_rebuild_estimate_uses_rust_control_plane_when_candidate_write
         "message_count": 100,
         "context_depth": 5,
         "update_frequency": 2,
-        "table_fill_batches": 24,
+        "table_fill_batches": 25,
     }
 
     with (

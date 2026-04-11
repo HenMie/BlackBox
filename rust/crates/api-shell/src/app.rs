@@ -1822,7 +1822,7 @@ mod tests {
                 {
                     0
                 } else {
-                    24
+                    25
                 },
             })
         }
@@ -4507,7 +4507,7 @@ mod tests {
                 "message_count": 100,
                 "context_depth": 5,
                 "update_frequency": 2,
-                "table_fill_batches": 24
+                "table_fill_batches": 25
             })
         );
 
