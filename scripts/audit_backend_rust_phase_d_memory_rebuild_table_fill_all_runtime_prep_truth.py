@@ -1,0 +1,331 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+PHASE_D_PLAN = REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
+TABLE_FILL_SERVICE = REPO_ROOT / "backend/app/services/table_fill.py"
+MEMORY_REBUILD_SERVICE = REPO_ROOT / "backend/app/services/memory_rebuild.py"
+WRITEBACK_SERVICE = REPO_ROOT / "backend/app/services/rag/writeback.py"
+RUNTIME_DOMAIN_OWNERSHIP = (
+    REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
+)
+JOB_SEMANTICS_ADR = REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+PHASE_C_BLOCKERS = (
+    REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+)
+PHASE_D_PREP_DOC = (
+    REPO_ROOT / "docs/backend-rust/phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md"
+)
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"phase-d-memory-rebuild-table-fill-all-runtime-prep-truth-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def audit_phase_d_plan(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "plan_keeps_d1_prerequisites_explicit": _has_all(
+            normalized,
+            "D1: `memory_rebuild_runtime` remaining modes (table_fill / all)",
+            "table-fill mutation/audit Rust equivalent design",
+            "per-instruction commit + rollback semantics Rust implementation",
+            "token usage attribution in Rust",
+            "vectors-only -> full 模式的 queue partition / naming 策略",
+        ),
+    }
+
+
+def audit_table_fill_service(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "table_fill_generate_and_apply_stay_python_grounded": _has_all(
+            normalized,
+            "response = await generate_candidate_text(",
+            'task_type="table_fill"',
+            "await safe_record_usage(",
+            "async def apply_fill_instructions(",
+            "typed_fields = _extract_typed_fields(table_name, data)",
+            "typed_fields = _merge_chat_summary_metadata(typed_fields, chat_summary_metadata)",
+            "await _write_audit_log(",
+        ),
+        "table_fill_auto_fill_gate_stays_python_owned": _has_all(
+            normalized,
+            "async def auto_fill_if_due(",
+            "msg_count = await _count_messages_since(db, conversation_id, config.updated_at)",
+            "result = await generate_fill_instructions(",
+            "apply_result = await apply_fill_instructions(",
+            "config.updated_at = datetime.now(timezone.utc)",
+        ),
+    }
+
+
+def audit_memory_rebuild_service(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "memory_rebuild_runtime_loop_keeps_table_fill_all_on_python": _has_all(
+            normalized,
+            "async def rebuild_table_fill(",
+            "from app.services.table_fill import apply_fill_instructions, generate_fill_instructions",
+            'await _update_progress(db, job_id, "table_filling", batch_idx, total_batches)',
+            "fill_response = await generate_fill_instructions(",
+            "apply_result = await apply_fill_instructions(",
+            "async def rebuild_all(",
+            "result_table = await rebuild_table_fill(",
+        ),
+    }
+
+
+def audit_writeback_service(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "writeback_finalize_keeps_python_followup_boundary": _has_all(
+            normalized,
+            "@broker.task async def memory_writeback_finalize_task(",
+            "Python-owned follow-up after Rust consumer execution.",
+            "Rust owns dequeue + execute path; Python retains auto-fill ownership and",
+            'await _set_progress(user_id, progress_msg_id, "auto_filling", "running")',
+            "fill_result = await auto_fill_if_due(",
+            '"auto_fill": fill_result,',
+        ),
+    }
+
+
+def audit_runtime_truth(runtime_domain_ownership: str, phase_c_blockers: str, job_semantics: str) -> dict[str, bool]:
+    ownership = _normalize(runtime_domain_ownership)
+    blockers = _normalize(phase_c_blockers)
+    adr = _normalize(job_semantics)
+    return {
+        "runtime_truth_keeps_remaining_modes_python_owned": _has_all(
+            ownership,
+            'domain: "memory_rebuild_runtime".to_string()',
+            "vectors-mode memory rebuild enqueue, worker execution, attempts/progress/result writes, and cancel/discard terminal semantics run through Rust; table_fill/all and public /api traffic remain Python-owned",
+        )
+        and _has_all(
+            blockers,
+            "This artifact **does** claim Rust runtime ownership for the **vectors-only** memory rebuild lane.",
+            "`table_fill` / `all` remain Python-owned",
+        )
+        and _has_all(
+            adr,
+            "keep broader `memory_rebuild_runtime` scope excluded from the current sign-off",
+            "`table_fill` / `all`",
+            "queue inspection, old-emitter shutdown evidence, rollback target",
+        ),
+    }
+
+
+def audit_phase_d_prep_doc(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "prep_doc_keeps_missing_primitives_and_nonclaims_explicit": _has_all(
+            normalized,
+            "## Exact missing primitives before a truthful `table_fill` / `all` owner flip",
+            "Rust mutation/audit equivalent for table-fill apply semantics",
+            "Rust per-instruction commit / rollback / partial-failure semantics",
+            "Rust token-usage and finalize-follow-up parity for the remaining modes",
+            "Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`",
+            "It does **not** claim Rust table-fill runtime ownership",
+            "not public `/api/v1/memory` cutover",
+            "not Phase 5 decommission",
+            "not Python retirement",
+        ),
+        "prep_doc_recommends_prep_only_next_slice": _has_all(
+            normalized,
+            "The narrowest truthful D1 landing slice is still **prep only**",
+            "a Rust mutation/audit equivalent beneath the still-Python-owned runtime",
+            "Ready-now next steps",
+        ),
+    }
+
+
+def build_missing_primitives() -> list[dict[str, str]]:
+    return [
+        {
+            "id": "rust_table_fill_mutation_audit_equivalent",
+            "status": "missing",
+            "current_repo_truth": "Python `apply_fill_instructions(...)` still owns create/update/delete mutation, typed-field extraction, source-message propagation, and audit-log writes.",
+        },
+        {
+            "id": "rust_per_instruction_commit_rollback_parity",
+            "status": "missing",
+            "current_repo_truth": "The remaining table-fill apply loop still uses Python rollback handling and partial-result semantics; no Rust equivalent runtime path exists yet.",
+        },
+        {
+            "id": "rust_token_usage_and_finalize_followup_parity",
+            "status": "missing",
+            "current_repo_truth": "Python still records `table_fill` token usage and still owns `memory_writeback_finalize_task(...)` / `auto_fill_if_due(...)` follow-up semantics for table-fill-adjacent results.",
+        },
+        {
+            "id": "table_fill_all_queue_partition_shutdown_and_rollback",
+            "status": "missing",
+            "current_repo_truth": "Vectors-only runtime ownership is landed, but `table_fill` / `all` still lack a dedicated Rust queue/runtime partition, old-emitter shutdown proof, and widened rollback target.",
+        },
+    ]
+
+
+def build_ready_now_next_steps() -> list[str]:
+    return [
+        "Keep the current review scope on vectors-only runtime ownership; do not widen `memory_rebuild_runtime` sign-off to `table_fill` / `all` yet.",
+        "Design a Rust-side replacement for the current Python `apply_fill_instructions(...)` mutation/audit contract before describing any D1 implementation slice as a runtime handoff.",
+        "Record how `table_fill` token usage and Python finalize-follow-up semantics would close under Rust rather than assuming the existing vectors lane already covers them.",
+        "Record a real queue/runtime partition, old-emitter shutdown plan, and rollback target for `table_fill` / `all` before any owner-flip claim is made.",
+    ]
+
+
+def build_summary(
+    *,
+    phase_d_plan: str,
+    table_fill_service: str,
+    memory_rebuild_service: str,
+    writeback_service: str,
+    runtime_domain_ownership: str,
+    phase_c_blockers: str,
+    job_semantics_adr: str,
+    phase_d_prep_doc: str,
+) -> dict[str, Any]:
+    plan_checks = audit_phase_d_plan(phase_d_plan)
+    table_fill_checks = audit_table_fill_service(table_fill_service)
+    memory_rebuild_checks = audit_memory_rebuild_service(memory_rebuild_service)
+    writeback_checks = audit_writeback_service(writeback_service)
+    runtime_checks = audit_runtime_truth(
+        runtime_domain_ownership,
+        phase_c_blockers,
+        job_semantics_adr,
+    )
+    doc_checks = audit_phase_d_prep_doc(phase_d_prep_doc)
+
+    stop_line = {
+        "phase_d_plan_ready": all(plan_checks.values()),
+        "table_fill_service_ready": all(table_fill_checks.values()),
+        "memory_rebuild_service_ready": all(memory_rebuild_checks.values()),
+        "writeback_service_ready": all(writeback_checks.values()),
+        "runtime_truth_ready": all(runtime_checks.values()),
+        "phase_d_prep_doc_ready": all(doc_checks.values()),
+    }
+    stop_line["phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"] = all(
+        stop_line.values()
+    )
+
+    failing_checks = [
+        name
+        for name, ok in stop_line.items()
+        if name != "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready" and not ok
+    ]
+    if stop_line["phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"]:
+        conclusion = (
+            "Phase D memory_rebuild table_fill/all runtime prep truth is now explicit and executable. "
+            "The repo-backed record keeps vectors-only runtime ownership landed on Rust while freezing "
+            "the exact four missing primitives that still block a truthful table_fill/all owner flip."
+        )
+    else:
+        conclusion = (
+            "Phase D memory_rebuild table_fill/all runtime prep truth still drifts across repo-facing artifacts: "
+            + ", ".join(failing_checks)
+            + "."
+        )
+
+    return {
+        "files": {
+            "phase_d_plan": display_path(PHASE_D_PLAN),
+            "table_fill_service": display_path(TABLE_FILL_SERVICE),
+            "memory_rebuild_service": display_path(MEMORY_REBUILD_SERVICE),
+            "writeback_service": display_path(WRITEBACK_SERVICE),
+            "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
+            "job_semantics_adr": display_path(JOB_SEMANTICS_ADR),
+            "phase_c_blockers": display_path(PHASE_C_BLOCKERS),
+            "phase_d_prep_doc": display_path(PHASE_D_PREP_DOC),
+        },
+        "checks": {
+            "phase_d_plan": plan_checks,
+            "table_fill_service": table_fill_checks,
+            "memory_rebuild_service": memory_rebuild_checks,
+            "writeback_service": writeback_checks,
+            "runtime_truth": runtime_checks,
+            "phase_d_prep_doc": doc_checks,
+        },
+        "stop_line": stop_line,
+        "missing_primitives": build_missing_primitives(),
+        "ready_now_next_steps": build_ready_now_next_steps(),
+        "conclusion": conclusion,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Audit whether Phase D memory_rebuild table_fill/all runtime prep stays "
+            "truthful and non-overclaiming."
+        )
+    )
+    parser.add_argument("--artifacts-dir", type=Path, help="Optional artifact directory path.")
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        phase_d_plan=_read(PHASE_D_PLAN),
+        table_fill_service=_read(TABLE_FILL_SERVICE),
+        memory_rebuild_service=_read(MEMORY_REBUILD_SERVICE),
+        writeback_service=_read(WRITEBACK_SERVICE),
+        runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
+        phase_c_blockers=_read(PHASE_C_BLOCKERS),
+        job_semantics_adr=_read(JOB_SEMANTICS_ADR),
+        phase_d_prep_doc=_read(PHASE_D_PREP_DOC),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
+
+    print(
+        "[phase-d-memory-rebuild-table-fill-all-runtime-prep-truth] "
+        f"wrote {display_path(summary_path)}"
+    )
+    print(json.dumps(summary["stop_line"], indent=2, ensure_ascii=False))
+    print(json.dumps(summary["missing_primitives"], indent=2, ensure_ascii=False))
+    print(json.dumps(summary["ready_now_next_steps"], indent=2, ensure_ascii=False))
+    print(summary["conclusion"])
+    return 0 if summary["stop_line"]["phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

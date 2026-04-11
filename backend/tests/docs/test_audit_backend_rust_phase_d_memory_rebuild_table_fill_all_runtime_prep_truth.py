@@ -1,0 +1,174 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT
+    / "scripts"
+    / "audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "phase_d_plan": (
+            REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
+        ).read_text(),
+        "table_fill_service": (
+            REPO_ROOT / "backend/app/services/table_fill.py"
+        ).read_text(),
+        "memory_rebuild_service": (
+            REPO_ROOT / "backend/app/services/memory_rebuild.py"
+        ).read_text(),
+        "writeback_service": (
+            REPO_ROOT / "backend/app/services/rag/writeback.py"
+        ).read_text(),
+        "runtime_domain_ownership": (
+            REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
+        ).read_text(),
+        "phase_c_blockers": (
+            REPO_ROOT
+            / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
+        ).read_text(),
+        "job_semantics_adr": (
+            REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
+        ).read_text(),
+        "phase_d_prep_doc": (
+            REPO_ROOT
+            / "docs/backend-rust/phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["stop_line"] == {
+        "phase_d_plan_ready": True,
+        "table_fill_service_ready": True,
+        "memory_rebuild_service_ready": True,
+        "writeback_service_ready": True,
+        "runtime_truth_ready": True,
+        "phase_d_prep_doc_ready": True,
+        "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready": True,
+    }
+    assert [item["id"] for item in summary["missing_primitives"]] == [
+        "rust_table_fill_mutation_audit_equivalent",
+        "rust_per_instruction_commit_rollback_parity",
+        "rust_token_usage_and_finalize_followup_parity",
+        "table_fill_all_queue_partition_shutdown_and_rollback",
+    ]
+    assert "table_fill/all runtime prep truth is now explicit and executable" in (
+        summary["conclusion"].lower()
+    )
+
+
+def test_phase_d_plan_missing_queue_partition_prerequisite_fails_audit():
+    module = _load_module()
+    plan = (
+        REPO_ROOT / ".omx/plans/phase-d-job-runtime-replacement-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_d_plan=plan.replace(
+            "vectors-only -> full 模式的 queue partition / naming 策略",
+            "queue details discussed elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_d_plan_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_memory_rebuild_service_missing_python_apply_loop_fails_audit():
+    module = _load_module()
+    service = (REPO_ROOT / "backend/app/services/memory_rebuild.py").read_text()
+    summary = _summary(
+        module,
+        memory_rebuild_service=service.replace(
+            "apply_result = await apply_fill_instructions(",
+            "apply_result = None  # drift",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["memory_rebuild_service_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_runtime_truth_missing_table_fill_all_python_note_fails_audit():
+    module = _load_module()
+    ownership = (
+        REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        runtime_domain_ownership=ownership.replace(
+            "table_fill/all and public /api traffic remain Python-owned",
+            "public /api traffic remains hybrid-owned",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["runtime_truth_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
+
+
+def test_prep_doc_missing_missing_primitives_section_fails_audit():
+    module = _load_module()
+    doc = (
+        REPO_ROOT
+        / "docs/backend-rust/phase-d-memory-rebuild-table-fill-all-runtime-prep-20260412.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_d_prep_doc=doc.replace(
+            "## Exact missing primitives before a truthful `table_fill` / `all` owner flip",
+            "## Notes",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_d_prep_doc_ready"] is False
+    assert (
+        summary["stop_line"][
+            "phase_d_memory_rebuild_table_fill_all_runtime_prep_truth_ready"
+        ]
+        is False
+    )
