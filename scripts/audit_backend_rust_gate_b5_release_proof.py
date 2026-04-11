@@ -88,8 +88,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_gate_b5_stop_line_truthful": _has_all(
             gate_b5,
-            "remaining Gate B.5 stop-line is now published-release availability",
-            "not missing deploy split baseline",
+            "published release rollback pair plus a recorded auth-lane published-image rollback artifact",
+            "without upgrading broader route ownership claims",
             "This Gate B.5 release-proof audit is **not**",
             "published-tag rollback rehearsal",
             "broad public `/api` cutover",
@@ -105,18 +105,18 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "tracks_gate_b5_commands": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_published_release_images.py",
-            "--release-tag v0.2.7",
-            "--release-tag v0.2.8",
+            "--release-tag v0.2.9",
+            "--release-tag v0.2.11",
             "python3 scripts/audit_backend_rust_gate_b5_release_proof.py --artifacts-dir .omx/artifacts/gate-b5-release-proof-audit",
             "docs/backend-rust/deploy-unit-restart-drill-20260331.md",
             "docs/backend-rust/published-release-image-audit-20260401.md",
         ),
         "keeps_gate_b5_stop_line_truthful": _has_all(
-            gate_b5,
+            normalized,
             "does **not** prove a published-tag rollback rehearsal",
             "does **not** prove broad public `/api` cutover",
             "does **not** prove Python retirement",
-            "two released tags from the split-runtime publication era",
+            "published release pair is ready and recorded for the auth-lane trio only",
         ),
     }
 
@@ -133,8 +133,8 @@ def audit_deploy_split_review(content: str) -> dict[str, bool]:
         "keeps_published_tag_stop_line_truthful": _has_all(
             normalized,
             "published-release-image-audit-20260401.md",
-            "historical monolith release image manifests are inspectable",
-            "predate split-runtime publication",
+            "split-runtime publication shape applies",
+            "v0.2.9` → `v0.2.11`",
             "still falls short of a published-tag rollback rehearsal across two distinct released versions",
         ),
     }
@@ -147,16 +147,16 @@ def audit_published_release_doc(content: str) -> dict[str, bool]:
             normalized,
             "published_release_evidence_present = true",
             "published_image_manifests_present = true",
-            "requested_runtime_publication_compatible = false",
-            "published_tag_rollback_ready = false",
+            "requested_runtime_publication_compatible = true",
+            "published_tag_rollback_ready = true",
         ),
         "keeps_release_audit_stop_line_truthful": _has_all(
             normalized,
             "does **not** prove: - a published-tag rollback drill across two distinct released versions",
-            "predate split-runtime publication for the auth-lane services",
-            "needs **two released tags from the split-runtime publication workflow era**",
+            "truthful split-runtime published baseline/rollback pair:",
+            "`v0.2.9` → `v0.2.11`",
             "Gate B.5 still does **not** have:",
-            "an executed artifact bundle proving rollback across two distinct published release versions",
+            "broad public `/api` cutover proof",
         ),
     }
 
@@ -174,8 +174,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             normalized,
             "split-runtime restart confidence plus narrow internal-lane rollback confidence",
             "still not broad public cutover or Python shutdown proof",
-            "monolith-only images",
-            "not yet two released tags from the split-runtime publication era",
+            "published auth-lane rollback proof is now closed for the reviewed trio",
+            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, and approval/review gates remain open",
         ),
     }
 
@@ -212,11 +212,11 @@ def build_summary(
         conclusion = (
             "Gate B.5 repo-side release-proof evidence is now explicit and "
             "executable across the deploy review, README, verification map, "
-            "published-release audit, and Phase 5 blocker matrix. The "
-            "remaining stop-line is the lack of two split-runtime-era released "
-            "tags for a truthful published-tag rollback rehearsal, not missing "
-            "deploy split baseline, broad public `/api` cutover readiness, or "
-            "Python retirement."
+            "published-release audit, and Phase 5 blocker matrix. Gate B.5 "
+            "published auth-lane rollback proof is now closed via the truthful "
+            "split-runtime pair `v0.2.9` → `v0.2.11` plus the recorded "
+            "published-image trio rollback artifact, while broad public `/api` "
+            "cutover readiness and Python retirement remain outside scope."
         )
     else:
         conclusion = (

@@ -250,8 +250,8 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "baseline image selection" in content
     assert "before_image` / `after_image`" in content
     assert "image_tag_rollback_proof" in content
-    assert "--baseline-tag v0.2.7" in content
-    assert "--rollback-tag v0.2.8" in content
+    assert "--baseline-tag v0.2.9" in content
+    assert "--rollback-tag v0.2.11" in content
     assert "published-release-audit/" in content
     assert "audit_backend_rust_published_release_images.py" in content
     assert "auth-hybrid-truth-audit/" in content
@@ -278,12 +278,12 @@ def test_deploy_split_review_keeps_image_tag_rollback_as_remaining_stop_line():
     assert "executed local distinct-image" in normalized
     assert "published-release-image-audit-20260401.md" in content
     assert "recent GitHub release tags/workflows exist for the audited set" in normalized
-    assert "historical monolith image manifests are inspectable" in normalized
-    assert "predate split-runtime publication" in normalized
-    assert "at least two newer released tags" in normalized
+    assert "split-runtime publication shape applies" in normalized
+    assert "v0.2.9` → `v0.2.11`" in content
+    assert "recorded auth-lane published-image rollback artifact" in normalized
     assert "published image-tag rollback" in normalized
     assert (
-        "still lacks an executed artifact bundle across two distinct published versions"
+        "still lacks broader route-family rollback evidence beyond the reviewed auth-lane trio"
         in normalized
     )
 
@@ -330,24 +330,22 @@ def test_published_release_image_audit_doc_keeps_gate_b5_claim_truthful():
     content = _read(PUBLISHED_RELEASE_IMAGE_AUDIT)
     normalized = " ".join(content.split())
 
-    assert "Status: recorded Gate B.5 release-proof blocker audit" in content
+    assert "Status: recorded Gate B.5 published release rollback proof audit" in content
     assert "does **not** prove" in content
     assert "published-tag rollback rehearsal" in content
-    assert "v0.2.7" in content
-    assert "v0.2.8" in content
+    assert "v0.2.9" in content
+    assert "v0.2.11" in content
     assert "Release & Publish Docker" in content
-    assert "chouann/blackbox-api:0.2.7" in content
-    assert "chouann/blackbox:0.2.7" in content
-    assert "chouann/blackbox:0.2.8" in content
+    assert "chouann/blackbox-api:0.2.9" in content
+    assert "chouann/blackbox-rust-api:0.2.11" in content
+    assert "chouann/blackbox-gateway:0.2.11" in content
     assert "published_release_evidence_present = true" in content
     assert "published_image_manifests_present = true" in content
-    assert "requested_runtime_publication_compatible = false" in content
-    assert "compatible_local_release_tags_present = false" in content
-    assert "published_tag_rollback_ready = false" in content
-    assert "monolith-only" in content
-    assert "predate split-runtime publication" in content
-    assert "two released tags from the split-runtime publication workflow era" in normalized
-    assert "published-tag rollback remains unproven" in content
+    assert "requested_runtime_publication_compatible = true" in content
+    assert "compatible_local_release_tags_present = true" in content
+    assert "published_tag_rollback_ready = true" in content
+    assert "truthful split-runtime published baseline/rollback pair" in normalized
+    assert "published release tags and per-unit Docker manifests are both present for" in content
 
 
 def test_control_plane_runbook_notes_manifest_exists_but_drill_is_missing():
@@ -540,7 +538,7 @@ def test_verification_evidence_indexes_gate_b5_release_proof_without_overclaim()
     assert "does **not** prove a published-tag rollback rehearsal" in normalized
     assert "does **not** prove broad public `/api` cutover" in normalized
     assert "does **not** prove Python retirement" in normalized
-    assert "two released tags from the split-runtime publication era" in normalized
+    assert "published release pair is ready and recorded for the auth-lane trio only" in normalized
 
 
 def test_storage_artifact_ownership_stays_python_until_storage_gate_changes():

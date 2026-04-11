@@ -26,7 +26,7 @@ def _load_module():
 def test_defaults_target_two_recent_release_tags_and_auth_lane_runtime_images():
     module = _load_module()
 
-    assert module.DEFAULT_RELEASE_TAGS == ["v0.2.7", "v0.2.8"]
+    assert module.DEFAULT_RELEASE_TAGS == ["v0.2.9", "v0.2.11"]
     assert module.DEFAULT_IMAGE_NAMESPACE == "chouann"
     assert module.DEFAULT_RUNTIME_IMAGES == {
         "blackbox-api": "chouann/blackbox-api",
@@ -260,10 +260,10 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
             workflow_conclusion="success",
         ),
         module.ReleaseCheck(
-            tag="v0.2.10",
+            tag="v0.2.11",
             git_tag_present=True,
             github_release_present=True,
-            github_release_url="https://example.invalid/v0.2.10",
+            github_release_url="https://example.invalid/v0.2.11",
             workflow_run_present=True,
             workflow_run_id="789",
             workflow_conclusion="success",
@@ -282,7 +282,7 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
             },
         ),
         module.PublicationPlan(
-            tag="v0.2.10",
+            tag="v0.2.11",
             publication_mode="per_runtime_split",
             compatible_with_requested_runtime_services=True,
             compatibility_reason=None,
@@ -316,30 +316,30 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
             error=None,
         ),
         module.ImageManifestCheck(
-            tag="v0.2.10",
+            tag="v0.2.11",
             target="blackbox-api",
-            image_ref="chouann/blackbox-api:0.2.10",
+            image_ref="chouann/blackbox-api:0.2.11",
             manifest_present=True,
             error=None,
         ),
         module.ImageManifestCheck(
-            tag="v0.2.10",
+            tag="v0.2.11",
             target="blackbox-rust-api",
-            image_ref="chouann/blackbox-rust-api:0.2.10",
+            image_ref="chouann/blackbox-rust-api:0.2.11",
             manifest_present=True,
             error=None,
         ),
         module.ImageManifestCheck(
-            tag="v0.2.10",
+            tag="v0.2.11",
             target="blackbox-gateway",
-            image_ref="chouann/blackbox-gateway:0.2.10",
+            image_ref="chouann/blackbox-gateway:0.2.11",
             manifest_present=True,
             error=None,
         ),
     ]
 
     summary = module.build_summary(
-        ["v0.2.9", "v0.2.10"],
+        ["v0.2.9", "v0.2.11"],
         release_checks,
         publication_plans,
         manifest_checks,
@@ -348,7 +348,7 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
             "blackbox-rust-api": "chouann/blackbox-rust-api",
             "blackbox-gateway": "chouann/blackbox-gateway",
         },
-        ["v0.2.9", "v0.2.10"],
+        ["v0.2.9", "v0.2.11"],
     )
 
     assert summary["stop_line"] == {

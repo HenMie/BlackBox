@@ -617,7 +617,7 @@ This verification maps backup public-read live rollback evidence only:
 ## Gate B.5 release-proof verification
 
 Run
-`python3 scripts/audit_backend_rust_published_release_images.py --release-tag v0.2.7 --release-tag v0.2.8 --artifacts-dir .omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z`
+`python3 scripts/audit_backend_rust_published_release_images.py --release-tag v0.2.9 --release-tag v0.2.11 --artifacts-dir .omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z`
 to ground the published release image stop-line, then run
 `python3 scripts/audit_backend_rust_gate_b5_release_proof.py --artifacts-dir .omx/artifacts/gate-b5-release-proof-audit`
 to confirm the Gate B.5 summary docs still align with
@@ -629,7 +629,8 @@ This verification maps Gate B.5 release-proof evidence only:
 - it does **not** prove a published-tag rollback rehearsal
 - it does **not** prove broad public `/api` cutover
 - it does **not** prove Python retirement
-- it still requires two released tags from the split-runtime publication era
+- it now proves the published release pair is ready and recorded for the
+  auth-lane trio only, not broader public route-family handoff
 
 ## Deploy-unit restartability truth audit
 

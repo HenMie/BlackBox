@@ -146,7 +146,7 @@ def test_published_release_doc_missing_split_runtime_release_pair_stop_line_fail
             REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
         ).read_text(),
         published_release_audit=published_release.replace(
-            "**two released tags from the split-runtime publication\n  workflow era**",
+            "`v0.2.9` → `v0.2.11`",
             "**the required release pair**",
         ),
         phase5_blockers=(

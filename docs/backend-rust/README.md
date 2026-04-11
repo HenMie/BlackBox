@@ -74,11 +74,10 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   `.env.dev` is host-oriented
 - `published-release-image-audit-20260401.md` — repo-backed Gate B.5 preflight
   audit showing that recent GitHub release tags/workflows exist for the
-  audited set and that their historical monolith manifests remain inspectable,
-  while also proving those tags predate split-runtime publication for the
-  auth-lane services and that the current local tag set still lacks a
-  split-runtime-era baseline/rollback pair; this explains why published-tag
-  rollback remains unproven
+  audited set, that the split-runtime publication shape applies to the
+  auth-lane trio, and that the published per-unit manifests are inspectable
+  for the truthful split-runtime baseline/rollback pair `v0.2.9` →
+  `v0.2.11`
 
 ## Current execution status
 
@@ -952,8 +951,8 @@ work:
    `prepare_backend_rust_tmp_drill_stack.py`, and the README / verification
    summary layers so repo-facing status summaries can truthfully keep P0-P3
    frozen as: Phase A **approval-ready / approver-pending**, Phase B **auth
-   hybrid** but not retired, Gate B.5 **published-tag rollback still
-   blocked**, **vectors-only Phase C landed**, the repaired storage context
+   hybrid** but not retired, Gate B.5 **published auth-lane rollback proof
+   closed**, **vectors-only Phase C landed**, the repaired storage context
    still nested under the pending route-owner / storage sign-off row rather
    than approved-state narration, and the Phase 5 storage/artifact blocker
    still grounded beneath the executable storage/artifact blocker decomposition
@@ -969,13 +968,16 @@ work:
   baseline and also records one executed local distinct-image rollback artifact
   for the auth-lane services.
 - `published-release-image-audit-20260401.md` now proves recent release tags,
-  workflow success, and historical monolith image manifest availability for the
-  audited tags.
+  workflow success, split-runtime publication compatibility, and per-unit
+  manifest availability for the audited tags `v0.2.9` and `v0.2.11`.
 - `audit_backend_rust_gate_b5_release_proof.py` now audits those Gate B.5
   release-proof docs together so summary/index layers cannot silently drift
   away from the repo-backed stop-line.
-- The remaining Gate B.5 stop-line is now published-release availability for a
-  truthful split-runtime rollback pair, not missing deploy split baseline.
+- Gate B.5 now has a truthful published release rollback pair plus a recorded
+  auth-lane published-image rollback artifact for `blackbox-api`,
+  `blackbox-rust-api`, and `blackbox-gateway`; this closes the Gate B.5
+  deploy-split rollback / release proof lane without upgrading broader route
+  ownership claims.
 - This Gate B.5 release-proof audit is **not** a published-tag rollback
   rehearsal, **not** broad public `/api` cutover, and **not** Python
   retirement.

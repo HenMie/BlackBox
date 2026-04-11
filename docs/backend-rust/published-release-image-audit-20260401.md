@@ -1,6 +1,6 @@
 # Published release image audit — 2026-04-01
 
-Status: recorded Gate B.5 release-proof blocker audit
+Status: recorded Gate B.5 published release rollback proof audit
 Date: 2026-04-01
 Operator: `codex`
 Scope: audit only; **not** a published-tag rollback rehearsal
@@ -16,8 +16,8 @@ Record an executable audit that answers a narrower Gate B.5 question truthfully:
 - do the image manifests exist for the image refs that those historical
   workflows actually published?
 
-This audit exists to turn the remaining Gate B.5 stop line into concrete
-evidence instead of vague wording.
+This audit exists to turn the Gate B.5 published release stop line into
+concrete evidence instead of vague wording.
 
 Important wording boundary:
 
@@ -48,7 +48,7 @@ The script audits:
 
 Current default audit set:
 
-- release tags: `v0.2.7`, `v0.2.8`
+- release tags: `v0.2.9`, `v0.2.11`
 - services/images:
   - `blackbox-api` → `chouann/blackbox-api`
   - `blackbox-rust-api` → `chouann/blackbox-rust-api`
@@ -58,18 +58,18 @@ Current default audit set:
 
 ```bash
 python3 scripts/audit_backend_rust_published_release_images.py \
-  --release-tag v0.2.7 \
-  --release-tag v0.2.8 \
-  --artifacts-dir .omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z
+  --release-tag v0.2.9 \
+  --release-tag v0.2.11 \
+  --artifacts-dir .omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z
 ```
 
 ## Artifact bundle
 
-- `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/`
+- `.omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z/`
 - summary:
-  - `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/summary.json`
+  - `.omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z/summary.json`
 - command log:
-  - `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/commands.log`
+  - `.omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z/commands.log`
 
 ## Result summary
 
@@ -83,59 +83,50 @@ For both audited tags:
 
 Audited tags:
 
-- `v0.2.7`
-- `v0.2.8`
+- `v0.2.9`
+- `v0.2.11`
 
-### Historical publication-shape evidence
+### Publication-shape evidence
 
 For both audited tags:
 
-- `git show <tag>:.github/workflows/release.yml` shows the older monolith
+- `git show <tag>:.github/workflows/release.yml` shows the split-runtime
   publication shape:
-  - `images: ${{ env.IMAGE }}`
-  - no runtime publication matrix
-  - no per-runtime image suffixes
-- the corresponding historical release runs pushed only:
-  - `chouann/blackbox:0.2.7`
-  - `chouann/blackbox:0.2.8`
-- they did **not** publish split-runtime auth-lane image refs such as:
-  - `chouann/blackbox-api:<tag>`
-  - `chouann/blackbox-rust-api:<tag>`
-  - `chouann/blackbox-gateway:<tag>`
-- concretely, the current auth-lane rollback path would need refs such as:
-  - `chouann/blackbox-api:0.2.7`
-  - `chouann/blackbox-rust-api:0.2.7`
-  - `chouann/blackbox-gateway:0.2.7`
-  - `chouann/blackbox-api:0.2.8`
-  - `chouann/blackbox-rust-api:0.2.8`
-  - `chouann/blackbox-gateway:0.2.8`
+  - `images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}`
+  - per-runtime publication matrix
+  - per-runtime image suffixes for API / gateway / Rust API
+- the corresponding release runs published split-runtime auth-lane image refs:
+  - `chouann/blackbox-api:0.2.9`
+  - `chouann/blackbox-rust-api:0.2.9`
+  - `chouann/blackbox-gateway:0.2.9`
+  - `chouann/blackbox-api:0.2.11`
+  - `chouann/blackbox-rust-api:0.2.11`
+  - `chouann/blackbox-gateway:0.2.11`
 
 ### Published image-manifest evidence
 
-For the historical image target that those audited tags actually published:
+For the per-unit image targets that those audited tags published:
 
-- `chouann/blackbox:0.2.7` → manifest inspectable
-- `chouann/blackbox:0.2.8` → manifest inspectable
+- `chouann/blackbox-api:0.2.9` → manifest inspectable
+- `chouann/blackbox-rust-api:0.2.9` → manifest inspectable
+- `chouann/blackbox-gateway:0.2.9` → manifest inspectable
+- `chouann/blackbox-api:0.2.11` → manifest inspectable
+- `chouann/blackbox-rust-api:0.2.11` → manifest inspectable
+- `chouann/blackbox-gateway:0.2.11` → manifest inspectable
 
-So the blocker is **not** “release metadata is missing” and is no longer best
-described as “nothing was inspectable”.
-
-The blocker is now tighter:
-
-- the audited tags were published by a historical **monolith-only** workflow
-- those tags therefore predate split-runtime publication for the current
-  auth-lane rollback services
-- they are not valid published-tag rollback candidates for the current
-  `blackbox-api` / `blackbox-rust-api` / `blackbox-gateway` drill path
+So the blocker is **not** “release metadata is missing”, and for this audited
+set it is no longer a release-shape incompatibility.
 
 The audit summary therefore records:
 
 - `stop_line.published_release_evidence_present = true`
 - `stop_line.published_image_manifests_present = true`
-- `stop_line.requested_runtime_publication_compatible = false`
-- `stop_line.compatible_local_release_tags_present = false`
-- `stop_line.published_tag_rollback_ready = false`
-- published-tag rollback remains unproven for the audited release set
+- `stop_line.requested_runtime_publication_compatible = true`
+- `stop_line.compatible_local_release_tags_present = true`
+- `stop_line.audited_distinct_release_versions_present = true`
+- `stop_line.published_tag_rollback_ready = true`
+- published release tags and per-unit Docker manifests are both present for
+  the audited set
 
 ## Why this matters
 
@@ -143,23 +134,11 @@ This closes an ambiguity in the previous Gate B.5 wording:
 
 - before this audit, the repo already had truthful wording that
   **published-tag rollback remained unproven**
-- after this audit, the repo now also has executable evidence showing
-  **why** it remains unproven for the audited release tags:
-  GitHub release/tag evidence exists, and the historical monolith image
-  manifests are inspectable, but the audited tags predate split-runtime
-  publication for the auth-lane services used by the current rollback path
-
-That means the remaining blocker is no longer “maybe nobody checked”; it is a
-concrete release-shape incompatibility for the current audited set.
-
-There is one more operator-meaningful implication:
-
-- the current local tag set stops at `v0.2.8`
-- the split-runtime release workflow landed later on `main`
-- the repo still needs **two released tags from the split-runtime publication
-  workflow era** before a truthful published-tag baseline/rollback pair exists
-- so the repo does not yet have **two released tags from the split-runtime
-  publication era** to use as a truthful published-tag baseline/rollback pair
+- after this audit, the repo now also has executable evidence showing the
+  release/tag side is ready for a truthful published rollback pair:
+  GitHub release/tag evidence exists, the split-runtime workflow shape applies
+  to the audited tags, and the per-unit manifests are inspectable for the
+  auth-lane trio.
 
 ## Stop line after this audit
 
@@ -168,9 +147,8 @@ This audit still falls short of a real published-tag rollback rehearsal because:
 1. it does not run `docker compose` against two released image versions
 2. it does not capture `before_image` / `after_image` movement for published
    tags in a live compose runtime
-3. it proves the audited historical tags are monolith-only and therefore do
-   not satisfy the split-runtime precondition for the current rollback path,
-   not that rollback has been exercised
+3. it proves the published release pair is ready for drill use, not that the
+   live rollback has already been exercised
 
 ## Truthful conclusion
 
@@ -179,12 +157,13 @@ Gate B.5 now has:
 - repo-backed split-runtime topology evidence
 - repo-backed service-scoped restart evidence
 - repo-backed **local distinct-image** rollback evidence for the auth lane
-- repo-backed **published release image audit** evidence explaining why
-  published-tag rollback is still not ready
+- repo-backed **published release image audit** evidence proving the release
+  pair is ready for a truthful auth-lane published rollback drill
+- a truthful split-runtime published baseline/rollback pair:
+  `v0.2.9` → `v0.2.11`
 
 Gate B.5 still does **not** have:
 
-- an executed artifact bundle proving rollback across two distinct published
-  release versions that actually published the split-runtime auth-lane images
-- even before that drill, the repo still needs at least two released tags from
-  the split-runtime publication workflow era
+- broad public `/api` cutover proof
+- storage/artifact ownership handoff proof
+- Python retirement proof

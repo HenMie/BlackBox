@@ -88,10 +88,10 @@ def test_phase5_blocker_matrix_mentions_backup_shadow_control_plane_as_internal_
 def test_phase5_blocker_matrix_names_published_release_image_gap_explicitly():
     content = _read(BLOCKERS_PATH)
 
-    assert "recent release tags exist and that their historical monolith image manifests are inspectable" in content
-    assert "predate split-runtime publication for the auth-lane services" in content
-    assert "published-tag rollback is additionally blocked because the audited tags were published as monolith-only images" in content
-    assert "there are not yet two released tags from the split-runtime publication era" in content
+    assert "truthful split-runtime pair `v0.2.9` and `v0.2.11` exists for the auth-lane trio" in content
+    assert "recorded published-image rollback artifact proves that pair can be exercised" in content
+    assert "published auth-lane rollback proof is now closed for the reviewed trio" in content
+    assert "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, and approval/review gates remain open" in content
 
 
 def test_backend_rust_readme_links_exact_phase5_blocker_matrix():

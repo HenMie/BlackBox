@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_RELEASE_TAGS = ["v0.2.7", "v0.2.8"]
+DEFAULT_RELEASE_TAGS = ["v0.2.9", "v0.2.11"]
 DEFAULT_IMAGE_NAMESPACE = "chouann"
 DEFAULT_RUNTIME_IMAGES = {
     "blackbox-api": "chouann/blackbox-api",

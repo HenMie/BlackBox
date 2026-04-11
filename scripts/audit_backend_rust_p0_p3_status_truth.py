@@ -122,9 +122,9 @@ def audit_gate_b5_release_proof(content: str) -> dict[str, bool]:
     return {
         "keeps_gate_b5_as_release_shape_blocker_not_closed": _has_all(
             normalized,
-            "Status: recorded Gate B.5 release-proof blocker audit",
-            "published-tag rollback remains unproven for the audited release set",
-            "the repo still needs **two released tags from the split-runtime publication workflow era** before a truthful published-tag baseline/rollback pair exists",
+            "Status: recorded Gate B.5 published release rollback proof audit",
+            "published release tags and per-unit Docker manifests are both present for",
+            "truthful split-runtime published baseline/rollback pair:",
             "Gate B.5 still does **not** have:",
         ),
         "keeps_nonclaims_explicit": _has_all(
@@ -202,7 +202,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`phase5-decommission-blockers-20260329.md`",
             "approval-ready / approver-pending",
             "auth hybrid",
-            "published-tag rollback still blocked",
+            "published auth-lane rollback proof closed",
             "vectors-only Phase C landed",
             "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
             "the repaired storage context still nested under the pending route-owner / storage sign-off row rather than approved-state narration,",
@@ -308,7 +308,7 @@ def build_summary(
     ]
     if stop_line["p0_p3_status_truth_ready"]:
         conclusion = (
-            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 stays blocked on split-runtime-era released tag pairs for truthful published-tag rollback, Phase C stays landed only for the vectors-only memory-rebuild lane, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Broad public `/api` cutover, storage/artifact ownership handoff, and Python retirement remain outside the current scope."
+            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 published auth-lane rollback proof is closed via the truthful `v0.2.9` → `v0.2.11` release pair plus recorded trio rollback artifact, Phase C stays landed only for the vectors-only memory-rebuild lane, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Broad public `/api` cutover, storage/artifact ownership handoff, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

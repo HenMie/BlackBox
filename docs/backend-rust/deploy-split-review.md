@@ -132,13 +132,22 @@ any live shadow enablement beyond the current reviewed evidence set.
     to `true`
   - the repo now also has an executable published-release audit at
     `docs/backend-rust/published-release-image-audit-20260401.md` plus
-    `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/`,
+    `.omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z/`,
     proving that recent GitHub release tags/workflows exist for the audited
-    set and that the historical monolith release image manifests are
-    inspectable, but those tags predate split-runtime publication for
-    `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`
-  - stop line remains: this still falls short of a published-tag rollback
-    rehearsal across two distinct released versions
+    set, that the split-runtime publication shape applies to
+    `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`, and that the
+    per-unit manifests are inspectable for the truthful published pair
+    `v0.2.9` → `v0.2.11`
+  - the repo now also has one executed local distinct-image auth-lane rollback
+    artifact plus one recorded auth-lane published-image rollback artifact at
+    `.omx/artifacts/backend-rust-deploy-unit-restart-drill-20260411T072518Z-published-full-trio/`,
+    where `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway` each
+    changed image digest and kept
+    `summary.json.stop_line.image_tag_rollback_proof` truthful for the
+    published pair only
+  - broader stop line remains: this still falls short of a published-tag rollback
+    rehearsal across two distinct released versions for broad public route families,
+    and it is still not broad public cutover or Python shutdown proof
 
 ## Why deploy split is a hard gate
 
@@ -290,18 +299,14 @@ That coupling is too wide for a safe first write-owner handoff.
    (b) the current narrow chat_message_stream, memory_writeback, and
    token_usage_ledger candidate-write lanes, but still not broad public route
    families
-   - more specifically, the repo now has the script/runtime plumbing needed to
-     rehearse **published image-tag rollback** per unit, but it still lacks an
-     executed artifact bundle across two distinct published versions
-   - the new published-release audit narrows this blocker further: release/tag
-     evidence exists for `v0.2.7` and `v0.2.8`, and the historical monolith
-     image manifests are inspectable, but those tags were published before the
-     split-runtime auth-lane images existed, so the published-tag drill is
-     blocked before the live compose step
-   - the same audit also shows the current local tag set still stops before
-     the split-runtime publication workflow era, so the repo first needs at
-     least two newer released tags before a truthful published-tag baseline /
-     rollback pair even exists
+   - more specifically, the repo now has the executed auth-lane published
+     image-tag rollback artifact across `v0.2.9` and `v0.2.11`, but it still
+     lacks broader route-family rollback evidence beyond the reviewed auth-lane
+     trio
+   - the new published-release audit closes the old release-shape blocker:
+     release/tag evidence exists for `v0.2.9` and `v0.2.11`, the split-runtime
+     publication shape applies, and the per-unit manifests are inspectable for
+     the current auth-lane trio
 
 4. the current draft narrow route-owner switch scaffold has now been exercised
    live (`route-owner-switch-live-exercise-20260328.md`), but there is still

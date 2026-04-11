@@ -141,7 +141,7 @@ def test_gate_b5_doc_missing_unproven_stop_line_fails_audit():
     summary = _summary(
         module,
         published_release_image_audit=gate_doc.replace(
-            "published-tag rollback remains unproven for the audited release set",
+            "published release tags and per-unit Docker manifests are both present for\n  the audited set",
             "published-tag rollback is complete",
         ),
     )

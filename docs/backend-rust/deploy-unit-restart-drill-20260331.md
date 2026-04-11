@@ -126,8 +126,8 @@ image refs from git tags directly and force a readiness preflight first:
 python3 scripts/run_backend_rust_deploy_unit_restart_drill.py \
   --env-file .env.dev \
   --runtime-services blackbox-api,blackbox-rust-api,blackbox-gateway \
-  --baseline-tag v0.2.7 \
-  --rollback-tag v0.2.8 \
+  --baseline-tag v0.2.9 \
+  --rollback-tag v0.2.11 \
   --timeout-seconds 600
 ```
 
@@ -233,44 +233,39 @@ Important boundary:
 
 ## 2026-04-01 follow-up: published release image audit
 
-Status: recorded Gate B.5 preflight audit for published-tag rollback readiness
+Status: recorded Gate B.5 published release rollback readiness audit
 
 The repo now also carries a dedicated audit for the next stronger Gate B.5
 question:
 
 - `docs/backend-rust/published-release-image-audit-20260401.md`
-- `.omx/artifacts/backend-rust-published-release-image-audit-20260401T170100Z/`
+- `.omx/artifacts/backend-rust-published-release-image-audit-20260411T071200Z/`
 
 What that audit proves:
 
-1. recent release tags (`v0.2.7`, `v0.2.8`) exist locally and as GitHub
+1. recent release tags (`v0.2.9`, `v0.2.11`) exist locally and as GitHub
    releases
 2. the `Release & Publish Docker` workflow completed successfully for those
    tags
-3. those historical tags were still published by the older monolith workflow
-   shape, so they produced `chouann/blackbox:<tag>` rather than split-runtime
-   auth-lane images like `chouann/blackbox-api:<tag>`,
+3. those audited tags were published by the split-runtime workflow shape, so
+   they produced the auth-lane images `chouann/blackbox-api:<tag>`,
    `chouann/blackbox-rust-api:<tag>`, and
    `chouann/blackbox-gateway:<tag>`
-4. the historical monolith image manifests are inspectable, but the audited
-   tags are still incompatible with the current split-runtime rollback path
-5. the local released tag set still stops before the split-runtime publication
-   workflow era, so there is not yet a truthful published-tag baseline /
-   rollback pair for the current auth-lane split-runtime drill
+4. the per-unit image manifests for those audited tags are inspectable
+5. the audited set now forms a truthful published-tag baseline / rollback pair
+   for the current auth-lane split-runtime drill
 
 Why this matters:
 
-- it turns the remaining published-tag rollback blocker into a concrete
-  preflight failure instead of a vague TODO
-- it shows the missing step is not git/release metadata; it is that the
-  audited release set predates split-runtime publication for the required auth
-  lane services
+- it turns the release/tag side of Gate B.5 into concrete ready evidence
+- it shows the remaining work is no longer missing release metadata or release
+  shape compatibility; it is the live published-image rollback drill itself
 
 Boundary:
 
 - this audit is **not** a published-tag rollback drill
 - it is a release-proof readiness check explaining why the published-tag drill
-  still cannot be claimed yet
+  can now be claimed only when paired with the live compose artifact
 
 ## Truthful conclusion
 
@@ -288,6 +283,9 @@ Even after this drill:
 
 - the public `/api` ingress owner is still Python
 - rollback evidence for broad public route families is still missing
+- image-tag rollback across two distinct published versions is still unproven
+  for broader route families beyond the reviewed auth-lane trio
 - storage/artifact ownership is still Python-owned
 - job semantics / storage / route-owner approvals are still open
-- image-tag rollback across two distinct published versions is still unproven
+- this doc alone does **not** prove broad public `/api` cutover, storage/
+  artifact ownership transfer, or Python retirement
