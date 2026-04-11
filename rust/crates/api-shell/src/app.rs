@@ -43,7 +43,7 @@ use crate::{
     CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
     CharacterMemoryToggleState, CharacterReadContracts, ConversationHttpErrorCase,
-    ConversationHttpErrorContracts, ExportDownloadMissingFileContracts,
+    ConversationHttpErrorContracts, ConversationReadContracts, ExportDownloadMissingFileContracts,
     ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
     ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
     ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
@@ -56,11 +56,13 @@ use crate::{
     MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
     MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
-    MemoryTableFillHttpErrorContracts, ModelPresetCanonicalizeRequest, ModelPresetContracts,
-    ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetRequestFilterRequest,
+    MemoryTableFillHttpErrorContracts, MessageHistoryPageContract, ModelPresetCanonicalizeRequest,
+    ModelPresetContracts, ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts,
+    ModelPresetReadContracts, ModelPresetRequestFilterRequest,
     ModelPresetRequestFilterResponseContract, PromptDefaultScaffoldingContracts,
-    PromptHttpErrorContracts, PromptVariableCatalogContracts, ProviderCredentialHttpErrorCase,
-    ProviderCredentialHttpErrorContracts, ProviderModelPolicyContracts,
+    PromptHttpErrorContracts, PromptReadContracts, PromptVariableCatalogContracts,
+    ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
+    ProviderCredentialReadContracts, ProviderModelPolicyContracts,
     ProviderModelPolicyLookupRequest, ProviderModelPolicyLookupResponseContract,
     ProviderValidationContracts, ProviderValidationPlanRequest,
     ProviderValidationPlanResponseContract, ProviderValidationResultContract,
@@ -75,8 +77,8 @@ use crate::{
     build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
     character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
-    export_download_missing_file_contracts, export_download_not_ready_contracts,
-    export_history_contracts, export_start_contracts,
+    conversation_read_contracts, export_download_missing_file_contracts,
+    export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
     materialize_async_job_backup_status_not_found_error, materialize_character_not_found_error,
@@ -98,10 +100,11 @@ use crate::{
     materialize_provider_validation_result, materialize_restore_backup_not_found_detail,
     materialize_restore_start_response, materialize_settings_model_preset_validation,
     memory_rebuild_contract_catalog, memory_rebuild_http_error_contracts,
-    memory_table_fill_http_error_contracts, model_preset_contracts,
-    model_preset_http_error_contracts, prompt_default_scaffolding_contracts,
-    prompt_http_error_contracts, prompt_variable_catalog_contracts,
-    provider_credential_http_error_contracts, provider_model_policy_contracts,
+    memory_table_fill_http_error_contracts, message_history_read_contracts, model_preset_contracts,
+    model_preset_http_error_contracts, model_preset_read_contracts,
+    prompt_default_scaffolding_contracts, prompt_http_error_contracts, prompt_read_contracts,
+    prompt_variable_catalog_contracts, provider_credential_http_error_contracts,
+    provider_credential_read_contracts, provider_model_policy_contracts,
     provider_validation_contracts, restore_error_contracts, restore_start_contracts,
     runtime_domain_ownership_contracts, runtime_state_ownership_surfaces,
     runtime_state_write_owner, settings_model_preset_validation_contracts,
@@ -199,7 +202,12 @@ pub struct ParityContractsPayload {
     pub memory_table_fill_http_error_contracts: MemoryTableFillHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
     pub character_read_contracts: CharacterReadContracts,
+    pub provider_credential_read_contracts: ProviderCredentialReadContracts,
+    pub model_preset_read_contracts: ModelPresetReadContracts,
+    pub prompt_read_contracts: PromptReadContracts,
+    pub conversation_read_contracts: ConversationReadContracts,
     pub conversation_http_error_contracts: ConversationHttpErrorContracts,
+    pub message_history_read_contracts: MessageHistoryPageContract,
 }
 
 pub fn health_payload() -> HealthPayload {
@@ -259,7 +267,12 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         memory_table_fill_http_error_contracts: memory_table_fill_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
         character_read_contracts: character_read_contracts(),
+        provider_credential_read_contracts: provider_credential_read_contracts(),
+        model_preset_read_contracts: model_preset_read_contracts(),
+        prompt_read_contracts: prompt_read_contracts(),
+        conversation_read_contracts: conversation_read_contracts(),
         conversation_http_error_contracts: conversation_http_error_contracts(),
+        message_history_read_contracts: message_history_read_contracts(),
     }
 }
 
@@ -475,6 +488,10 @@ pub fn build_router(state: AppState) -> Router {
             post(provider_model_policy_lookup),
         )
         .route(
+            "/_internal/providers/credentials/read-contracts",
+            get(|| async move { Json(provider_credential_read_contracts()) }),
+        )
+        .route(
             "/_internal/providers/credentials/error/not-found/materialize",
             post(provider_credential_not_found_materialize),
         )
@@ -489,6 +506,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/prompts/variable-catalog",
             get(|| async move { Json(prompt_variable_catalog_contracts()) }),
+        )
+        .route(
+            "/_internal/prompts/read-contracts",
+            get(|| async move { Json(prompt_read_contracts()) }),
         )
         .route(
             "/_internal/prompts/default-scaffolding",
@@ -509,6 +530,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/model-presets/request-filter",
             post(model_preset_request_filter),
+        )
+        .route(
+            "/_internal/model-presets/read-contracts",
+            get(|| async move { Json(model_preset_read_contracts()) }),
         )
         .route(
             "/_internal/model-presets/canonical-type",
@@ -543,8 +568,16 @@ pub fn build_router(state: AppState) -> Router {
             get(|| async move { Json(character_read_contracts()) }),
         )
         .route(
+            "/_internal/conversations/read-contracts",
+            get(|| async move { Json(conversation_read_contracts()) }),
+        )
+        .route(
             "/_internal/characters/error/not-found/materialize",
             post(character_not_found_materialize),
+        )
+        .route(
+            "/_internal/conversations/message-history/read-contracts",
+            get(|| async move { Json(message_history_read_contracts()) }),
         )
         .route(
             "/_internal/conversations/error/not-found/materialize",
@@ -2535,6 +2568,67 @@ mod tests {
             6
         );
         assert_eq!(
+            payload.provider_credential_read_contracts.list_response[0].provider,
+            "openai"
+        );
+        assert_eq!(
+            payload.provider_credential_read_contracts.list_response[0]
+                .key_hint
+                .as_deref(),
+            Some("sk-a...7890")
+        );
+        assert_eq!(
+            payload
+                .model_preset_read_contracts
+                .detail_response
+                .model_name,
+            "nai-diffusion-4-5-full"
+        );
+        assert!(
+            !payload
+                .model_preset_read_contracts
+                .detail_response
+                .is_global
+        );
+        assert_eq!(
+            payload
+                .prompt_read_contracts
+                .template_detail_response
+                .blocks[0]
+                .title,
+            "Persona"
+        );
+        assert_eq!(
+            payload.prompt_read_contracts.scheme_detail_response.scope,
+            "chat"
+        );
+        assert_eq!(
+            payload.prompt_read_contracts.settings_models_list_response[1].task_type,
+            "table_fill"
+        );
+        assert_eq!(
+            payload
+                .prompt_read_contracts
+                .settings_model_detail_response
+                .warning
+                .as_deref(),
+            Some(
+                "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+            )
+        );
+        assert_eq!(
+            payload
+                .conversation_read_contracts
+                .detail_response
+                .title
+                .as_deref(),
+            Some("Test Conversation")
+        );
+        assert_eq!(
+            payload.conversation_read_contracts.list_response[0].message_count,
+            3
+        );
+        assert_eq!(
             payload.conversation_http_error_contracts.not_found.detail,
             "Conversation not found"
         );
@@ -2545,6 +2639,13 @@ mod tests {
                 .detail,
             "Message not found"
         );
+        assert_eq!(
+            payload.message_history_read_contracts.messages[0]
+                .thinking
+                .as_deref(),
+            Some("internal chain")
+        );
+        assert!(!payload.message_history_read_contracts.has_more);
         assert_eq!(
             payload.model_preset_contracts.request_filter_cases[0].expected,
             "image_generation"
@@ -2829,6 +2930,46 @@ mod tests {
             6
         );
         assert_eq!(
+            json["provider_credential_read_contracts"]["list_response"][0]["provider"],
+            "openai"
+        );
+        assert_eq!(
+            json["provider_credential_read_contracts"]["list_response"][0]["key_hint"],
+            "sk-a...7890"
+        );
+        assert_eq!(
+            json["model_preset_read_contracts"]["detail_response"]["model_name"],
+            "nai-diffusion-4-5-full"
+        );
+        assert_eq!(
+            json["model_preset_read_contracts"]["detail_response"]["is_global"],
+            false
+        );
+        assert_eq!(
+            json["prompt_read_contracts"]["template_detail_response"]["blocks"][0]["title"],
+            "Persona"
+        );
+        assert_eq!(
+            json["prompt_read_contracts"]["scheme_detail_response"]["scope"],
+            "chat"
+        );
+        assert_eq!(
+            json["prompt_read_contracts"]["settings_models_list_response"][1]["task_type"],
+            "table_fill"
+        );
+        assert_eq!(
+            json["prompt_read_contracts"]["settings_model_detail_response"]["warning"],
+            "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+        );
+        assert_eq!(
+            json["conversation_read_contracts"]["detail_response"]["title"],
+            "Test Conversation"
+        );
+        assert_eq!(
+            json["conversation_read_contracts"]["list_response"][0]["message_count"],
+            3
+        );
+        assert_eq!(
             json["conversation_http_error_contracts"]["not_found"]["detail"],
             "Conversation not found"
         );
@@ -2836,6 +2977,11 @@ mod tests {
             json["conversation_http_error_contracts"]["message_not_found"]["detail"],
             "Message not found"
         );
+        assert_eq!(
+            json["message_history_read_contracts"]["messages"][0]["thinking"],
+            "internal chain"
+        );
+        assert_eq!(json["message_history_read_contracts"]["has_more"], false);
         assert_eq!(
             json["memory_table_fill_http_error_contracts"]["scheme_not_found"]["detail"],
             "Scheme not found"
@@ -3357,6 +3503,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn router_serves_internal_provider_credential_read_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/providers/credentials/read-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["list_response"][0]["provider"], "openai");
+        assert_eq!(json["list_response"][0]["key_hint"], "sk-a...7890");
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_model_preset_read_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/model-presets/read-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["detail_response"]["model_name"],
+            "nai-diffusion-4-5-full"
+        );
+        assert_eq!(json["list_response"][0]["is_global"], true);
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_prompt_read_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/prompts/read-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json["template_detail_response"]["blocks"][0]["title"],
+            "Persona"
+        );
+        assert_eq!(json["scheme_detail_response"]["scope"], "chat");
+        assert_eq!(
+            json["settings_model_detail_response"]["warning"],
+            "1 character(s) have existing vectors with a locked embedding model. If the new model produces different dimensions, you may need to clear old vectors via DELETE /api/v1/memory/vectors/{character_id} before they can generate new embeddings."
+        );
+    }
+
+    #[tokio::test]
     async fn router_serves_internal_character_read_contracts() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
@@ -3381,6 +3606,58 @@ mod tests {
             json["legacy_detail_response"]["memory_recall_config"]["chat_recall_k"],
             6
         );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_conversation_read_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/conversations/read-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["detail_response"]["title"], "Test Conversation");
+        assert_eq!(json["list_response"][0]["message_count"], 3);
+        assert_eq!(
+            json["list_response"][1]["last_message_content"],
+            Value::Null
+        );
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_message_history_read_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/conversations/message-history/read-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["messages"][0]["thinking"], "internal chain");
+        assert_eq!(json["messages"][1]["role"], "user");
+        assert_eq!(json["next_cursor"], Value::Null);
+        assert_eq!(json["has_more"], false);
     }
 
     #[tokio::test]

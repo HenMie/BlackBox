@@ -99,8 +99,8 @@ def test_route_owner_packet_missing_vectors_only_scope_narrowing_fails_audit():
             REPO_ROOT / "docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md"
         ).read_text(),
         route_owner_approval_packet=packet.replace(
-            "broader memory route ownership are still excluded pending separate proof.",
-            "broader memory route ownership is already approved.",
+            "public route ownership remains excluded pending separate proof",
+            "public route ownership is already approved for the landed Phase C slices.",
         ),
         job_semantics_adr=(
             REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
@@ -163,7 +163,7 @@ def test_phase5_blocker_missing_vectors_lane_boundary_fails_audit():
             REPO_ROOT / "docs/backend-rust/job-semantics-adr-template.md"
         ).read_text(),
         phase5_blockers=phase5.replace(
-            "`memory_rebuild_runtime` now has a Rust-owned vectors lane",
+            "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
             "`memory_rebuild_runtime` is still entirely Python-owned",
         ),
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
@@ -316,7 +316,7 @@ def test_verification_missing_storage_blocker_decomposition_fails_audit():
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
             "still keeps\nthe vectors-only runtime cutover narrow across\n`route-owner-approval-packet-20260328.md`,\n`job-semantics-adr-template.md`, and\n`phase5-decommission-blockers-20260329.md` beneath the executable\nstorage/artifact blocker decomposition.",
-            "still keeps the vectors-only runtime cutover narrow within the phase-c summary.",
+            "still keeps the phase-c summary narrow within the verification map.",
             1,
         ),
     )
@@ -345,7 +345,7 @@ def test_verification_missing_explicit_phase_c_binding_sentence_fails_audit():
         backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
         verification_evidence=verification.replace(
             "the vectors-only runtime cutover narrow across\n`route-owner-approval-packet-20260328.md`,\n`job-semantics-adr-template.md`, and\n`phase5-decommission-blockers-20260329.md` beneath the executable\nstorage/artifact blocker decomposition.",
-            "the vectors-only runtime cutover narrow within the current phase-c summary.",
+            "the phase-c summary narrow within the current verification note.",
             1,
         ),
     )

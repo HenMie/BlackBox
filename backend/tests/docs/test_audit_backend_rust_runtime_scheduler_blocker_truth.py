@@ -95,7 +95,7 @@ def test_phase5_blocker_missing_runtime_scheduler_top_level_statement_fails_audi
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "The job-runtime/scheduler blocker now also points back to executable\n  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n  audit only: it keeps the vectors-only memory-rebuild, backup creation / cron,\n  moments/diary cron, and table-fill / auto-fill blocker wording synchronized\n  across the blocker matrix, sub-audits, README, and verification map, and\n  does not by itself directly prove live runtime ownership in broker,\n  scheduler, or worker implementation files.",
+            "The job-runtime/scheduler blocker now also points back to executable\n  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n  audit only: it keeps the landed Phase C memory-runtime / internal-read\n  parity, backup creation / cron, moments/diary cron, and table-fill /\n  auto-fill blocker wording synchronized\n  across the blocker matrix, sub-audits, README, and verification map, and\n  does not by itself directly prove live runtime ownership in broker,\n  scheduler, or worker implementation files.",
             "runtime scheduler truth is tracked elsewhere.",
             1,
         ),
@@ -219,7 +219,7 @@ def test_verification_missing_runtime_scheduler_handoff_nonclaim_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "does **not** prove full runtime/scheduler handoff",
+            "does **not** prove backup runtime migration to Rust",
             "does **not** prove later runtime status",
             1,
         ),

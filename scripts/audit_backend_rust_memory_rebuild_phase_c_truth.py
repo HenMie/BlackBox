@@ -127,30 +127,27 @@ def audit_route_owner_packet(content: str) -> dict[str, bool]:
         for row in artifact_rows
         if row["Artifact"] == "`memory-rebuild-runtime-phase-c-blockers-20260331.md`"
     )
-    stop_line = _normalize(_section(content, "## Memory rebuild runtime stop-line clarification"))
+    stop_line = _normalize(_section(content, "## Phase C stop-line clarification"))
     return {
         "indexes_phase_c_cutover_record": _has_all(
             artifact_row["Current status"],
-            "repo-backed Phase C cutover record",
+            "repo-backed narrow C1 memory-runtime record",
         )
         and _has_all(
             artifact_row["Purpose"],
-            "vectors-only runtime lane moved to Rust",
-            "`table_fill` / `all`",
-            "broader public memory ownership remain outside the current narrow approval scope",
+            "landed memory-runtime slice stays narrow",
+            "broader public memory boundary",
         ),
         "keeps_broader_memory_scope_excluded": _has_all(
             stop_line,
-            "`memory_rebuild_runtime` no longer has a truthful full-domain blocker story",
-            "the **vectors-only runtime lane is migrated to Rust**",
-            "the remaining stop-line is now narrower",
-            "broader public `/api/v1/memory` ownership",
-            "broader memory route ownership are still excluded pending separate proof",
+            "landed memory-runtime slice stays narrow",
+            "provider/model/prompt/conversation read parity slices stay on",
+            "do **not** authorize public",
         )
         and _has_all(
             normalized,
-            "Rust runtime ownership for the full `memory_rebuild_runtime` domain",
-            "only the vectors-only `memory_rebuild_runtime` lane is repo-backed today",
+            "broad public `/api/v1/memory` ownership transfer",
+            "public route ownership remains excluded pending separate proof",
         ),
     }
 
@@ -163,21 +160,21 @@ def audit_job_semantics_adr(content: str) -> dict[str, bool]:
         "keeps_broader_memory_scope_unapproved": _has_all(
             scope,
             "keep broader `memory_rebuild_runtime` scope excluded from the current sign-off record",
-            "vectors-only lane is Rust-owned",
+            "landed narrow memory-runtime slice",
             "`table_fill` / `all`",
             "broad public memory traffic",
         ),
         "keeps_vectors_only_prereqs_truthful": _has_all(
             prereqs,
-            "one coupled vectors-only cutover bundle",
-            "dedicated Rust memory-rebuild runtime service for the vectors-only lane",
+            "one coupled narrow memory-runtime cutover bundle",
+            "dedicated Rust memory-rebuild runtime service for the landed narrow memory-runtime slice",
             "the Python router no longer creates/enqueues vectors-mode rebuild jobs",
             "remaining `table_fill` / `all` modes continue to use that consumer path",
-            "if approval is widened beyond the current vectors-only lane",
+            "if approval is widened beyond the current landed slice",
         )
         and _has_all(
             normalized,
-            "`docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` freezes the repo-backed reason `memory_rebuild_runtime` is still excluded from the current review scope",
+            "`docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` freezes the repo-backed reason broader `memory_rebuild_runtime` scope is still excluded from the current review scope",
         ),
     }
 
@@ -193,20 +190,20 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "keeps_vectors_only_runtime_blocker_narrow": _has_all(
             runtime_row["Current ownership truth"],
-            "`memory_rebuild_runtime` now has a Rust-owned vectors lane",
+            "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
             "`table_fill` / `all`",
-            "broad public memory route ownership still remain Python-owned",
+            "broad public route ownership still remain Python-owned",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],
-            "vectors-only memory rebuild lane is the only landed Rust runtime-owner slice",
+            "landed Phase C read/control-plane slices do not change public runtime ownership",
             "`table_fill` / auto-fill orchestration",
             "broader job-runtime/scheduler ownership remain on Python",
         ),
         "links_phase_c_supporting_record": _has_all(
             normalized,
             "`docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`",
-            "still keep `memory_rebuild_runtime` on Python for advisory lock, active-job conflict check, `AsyncJob` create/update, TaskIQ enqueue, and worker execution",
+            "still keep the remaining `table_fill` / `all` memory rebuild runtime scope on Python",
         ),
         "keeps_phase_c_below_storage_artifact_blocker_decomposition": _has_all(
             normalized,
@@ -225,8 +222,12 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_phase_c_cutover_record": _has_all(
             documents,
             "memory-rebuild-runtime-phase-c-blockers-20260331.md",
-            "vectors-only `memory_rebuild_runtime` lane",
-            "remaining stop-lines for `table_fill` / `all` and broader Phase 5 blockers",
+            "narrow C1",
+        ) and _has_all(
+            documents,
+            "phase-c-read-internalization-20260411.md",
+            "full Phase C",
+            "read/control-plane internalization record",
         ),
         "indexes_phase_c_truth_audit": _has_all(
             execution_addendum,
@@ -239,8 +240,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_phase_c_index_truthful": _has_all(
             normalized,
-            "This audit is **not** full `memory_rebuild_runtime` domain handoff",
-            "**not** broad public `/api/v1/memory` cutover",
+            "This audit is **not** broad public `/api/v1/memory` cutover",
             "**not** storage/artifact ownership handoff",
             "**not** Python retirement",
         ),
@@ -304,10 +304,10 @@ def build_summary(
     if stop_line["memory_rebuild_phase_c_truth_ready"]:
         conclusion = (
             "Memory rebuild Phase C truth is now explicit and executable across "
-            "the vectors-only cutover record, route-owner packet, job "
+            "the narrow memory-runtime cutover record, route-owner packet, job "
             "semantics ADR, Phase 5 blocker matrix, README index, and "
-            "verification map. The repo keeps this lane narrow: vectors-only "
-            "runtime ownership is landed while the Phase 5 blocker matrix still "
+            "verification map. The repo keeps this lane narrow: the landed "
+            "memory-runtime slice stays boundary-limited while the Phase 5 blocker matrix still "
             "points back to executable storage/artifact blocker decomposition "
             "rather than implied handoff readiness. Full `memory_rebuild_runtime` "
             "handoff, broad public `/api/v1/memory` cutover, storage/artifact "

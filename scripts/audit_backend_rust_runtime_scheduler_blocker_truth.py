@@ -121,24 +121,24 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "keeps_runtime_scheduler_blocker_pending_only": _has_all(
             runtime_row["Current ownership truth"],
             "TaskIQ broker discovery, scheduler execution, and multiple worker task domains still run through Python",
-            "`memory_rebuild_runtime` now has a Rust-owned vectors lane",
+            "Phase C now includes a Rust-owned vectors-only `memory_rebuild_runtime` slice plus Rust internal read/control-plane parity for provider/model/prompt/conversation domains",
             "backup creation / cron",
             "moments/diary scheduled execution",
             "`table_fill` / `all`",
             "scheduler ownership",
-            "broad public memory route ownership still remain Python-owned",
+            "broad public route ownership still remain Python-owned",
         )
         and _has_all(
             runtime_row["Why Phase 5 is still blocked"],
             "Python still owns real queue/runtime semantics for non-migrated domains, so removing it would orphan active job domains",
-            "the vectors-only memory rebuild lane is the only landed Rust runtime-owner slice",
+            "landed Phase C read/control-plane slices do not change public runtime ownership",
             "backup creation / cron, moments/diary scheduled execution, `table_fill` / auto-fill orchestration, scheduler ownership, and broader job-runtime/scheduler ownership remain on Python",
         )
         and _has_all(
             truthful_statement,
-            "The job-runtime/scheduler blocker now points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
-            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
-            "The landed vectors-only `memory_rebuild_runtime` cutover still stays narrow; backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned.",
+            "The job-runtime/scheduler blocker now points back to executable Phase C memory-runtime / internal-read parity truth plus backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
+            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the landed Phase C memory-runtime / internal-read parity, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
+            "The landed Phase C slices still stay boundary-limited; backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned.",
         )
         and _has_all(
             normalized,
@@ -218,7 +218,6 @@ def audit_readme(content: str) -> dict[str, bool]:
         "keeps_runtime_scheduler_blocker_nonclaims_explicit": _has_all(
             normalized,
             "The runtime/scheduler blocker truth audit is **not** full runtime/scheduler handoff",
-            "**not** full `memory_rebuild_runtime` domain handoff",
             "**not** backup runtime migration to Rust",
             "**not** moments/diary cron runtime migration to Rust",
             "**not** Rust table-fill / auto-fill orchestration migration",
@@ -242,7 +241,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "audit_backend_rust_moments_diary_cron_owner_truth.py",
             "audit_backend_rust_table_fill_auto_fill_owner_truth.py",
             "job-runtime/scheduler blocker wording synchronized as top-level aggregated blocker consistency only",
-            "vectors-only memory rebuild lane",
+            "landed Phase C memory/internal read parity slices",
             "backup creation / cron",
             "moments/diary cron",
             "table-fill / auto-fill",
@@ -251,7 +250,6 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "keeps_runtime_scheduler_blocker_verification_nonclaims_explicit": _has_all(
             section,
             "does **not** prove full runtime/scheduler handoff",
-            "does **not** prove full `memory_rebuild_runtime` domain handoff",
             "does **not** prove backup runtime migration to Rust",
             "does **not** prove moments/diary cron runtime migration to Rust",
             "does **not** prove Rust table-fill / auto-fill orchestration migration",

@@ -203,7 +203,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "approval-ready / approver-pending",
             "auth hybrid",
             "published auth-lane rollback proof closed",
-            "vectors-only Phase C landed",
+            "Phase C read/control-plane internalization landed",
             "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
             "the repaired storage context still nested under the pending route-owner / storage sign-off row rather than approved-state narration,",
             "the Phase 5 storage/artifact blocker still grounded beneath the executable storage/artifact blocker decomposition rather than broad cutover, implied handoff readiness, or Python-retirement progress.",
@@ -308,7 +308,7 @@ def build_summary(
     ]
     if stop_line["p0_p3_status_truth_ready"]:
         conclusion = (
-            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 published auth-lane rollback proof is closed via the truthful `v0.2.9` → `v0.2.11` release pair plus recorded trio rollback artifact, Phase C stays landed only for the vectors-only memory-rebuild lane, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Broad public `/api` cutover, storage/artifact ownership handoff, and Python retirement remain outside the current scope."
+            "P0-P3 repo-side status truth is now explicit and executable: Phase A stays approval-ready with external sign-off pending, Phase B stays auth-hybrid evidence with Python rollback still explicit, Gate B.5 published auth-lane rollback proof is closed via the truthful `v0.2.9` → `v0.2.11` release pair plus recorded trio rollback artifact, Phase C read/control-plane internalization is landed while public route ownership still remains Python, and the Phase 5 storage/artifact blocker remains decomposed into executable blocker truth rather than implied handoff readiness. Broad public `/api` cutover, storage/artifact ownership handoff, and Python retirement remain outside the current scope."
         )
     else:
         conclusion = (

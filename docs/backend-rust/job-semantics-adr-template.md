@@ -311,7 +311,7 @@ intentional deviation.
   lane only
 - keep broader `memory_rebuild_runtime` scope excluded from the current sign-off
   record; `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`
-  now proves the vectors-only lane is Rust-owned, but `table_fill` / `all`,
+  now proves a landed narrow memory-runtime slice, but `table_fill` / `all`,
   broad public memory traffic, and broader Phase 5 implications are still not
   approved
 - keep `backup` / `export` / `restore` worker domains excluded until the storage
@@ -324,13 +324,13 @@ intentional deviation.
 ### Memory rebuild runtime cutover prerequisites (not yet satisfied)
 
 `memory_rebuild_runtime` was the first planned Phase C runtime-replacement
-domain. The repo now has one coupled vectors-only cutover bundle, but any
-broader sign-off must still point at explicit scope boundaries and remaining
-proof requirements:
+domain. The repo now has one coupled narrow memory-runtime cutover bundle, but
+any broader sign-off must still point at explicit scope boundaries and
+remaining proof requirements:
 
 1. **Rust runtime lane exists in shipped topology.**
    - compose / entrypoint / binary role now expose a dedicated Rust
-     memory-rebuild runtime service for the vectors-only lane
+     memory-rebuild runtime service for the landed narrow memory-runtime slice
    - grounding files: `docker-compose.yml`, `docker-entrypoint.sh`,
      `rust/crates/api-shell/src/main.rs`
 2. **Python old-emitter shutdown is explicit for vectors mode.**
@@ -347,7 +347,7 @@ proof requirements:
 4. **Remaining proof is now scope-specific rather than existence proof.**
    - queue inspection, old-emitter shutdown evidence, rollback target, and
      reactivation steps must still be recorded if approval is widened beyond the
-     current vectors-only lane
+     current landed slice
 
 #### Exact minimal coupled file set for a real `memory_rebuild_runtime` owner flip
 
@@ -379,8 +379,8 @@ runtime owner flip.
   rollback drill set and keeps the stop line against broad public `/api`
   ownership claims
 - `docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md`
-  freezes the repo-backed reason `memory_rebuild_runtime` is still excluded from
-  the current review scope
+  freezes the repo-backed reason broader `memory_rebuild_runtime` scope is still
+  excluded from the current review scope
 
 ### Old-emitter shutdown proof linkage
 

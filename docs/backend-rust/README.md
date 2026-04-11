@@ -44,9 +44,12 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
   for the first shadow-safe sample-set review; approver review still pending
 - `phase5-decommission-blockers-20260329.md` — exact repo-side blocker matrix
   for truthful Phase 5 stop-lines and Python-retirement non-claims
-- `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed Phase C
-  cutover record for the vectors-only `memory_rebuild_runtime` lane, including
-  remaining stop-lines for `table_fill` / `all` and broader Phase 5 blockers
+- `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed narrow C1
+  record for the vectors-only `memory_rebuild_runtime` lane, kept as the
+  memory-runtime sub-slice beneath the wider Phase C boundary
+- `phase-c-read-internalization-20260411.md` — repo-backed full Phase C
+  read/control-plane internalization record covering the landed C1/C2/C3
+  internal parity slices without claiming public route ownership transfer
 - `backup-job-status-shadow-compare-closeout.md` — repo-backed stop line
   freezing the current backup/export/restore job-status shadow lane as
   internal-control-plane only, not public `/api/v1/data` owner transfer
@@ -360,13 +363,18 @@ work:
    than being re-narrated as public `/api/v1/data` owner transfer or
    storage/runtime handoff.
 23. `audit_backend_rust_memory_rebuild_phase_c_truth.py` now audits the
-   vectors-only `memory_rebuild_runtime` Phase C cutover record
+   narrow C1 memory-runtime truth record
    `memory-rebuild-runtime-phase-c-blockers-20260331.md` against
    `route-owner-approval-packet-20260328.md`,
    `job-semantics-adr-template.md`, and
    `phase5-decommission-blockers-20260329.md` so summary layers stay beneath
    the executable storage/artifact blocker decomposition instead of drifting
    back into either “full blocker” prose or full-domain handoff overclaim.
+23a. `phase-c-read-internalization-20260411.md` now freezes the full landed
+   Phase C read/control-plane truth: C1 stays narrow for vectors-only memory
+   runtime, while C2/C3 add fixture-backed provider/model-preset/prompt /
+   settings-model / character / conversation / message-history internal parity
+   contracts in Rust `api-shell` without claiming public route transfer.
 24. `audit_backend_rust_backup_shadow_owner_truth.py` now audits
    `route-owner-manifest-v0.md`, `deploy-split-review.md`,
    `deploy-unit-inventory.md`, and `phase5-decommission-blockers-20260329.md`
@@ -952,7 +960,8 @@ work:
    summary layers so repo-facing status summaries can truthfully keep P0-P3
    frozen as: Phase A **approval-ready / approver-pending**, Phase B **auth
    hybrid** but not retired, Gate B.5 **published auth-lane rollback proof
-   closed**, **vectors-only Phase C landed**, the repaired storage context
+   closed**, **Phase C read/control-plane internalization landed** while public
+   route ownership stays Python, the repaired storage context
    still nested under the pending route-owner / storage sign-off row rather
    than approved-state narration, and the Phase 5 storage/artifact blocker
    still grounded beneath the executable storage/artifact blocker decomposition
@@ -1129,9 +1138,8 @@ work:
 - The narrow backup public-read GET hybrid is **not** download/file-serving
   handoff, **not** storage/artifact ownership transfer, **not** Phase 5
   decommission, and **not** Python retirement.
-- This audit is **not** full `memory_rebuild_runtime` domain handoff, **not**
-  broad public `/api/v1/memory` cutover, **not** storage/artifact ownership
-  handoff, and **not** Python retirement.
+- This audit is **not** broad public `/api/v1/memory` cutover, **not** storage/
+  artifact ownership handoff, and **not** Python retirement.
 - The storage compatibility truth audit is **not** storage/artifact ownership
   handoff, **not** cleanup-handoff proof, **not** broad public `/api`
   cutover, **not** Phase 5 decommission, and **not** Python retirement.
@@ -1239,8 +1247,7 @@ work:
   cutover, **not** scheduler, schema, or storage owner handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
 - The runtime/scheduler blocker truth audit is **not** full runtime/scheduler
-  handoff, **not** full `memory_rebuild_runtime` domain handoff, **not**
-  backup runtime migration to Rust, **not** moments/diary cron runtime
+  handoff, **not** backup runtime migration to Rust, **not** moments/diary cron runtime
   migration to Rust, **not** Rust table-fill / auto-fill orchestration
   migration, **not** direct live broker/scheduler/worker ownership proof,
   **not** Phase 5 decommission, and **not** Python retirement.

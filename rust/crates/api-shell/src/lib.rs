@@ -31,14 +31,19 @@ pub mod character_memory_toggles;
 pub mod character_read_contracts;
 pub mod config;
 pub mod conversation_http_errors;
+pub mod conversation_read_contracts;
 pub mod hybrid_candidate_domain_owner_chain;
 pub mod memory_table_fill_http_errors;
+pub mod message_history_read_contracts;
 pub mod model_preset_contracts;
 pub mod model_preset_http_errors;
+pub mod model_preset_read_contracts;
 pub mod prompt_default_scaffolding;
 pub mod prompt_http_errors;
+pub mod prompt_read_contracts;
 pub mod prompt_variable_catalog;
 pub mod provider_credential_http_errors;
+pub mod provider_credential_read_contracts;
 pub mod provider_model_policy;
 pub mod provider_validation;
 pub mod public_api;
@@ -192,6 +197,9 @@ pub use conversation_http_errors::{
     ConversationHttpErrorCase, ConversationHttpErrorContracts, conversation_http_error_contracts,
     materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
 };
+pub use conversation_read_contracts::{
+    ConversationReadContracts, ConversationReadResponseContract, conversation_read_contracts,
+};
 pub use hybrid_candidate_domain_owner_chain::{
     HybridCandidateDomainOwnerChainContracts, HybridCandidateDomainOwnerChainRow,
     hybrid_candidate_domain_owner_chain_contracts,
@@ -200,6 +208,10 @@ pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,
     materialize_memory_table_fill_block_not_found_error,
     materialize_memory_table_fill_scheme_not_found_error, memory_table_fill_http_error_contracts,
+};
+pub use message_history_read_contracts::{
+    MessageHistoryAttachmentContract, MessageHistoryMessageContract, MessageHistoryPageContract,
+    message_history_read_contracts,
 };
 pub use model_preset_contracts::{
     ModelPresetCanonicalizeRequest, ModelPresetCanonicalizeResponseContract, ModelPresetContracts,
@@ -213,6 +225,9 @@ pub use model_preset_http_errors::{
     ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts,
     materialize_model_preset_not_found_error, model_preset_http_error_contracts,
 };
+pub use model_preset_read_contracts::{
+    ModelPresetReadContracts, ModelPresetReadResponseContract, model_preset_read_contracts,
+};
 pub use prompt_default_scaffolding::{
     PromptDefaultScaffoldingContracts, PromptDefaultSchemeContract, PromptDefaultTemplateContract,
     prompt_default_scaffolding_contracts,
@@ -222,6 +237,11 @@ pub use prompt_http_errors::{
     materialize_prompt_scheme_not_found_error, materialize_prompt_template_not_found_error,
     prompt_http_error_contracts,
 };
+pub use prompt_read_contracts::{
+    PromptBlockReadResponseContract, PromptReadContracts, PromptSchemeReadResponseContract,
+    PromptTemplateDetailResponseContract, PromptTemplateReadResponseContract,
+    SettingsModelReadResponseContract, prompt_read_contracts,
+};
 pub use prompt_variable_catalog::{
     PromptVariableCatalogContracts, PromptVariableContract, PromptVariableNamespaceContract,
     PromptVariableParameterContract, prompt_variable_catalog_contracts,
@@ -229,6 +249,10 @@ pub use prompt_variable_catalog::{
 pub use provider_credential_http_errors::{
     ProviderCredentialHttpErrorCase, ProviderCredentialHttpErrorContracts,
     materialize_provider_credential_not_found_error, provider_credential_http_error_contracts,
+};
+pub use provider_credential_read_contracts::{
+    ProviderCredentialReadContracts, ProviderCredentialReadResponseContract,
+    provider_credential_read_contracts,
 };
 pub use provider_model_policy::{
     ProviderModelPolicyAdapterCase, ProviderModelPolicyContracts, ProviderModelPolicyLookupRequest,

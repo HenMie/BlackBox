@@ -256,6 +256,22 @@ def test_phase_c_doc_missing_vectors_only_boundary_fails_audit():
     assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
 
 
+def test_readme_missing_phase_c_read_internalization_summary_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "Phase C read/control-plane internalization landed",
+            "vectors-only Phase C landed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["p0_p3_status_truth_ready"] is False
+
+
 def test_readme_missing_storage_handoff_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

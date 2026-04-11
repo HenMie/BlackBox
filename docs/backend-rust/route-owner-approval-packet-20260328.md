@@ -29,7 +29,8 @@ missing before any broader production cutover.
 | `cleanup-authority-live-field-evidence-20260407.md` | recorded live field evidence | proves current Python worker-backed cleanup execution still runs against mounted storage in the current `blackbox-rust-drill` tmp compose stack without implying cleaner-handoff completion |
 | `shadow-mirror-policy.md` | approval-ready draft | constrains read-only/shadow-safe parity capture |
 | `first-live-shadow-sample-set-packet-20260328.md` | review-ready packet | collects the first reviewer packet for shadow-safe sample-set review |
-| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed Phase C cutover record | proves only the vectors-only runtime lane moved to Rust while `table_fill` / `all` and broader public memory ownership remain outside the current narrow approval scope |
+| `memory-rebuild-runtime-phase-c-blockers-20260331.md` | repo-backed narrow C1 memory-runtime record | proves the landed memory-runtime slice stays narrow beneath the broader public memory boundary |
+| `phase-c-read-internalization-20260411.md` | repo-backed Phase C read/control-plane record | proves C2/C3 internal read parity landed for provider/model/prompt/conversation domains without widening public route ownership |
 | `rollback-drill-plan.md` | approval-ready draft | defines rollback evidence requirements and pass/fail rules |
 | `auth-compat-gate-notes.md` | accepted pre-write gate | records auth/session compatibility stop-lines |
 | `public-auth-gateway-verification.md` | operator/manual verification checklist | records the current auth gateway→Rust hybrid success-path bundle (`register-status` → register → login → refresh → `GET /me` → `PATCH /me`) and rollback path |
@@ -75,7 +76,7 @@ missing before any broader production cutover.
 | Route-owner / rollback-owner artifact set | yes | external approver identity and verdict are still missing; auth gateway hybrid now also needs to be explicitly frozen into the reviewed scope | leader can request sign-off on the current narrow candidate-write evidence set plus the currently landed auth hybrid route-family boundary, but must not mark anything broadly approved yet |
 | Auth route-family hybrid closeout | partially | gateway default → Rust is now live for `/api/v1/auth`, and the operator bundle / rollback path are recorded, but the reviewed approval scope, rollback expectation, and final retirement path are not yet explicitly signed off in this packet | auth is now the first real public-route-family hybrid; Phase A must describe it truthfully as an independent reviewer-facing closeout item without overstating broad `/api` cutover |
 | Backup public-read GET-family hybrid closeout | partially | gateway default → Rust is now live for `GET /api/v1/data/backups`, `GET /api/v1/data/exports`, and `GET /api/v1/data/jobs/{job_id}`, but the reviewed approval scope and rollback expectation are not yet explicitly recorded in this packet | backup public-read is now the second real public route-family hybrid; Phase A must keep it narrow and explicit without overstating write/download/storage handoff |
-| Job semantics ADR | yes, for the current narrow reviewed scope only | external verdict is still missing; broader job domains still need separate shutdown/runtime proof, and `memory_rebuild_runtime` is only partially migrated (vectors-only) | Phase C moved the vectors-only runtime lane, but Phase A must still keep the reviewed job scope narrow and explicit |
+| Job semantics ADR | yes, for the current narrow reviewed scope only | external verdict is still missing; broader job domains still need separate shutdown/runtime proof, and only a narrow memory-runtime slice is landed | Phase C advanced repo truth, but Phase A must still keep the reviewed job scope narrow and explicit |
 | Storage migration ADR | still not finally sign-offable | mixed old/new artifact compatibility drill is now recorded, but cleaner-handoff proof and external verdict are still missing | compatibility evidence now exists, but external sign-off still cannot unblock storage/artifact handoff without cleanup-authority proof |
 | First live shadow sample-set review | yes | approver review is still missing while live shadow remains disabled | the packet is ready for review, but not for live shadow enablement |
 
@@ -91,7 +92,7 @@ candidate-write stop line.
 | Route-owner / rollback-owner artifact set | `route-owner-manifest-v0.md`, `control-plane-rollback-runbook.md`, `rollback-drill-plan.md`, `route-owner-switch-live-exercise-20260328.md`, and the three recorded narrow rollback drills | External approver (name not yet recorded in repo) | Approval-ready; external verdict pending | approver name, verdict, date, approved scope, and any required stop-line amendments | leader records the approver identity in this packet, then requests an explicit approve/block decision on the current narrow candidate-write artifact set |
 | Auth route-family hybrid closeout | `route-owner-manifest-v0.md`, `auth-compat-gate-notes.md`, `public-auth-gateway-verification.md`, `control-plane-rollback-runbook.md`, `audit_backend_rust_auth_hybrid_truth.py`, `backend/tests/integration/test_rust_public_auth_contract.py`, and `e2e/tests/auth-gateway.spec.ts` | External approver (name not yet recorded in repo) | Implemented in gateway/default routing, with the operator success-path bundle and rollback path documented, but review scope and final retirement expectations are still pending explicit sign-off | approver name, verdict, date, approved auth hybrid scope, rollback expectation, remaining Python-side stop-lines, auth retirement boundary, and any security follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current auth hybrid boundary as its own reviewer-facing item without widening it into broad public `/api` cutover or auth retirement |
 | Backup public-read GET-family hybrid closeout | `route-owner-manifest-v0.md`, `public-backup-read-gateway-verification.md`, `control-plane-rollback-runbook.md`, `audit_backend_rust_backup_public_read_hybrid_truth.py`, `backup-public-read-live-rollback-drill-20260406.md`, and `backend/tests/integration/test_rust_public_backup_read_contract.py` | External approver (name not yet recorded in repo) | Implemented in gateway/default routing, with live route-family rollback / restore evidence recorded, but review scope, rollback expectation, and the explicit no-write/no-download/no-storage boundary are still pending sign-off. The recorded drill itself ran on the dedicated artifact-local `blackbox-backup-read-rollback-drill` compose stack using `compose-effective-baseline.env` / `compose-effective-rollback.env` at gateway origin `http://127.0.0.1:4301`, distinct from the current `blackbox-rust-drill` tmp cleanup probe. | approver name, verdict, date, approved backup public-read GET scope, rollback expectation, remaining Python-side write/download/storage stop-lines, and any required operator follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current backup public-read hybrid boundary, using `backup-public-read-live-rollback-drill-20260406.md` as route-family-specific rollback evidence only, without widening it into backup/export/restore write handoff, download/file-serving handoff, storage/artifact transfer, or broad public `/api` cutover; keep that rollback drill framed as the dedicated artifact-local `blackbox-backup-read-rollback-drill` stack, distinct from the current `blackbox-rust-drill` tmp cleanup probe |
-| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, `control-plane-rollback-runbook.md`, and `memory-rebuild-runtime-phase-c-blockers-20260331.md` | External approver (name not yet recorded in repo) | Approval-ready for the current narrow reviewed job-domain scope; external verdict pending while broader domains beyond vectors-only `memory_rebuild_runtime` remain excluded | approver name, verdict, date, approved job domains, remaining exclusions, and any required runtime shutdown follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current narrow job-runtime contract draft without widening scope beyond reviewed domains |
+| Job semantics ADR | `job-semantics-adr-template.md`, `backend/tests/fixtures/rust_parity/async_job_contracts.json`, `memory-writeback-rollback-drill-20260328.md`, `control-plane-rollback-runbook.md`, `memory-rebuild-runtime-phase-c-blockers-20260331.md`, and `phase-c-read-internalization-20260411.md` | External approver (name not yet recorded in repo) | Approval-ready for the current narrow reviewed job-domain scope; external verdict pending while broader runtime/scheduler domains remain excluded | approver name, verdict, date, approved job domains, remaining exclusions, and any required runtime shutdown follow-ups | leader records the approver identity, then requests an explicit approve/block decision on the current narrow job-runtime contract draft without widening scope beyond reviewed domains |
 | Storage migration ADR | `storage-migration-adr-template.md`, `storage-mixed-old-new-artifact-drill-20260331.md`, `cleanup-authority-live-field-evidence-20260407.md`, `scripts/audit_backend_rust_cleanup_authority_truth.py`, `scripts/audit_backend_rust_cleanup_authority_live_evidence.py`, `verification-evidence.md`, `route-owner-manifest-v0.md`, and `rollback-drill-plan.md` | External approver (name not yet recorded in repo) | Approval-ready draft; compatibility drill recorded, cleanup-authority truth stays executable and Python-owned, live field evidence records current worker-backed cleanup execution from the current `blackbox-rust-drill` tmp compose stack, the same stack had degraded postgres/api siblings during that cleanup probe, and a later same-stack repair attempt now records healthy postgres/api recovery for that tmp stack as operational context only, but cleaner-handoff proof and final external verdict still pending. A fresh refresh now records postgres/api both healthy at probe time while postgres logs still retain the historical initdb line and the current API tail no longer shows socket.gaierror; that same refresh also records the current Python storage-visible services still bind-mounting `/app/backend/storage` while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`. | approver name, verdict, date, approved artifact classes, remaining cleanup-handoff preconditions, cleanup-authority stop-line confirmation, same-stack degraded-service stop-line confirmation, same-stack repaired boot/repair context confirmation, same-stack Python-vs-Rust storage visibility confirmation, and any extra artifact compatibility requirements | leader records the approver identity, includes the new compatibility drill plus both cleanup-authority audits and the live field evidence in the packet, keeps that live evidence scoped to the current `blackbox-rust-drill` tmp compose stack plus its degraded-at-probe truth and later same-stack repaired live boot/repair context, adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust storage visibility split, and keeps the ADR pending until cleaner-handoff proof exists; do not treat that same-stack probe bundle as rollback discoverability after a real handoff, because that future claim still requires a dedicated post-handoff cleanup rollback drill artifact |
 | First live shadow sample-set review | `first-live-shadow-sample-set-packet-20260328.md`, `shadow-mirror-policy.md`, and the fixture corpora listed in the packet | External approver (name not yet recorded in repo) | Review-ready packet; approver review pending | approver name, verdict, date, accepted sample sets, blocked sample sets, and any extra redaction or stop-line conditions | leader records the approver identity, then requests an explicit review verdict on the proposed sample-set table and shadow policy linkage |
 
@@ -99,17 +100,18 @@ Until the sign-off fields above are filled with a real approver name, verdict,
 and date, this packet is only **approval-ready**. It must not be described as
 approved.
 
-## Memory rebuild runtime stop-line clarification
+## Phase C stop-line clarification
 
-The current Phase C grounding now makes one additional constraint explicit for
-reviewers:
+The current Phase C grounding now makes two constraints explicit for reviewers:
 
-- `memory_rebuild_runtime` no longer has a truthful full-domain blocker story;
-  the **vectors-only runtime lane is migrated to Rust**
-- the remaining stop-line is now narrower: `table_fill` / `all`, broader public
-  `/api/v1/memory` ownership, and final Phase 5 retirement still stay outside
-  the current reviewed scope
-- the minimal coupled file set for the landed vectors-only cutover was:
+- the landed memory-runtime slice stays narrow and does **not** authorize
+  broader public `/api/v1/memory` ownership transfer
+- the landed provider/model/prompt/conversation read parity slices stay on
+  internal Rust control-plane / parity surfaces and do **not** authorize public
+  `/api/v1/providers/credentials`, `/api/v1/prompts`,
+  `/api/v1/prompt-schemes`, `/api/v1/model-presets`,
+  `/api/v1/settings/models`, or `/api/v1/conversations` transfer
+- the minimal coupled file set for the landed narrow memory-runtime cutover was:
   - `backend/app/routers/memory.py`
   - `backend/app/services/memory_rebuild.py`
   - `backend/app/taskiq_broker.py`
@@ -118,9 +120,9 @@ reviewers:
   - `rust/crates/api-shell/src/main.rs`
   - Rust runtime implementation files under `rust/crates/api-shell/src/**`
 
-Reviewers must therefore keep any **broader** `memory_rebuild_runtime` approval
-scope narrow: vectors-only runtime is repo-backed, but `table_fill` / `all` and
-broader memory route ownership are still excluded pending separate proof.
+Reviewers must therefore keep any broader Phase C approval scope narrow:
+public route ownership remains excluded pending separate proof even though the
+internal read/control-plane parity slices are now repo-backed.
 
 ## Current reviewer ask
 
@@ -157,7 +159,10 @@ This packet does **not** prove or approve:
 - public `/api/v1/conversations` SSE ownership transfer
 - public `/api/v1/usage/tokens` ownership transfer
 - storage/artifact ownership handoff
-- Rust runtime ownership for the full `memory_rebuild_runtime` domain
+- broad public `/api/v1/memory` ownership transfer
+- public `/api/v1/providers/credentials` ownership transfer
+- public `/api/v1/prompts`, `/api/v1/prompt-schemes`, `/api/v1/model-presets`, or `/api/v1/settings/models` ownership transfer
+- public `/api/v1/conversations` ownership transfer
 - Python retirement / Phase 5 decommission
 
 The truthful current state is:
@@ -170,8 +175,8 @@ The truthful current state is:
   route-family, but their reviewed approval scope and explicit Python-owned
   write/download/storage stop-lines are still pending
 - the narrow rollback and switch scaffold evidence is recorded
-- only the vectors-only `memory_rebuild_runtime` lane is repo-backed today;
-  broader memory rebuild modes remain outside the current narrow approval scope
+- the current Phase C repo-backed slices are still internal / narrow-scope
+  proofs, not public route handoff approval
 - the remaining blockers are now primarily **approval / review blockers**, not
   missing narrow-lane exercise evidence or missing reviewer-packet preparation
 
