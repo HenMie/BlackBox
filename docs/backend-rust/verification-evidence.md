@@ -700,7 +700,7 @@ split explicit as operational context only beneath the storage/artifact blocker
 chain, while also keeping export-first candidate-selection and live-writer-feasibility
 truth explicit beneath that same storage/artifact blocker chain, and while keeping the
 job-runtime/scheduler blocker decomposition explicit across the
-landed Phase C memory/internal read parity slices plus the still-Python backup cron,
+vectors-only memory rebuild lane plus the still-Python backup cron,
 moments/diary cron, and table-fill / auto-fill follow-up lanes.
 
 This verification maps Phase 5 blocker truth only:
@@ -1153,6 +1153,13 @@ This verification maps moments/diary cron owner-boundary truth only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 - it does **not** prove Phase 5 blocker closure
+
+Current shared Phase D cron-domain prep stays equally narrow: keep backup cron
+and moments/diary cron in preparation-only status while
+`job-semantics-adr-template.md`'s cron single-run semantics are turned into a
+reviewable uniqueness-proof bundle naming the lease/lock owner, observation
+command, and rollback behavior. That prep is **not** a serial owner flip,
+**not** a scheduler handoff, and **not** additional Phase 5 progress.
 
 ## Table-fill / auto-fill orchestration owner-boundary truth audit
 

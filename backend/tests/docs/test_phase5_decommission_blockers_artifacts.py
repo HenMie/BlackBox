@@ -5,6 +5,7 @@ BLOCKERS_PATH = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
 README_PATH = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_PATH = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
 
 
 def _read(path: Path) -> str:
@@ -294,3 +295,31 @@ def test_phase5_blocker_matrix_keeps_runtime_scheduler_blocker_decomposed():
         "approval/shadow-review, and broader expansion blockers now point back to executable repo-backed audits rather than prose-only summaries."
         in normalized
     )
+
+
+def test_phase_d_cron_domain_prep_stays_prep_only_across_shared_sync_docs():
+    blockers = _read(BLOCKERS_PATH)
+    readme = _read(README_PATH)
+    verification = _read(VERIFICATION_PATH)
+    normalized_blockers = " ".join(blockers.split())
+    normalized_readme = " ".join(readme.split())
+    normalized_verification = " ".join(verification.split())
+
+    assert (
+        "Current Phase D cron-domain work therefore stays prep-only beneath that same "
+        "runtime/scheduler stop line" in normalized_blockers
+    )
+    assert "lease/lock owner, observation command, and rollback behavior" in normalized_blockers
+    assert "it is **not** a serial owner flip, **not** a scheduler handoff, and **not** additional Phase 5 progress." in normalized_blockers
+
+    assert (
+        "Phase D cron-domain prep remains prep-only in shared integration docs"
+        in normalized_readme
+    )
+    assert "before a serial owner flip is reviewed" in normalized_readme
+
+    assert (
+        "Current shared Phase D cron-domain prep stays equally narrow"
+        in normalized_verification
+    )
+    assert "That prep is **not** a serial owner flip, **not** a scheduler handoff, and **not** additional Phase 5 progress." in normalized_verification
