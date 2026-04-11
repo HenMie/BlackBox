@@ -28,6 +28,7 @@ pub mod candidate_write;
 pub mod character_http_errors;
 pub mod character_memory_recall;
 pub mod character_memory_toggles;
+pub mod character_read_contracts;
 pub mod config;
 pub mod conversation_http_errors;
 pub mod hybrid_candidate_domain_owner_chain;
@@ -182,6 +183,9 @@ pub use candidate_write::{
 pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,
     materialize_character_not_found_error,
+};
+pub use character_read_contracts::{
+    CharacterReadContracts, CharacterReadResponseContract, character_read_contracts,
 };
 pub use config::{ApiShellConfig, RuntimeOwnershipMode};
 pub use conversation_http_errors::{

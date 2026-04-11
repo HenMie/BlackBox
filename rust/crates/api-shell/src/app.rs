@@ -42,18 +42,19 @@ use crate::{
     BackupListMaterializeRequest, BackupListResponseContract, CharacterHttpErrorCase,
     CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
     CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, ConversationHttpErrorCase, ConversationHttpErrorContracts,
-    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
-    ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
-    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
-    ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
-    ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
-    ImportSuccessMaterializeRequest, MemoryRebuildActiveLookupRequest,
-    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
-    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
-    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
-    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
-    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    CharacterMemoryToggleState, CharacterReadContracts, ConversationHttpErrorCase,
+    ConversationHttpErrorContracts, ExportDownloadMissingFileContracts,
+    ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
+    ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
+    ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
+    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
+    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
+    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
+    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
+    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
+    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
+    MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
+    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryTableFillHttpErrorContracts, ModelPresetCanonicalizeRequest, ModelPresetContracts,
     ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts, ModelPresetRequestFilterRequest,
@@ -73,7 +74,7 @@ use crate::{
     build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
     build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
     build_memory_rebuild_lookup_service, build_memory_rebuild_start_payload,
-    character_http_error_contracts, conversation_http_error_contracts,
+    character_http_error_contracts, character_read_contracts, conversation_http_error_contracts,
     export_download_missing_file_contracts, export_download_not_ready_contracts,
     export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
@@ -197,6 +198,7 @@ pub struct ParityContractsPayload {
     pub provider_credential_http_error_contracts: ProviderCredentialHttpErrorContracts,
     pub memory_table_fill_http_error_contracts: MemoryTableFillHttpErrorContracts,
     pub character_http_error_contracts: CharacterHttpErrorContracts,
+    pub character_read_contracts: CharacterReadContracts,
     pub conversation_http_error_contracts: ConversationHttpErrorContracts,
 }
 
@@ -256,6 +258,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         provider_credential_http_error_contracts: provider_credential_http_error_contracts(),
         memory_table_fill_http_error_contracts: memory_table_fill_http_error_contracts(),
         character_http_error_contracts: character_http_error_contracts(),
+        character_read_contracts: character_read_contracts(),
         conversation_http_error_contracts: conversation_http_error_contracts(),
     }
 }
@@ -534,6 +537,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/character-memory/toggles/apply",
             post(character_memory_toggle_apply),
+        )
+        .route(
+            "/_internal/characters/read-contracts",
+            get(|| async move { Json(character_read_contracts()) }),
         )
         .route(
             "/_internal/characters/error/not-found/materialize",
@@ -2516,6 +2523,18 @@ mod tests {
             "Block not found"
         );
         assert_eq!(
+            payload.character_read_contracts.detail_response.name,
+            "Test Character"
+        );
+        assert_eq!(
+            payload
+                .character_read_contracts
+                .legacy_detail_response
+                .memory_recall_config
+                .chat_recall_k,
+            6
+        );
+        assert_eq!(
             payload.conversation_http_error_contracts.not_found.detail,
             "Conversation not found"
         );
@@ -2800,6 +2819,14 @@ mod tests {
         assert_eq!(
             json["prompt_http_error_contracts"]["scheme_not_found"]["detail"],
             "Prompt Scheme not found"
+        );
+        assert_eq!(
+            json["character_read_contracts"]["detail_response"]["name"],
+            "Test Character"
+        );
+        assert_eq!(
+            json["character_read_contracts"]["legacy_detail_response"]["memory_recall_config"]["chat_recall_k"],
+            6
         );
         assert_eq!(
             json["conversation_http_error_contracts"]["not_found"]["detail"],
@@ -3327,6 +3354,33 @@ mod tests {
         assert_eq!(json["adapter_kind"], "openai_compat_litellm");
         assert_eq!(json["capability_allowed"], true);
         assert_eq!(json["capability_error"], Value::Null);
+    }
+
+    #[tokio::test]
+    async fn router_serves_internal_character_read_contracts() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/_internal/characters/read-contracts")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(json["detail_response"]["name"], "Test Character");
+        assert_eq!(json["list_response"].as_array().expect("list").len(), 2);
+        assert_eq!(
+            json["legacy_detail_response"]["memory_recall_config"]["chat_recall_k"],
+            6
+        );
     }
 
     #[tokio::test]

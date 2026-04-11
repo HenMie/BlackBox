@@ -1,6 +1,6 @@
 use blackbox_memory_rag::{MemoryRecallConfigInput, normalize_memory_recall_config};
 use blackbox_runtime_kernel::DomainError;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;
 
@@ -8,7 +8,7 @@ const DEFAULT_VECTOR_MAX_DISTANCE: f64 = 0.85;
 const DEFAULT_CHUNK_CONTEXT_ENABLED: bool = true;
 const DEFAULT_CHUNK_CONTEXT_KEEP_K: u32 = 4;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CharacterMemoryRecallConfigPayload {
     pub vector_max_distance: f64,
     pub characters_recall_k: u32,
