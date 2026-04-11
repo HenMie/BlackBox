@@ -154,9 +154,30 @@ remaining stop-line into a vague “approval pending” summary.
   across the blocker matrix, sub-audits, README, and verification map, and
   does not by itself directly prove live runtime ownership in broker,
   scheduler, or worker implementation files.
+- In Phase 5 closeout wording, that same runtime/scheduler blocker now also
+  points back to executable vectors-only memory-rebuild, backup creation /
+  cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits
+  instead of a single prose-only runtime blocker summary.
+- In Phase 5 closeout wording, that same runtime/scheduler blocker now also
+  points back to executable
+  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency
+  audit only: it keeps the vectors-only memory-rebuild, backup creation /
+  cron, moments/diary cron, and table-fill / auto-fill blocker wording
+  synchronized across the blocker matrix, sub-audits, README, and verification
+  map, and does not by itself directly prove live runtime ownership in broker,
+  scheduler, or worker implementation files.
 - The landed Phase C slices still stay boundary-limited; backup creation
   runtime, moments/diary scheduled execution, table-fill / auto-fill
   orchestration, and broader scheduler/runtime ownership remain Python-owned.
+- Current Phase D cron-domain work therefore stays prep-only beneath that same
+  runtime/scheduler stop line: `docs/backend-rust/job-semantics-adr-template.md`
+  already freezes the minute-scheduled duplicate-avoidance semantics for
+  backup/moments/diary cron and requires takeover proof that names the
+  lease/lock owner, observation command, and rollback behavior before any Rust
+  cron-domain handoff.
+- Shared D3 sync in this lane is therefore limited to tightening that proof
+  shape in repo-facing summaries; it is **not** a serial owner flip, **not** a
+  scheduler handoff, and **not** additional Phase 5 progress.
 - The storage/artifact blocker now points back to executable compatibility,
   cleanup-authority, media/image, export/restore, and approval-readiness audits
   instead of a single prose-only handoff summary.
