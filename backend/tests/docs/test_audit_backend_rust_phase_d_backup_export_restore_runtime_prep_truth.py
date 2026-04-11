@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = (
+    REPO_ROOT / "scripts" / "audit_backend_rust_phase_d_backup_export_restore_runtime_prep_truth.py"
+)
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_phase_d_backup_export_restore_runtime_prep_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
+        "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "backup_restore": (
+            REPO_ROOT / "backend/app/services/backup_restore.py"
+        ).read_text(),
+        "backup_catalog": (
+            REPO_ROOT / "backend/app/services/backup_catalog.py"
+        ).read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        "runtime_domain_ownership": (
+            REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
+        ).read_text(),
+        "phase_d_prep_doc": (
+            REPO_ROOT
+            / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
+        ).read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_phase_d_backup_export_restore_runtime_prep_truth_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["candidate_ordering"] == [
+        "export_execution_runtime",
+        "restore_execution_runtime",
+        "import_closeout_hardening_only",
+        "backup_creation_runtime_after_cron_boundary_split",
+    ]
+    assert summary["landed_rust_slice"] == "backup_restore_vector_rebuild_followup"
+    assert summary["stop_line"] == {
+        "sources_ready": True,
+        "doc_ready": True,
+        "phase_d_backup_export_restore_runtime_prep_truth_ready": True,
+    }
+    assert "export remains the first truthful d2 runtime candidate" in summary[
+        "conclusion"
+    ].lower()
+
+
+def test_router_missing_export_enqueue_fails_audit():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=router.replace(
+            "await export_user_task.kiq(str(user.id), str(job.id))",
+            "await some_other_task()",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
+def test_restore_source_missing_user_status_gate_fails_audit():
+    module = _load_module()
+    restore = (REPO_ROOT / "backend/app/services/backup_restore.py").read_text()
+    summary = _summary(
+        module,
+        backup_restore=restore.replace(
+            'user.status = "restoring"',
+            'user.status = "loading"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
+def test_doc_missing_import_request_scoped_stop_line_fails_audit():
+    module = _load_module()
+    doc = (
+        REPO_ROOT
+        / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_d_prep_doc=doc.replace(
+            "import remains request-scoped closeout",
+            "import is another async worker lane",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["doc_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
+
+
+def test_doc_missing_public_cutover_nonclaim_fails_audit():
+    module = _load_module()
+    doc = (
+        REPO_ROOT
+        / "docs/backend-rust/phase-d-backup-export-restore-runtime-prep-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_d_prep_doc=doc.replace(
+            "public `/api/v1/data` cutover",
+            "public route progress",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["doc_ready"] is False
+    assert summary["stop_line"]["phase_d_backup_export_restore_runtime_prep_truth_ready"] is False
