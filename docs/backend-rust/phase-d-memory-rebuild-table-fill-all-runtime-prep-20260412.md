@@ -1,0 +1,120 @@
+# Phase D memory_rebuild `table_fill` / `all` runtime prep — 2026-04-12
+
+Status: repo-backed prep stop-line
+Date: 2026-04-12
+Owner: worker-4
+Related plan:
+`.omx/plans/phase-d-job-runtime-replacement-20260411.md`
+
+## Purpose
+
+Freeze the exact repo-backed prep truth for the remaining
+`memory_rebuild_runtime` modes (`table_fill` / `all`) without overclaiming a
+runtime owner flip.
+
+This artifact **does** claim that D1 now has an executable prep record for the
+remaining `table_fill` / `all` runtime scope.
+
+It does **not** claim Rust table-fill runtime ownership, Rust `all` runtime
+ownership, public `/api/v1/memory` cutover, scheduler handoff, storage/schema
+handoff, Phase 5 decommission, or Python retirement.
+
+## Current repo-backed owner chain
+
+### 1. Generate-adjacent transport is narrow and does not move runtime ownership
+
+`backend/app/services/table_fill.py` still keeps prompt construction, user
+context loading, response parsing, and `safe_record_usage(...)` on the Python
+side even when `candidate_write` is enabled. Rust only supplies the narrow
+`generate_candidate_text(...)` primitive for `task_type="table_fill"`.
+
+### 2. Table-fill mutation and audit semantics still live in Python
+
+`backend/app/services/table_fill.py::apply_fill_instructions(...)` still owns
+the live create/update/delete mutation path, typed-field extraction, chat
+summary metadata merge, source-message propagation, and `_write_audit_log(...)`
+calls for the table-fill lane.
+
+### 3. The remaining rebuild runtime loop is still Python-owned
+
+`backend/app/services/memory_rebuild.py::rebuild_table_fill(...)` still runs
+the production batch loop for the remaining modes: it loads message batches,
+calls Python `generate_fill_instructions(...)`, then calls Python
+`apply_fill_instructions(...)`, and `rebuild_all(...)` still composes the
+vectors lane plus this Python-owned table-fill pass.
+
+### 4. Python still owns the follow-up auto-fill/result-shaping path
+
+`backend/app/services/rag/writeback.py::memory_writeback_finalize_task(...)`
+still runs Python `auto_fill_if_due(...)`, writes `auto_filling` progress, and
+shapes the final result payload for the subset of writeback results that still
+need table-fill semantics after the Rust execute core returns.
+
+### 5. Runtime ownership remains vectors-only on Rust
+
+`rust/crates/api-shell/src/runtime_domain_ownership.rs` and
+`docs/backend-rust/memory-rebuild-runtime-phase-c-blockers-20260331.md` still
+keep the runtime handoff intentionally narrow: vectors-mode is Rust-owned, but
+`table_fill` / `all` remain Python-owned.
+
+## Exact missing primitives before a truthful `table_fill` / `all` owner flip
+
+1. **Rust mutation/audit equivalent for table-fill apply semantics**
+   - The repo does not yet have a Rust replacement for
+     `apply_fill_instructions(...)` that preserves mutation shape, typed-field
+     extraction, chat-summary metadata injection, source-message propagation,
+     and audit-log writes.
+2. **Rust per-instruction commit / rollback / partial-failure semantics**
+   - The repo does not yet have a Rust runtime path that matches the current
+     per-instruction rollback behavior and partial-result semantics used by the
+     Python table-fill apply loop.
+3. **Rust token-usage and finalize-follow-up parity for the remaining modes**
+   - The repo does not yet have a Rust-owned replacement for the Python
+     `safe_record_usage(...)` attribution plus the Python-owned
+     `memory_writeback_finalize_task(...)` / `auto_fill_if_due(...)` follow-up
+     that still closes table-fill-adjacent results.
+4. **Queue partition / old-emitter shutdown / rollback target for `table_fill` / `all`**
+   - The repo does not yet expose a dedicated Rust runtime topology,
+     queue-partition map, or old-emitter shutdown proof for the remaining
+     `table_fill` / `all` modes; `job-semantics-adr-template.md` still keeps
+     the broader `memory_rebuild_runtime` scope excluded and requires explicit
+     rollback/producer-shutdown evidence before any widened sign-off.
+
+## Narrowest truthful landing slice now
+
+The narrowest truthful D1 landing slice is still **prep only**:
+
+- keep the current vectors-only runtime handoff explicit,
+- keep `table_fill` / `all` recorded as Python-owned runtime scope,
+- freeze the exact missing primitives for the remaining modes, and
+- avoid describing any one-file or one-helper tweak as a runtime owner flip.
+
+If implementation work is chosen later, the smallest truthful coupled slice is
+**not** a full `table_fill` / `all` owner flip. It is a narrower foundation
+slice: a Rust mutation/audit equivalent beneath the still-Python-owned runtime,
+followed by explicit parity proof for rollback, token usage, and queue/runtime
+ownership.
+
+## Ready-now next steps
+
+1. Keep `memory_rebuild_runtime` sign-off scoped to the landed vectors-only
+   lane; do not widen review scope to `table_fill` / `all` yet.
+2. Design and land a Rust-side replacement for the current
+   `apply_fill_instructions(...)` mutation/audit contract before attempting any
+   `table_fill` / `all` runtime handoff claim.
+3. Record how token-usage attribution and Python finalize-follow-up semantics
+   would close under Rust for the remaining modes instead of assuming the
+   current vectors lane already covers them.
+4. Record a real queue/runtime partition, old-emitter shutdown plan, and
+   rollback target for `table_fill` / `all` before any owner-flip language is
+   used.
+
+## Non-claims
+
+- not Rust `table_fill` runtime ownership
+- not Rust `all` runtime ownership
+- not public `/api/v1/memory` cutover
+- not scheduler owner transfer
+- not storage/schema owner handoff
+- not Phase 5 decommission
+- not Python retirement
