@@ -94,7 +94,6 @@ def test_restore_source_missing_user_status_gate_fails_audit():
         backup_restore=restore.replace(
             'user.status = "restoring"',
             'user.status = "loading"',
-            1,
         ),
     )
 
@@ -132,7 +131,6 @@ def test_doc_missing_public_cutover_nonclaim_fails_audit():
         phase_d_prep_doc=doc.replace(
             "public `/api/v1/data` cutover",
             "public route progress",
-            1,
         ),
     )
 

@@ -278,10 +278,17 @@ def test_phase5_blocker_matrix_keeps_runtime_scheduler_blocker_decomposed():
     assert "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py" in content
     assert "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py" in content
     assert (
-        "job-runtime/scheduler blocker now points back to executable vectors-only "
-        "memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / "
-        "auto-fill owner-boundary audits instead of a single prose-only runtime blocker "
-        "summary."
+        "The job-runtime/scheduler blocker now points back to executable Phase C "
+        "memory-runtime / internal-read parity truth plus backup creation / cron, "
+        "moments/diary cron, and table-fill / auto-fill owner-boundary audits instead "
+        "of a single prose-only runtime blocker summary."
+        in normalized
+    )
+    assert (
+        "In Phase 5 closeout wording, that same runtime/scheduler blocker now also "
+        "points back to executable vectors-only memory-rebuild, backup creation / cron, "
+        "moments/diary cron, and table-fill / auto-fill owner-boundary audits instead "
+        "of a single prose-only runtime blocker summary."
         in normalized
     )
     assert (

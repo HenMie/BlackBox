@@ -123,12 +123,12 @@ def audit_sources(
         and _has_all(
             normalized_restore,
             "async def restore_from_backup(",
-            'user.status = "restoring"',
             'with tarfile.open(str(backup_path), "r:gz") as tar:',
             "_extract_upload_files(tar, _uploads_dir(user_id))",
             "rebuild_result = await enqueue_vector_rebuilds(db, user_id, _character_ids_from_backup(backup_data))",
-            'user.status = "active"',
-        ),
+        )
+        and normalized_restore.count('user.status = "restoring"') >= 1
+        and normalized_restore.count('user.status = "active"') >= 1,
         "import_is_request_scoped_closeout_not_taskiq_runtime": _has_all(
             normalized_router,
             '@router.post("/import", response_model=ImportResponse)',

@@ -69,9 +69,9 @@ def audit_phase_d_plan(content: str) -> dict[str, bool]:
         "plan_keeps_d1_prerequisites_explicit": _has_all(
             normalized,
             "D1: `memory_rebuild_runtime` remaining modes (table_fill / all)",
-            "table-fill mutation/audit Rust equivalent design",
-            "per-instruction commit + rollback semantics Rust implementation",
-            "token usage attribution in Rust",
+            "table-fill mutation/audit Rust 等价设计",
+            "per-instruction commit + rollback 语义 Rust 实现",
+            "token usage attribution 在 Rust 中对齐",
             "vectors-only -> full 模式的 queue partition / naming 策略",
         ),
     }
