@@ -2762,7 +2762,7 @@ mod tests {
         );
         assert_eq!(
             json["memory_rebuild_contract_catalog"]["estimate"]["table_fill_batches"],
-            24
+            25
         );
         assert_eq!(
             json["provider_validation_contracts"]["cases"][0]["name"],
