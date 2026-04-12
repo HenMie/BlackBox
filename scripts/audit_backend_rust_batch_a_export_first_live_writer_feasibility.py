@@ -450,9 +450,11 @@ def build_summary(
             "across the current Python export owner chain, Rust candidate-domain catalog, "
             "Rust public/internal backup-export surfaces, top-level Phase 5 blocker wording, "
             "README index, and verification map. Exports may be the first truthful Batch A "
-            "live owner-flip candidate, but the repo still lacks a real Rust export write "
-            "domain, a public Rust export write/download surface, and a Rust replacement for "
-            "the Python export writer chain."
+            "live owner-flip candidate, and the repo now has a real internal Rust export "
+            "runtime primitive. The shipped public owner flip is still missing: there is "
+            "still no public Rust export write/download surface, no complete Rust replacement "
+            "for the Python export writer chain on the shipped public path, and no post-handoff "
+            "rollback discoverability proof after a real export owner flip."
         )
     else:
         conclusion = (

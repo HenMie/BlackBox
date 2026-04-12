@@ -106,6 +106,10 @@ FROM runtime-base AS rust-memory-rebuild-worker-runtime
 LABEL io.blackbox.runtime-unit="rust-memory-rebuild-worker"
 ENV BLACKBOX_RUNTIME_ROLE=rust-memory-rebuild-worker
 
+FROM runtime-base AS rust-export-worker-runtime
+LABEL io.blackbox.runtime-unit="rust-export-worker"
+ENV BLACKBOX_RUNTIME_ROLE=rust-export-worker
+
 FROM runtime-base AS all-in-one-runtime
 LABEL io.blackbox.runtime-unit="all"
 ENV BLACKBOX_RUNTIME_ROLE=all

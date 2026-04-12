@@ -101,6 +101,13 @@ dev-rust-memory-writeback-worker: ## Start Rust memory writeback worker
 	BLACKBOX_RUST_ROLE="memory-writeback-worker" \
 	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell
 
+dev-rust-export-worker: ## Start Rust export worker
+	@set -a; \
+	. ./.env.dev; \
+	set +a; \
+	BLACKBOX_RUST_ROLE="export-worker" \
+	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell
+
 dev-frontend: ## Start frontend with hot-reload
 	cd frontend && npm run dev
 
@@ -135,7 +142,7 @@ dev: dev-infra ## Start full dev stack
 	@trap 'kill 0' INT TERM; \
 		$(MAKE) dev-backend & \
 		RUST_MODE=$$(awk -F= '/^RUST_RUNTIME_MODE=/{print $$2}' .env.dev | tail -n 1); \
-		if [ "$$RUST_MODE" = "candidate_write" ]; then $(MAKE) dev-rust-api & $(MAKE) dev-rust-memory-writeback-worker & fi; \
+		if [ "$$RUST_MODE" = "candidate_write" ]; then $(MAKE) dev-rust-api & $(MAKE) dev-rust-memory-writeback-worker & $(MAKE) dev-rust-export-worker & fi; \
 		$(MAKE) dev-worker & \
 		$(MAKE) dev-scheduler & \
 		$(MAKE) dev-frontend & \

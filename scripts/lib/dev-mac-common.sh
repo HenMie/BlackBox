@@ -164,6 +164,7 @@ BACKEND_PID=${BACKEND_PID_VALUE:-}
 FRONTEND_PID=${FRONTEND_PID_VALUE:-}
 RUST_API_PID=${RUST_API_PID_VALUE:-}
 RUST_WRITEBACK_WORKER_PID=${RUST_WRITEBACK_WORKER_PID_VALUE:-}
+RUST_EXPORT_WORKER_PID=${RUST_EXPORT_WORKER_PID_VALUE:-}
 WORKER_PID=${WORKER_PID_VALUE:-}
 SCHEDULER_PID=${SCHEDULER_PID_VALUE:-}
 EOF
@@ -283,6 +284,7 @@ stop_managed_processes() {
   if load_state_file; then
     for pid in "${BACKEND_PID:-}" "${FRONTEND_PID:-}" \
       "${RUST_API_PID:-}" "${RUST_WRITEBACK_WORKER_PID:-}" \
+      "${RUST_EXPORT_WORKER_PID:-}" \
       "${WORKER_PID:-}" "${SCHEDULER_PID:-}"; do
       [ -n "$pid" ] || continue
       kill_process_tree "$pid"

@@ -164,14 +164,22 @@ run_all() {
       RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
       blackbox-rust-api &
       RUST_MEMORY_REBUILD_WORKER_PID=$!
+
+      echo "Starting Rust export worker..."
+      BLACKBOX_RUST_ROLE="export-worker" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
+      blackbox-rust-api &
+      RUST_EXPORT_WORKER_PID=$!
     else
       RUST_WRITEBACK_WORKER_PID=""
       RUST_MEMORY_REBUILD_WORKER_PID=""
+      RUST_EXPORT_WORKER_PID=""
     fi
   else
     RUST_API_PID=""
     RUST_WRITEBACK_WORKER_PID=""
     RUST_MEMORY_REBUILD_WORKER_PID=""
+    RUST_EXPORT_WORKER_PID=""
   fi
 
   echo "Starting gateway..."
@@ -179,12 +187,12 @@ run_all() {
   nginx -g 'daemon off;' &
   NGINX_PID=$!
 
-  trap 'echo "Shutting down..."; kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} 2>/dev/null || true; wait || true; exit 0' SIGTERM SIGINT
+  trap 'echo "Shutting down..."; kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} 2>/dev/null || true; wait || true; exit 0' SIGTERM SIGINT
 
-  wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} 2>/dev/null || true
+  wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} 2>/dev/null || true
   EXIT_CODE=$?
 
-  kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} 2>/dev/null || true
+  kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} 2>/dev/null || true
   wait || true
   exit $EXIT_CODE
 }

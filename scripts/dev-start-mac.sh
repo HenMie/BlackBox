@@ -43,6 +43,7 @@ main() {
   if rust_candidate_write_enabled; then
     start_make_target "dev-rust-api" "$RUN_DIR/rust-api.log" RUST_API_PID_VALUE
     start_make_target "dev-rust-memory-writeback-worker" "$RUN_DIR/rust-writeback-worker.log" RUST_WRITEBACK_WORKER_PID_VALUE
+    start_make_target "dev-rust-export-worker" "$RUN_DIR/rust-export-worker.log" RUST_EXPORT_WORKER_PID_VALUE
   fi
   start_make_target "dev-worker" "$RUN_DIR/worker.log" WORKER_PID_VALUE
   start_make_target "dev-scheduler" "$RUN_DIR/scheduler.log" SCHEDULER_PID_VALUE
