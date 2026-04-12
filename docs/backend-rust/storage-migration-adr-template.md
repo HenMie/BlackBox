@@ -292,6 +292,10 @@ filesystem and metadata contract.
   only, adds the fresh healthy-at-probe refresh plus the current Python-vs-Rust
   storage visibility split, and presents the new compatibility drill as
   supporting evidence rather than as an ownership claim
+- exact approval posture: leader records the approver identity, keeps
+  artifact-class handoff blocked until cleaner-handoff proof exists, and
+  presents the new compatibility drill as supporting evidence rather than as an
+  ownership claim
 
 ### Current review scope and explicit exclusions
 
