@@ -19,6 +19,12 @@
       "notes": "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics"
     },
     {
+      "domain": "export_artifact",
+      "surface": "internal_control_plane",
+      "owner": "rust",
+      "notes": "Rust now owns an internal export start + worker execution primitive that creates compatible export archives and async_jobs closeout; public /api/v1/data/export traffic, download/file-serving, and broad storage/artifact owner flip remain Python-owned until a later handoff."
+    },
+    {
       "domain": "memory_rebuild_control_plane",
       "surface": "internal_control_plane",
       "owner": "rust",

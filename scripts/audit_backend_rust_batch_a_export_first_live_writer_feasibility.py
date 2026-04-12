@@ -71,6 +71,16 @@ def _has_all(text: str, *needles: str) -> bool:
     return all(needle in text for needle in needles)
 
 
+def _has_ordered_substrings(text: str, *needles: str) -> bool:
+    cursor = 0
+    for needle in needles:
+        idx = text.find(needle, cursor)
+        if idx == -1:
+            return False
+        cursor = idx + len(needle)
+    return True
+
+
 def _section(markdown: str, heading: str) -> str:
     lines = markdown.splitlines()
     start = lines.index(heading) + 1
@@ -165,9 +175,14 @@ def audit_python_export_owner_chain(
 def audit_rust_candidate_domain_catalog(content: str) -> dict[str, bool]:
     variants = _extract_candidate_variants(content)
     all_members = _extract_candidate_all_members(content)
-    expected = ["ChatMessageStream", "TokenUsageLedger", "MemoryWriteback"]
+    expected = [
+        "ChatMessageStream",
+        "TokenUsageLedger",
+        "MemoryWriteback",
+        "ExportArtifact",
+    ]
     return {
-        "candidate_write_domain_catalog_has_no_export_lane": variants == expected
+        "candidate_write_domain_catalog_includes_export_lane": variants == expected
         and all_members == expected,
     }
 
@@ -199,18 +214,21 @@ def audit_rust_route_surfaces(
             "load_backup_job_status(&AsyncJobBackupStatusLookupRequest {",
         )
         and "FileResponse" not in public_api_backup,
-        "rust_internal_backup_export_surfaces_are_lookup_or_materialize_only": _has_all(
+        "rust_internal_backup_export_surfaces_include_export_runtime_start": _has_all(
             normalized_app,
             '"/_internal/backup/job-status/lookup"',
             '"/_internal/backup/export-history/lookup"',
             '"/_internal/backup/list/lookup"',
             '"/_internal/backup/export-start/materialize"',
+            '"/_internal/candidate-write/export/start"',
             '"/_internal/backup/export-download/not-ready/materialize"',
             '"/_internal/backup/export-download/missing-file/materialize"',
             "async fn export_history_lookup(",
             "load_export_history(&request)",
             "async fn export_start_materialize(",
             "Json(materialize_export_start_response(&request.job_id))",
+            "async fn candidate_write_export_start(",
+            ".start_export_runtime(&request)",
         ),
     }
 
@@ -267,6 +285,17 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         for row in matrix_rows
         if row["Blocker"] == "Storage / artifact ownership still remains Python"
     )
+    ordered_truth = _has_ordered_substrings(
+        truthful_statement,
+        "Exports may now be the first truthful Batch A live owner-flip candidate",
+        "internal Rust export runtime primitive",
+        "`rust/crates/runtime-kernel/src/candidate_write.rs` now exposes `export_artifact`",
+        "`rust/crates/api-shell/src/app.rs` now adds `/_internal/candidate-write/export/start`",
+        "`rust/crates/api-shell/src/public_api/mod.rs` still exposes no public Rust `POST /api/v1/data/export`",
+        "`GET /api/v1/data/export/{job_id}/download` endpoint",
+        "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
+        "export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.",
+    )
     return {
         "phase5_storage_blocker_indexes_export_first_feasibility_audit": _has_all(
             storage_row["Exact repo evidence"],
@@ -279,14 +308,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "first truthful candidate",
             "current missing-primitives state",
             "live writer/handoff/readiness claims",
-            "Exports may now be the first truthful Batch A live owner-flip candidate, but the repo still has no live Rust export writer path",
-            "`rust/crates/runtime-kernel/src/candidate_write.rs` exposes no export write domain",
-            "`rust/crates/api-shell/src/public_api/mod.rs` exposes no public Rust `POST /api/v1/data/export` or `GET /api/v1/data/export/{job_id}/download` endpoint",
             "`rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only GET handlers",
-            "`rust/crates/api-shell/src/app.rs` keeps backup/export surfaces at lookup/materialize helper scope only",
-            "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
-            "export-first remains missing-primitives / feasibility truth only, not live writer or handoff proof.",
         )
+        and ordered_truth
         and _has_all(
             normalized,
             "This artifact does **not** approve Phase 5 decommission.",
@@ -302,22 +326,26 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_export_first_live_writer_feasibility_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
-            "no Rust export write domain",
-            "no public Rust `POST /api/v1/data/export` or `GET /api/v1/data/export/{job_id}/download` endpoint",
-            "no Rust replacement for the Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` chain",
-            "existing Rust backup/export surfaces are still lookup/materialize helpers plus the compatibility probe only",
-            "export-first live writer feasibility audit is **not** live Rust export write proof",
+            "real internal Rust export runtime primitive",
+            "public-path Rust replacement for the Python",
+            "`trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
+            "export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
+        )
+        and _has_ordered_substrings(
+            execution_addendum,
+            "no public Rust `POST /api/v1/data/export`",
+            "`GET /api/v1/data/export/{job_id}/download` endpoint",
         )
         and _has_all(
             normalized,
             "`audit_backend_rust_storage_artifact_blocker_truth.py` records the top-level",
             "`audit_backend_rust_batch_a_live_candidate_selection.py` plus `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
             "export-first candidate-selection and missing-primitives truth only",
-            "not live writer or handoff proof",
+            "not public owner-flip or handoff proof",
         ),
         "keeps_export_first_live_writer_feasibility_nonclaims_explicit": _has_all(
             normalized,
-            "The export-first live writer feasibility audit is **not** live Rust export write proof",
+            "The export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
             "**not** Python stop-writing proof",
             "**not** a live owner flip",
             "**not** download/file-serving handoff",
@@ -336,14 +364,20 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_export_first_live_writer_feasibility_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-export-first-live-writer-feasibility-audit",
-            "still no Rust export write domain in `rust/crates/runtime-kernel/src/candidate_write.rs`",
-            "still no public Rust `POST /api/v1/data/export` or `GET /api/v1/data/export/{job_id}/download` endpoint",
-            "still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
-            "Rust backup/export surfaces remain lookup/materialize helpers plus `storage_mixed_artifact_probe` compatibility tooling only",
+            "real internal Rust export runtime primitive",
+            "`rust/crates/runtime-kernel/src/candidate_write.rs`",
+            "`/_internal/candidate-write/export/start`",
+            "still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` on the shipped public path",
+            "Python still owns the public route + download/file-serving chain",
+        )
+        and _has_ordered_substrings(
+            normalized,
+            "still no public Rust `POST /api/v1/data/export`",
+            "`GET /api/v1/data/export/{job_id}/download` endpoint",
         ),
         "keeps_export_first_live_writer_feasibility_nonclaims_explicit": _has_all(
             section,
-            "does **not** prove live Rust export write proof",
+            "does **not** prove public Rust export route ownership handoff",
             "does **not** prove Python stop-writing proof",
             "does **not** prove a live owner flip",
             "does **not** prove download/file-serving handoff",
@@ -447,10 +481,10 @@ def build_summary(
             "selected_candidate": "exports",
             "status": "blocked",
             "missing_primitives": [
-                "no Rust export write domain in candidate-write catalog",
                 "no public Rust POST /api/v1/data/export endpoint",
                 "no public Rust GET /api/v1/data/export/{job_id}/download endpoint",
-                "no Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir",
+                "no public Rust owner flip for trigger_export traffic; Python still starts /api/v1/data/export jobs",
+                "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
                 "no post-handoff rollback discoverability proof after a real export owner flip",
             ],
         },
@@ -466,7 +500,7 @@ def build_summary(
         },
         "stop_line": stop_line,
         "non_claims": [
-            "not live Rust export write proof",
+            "not public Rust export route ownership handoff",
             "not Python stop-writing proof",
             "not a live owner flip",
             "not download/file-serving handoff",

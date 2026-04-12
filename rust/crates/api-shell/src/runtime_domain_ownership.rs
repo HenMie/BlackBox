@@ -35,6 +35,12 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 notes: "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics".to_string(),
             },
             RuntimeDomainOwnershipSurface {
+                domain: "export_artifact".to_string(),
+                surface: "internal_control_plane".to_string(),
+                owner: "rust".to_string(),
+                notes: "Rust now owns an internal export start + worker execution primitive that creates compatible export archives and async_jobs closeout; public /api/v1/data/export traffic, download/file-serving, and broad storage/artifact owner flip remain Python-owned until a later handoff.".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_control_plane".to_string(),
                 surface: "internal_control_plane".to_string(),
                 owner: "rust".to_string(),
@@ -95,6 +101,12 @@ pub fn runtime_state_ownership_surfaces(
             surface: "production_write".to_string(),
             owner: "python".to_string(),
             notes: "candidate_write disabled; Python remains the active owner for enqueue plus consumer follow-up".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "export_artifact".to_string(),
+            surface: "internal_control_plane".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python remains the active owner because the Rust internal export runtime primitive is not active and public /api/v1/data/export plus download/file-serving still land on Python.".to_string(),
         },
         RuntimeDomainOwnershipSurface {
             domain: "memory_rebuild_control_plane".to_string(),

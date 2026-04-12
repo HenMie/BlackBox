@@ -1427,18 +1427,20 @@ This verification maps candidate selection only:
 Run
 `python3 scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-export-first-live-writer-feasibility-audit`
 to confirm exports may be the first truthful Batch A live owner-flip candidate
-but the repo still has no live Rust export writer path: there is still no Rust
-export write domain in `rust/crates/runtime-kernel/src/candidate_write.rs`,
+and the repo now has a real internal Rust export runtime primitive: `rust/crates/runtime-kernel/src/candidate_write.rs`
+now exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
+`/_internal/candidate-write/export/start`, and the Rust runtime now has a
+dedicated export worker lane that can write compatible export archives and
+close `async_jobs`. The shipped public owner flip is still missing: there is
 still no public Rust `POST /api/v1/data/export` or
 `GET /api/v1/data/export/{job_id}/download` endpoint, still no Rust
 replacement for Python `trigger_export -> export_user_task ->
-_export_user_data/_write_archive/_uploads_dir`, and Rust backup/export
-surfaces remain lookup/materialize helpers plus `storage_mixed_artifact_probe`
-compatibility tooling only.
+_export_user_data/_write_archive/_uploads_dir` on the shipped public path, and
+Python still owns the public route + download/file-serving chain.
 
 This verification maps export-first live writer feasibility only:
 
-- it does **not** prove live Rust export write proof
+- it does **not** prove public Rust export route ownership handoff
 - it does **not** prove Python stop-writing proof
 - it does **not** prove a live owner flip
 - it does **not** prove download/file-serving handoff

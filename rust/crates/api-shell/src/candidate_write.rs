@@ -1,5 +1,10 @@
 use async_trait::async_trait;
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use blackbox_memory_rag::{
@@ -22,8 +27,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::{PgPool, Postgres, Row, Transaction};
+use tar::{Builder as TarBuilder, Header as TarHeader};
 use thiserror::Error;
 use uuid::Uuid;
+use walkdir::WalkDir;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CandidateMessageStartRequest {
@@ -100,6 +107,34 @@ pub struct CandidateMemoryRebuildRuntimeStartResponse {
     pub job_id: String,
     pub status: String,
     pub mode: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateExportStartRequest {
+    pub user_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateExportStartResponse {
+    pub job_id: String,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateExportExecuteRequest {
+    pub user_id: Uuid,
+    pub job_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateExportExecuteResponse {
+    pub job_id: String,
+    pub status: String,
+    pub filename: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub cleaned_exports: Option<u64>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -353,6 +388,10 @@ pub enum CandidateWriteError {
     EmbeddingRuntime(#[from] EmbeddingRuntimeServiceError),
     #[error("text runtime error: {0}")]
     TextRuntime(#[from] TextRuntimeServiceError),
+    #[error("archive io error: {0}")]
+    ArchiveIo(#[from] std::io::Error),
+    #[error("archive path error: {0}")]
+    ArchivePath(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -363,6 +402,7 @@ pub struct CandidateWriteConfig {
     pub task_queue_name: String,
     pub memory_writeback_queue_name: String,
     pub memory_rebuild_queue_name: String,
+    pub export_queue_name: String,
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
@@ -374,6 +414,10 @@ const MEMORY_WRITEBACK_FINALIZE_TASK_NAME: &str =
 const DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME: &str = "rust-memory-writeback";
 const MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute";
 const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";
+const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
+const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
+const EXPORT_START_MESSAGE: &str =
+    "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
 
 impl CandidateWriteConfig {
     pub fn from_env(runtime_mode: RuntimeMode) -> Result<Self, CandidateWriteError> {
@@ -385,7 +429,7 @@ impl CandidateWriteConfig {
         let candidate_runtime_assets_required = matches!(runtime_mode, RuntimeMode::CandidateWrite)
             || matches!(
                 rust_role.as_deref(),
-                Some("memory-writeback-worker" | "memory-rebuild-worker")
+                Some("memory-writeback-worker" | "memory-rebuild-worker" | "export-worker")
             );
         let redis_url = if candidate_runtime_assets_required {
             std::env::var("REDIS_URL")
@@ -405,6 +449,8 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_MEMORY_WRITEBACK_QUEUE_NAME.to_string());
         let memory_rebuild_queue_name = std::env::var("RUST_MEMORY_REBUILD_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string());
+        let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
             .map(|raw| {
                 matches!(
@@ -420,6 +466,7 @@ impl CandidateWriteConfig {
             task_queue_name,
             memory_writeback_queue_name,
             memory_rebuild_queue_name,
+            export_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
@@ -463,6 +510,16 @@ fn build_memory_rebuild_execute_payload(
             "job_id": job_id.to_string(),
             "mode": request.mode,
             "start_from": request.start_from.unwrap_or(0),
+        }),
+    )
+}
+
+fn build_export_execute_payload(request: &CandidateExportExecuteRequest) -> serde_json::Value {
+    build_queue_payload(
+        EXPORT_EXECUTE_TASK_NAME,
+        json!({
+            "user_id": request.user_id.to_string(),
+            "job_id": request.job_id.to_string(),
         }),
     )
 }
@@ -863,15 +920,167 @@ pub trait CandidateWriteRepository: Send + Sync {
     ) -> Result<(), CandidateWriteError> {
         Ok(())
     }
+
+    async fn begin_export_runtime(
+        &self,
+        _request: &CandidateExportStartRequest,
+    ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "export runtime start is not configured".to_string(),
+        ))
+    }
+
+    async fn execute_export_runtime(
+        &self,
+        _request: &CandidateExportExecuteRequest,
+        _storage_path: &str,
+    ) -> Result<CandidateExportExecuteResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "export runtime execution is not configured".to_string(),
+        ))
+    }
+
+    async fn mark_export_runtime_failed(
+        &self,
+        _job_id: Uuid,
+        _error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        Ok(())
+    }
 }
 
 pub struct SqlxCandidateWriteRepository {
     pool: PgPool,
 }
 
+#[derive(Debug, Clone)]
+struct ExportArchiveData {
+    payload: Value,
+    uploads_root: PathBuf,
+}
+
 impl SqlxCandidateWriteRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    async fn load_export_archive_data(
+        &self,
+        user_id: Uuid,
+        uploads_root: PathBuf,
+    ) -> Result<ExportArchiveData, CandidateWriteError> {
+        let user_row = sqlx::query(
+            "SELECT row_to_json(user_row) AS payload
+             FROM (
+               SELECT id,
+                      email,
+                      username,
+                      timezone,
+                      status,
+                      role,
+                      last_online_at,
+                      created_at,
+                      updated_at,
+                      display_settings
+               FROM users
+               WHERE id = $1
+             ) AS user_row",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?;
+
+        let mut root = serde_json::Map::new();
+        if let Some(row) = user_row {
+            let value: Option<Value> = row.get("payload");
+            if let Some(Value::Object(mut obj)) = value {
+                obj.remove("password_hash");
+                root.insert("user".to_string(), Value::Object(obj));
+            }
+        }
+
+        for table_name in export_table_names() {
+            let query = build_export_table_query(table_name);
+            let rows = sqlx::query(&query)
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await?;
+            let values = rows
+                .into_iter()
+                .map(|row| row.get::<Value, _>("payload"))
+                .collect::<Vec<_>>();
+            root.insert(table_name.to_string(), Value::Array(values));
+        }
+
+        Ok(ExportArchiveData {
+            payload: Value::Object(root),
+            uploads_root,
+        })
+    }
+
+    async fn cleanup_old_exports(&self, exports_dir: &Path) -> Result<u64, CandidateWriteError> {
+        const KEEP: usize = 10;
+        if !exports_dir.exists() {
+            return Ok(0);
+        }
+
+        let mut files = fs::read_dir(exports_dir)?
+            .filter_map(|entry| entry.ok().map(|value| value.path()))
+            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("gz"))
+            .collect::<Vec<_>>();
+        files.sort_by_key(|path| fs::metadata(path).and_then(|meta| meta.modified()).ok());
+        files.reverse();
+
+        let mut removed = 0_u64;
+        for file in files.into_iter().skip(KEEP) {
+            if file.exists() {
+                fs::remove_file(&file)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    async fn write_export_archive(
+        &self,
+        archive_path: &Path,
+        archive_data: &ExportArchiveData,
+    ) -> Result<u64, CandidateWriteError> {
+        if let Some(parent) = archive_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+
+        let file = fs::File::create(archive_path)?;
+        let encoder = GzEncoder::new(file, Compression::default());
+        let mut tar = TarBuilder::new(encoder);
+
+        let json_bytes = serde_json::to_vec_pretty(&archive_data.payload)?;
+        let mut header = TarHeader::new_gnu();
+        header.set_size(json_bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        tar.append_data(&mut header, "data.json", Cursor::new(json_bytes))?;
+
+        if archive_data.uploads_root.exists() {
+            for entry in WalkDir::new(&archive_data.uploads_root) {
+                let entry =
+                    entry.map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let relative = path
+                    .strip_prefix(&archive_data.uploads_root)
+                    .map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
+                let arcname = Path::new("uploads").join(relative);
+                tar.append_path_with_name(path, &arcname)?;
+            }
+        }
+
+        tar.finish()?;
+        let encoder = tar.into_inner()?;
+        let _ = encoder.finish()?;
+        Ok(fs::metadata(archive_path)?.len())
     }
 
     async fn clear_character_vectors_for_rebuild(
@@ -1356,6 +1565,58 @@ impl SqlxCandidateWriteRepository {
     }
 }
 
+fn export_table_names() -> &'static [&'static str] {
+    &[
+        "user_profiles",
+        "prompt_templates",
+        "prompt_blocks",
+        "prompt_schemes",
+        "table_schemes",
+        "table_fill_schemes",
+        "table_fill_scheme_blocks",
+        "auto_fill_configs",
+        "ai_characters",
+        "conversations",
+        "messages",
+        "message_media",
+        "media_assets",
+        "sticker_packs",
+        "stickers",
+        "memory_world_anchors",
+        "memory_mental_states",
+        "memory_characters",
+        "memory_tasks",
+        "memory_chat_summaries",
+        "memory_events",
+        "memory_visibility_configs",
+        "memory_audit_logs",
+        "ai_diary_entries",
+        "ai_moments",
+        "ai_moment_media",
+        "ai_moment_interactions",
+        "festival_preferences",
+        "token_usage_ledger",
+        "token_usage_daily",
+        "user_provider_credentials",
+        "user_model_profiles",
+        "external_data_sources",
+    ]
+}
+
+fn build_export_table_query(table_name: &str) -> String {
+    match table_name {
+        "prompt_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT pb.* FROM prompt_blocks pb JOIN prompt_templates pt ON pt.id = pb.template_id WHERE pt.user_id = $1) AS row_payload".to_string(),
+        "table_fill_scheme_blocks" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT tfsb.* FROM table_fill_scheme_blocks tfsb JOIN table_fill_schemes tfs ON tfs.id = tfsb.scheme_id WHERE tfs.user_id = $1) AS row_payload".to_string(),
+        "messages" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT m.* FROM messages m JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
+        "message_media" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT mm.* FROM message_media mm JOIN messages m ON m.id = mm.message_id JOIN conversations c ON c.id = m.conversation_id WHERE c.user_id = $1) AS row_payload".to_string(),
+        "stickers" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT s.* FROM stickers s JOIN sticker_packs sp ON sp.id = s.pack_id WHERE sp.user_id = $1) AS row_payload".to_string(),
+        "ai_moment_media" => "SELECT row_to_json(row_payload) AS payload FROM (SELECT amm.* FROM ai_moment_media amm JOIN ai_moments am ON am.id = amm.moment_id WHERE am.user_id = $1) AS row_payload".to_string(),
+        direct => format!(
+            "SELECT row_to_json(row_payload) AS payload FROM (SELECT * FROM {direct} WHERE user_id = $1) AS row_payload"
+        ),
+    }
+}
+
 #[async_trait]
 impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     async fn insert_assistant_message(
@@ -1817,6 +2078,144 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
     ) -> Result<(), CandidateWriteError> {
         Self::persist_memory_rebuild_runtime_failure(self, job_id, error_message).await
     }
+
+    async fn begin_export_runtime(
+        &self,
+        request: &CandidateExportStartRequest,
+    ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+        let job_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO async_jobs
+             (id, user_id, job_type, status, payload, result, attempts, max_attempts, error_message)
+             VALUES ($1, $2, 'export', 'pending', NULL, NULL, 0, 3, NULL)",
+        )
+        .bind(job_id)
+        .bind(request.user_id)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(CandidateExportStartResponse {
+            job_id: job_id.to_string(),
+            status: "pending".to_string(),
+            message: EXPORT_START_MESSAGE.to_string(),
+        })
+    }
+
+    async fn execute_export_runtime(
+        &self,
+        request: &CandidateExportExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateExportExecuteResponse, CandidateWriteError> {
+        let updated = sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'running',
+                 attempts = attempts + 1,
+                 updated_at = NOW()
+             WHERE id = $1
+               AND user_id = $2
+               AND job_type = 'export'",
+        )
+        .bind(request.job_id)
+        .bind(request.user_id)
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(CandidateWriteError::NotFound(
+                "Export job not found".to_string(),
+            ));
+        }
+
+        let exports_dir = PathBuf::from(storage_path)
+            .join("exports")
+            .join(request.user_id.to_string());
+        let archive_path = exports_dir.join(format!("{}.tar.gz", request.job_id));
+        let uploads_root = PathBuf::from(storage_path)
+            .join("uploads")
+            .join(request.user_id.to_string());
+
+        let result = async {
+            let archive_data = self
+                .load_export_archive_data(request.user_id, uploads_root)
+                .await?;
+            let size = self
+                .write_export_archive(&archive_path, &archive_data)
+                .await?;
+            let cleaned = self.cleanup_old_exports(&exports_dir).await?;
+            Ok::<(u64, u64), CandidateWriteError>((size, cleaned))
+        }
+        .await;
+
+        match result {
+            Ok((size, cleaned)) => {
+                let filename = archive_path
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .ok_or_else(|| {
+                        CandidateWriteError::ArchivePath("invalid export filename".to_string())
+                    })?
+                    .to_string();
+                let result_json = json!({
+                    "filename": filename,
+                    "size_bytes": size,
+                    "cleaned_exports": cleaned,
+                });
+                sqlx::query(
+                    "UPDATE async_jobs
+                     SET status = 'completed',
+                         result = $3::jsonb,
+                         error_message = NULL,
+                         updated_at = NOW()
+                     WHERE id = $1
+                       AND user_id = $2",
+                )
+                .bind(request.job_id)
+                .bind(request.user_id)
+                .bind(&result_json)
+                .execute(&self.pool)
+                .await?;
+                Ok(CandidateExportExecuteResponse {
+                    job_id: request.job_id.to_string(),
+                    status: "completed".to_string(),
+                    filename: result_json["filename"].as_str().map(str::to_string),
+                    size_bytes: result_json["size_bytes"].as_u64(),
+                    cleaned_exports: result_json["cleaned_exports"].as_u64(),
+                    error: None,
+                })
+            }
+            Err(err) => {
+                let message = err.to_string().chars().take(500).collect::<String>();
+                self.mark_export_runtime_failed(request.job_id, &message)
+                    .await?;
+                Ok(CandidateExportExecuteResponse {
+                    job_id: request.job_id.to_string(),
+                    status: "failed".to_string(),
+                    filename: None,
+                    size_bytes: None,
+                    cleaned_exports: None,
+                    error: Some(message),
+                })
+            }
+        }
+    }
+
+    async fn mark_export_runtime_failed(
+        &self,
+        job_id: Uuid,
+        error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'failed',
+                 error_message = $2,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(job_id)
+        .bind(error_message.chars().take(500).collect::<String>())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -1836,12 +2235,18 @@ pub trait CandidateWriteQueue: Send + Sync {
         &self,
         request: &CandidateMemoryWritebackProgressRequest,
     ) -> Result<(), CandidateWriteError>;
+
+    async fn enqueue_export_runtime(
+        &self,
+        request: &CandidateExportExecuteRequest,
+    ) -> Result<(), CandidateWriteError>;
 }
 
 pub struct RedisCandidateWriteQueue {
     client: redis::Client,
     memory_writeback_queue_name: String,
     memory_rebuild_queue_name: String,
+    export_queue_name: String,
 }
 
 impl RedisCandidateWriteQueue {
@@ -1849,12 +2254,14 @@ impl RedisCandidateWriteQueue {
         redis_url: &str,
         memory_writeback_queue_name: impl Into<String>,
         memory_rebuild_queue_name: impl Into<String>,
+        export_queue_name: impl Into<String>,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
             client,
             memory_writeback_queue_name: memory_writeback_queue_name.into(),
             memory_rebuild_queue_name: memory_rebuild_queue_name.into(),
+            export_queue_name: export_queue_name.into(),
         })
     }
 }
@@ -1909,6 +2316,17 @@ impl CandidateWriteQueue for RedisCandidateWriteQueue {
         let _: i64 = conn.publish(channel, encoded).await?;
         Ok(())
     }
+
+    async fn enqueue_export_runtime(
+        &self,
+        request: &CandidateExportExecuteRequest,
+    ) -> Result<(), CandidateWriteError> {
+        let payload = build_export_execute_payload(request);
+        let encoded = serde_json::to_string(&payload)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let _: i64 = conn.lpush(&self.export_queue_name, encoded).await?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1935,6 +2353,11 @@ struct MemoryRebuildExecuteTask {
     job_id: Uuid,
     mode: String,
     start_from: u64,
+}
+
+struct RedisExportWorkerQueue {
+    client: redis::Client,
+    queue_name: String,
 }
 
 struct RedisMemoryWritebackWorkerQueue {
@@ -1971,6 +2394,34 @@ impl RedisMemoryRebuildWorkerQueue {
         if envelope.task_name != MEMORY_REBUILD_EXECUTE_TASK_NAME {
             return Err(CandidateWriteError::InvalidInput(format!(
                 "unexpected memory rebuild task name: {}",
+                envelope.task_name
+            )));
+        }
+        Ok(envelope.kwargs)
+    }
+}
+
+impl RedisExportWorkerQueue {
+    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
+        let client = redis::Client::open(redis_url)?;
+        Ok(Self {
+            client,
+            queue_name: queue_name.into(),
+        })
+    }
+
+    async fn dequeue_export(&self) -> Result<CandidateExportExecuteRequest, CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
+            .arg(&self.queue_name)
+            .arg(0)
+            .query_async(&mut conn)
+            .await?;
+        let envelope: QueuedTaskEnvelope<CandidateExportExecuteRequest> =
+            serde_json::from_str(&payload)?;
+        if envelope.task_name != EXPORT_EXECUTE_TASK_NAME {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "unexpected export task name: {}",
                 envelope.task_name
             )));
         }
@@ -2171,6 +2622,11 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
     ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>;
+
+    async fn start_export_runtime(
+        &self,
+        request: &CandidateExportStartRequest,
+    ) -> Result<CandidateExportStartResponse, CandidateWriteError>;
 }
 
 impl<R, Q> CandidateWriteService<R, Q>
@@ -2830,6 +3286,45 @@ where
         Ok(response)
     }
 
+    pub async fn start_export_runtime(
+        &self,
+        request: &CandidateExportStartRequest,
+    ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("export artifact producer")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let response = self.repo.begin_export_runtime(request).await?;
+        let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
+            CandidateWriteError::InvalidInput("export runtime returned invalid job id".to_string())
+        })?;
+        if let Err(err) = self
+            .queue
+            .enqueue_export_runtime(&CandidateExportExecuteRequest {
+                user_id: request.user_id,
+                job_id,
+            })
+            .await
+        {
+            let message = format!("Failed to enqueue: {err}");
+            let _ = self.repo.mark_export_runtime_failed(job_id, &message).await;
+            return Err(err);
+        }
+        Ok(response)
+    }
+
+    pub async fn execute_export_runtime(
+        &self,
+        request: &CandidateExportExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateExportExecuteResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("export artifact worker")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        self.repo
+            .execute_export_runtime(request, storage_path)
+            .await
+    }
+
     pub async fn cancel_memory_rebuild_runtime(
         &self,
         request: &CandidateMemoryRebuildRuntimeCancelRequest,
@@ -2994,9 +3489,24 @@ where
     ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError> {
         CandidateWriteService::enqueue_backup_restore_vector_rebuilds(self, request).await
     }
+
+    async fn start_export_runtime(
+        &self,
+        request: &CandidateExportStartRequest,
+    ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+        CandidateWriteService::start_export_runtime(self, request).await
+    }
 }
 
 impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueue> {
+    pub async fn execute_export_runtime_live(
+        &self,
+        request: &CandidateExportExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateExportExecuteResponse, CandidateWriteError> {
+        self.execute_export_runtime(request, storage_path).await
+    }
+
     async fn execute_memory_rebuild_vectors(
         &self,
         task: &MemoryRebuildExecuteTask,
@@ -3252,6 +3762,7 @@ pub fn build_live_candidate_write_service(
         &config.redis_url,
         config.memory_writeback_queue_name.clone(),
         config.memory_rebuild_queue_name.clone(),
+        config.export_queue_name.clone(),
     )?;
     let embedding_gateway = Arc::new(LiveCandidateEmbeddingGateway::new(
         Arc::new(SqlxEmbeddingRuntimeResolver::new(pool.clone())),
@@ -3336,6 +3847,18 @@ pub async fn run_memory_writeback_worker(
             }
             return Err(err);
         }
+    }
+}
+
+pub async fn run_export_worker(config: &CandidateWriteConfig) -> Result<(), CandidateWriteError> {
+    let service = build_live_candidate_write_service(config)?;
+    let queue = RedisExportWorkerQueue::new(&config.redis_url, config.export_queue_name.clone())?;
+
+    loop {
+        let request = queue.dequeue_export().await?;
+        let _ = service
+            .execute_export_runtime_live(&request, &config.storage_path)
+            .await?;
     }
 }
 
@@ -3574,12 +4097,28 @@ mod tests {
                 discard: request.discard,
             })
         }
+
+        async fn begin_export_runtime(
+            &self,
+            request: &CandidateExportStartRequest,
+        ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("export_start:{}", request.user_id));
+            Ok(CandidateExportStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000222".to_string(),
+                status: "pending".to_string(),
+                message: EXPORT_START_MESSAGE.to_string(),
+            })
+        }
     }
 
     #[derive(Clone, Default)]
     struct StubQueue {
         entries: Arc<Mutex<Vec<MemoryWritebackCommand>>>,
         memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
+        export_entries: Arc<Mutex<Vec<Uuid>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
     }
 
@@ -3613,6 +4152,14 @@ mod tests {
                 .lock()
                 .unwrap()
                 .push(format!("{}:{}", request.step, request.status));
+            Ok(())
+        }
+
+        async fn enqueue_export_runtime(
+            &self,
+            request: &CandidateExportExecuteRequest,
+        ) -> Result<(), CandidateWriteError> {
+            self.export_entries.lock().unwrap().push(request.job_id);
             Ok(())
         }
     }
@@ -3731,6 +4278,28 @@ mod tests {
         );
         assert!(response.warnings.is_empty());
         assert_eq!(queue.memory_rebuild_entries.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn start_export_runtime_enqueues_export_job() {
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            StubRepository::default(),
+            queue.clone(),
+        );
+        let user_id = Uuid::new_v4();
+
+        let response = service
+            .start_export_runtime(&CandidateExportStartRequest { user_id })
+            .await
+            .expect("export start should succeed");
+
+        assert_eq!(response.status, "pending");
+        assert_eq!(response.message, EXPORT_START_MESSAGE);
+        let queued = queue.export_entries.lock().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].to_string(), response.job_id);
     }
 
     #[tokio::test]

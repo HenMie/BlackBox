@@ -192,19 +192,23 @@ remaining stop-line into a vague “approval pending” summary.
   cleanup-handoff feasibility truth, so the first truthful candidate, current
   missing-primitives state, and export-first feasibility stay below live
   writer/handoff/readiness claims. Exports may now be the first truthful Batch
-  A live owner-flip candidate, but the repo still has no live Rust export
-  writer path: `rust/crates/runtime-kernel/src/candidate_write.rs` exposes no
-  export write domain, `rust/crates/api-shell/src/public_api/mod.rs` exposes no
-  public Rust `POST /api/v1/data/export` or
+  A live owner-flip candidate, and the repo now has an internal Rust export
+  runtime primitive: `rust/crates/runtime-kernel/src/candidate_write.rs` now
+  exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
+  `/_internal/candidate-write/export/start`, and the Rust runtime now has a
+  dedicated export worker lane that can create compatible export archives plus
+  close `async_jobs`. That new primitive is still not the public owner flip:
+  `rust/crates/api-shell/src/public_api/mod.rs` still exposes no public Rust
+  `POST /api/v1/data/export` or
   `GET /api/v1/data/export/{job_id}/download` endpoint,
   `rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only
-  GET handlers, `rust/crates/api-shell/src/app.rs` keeps backup/export
-  surfaces at lookup/materialize helper scope only, and Python still owns
+  GET handlers, and Python still owns
   `backend/app/routers/backup.py::trigger_export` ->
   `backend/app/services/backup.py::export_user_task` ->
   `backend/app/services/backup_catalog.py::_export_user_data` /
-  `_write_archive` / `_uploads_dir`; export-first remains missing-primitives /
-  feasibility truth only, not live writer or handoff proof.
+  `_write_archive` / `_uploads_dir` on the shipped public path; export-first
+  therefore remains missing-primitives / feasibility truth only, not public
+  owner-flip or handoff proof.
 - The storage/artifact blocker now also keeps the cleanup-handoff
   missing-primitives audit, the optional Rust cleanup-owner candidate scaffold,
   and the optional resolved compose storage visibility nested as

@@ -918,23 +918,25 @@ work:
    and **not** Python retirement.
 37s4. `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`
    now turns the next bigger Batch A stop-line into executable repo truth:
-   exports may be the first truthful Batch A live owner-flip candidate, but the
-   repo still has no live Rust export writer path. `rust/crates/runtime-kernel/src/candidate_write.rs`
-   still exposes no Rust export write domain, `rust/crates/api-shell/src/public_api/mod.rs`
-   still exposes no public Rust `POST /api/v1/data/export` or
+   exports may be the first truthful Batch A live owner-flip candidate, and the
+   repo now has a real internal Rust export runtime primitive. `rust/crates/runtime-kernel/src/candidate_write.rs`
+   now exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
+   an internal `/_internal/candidate-write/export/start` surface, and the Rust
+   runtime now has a dedicated export worker lane that can write compatible
+   export archives plus close `async_jobs`. That still stops short of the
+   public owner flip: `rust/crates/api-shell/src/public_api/mod.rs` still
+   exposes no public Rust `POST /api/v1/data/export` or
    `GET /api/v1/data/export/{job_id}/download` endpoint,
    `rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only
-   GET handlers, and `rust/crates/api-shell/src/app.rs` keeps backup/export
-   surfaces at lookup/materialize helper scope only while Python still owns
+   GET handlers, while Python still owns
    `backend/app/routers/backup.py::trigger_export` ->
    `backend/app/services/backup.py::export_user_task` ->
    `backend/app/services/backup_catalog.py::_export_user_data` /
-   `_write_archive` / `_uploads_dir`; there is still no Rust replacement for
-   the Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`
-   chain, and existing Rust backup/export surfaces are still lookup/materialize
-   helpers plus the compatibility probe only. The export-first live writer
-   feasibility audit is **not** live Rust export write proof, **not** Python
-   stop-writing proof, **not** a live owner flip, **not**
+   `_write_archive` / `_uploads_dir` on the shipped public path; there is still
+   no complete public-path Rust replacement for the Python
+   `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`
+   chain. The export-first live writer feasibility audit is **not** public Rust
+   export route ownership handoff, **not** Python stop-writing proof, **not** a live owner flip, **not**
    download/file-serving handoff, **not** rollback discoverability after a
    real handoff, **not** storage/artifact ownership handoff, **not** Phase 5
    decommission, and **not** Python retirement.
@@ -1291,10 +1293,14 @@ work:
   backup/export/restore runtime or archive/storage ownership handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
 - The export-first live writer feasibility audit is **not** live Rust export
-  write proof, **not** Python stop-writing proof, **not** a live owner flip,
+  write proof, **not** public Rust export route ownership handoff, **not** Python stop-writing proof, **not** a live owner flip,
   **not** download/file-serving handoff, **not** rollback discoverability
   after a real handoff, **not** storage/artifact ownership handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
+- `audit_backend_rust_batch_a_live_candidate_selection.py` plus
+  `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` keep
+  export-first candidate-selection and missing-primitives truth only, not
+  public owner-flip or handoff proof.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python

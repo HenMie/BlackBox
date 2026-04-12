@@ -26,6 +26,15 @@
       "scheduler_owner": "n/a",
       "rollback_target": "python",
       "notes": "Rust owns enqueue plus dedicated dequeue/execute core and now closes terminal skipped/error statuses directly; Python retains only the out-of-scope auto-fill/result-shaping follow-up for statuses that still need table-fill semantics, and broader table-fill/auto-fill orchestration stays outside current approved Phase 3 scope"
+    },
+    {
+      "domain": "export_artifact",
+      "traffic_owner": "python",
+      "db_write_owner": "rust",
+      "job_emitter_owner": "rust",
+      "scheduler_owner": "rust",
+      "rollback_target": "python",
+      "notes": "public /api/v1/data/export traffic still lands on Python for now, but Rust now owns an internal export start + worker execution primitive that creates compatible export archives and closes async_jobs; download/file-serving and broad storage/artifact owner flip remain Python-owned until a later handoff."
     }
   ]
 }

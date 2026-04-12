@@ -18,19 +18,19 @@ use serde_json::{Map, Value, json};
 use crate::candidate_write::{
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateChatFinalizeRequest,
-    CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
-    CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
-    CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
-    CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
-    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
-    CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
-    CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
-    CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
-    CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
-    CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
-    CandidateMessageContentResponse, CandidateMessageStartRequest, CandidateMessageStartResponse,
-    CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
-    CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
+    CandidateChatFinalizeResponse, CandidateExportStartRequest, CandidateExportStartResponse,
+    CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
+    CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
+    CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
+    CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
+    CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
+    CandidateMemoryWritebackEnqueueRequest, CandidateMemoryWritebackExecuteRequest,
+    CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
+    CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
+    CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
+    CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageStartRequest,
+    CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+    CandidateTokenLedgerEntry, CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
     build_live_candidate_write_service,
 };
 use crate::{
@@ -446,6 +446,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/backup/export-start/materialize",
             post(export_start_materialize),
+        )
+        .route(
+            "/_internal/candidate-write/export/start",
+            post(candidate_write_export_start),
         )
         .route(
             "/_internal/backup/restore-start/materialize",
@@ -1159,6 +1163,21 @@ async fn export_start_materialize(
     Json(materialize_export_start_response(&request.job_id))
 }
 
+async fn candidate_write_export_start(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateExportStartRequest>,
+) -> Result<Json<CandidateExportStartResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    let response = service
+        .start_export_runtime(&request)
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(response))
+}
+
 async fn restore_start_materialize(
     Json(request): Json<RestoreStartMaterializeRequest>,
 ) -> Json<crate::RestoreStartResponseContract> {
@@ -1460,7 +1479,9 @@ fn map_candidate_write_error(err: CandidateWriteError) -> (StatusCode, Json<Erro
         | CandidateWriteError::Redis(_)
         | CandidateWriteError::Serialization(_)
         | CandidateWriteError::EmbeddingRuntime(_)
-        | CandidateWriteError::TextRuntime(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        | CandidateWriteError::TextRuntime(_)
+        | CandidateWriteError::ArchiveIo(_)
+        | CandidateWriteError::ArchivePath(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (
         status,
@@ -1507,20 +1528,21 @@ mod tests {
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
         CandidateBackupRestoreVectorRebuildQueuedJob, CandidateChatFinalizeRequest,
-        CandidateChatFinalizeResponse, CandidateMemoryCompressionRequest,
-        CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
-        CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
-        CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
-        CandidateMemoryVectorRecordRequest, CandidateMemoryVectorStoreRequest,
-        CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
-        CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackExecuteRequest,
-        CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
-        CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-        CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
-        CandidateMessageContentRequest, CandidateMessageContentResponse,
-        CandidateMessageStartRequest, CandidateMessageStartResponse, CandidateTextGenerateRequest,
-        CandidateTextGenerateResponse, CandidateTokenLedgerEntry, CandidateTokenUsageEvent,
-        CandidateWriteError, CandidateWritePort,
+        CandidateChatFinalizeResponse, CandidateExportStartRequest, CandidateExportStartResponse,
+        CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
+        CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
+        CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
+        CandidateMemoryUpdateEvent, CandidateMemoryVectorRecordRequest,
+        CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
+        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
+        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
+        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
+        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
+        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+        CandidateMessageContentResponse, CandidateMessageStartRequest,
+        CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+        CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteError,
+        CandidateWritePort,
     };
     use crate::{
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
@@ -1771,6 +1793,18 @@ mod tests {
                     )
                     .collect(),
                 warnings: vec![],
+            })
+        }
+
+        async fn start_export_runtime(
+            &self,
+            _request: &CandidateExportStartRequest,
+        ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+            Ok(CandidateExportStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000321".to_string(),
+                status: "pending".to_string(),
+                message: "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+                    .to_string(),
             })
         }
     }
@@ -2053,9 +2087,10 @@ mod tests {
                 "chat_message_stream",
                 "token_usage_ledger",
                 "memory_writeback",
+                "export_artifact",
             ]
         );
-        assert_eq!(payload.ownership_surfaces.len(), 7);
+        assert_eq!(payload.ownership_surfaces.len(), 8);
         let backup_shadow = payload
             .ownership_surfaces
             .iter()
@@ -2166,7 +2201,8 @@ mod tests {
                 "candidate_domains": [
                     "chat_message_stream",
                     "token_usage_ledger",
-                    "memory_writeback"
+                    "memory_writeback",
+                    "export_artifact"
                 ],
                 "ownership_surfaces": [
                     {
@@ -2313,6 +2349,7 @@ mod tests {
                 "chat_message_stream",
                 "token_usage_ledger",
                 "memory_writeback",
+                "export_artifact",
             ]
         );
         assert_eq!(
@@ -2320,7 +2357,7 @@ mod tests {
                 .hybrid_candidate_domain_owner_chain
                 .candidate_domains
                 .len(),
-            3
+            4
         );
         assert_eq!(
             payload
@@ -2350,7 +2387,7 @@ mod tests {
                 .job_emitter_owner,
             "rust"
         );
-        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 7);
+        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 8);
         let memory_rebuild_control_plane = payload
             .runtime_domain_ownership
             .ownership_surfaces
@@ -2729,7 +2766,8 @@ mod tests {
             serde_json::json!([
                 "chat_message_stream",
                 "token_usage_ledger",
-                "memory_writeback"
+                "memory_writeback",
+                "export_artifact"
             ])
         );
         assert_eq!(
@@ -4337,6 +4375,44 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!(crate::export_start_contracts().response_contract)
+        );
+    }
+
+    #[tokio::test]
+    async fn router_starts_candidate_write_export_runtime() {
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/export/start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "job_id": "00000000-0000-0000-0000-000000000321",
+                "status": "pending",
+                "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            })
         );
     }
 

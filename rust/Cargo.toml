@@ -31,5 +31,8 @@ pgvector = { version = "0.4", features = ["sqlx"] }
 tower-http = { version = "0.6", features = ["cors"] }
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net"] }
+walkdir = "2"
+flate2 = "1"
+tar = "0.4"
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }

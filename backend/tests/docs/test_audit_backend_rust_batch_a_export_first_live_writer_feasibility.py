@@ -70,10 +70,10 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "selected_candidate": "exports",
         "status": "blocked",
         "missing_primitives": [
-            "no Rust export write domain in candidate-write catalog",
             "no public Rust POST /api/v1/data/export endpoint",
             "no public Rust GET /api/v1/data/export/{job_id}/download endpoint",
-            "no Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir",
+            "no public Rust owner flip for trigger_export traffic; Python still starts /api/v1/data/export jobs",
+            "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
             "no post-handoff rollback discoverability proof after a real export owner flip",
         ],
     }
@@ -93,7 +93,7 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
     )
 
 
-def test_candidate_write_domain_catalog_with_export_lane_fails_audit():
+def test_candidate_write_domain_catalog_without_export_lane_fails_audit():
     module = _load_module()
     candidate_write = (
         REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
@@ -101,12 +101,12 @@ def test_candidate_write_domain_catalog_with_export_lane_fails_audit():
     summary = _summary(
         module,
         rust_candidate_write=candidate_write.replace(
-            "pub enum CandidateWriteDomain {\n    ChatMessageStream,\n    TokenUsageLedger,\n    MemoryWriteback,\n}",
-            "pub enum CandidateWriteDomain {\n    ChatMessageStream,\n    TokenUsageLedger,\n    MemoryWriteback,\n    ExportArtifact,\n}",
+            "    ExportArtifact,\n",
+            "",
             1,
         ).replace(
-            "pub const ALL: [Self; 3] = [\n        Self::ChatMessageStream,\n        Self::TokenUsageLedger,\n        Self::MemoryWriteback,\n    ];",
-            "pub const ALL: [Self; 4] = [\n        Self::ChatMessageStream,\n        Self::TokenUsageLedger,\n        Self::MemoryWriteback,\n        Self::ExportArtifact,\n    ];",
+            "        Self::ExportArtifact,\n",
+            "",
             1,
         ),
     )

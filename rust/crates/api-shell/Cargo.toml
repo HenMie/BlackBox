@@ -18,6 +18,9 @@ reqwest.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true
+walkdir.workspace = true
+flate2.workspace = true
+tar.workspace = true
 blackbox-auth = { path = "../auth" }
 blackbox-memory-rag = { path = "../memory-rag" }
 blackbox-provider-gateway = { path = "../provider-gateway" }

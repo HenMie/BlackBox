@@ -110,6 +110,12 @@ run_rust_memory_rebuild_worker() {
   exec blackbox-rust-api
 }
 
+run_rust_export_worker() {
+  export BLACKBOX_RUST_ROLE="export-worker"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}"
+  exec blackbox-rust-api
+}
+
 run_all() {
   export PYTHON_API_HOST="127.0.0.1"
   export FRONTEND_HOST="127.0.0.1"
@@ -207,6 +213,9 @@ case "$ROLE" in
     ;;
   rust-memory-rebuild-worker)
     run_rust_memory_rebuild_worker
+    ;;
+  rust-export-worker)
+    run_rust_export_worker
     ;;
   all)
     run_all
