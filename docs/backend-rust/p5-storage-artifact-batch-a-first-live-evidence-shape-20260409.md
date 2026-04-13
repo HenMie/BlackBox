@@ -49,6 +49,8 @@ Must record:
 
 - current manifest / blocker references
 - current Python write owner truth
+- current repo-side Rust export trigger/download contract truth
+- current shipped Python export trigger/download owner truth
 - current Python cleanup owner truth
 - exact rollback target before switch
 
@@ -68,6 +70,7 @@ Expected captures:
 
 1. `command.txt`
    - exact export-trigger command or operator action
+   - repo-side public Rust trigger/download contract presence alone is not enough
 2. `stdout.txt`
    - command output
 3. `artifact-path.txt`
@@ -183,6 +186,7 @@ Batch A handoff proof by themselves:
 
 - mixed old/new compatibility drill
 - narrow backup public-read rollback drill
+- repo-side public Rust export trigger/download contract presence alone
 - route-owner hybrid row alone
 - docs-only owner updates
 - scaffold-only archive generation

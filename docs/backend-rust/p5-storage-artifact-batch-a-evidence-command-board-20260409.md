@@ -66,6 +66,7 @@ Not enough:
 
 - compatibility-shaped archive generation only
 - route-family GET success only
+- repo-side public trigger/download contract presence only
 - docs-only owner update
 
 ### 2. Rust write proof — backups

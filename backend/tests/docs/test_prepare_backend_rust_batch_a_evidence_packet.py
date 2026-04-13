@@ -283,13 +283,17 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
 
     assert "Current write owner truth: Python still owns Batch A export/backup writes" in pre_switch
     assert "`backend/app/routers/backup.py`" in pre_switch
+    assert "`rust/crates/api-shell/src/public_api/mod.rs`" in pre_switch
     assert "`new_owner_writes_every_artifact_class`" in pre_switch
     assert "Selected Rust write path under test: unknown" in post_switch
     assert "live Rust write proof" in post_switch
 
     assert "`backend/app/routers/backup.py::trigger_export`" in export_pre_switch
+    assert "`POST /api/v1/data/export`" in export_pre_switch
+    assert "`GET /api/v1/data/export/{job_id}/download`" in export_pre_switch
     assert "`GET /api/v1/data/exports` family does not transfer export write ownership" in export_pre_switch
     assert "`backend/app/routers/backup.py::trigger_export`" in export_rollback
+    assert "`GET /api/v1/data/export/{job_id}/download`" in export_rollback
     assert "`GET /api/v1/data/exports`" in export_rollback
 
     assert "`app.services.backup.backup_user_task`" in backup_pre_switch
@@ -300,7 +304,7 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert packet_summary["exports"]["candidate_ready"] is False
     assert packet_summary["backups"]["candidate_ready"] is False
     assert packet_summary["exports"]["notes"] == [
-        "current repo baseline still shows Python owning export job creation, archive write, and export cleanup",
+        "current repo baseline still shows Python owning shipped export trigger/download traffic, archive write, and export cleanup",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
     assert packet_summary["backups"]["notes"] == [
@@ -457,3 +461,31 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
         "does **not** prove rollback discoverability after a real handoff"
         in verification
     )
+
+
+def test_batch_a_first_live_evidence_shape_keeps_export_contract_nonclaim_boundary():
+    batch_shape = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-first-live-evidence-shape-20260409.md"
+    ).read_text()
+    export_shape = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-export-first-evidence-instance-shape-20260409.md"
+    ).read_text()
+    bundle_template = (
+        REPO_ROOT
+        / "docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-template-20260409.md"
+    ).read_text()
+
+    assert "current repo-side Rust export trigger/download contract truth" in batch_shape
+    assert "current shipped Python export trigger/download owner truth" in batch_shape
+    assert "repo-side public Rust export trigger/download contract presence alone" in batch_shape
+
+    assert "repo-side Rust public `POST /api/v1/data/export` contract exists" in export_shape
+    assert "repo-side Rust public `GET /api/v1/data/export/{job_id}/download` contract exists" in export_shape
+    assert "shipped gateway/default trigger + download ownership still remains Python" in export_shape
+    assert "repo-side public trigger/download contract presence only" in export_shape
+
+    assert "Current repo-side Rust export trigger/download contract truth:" in bundle_template
+    assert "Current shipped Python export trigger/download owner truth:" in bundle_template
+    assert "repo-side public Rust export trigger/download contract presence alone" in bundle_template

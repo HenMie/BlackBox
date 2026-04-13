@@ -47,6 +47,9 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed narrow C1
   record for the vectors-only `memory_rebuild_runtime` lane, kept as the
   memory-runtime sub-slice beneath the wider Phase C boundary
+- `phase-e-storage-artifact-handoff-execution-board-20260411.md` — tracked
+  repo copy of the current Phase E storage/artifact execution board, kept as
+  planning/evidence-prep truth only and not as owner-handoff proof
 - `phase-c-read-internalization-20260411.md` — repo-backed full Phase C
   read/control-plane internalization record covering the landed C1/C2/C3
   internal parity slices without claiming public route ownership transfer
@@ -801,14 +804,19 @@ work:
    owner truth, target Rust scope, Python rollback target, what counts as Rust
    write proof, what counts as Python stop-writing proof, and why the existing
    public-read rollback drill plus mixed old/new compatibility drill are still
-   insufficient to claim write ownership handoff.
+   insufficient to claim write ownership handoff. It now also records the newer
+   repo truth that public Rust export trigger/download contracts exist in-repo,
+   while shipped gateway/default trigger + download ownership still remains
+   Python.
 37e. `docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md`
    now turns that Batch A appendix into a command-level evidence board: exact
    command families, artifact directory expectations, rollback proof shape, and
    acceptance checklist for exports + backups, while still keeping the existing
-   compatibility drill and narrow public-read rollback drill beneath real write
-   ownership and post-handoff discoverability proof.
+   compatibility drill, narrow public-read rollback drill, and repo-side public
+   trigger/download contract presence beneath real write ownership and
+   post-handoff discoverability proof.
 37ea. `audit_backend_rust_phase_e_batch_a_plan_truth.py` now audits
+   `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
    `p5-storage-artifact-handoff-implementation-plan-20260409.md`,
    `p5-storage-artifact-inventory-board-20260409.md`,
    `p5-storage-artifact-batch-a-exports-backups-20260409.md`, and
@@ -824,12 +832,18 @@ work:
    backups: exact folder layout, required captures, per-class key questions,
    and `summary.json` fields, so the first live handoff attempt has a concrete
    artifact contract without being misreported as completed handoff evidence.
+   It now also requires the shared pre-switch capture to keep current export
+   repo truth explicit: repo-side Rust trigger/download contracts exist, while
+   shipped Python trigger/download ownership still remains the live owner.
 37g. `docs/backend-rust/p5-storage-artifact-batch-a-export-first-evidence-instance-shape-20260409.md`
    now freezes the first export-only evidence instance template beneath Batch A:
    concrete `run-metadata.json`, `artifact-path.txt`, `producer-identity.md`,
    `post-rollback-list.json`, and `summary.json` field shapes, while keeping
    `candidate_ready = false` until real Rust write, Python stop-writing,
-   rollback discoverability, and external sign-off evidence all exist.
+   rollback discoverability, and external sign-off evidence all exist. It also
+   now records that repo-side public trigger/download contract presence alone is
+   not export handoff proof while shipped gateway/default ownership remains
+   Python.
 37h. `docs/backend-rust/p5-storage-artifact-batch-a-backup-first-evidence-instance-shape-20260409.md`
    now freezes the first backup-only evidence instance template beneath Batch A:
    concrete `run-metadata.json`, `artifact-path.txt`, `producer-identity.md`,
@@ -892,11 +906,13 @@ work:
    owner baseline into the generated combined/export-only/backup-only packet:
    shared pre-switch owner truth, per-class pre-switch Python producer paths,
    and rollback-grounding step files are filled from current repo truth only,
-   while packet summary readiness flags stay false. That grounding pass is
-   **not** live Rust write proof, **not** Python stop-writing proof, **not**
-   rollback discoverability after a real handoff, **not** storage/artifact
-   ownership handoff, **not** Phase 5 decommission, and **not** Python
-   retirement.
+   while packet summary readiness flags stay false. That baseline now also keeps
+   the newer export truth explicit: repo-side Rust public trigger/download
+   contracts exist, but shipped gateway/default trigger + download ownership
+   still remains Python. This grounding pass is **not** live Rust write proof,
+   **not** Python stop-writing proof, **not** rollback discoverability after a
+   real handoff, **not** storage/artifact ownership handoff, **not** Phase 5
+   decommission, and **not** Python retirement.
 37s2. The Batch A packet helper can now also run the existing Rust
    `storage_mixed_artifact_probe` and materialize Rust-compatible
    export/backup artifact captures directly into the generated packet:
@@ -923,12 +939,12 @@ work:
    now exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
    an internal `/_internal/candidate-write/export/start` surface, and the Rust
    runtime now has a dedicated export worker lane that can write compatible
-   export archives plus close `async_jobs`. That still stops short of the
-   public owner flip: `rust/crates/api-shell/src/public_api/mod.rs` still
-   exposes no public Rust `POST /api/v1/data/export` or
-   `GET /api/v1/data/export/{job_id}/download` endpoint,
-   `rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only
-   GET handlers, while Python still owns
+   export archives plus close `async_jobs`. Rust public API now also exposes a
+   public Rust `POST /api/v1/data/export` endpoint plus
+   `GET /api/v1/data/export/{job_id}/download`, but that still stops short of the shipped public
+   owner flip: gateway/default public trigger + download traffic still lands on
+   Python for this export path,
+   while Python still owns
    `backend/app/routers/backup.py::trigger_export` ->
    `backend/app/services/backup.py::export_user_task` ->
    `backend/app/services/backup_catalog.py::_export_user_data` /

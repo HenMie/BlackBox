@@ -263,4 +263,46 @@ mod tests {
             Some(EXPORT_FAILURE_MESSAGE.to_string())
         );
     }
+
+    #[test]
+    fn export_history_materialization_sets_download_ready_when_completed_archive_exists() {
+        let response = materialize_export_history_response(&[ExportHistoryJobContract {
+            job_id: "00000000-0000-0000-0000-000000000101".to_string(),
+            status: "completed".to_string(),
+            filename: Some("00000000-0000-0000-0000-000000000101.tar.gz".to_string()),
+            size_bytes: Some(4096),
+            created_at: "2026-02-09T12:00:00Z".to_string(),
+            updated_at: "2026-02-09T12:05:00Z".to_string(),
+            error_message: None,
+            export_file_exists: true,
+        }]);
+
+        assert_eq!(response.exports.len(), 1);
+        assert!(response.exports[0].download_ready);
+        assert_eq!(
+            response.exports[0].filename,
+            Some("00000000-0000-0000-0000-000000000101.tar.gz".to_string())
+        );
+    }
+
+    #[test]
+    fn public_export_history_error_message_hides_internal_failure_detail() {
+        let response = materialize_export_history_response(&[ExportHistoryJobContract {
+            job_id: "00000000-0000-0000-0000-000000000100".to_string(),
+            status: "failed".to_string(),
+            filename: None,
+            size_bytes: None,
+            created_at: "2026-02-10T00:00:00Z".to_string(),
+            updated_at: "2026-02-10T00:00:00Z".to_string(),
+            error_message: Some("traceback should stay private".to_string()),
+            export_file_exists: false,
+        }]);
+
+        assert_eq!(response.exports.len(), 1);
+        assert_eq!(
+            response.exports[0].error_message,
+            Some(EXPORT_FAILURE_MESSAGE.to_string())
+        );
+        assert!(!response.exports[0].download_ready);
+    }
 }

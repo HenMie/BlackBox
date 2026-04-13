@@ -19,6 +19,7 @@ RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backu
 RUST_EXPORT_HISTORY_LOOKUP = (
     REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history_lookup.rs"
 )
+RUST_EXPORT_HISTORY = REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history.rs"
 RUST_BACKUP_JOB_STATUS_LOOKUP = (
     REPO_ROOT / "rust/crates/api-shell/src/async_job_backup_job_status_lookup.rs"
 )
@@ -196,16 +197,25 @@ def audit_rust_route_surfaces(
     normalized_backup = _normalize(public_api_backup)
     normalized_app = _normalize(app)
     return {
-        "rust_public_backup_routes_stay_read_only": _has_all(
+        "rust_public_backup_routes_include_export_trigger_and_download_surfaces": _has_ordered_substrings(
             normalized_mod,
+            '.route("/api/v1/data/export", post(backup::trigger_export))',
+            '"/api/v1/data/export/{job_id}/download"',
+            'get(backup::download_export)',
             '.route("/api/v1/data/backups", get(backup::get_backup_list))',
             '.route("/api/v1/data/exports", get(backup::get_export_history))',
             '.route("/api/v1/data/jobs/{job_id}", get(backup::get_job_status))',
         )
-        and '.route("/api/v1/data/export",' not in public_api_mod
-        and '.route("/api/v1/data/export/{job_id}/download",' not in public_api_mod
         and _has_all(
             normalized_backup,
+            "pub async fn trigger_export(",
+            "start_export_runtime(&CandidateExportStartRequest { user_id: user.id })",
+            "Json(materialize_export_start_response(&response.job_id))",
+            "pub async fn download_export(",
+            "materialize_export_download_not_ready_detail(&job.status)",
+            "materialize_export_download_missing_file_detail()",
+            "ServeFile::new(&file_path)",
+            "header::CONTENT_DISPOSITION",
             "pub async fn get_backup_list(",
             "load_backup_list(&BackupListLookupRequest { user_id: user.id })",
             "pub async fn get_export_history(",
@@ -234,9 +244,11 @@ def audit_rust_route_surfaces(
 
 
 def audit_rust_lookup_ports(
+    export_history_contracts: str,
     export_history_lookup: str,
     backup_job_status_lookup: str,
 ) -> dict[str, bool]:
+    normalized_contracts = _normalize(export_history_contracts)
     normalized_history = _normalize(export_history_lookup)
     normalized_status = _normalize(backup_job_status_lookup)
     return {
@@ -255,6 +267,15 @@ def audit_rust_lookup_ports(
             'bind(vec!["export", "restore", "import"])',
             'export_file_exists: job_type == "export"',
             'self.export_file_path(user_id, job_id).exists()',
+        ),
+        "rust_export_history_public_shape_keeps_download_ready_and_sanitized_error_semantics": _has_all(
+            normalized_contracts,
+            'name: "completed_export_history_exposes_download_ready"',
+            "download_ready: true",
+            'name: "failed_export_history_keeps_sanitized_error"',
+            "EXPORT_FAILURE_MESSAGE",
+            "public_export_history_error_message(job)",
+            'download_ready: job.status == "completed" && job.export_file_exists',
         ),
     }
 
@@ -291,8 +312,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "internal Rust export runtime primitive",
         "`rust/crates/runtime-kernel/src/candidate_write.rs` now exposes `export_artifact`",
         "`rust/crates/api-shell/src/app.rs` now adds `/_internal/candidate-write/export/start`",
-        "`rust/crates/api-shell/src/public_api/mod.rs` still exposes no public Rust `POST /api/v1/data/export`",
-        "`GET /api/v1/data/export/{job_id}/download` endpoint",
+        "`rust/crates/api-shell/src/public_api/mod.rs` now exposes public Rust",
+        "`POST /api/v1/data/export` plus",
+        "`GET /api/v1/data/export/{job_id}/download`",
+        "gateway/default public trigger + download traffic still lands on Python for this export path",
         "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
         "export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.",
     )
@@ -308,7 +331,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "first truthful candidate",
             "current missing-primitives state",
             "live writer/handoff/readiness claims",
-            "`rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only GET handlers",
+            "gateway/default public trigger + download traffic still lands on Python for this export path",
         )
         and ordered_truth
         and _has_all(
@@ -327,14 +350,14 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
             "real internal Rust export runtime primitive",
-            "public-path Rust replacement for the Python",
+            "gateway/default public trigger + download traffic still lands on Python for this export path",
             "`trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
             "export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
         )
         and _has_ordered_substrings(
             execution_addendum,
-            "no public Rust `POST /api/v1/data/export`",
-            "`GET /api/v1/data/export/{job_id}/download` endpoint",
+            "public Rust `POST /api/v1/data/export`",
+            "`GET /api/v1/data/export/{job_id}/download`",
         )
         and _has_all(
             normalized,
@@ -367,13 +390,25 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "real internal Rust export runtime primitive",
             "`rust/crates/runtime-kernel/src/candidate_write.rs`",
             "`/_internal/candidate-write/export/start`",
+            "public Rust `POST /api/v1/data/export`",
+            "`GET /api/v1/data/export/{job_id}/download`",
+            "gateway/default public trigger + download traffic still lands on Python for the shipped export path",
             "still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` on the shipped public path",
             "Python still owns the public route + download/file-serving chain",
+            "candidate_write_mode_executes_export_runtime_via_repo",
+            "read_only_parity_blocks_export_runtime_execution",
+            "write_export_archive_packs_data_json_and_upload_files",
+            "cleanup_old_exports_removes_oldest_archives_beyond_keep_limit",
+            "start_export_runtime_marks_job_failed_when_queue_enqueue_fails",
+            "completed export history `download_ready=true` public-shape coverage",
+            "repo-side execute gating, archive packing, and export",
+            "retention cleanup behavior",
+            "export-history discoverability/materialization semantics only",
         )
         and _has_ordered_substrings(
             normalized,
-            "still no public Rust `POST /api/v1/data/export`",
-            "`GET /api/v1/data/export/{job_id}/download` endpoint",
+            "public Rust `POST /api/v1/data/export`",
+            "`GET /api/v1/data/export/{job_id}/download`",
         ),
         "keeps_export_first_live_writer_feasibility_nonclaims_explicit": _has_all(
             section,
@@ -398,6 +433,7 @@ def build_summary(
     rust_app: str,
     rust_public_api_mod: str,
     rust_public_api_backup: str,
+    rust_export_history: str,
     rust_export_history_lookup: str,
     rust_backup_job_status_lookup: str,
     rust_storage_probe: str,
@@ -417,6 +453,7 @@ def build_summary(
         rust_app,
     )
     lookup_ports = audit_rust_lookup_ports(
+        rust_export_history,
         rust_export_history_lookup,
         rust_backup_job_status_lookup,
     )
@@ -451,9 +488,10 @@ def build_summary(
             "Rust public/internal backup-export surfaces, top-level Phase 5 blocker wording, "
             "README index, and verification map. Exports may be the first truthful Batch A "
             "live owner-flip candidate, and the repo now has a real internal Rust export "
-            "runtime primitive. The shipped public owner flip is still missing: there is "
-            "still no public Rust export write/download surface, no complete Rust replacement "
-            "for the Python export writer chain on the shipped public path, and no post-handoff "
+            "runtime primitive. The repo now also has public Rust trigger/download surfaces, "
+            "but the shipped public owner flip is still missing: gateway/default traffic for "
+            "trigger + download still lands on Python, there is no complete Rust replacement "
+            "for the Python export writer chain on the shipped public path, and there is no post-handoff "
             "rollback discoverability proof after a real export owner flip."
         )
     else:
@@ -472,6 +510,7 @@ def build_summary(
             "rust_app": display_path(RUST_APP),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
+            "rust_export_history": display_path(RUST_EXPORT_HISTORY),
             "rust_export_history_lookup": display_path(RUST_EXPORT_HISTORY_LOOKUP),
             "rust_backup_job_status_lookup": display_path(RUST_BACKUP_JOB_STATUS_LOOKUP),
             "rust_storage_probe": display_path(RUST_STORAGE_PROBE),
@@ -483,9 +522,8 @@ def build_summary(
             "selected_candidate": "exports",
             "status": "blocked",
             "missing_primitives": [
-                "no public Rust POST /api/v1/data/export endpoint",
-                "no public Rust GET /api/v1/data/export/{job_id}/download endpoint",
-                "no public Rust owner flip for trigger_export traffic; Python still starts /api/v1/data/export jobs",
+                "no gateway/default public owner flip for POST /api/v1/data/export traffic; Python still starts shipped export jobs",
+                "no gateway/default public owner flip for GET /api/v1/data/export/{job_id}/download traffic; Python still serves shipped export downloads",
                 "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
                 "no post-handoff rollback discoverability proof after a real export owner flip",
             ],
@@ -534,6 +572,7 @@ def main() -> int:
         rust_app=_read(RUST_APP),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
+        rust_export_history=_read(RUST_EXPORT_HISTORY),
         rust_export_history_lookup=_read(RUST_EXPORT_HISTORY_LOOKUP),
         rust_backup_job_status_lookup=_read(RUST_BACKUP_JOB_STATUS_LOOKUP),
         rust_storage_probe=_read(RUST_STORAGE_PROBE),

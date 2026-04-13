@@ -363,6 +363,25 @@ def test_template_usage_missing_per_class_mode_fails_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
+def test_template_usage_missing_export_contract_stopline_fails_audit():
+    module = _load_module()
+    usage = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_usage_guide=usage.replace(
+            "do not treat repo-side public export trigger/download contract presence by itself as live owner-flip proof",
+            "treat repo-side public export contract presence as enough",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["template_usage_guide_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_template_usage_missing_nonclaim_fails_audit():
     module = _load_module()
     usage = (
@@ -410,6 +429,24 @@ def test_packet_examples_missing_nonclaim_fails_audit():
         packet_examples=packet_examples.replace(
             "- **not** cleanup-handoff completion",
             "- cleanup follow-up note",
+        ),
+    )
+
+    assert summary["stop_line"]["packet_examples_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_packet_examples_missing_export_contract_stopline_fails_audit():
+    module = _load_module()
+    examples = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        packet_examples=examples.replace(
+            "never treat repo-side public export trigger/download contract presence alone as shipped owner-flip proof",
+            "public export contract presence is enough",
+            1,
         ),
     )
 

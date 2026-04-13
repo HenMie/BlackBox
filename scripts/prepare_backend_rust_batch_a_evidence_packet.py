@@ -45,6 +45,8 @@ CURRENT_BATCH_A_GROUNDING_REFERENCES = (
     "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md",
     "docs/backend-rust/route-owner-manifest-v0.md",
     "backend/app/routers/backup.py",
+    "rust/crates/api-shell/src/public_api/mod.rs",
+    "rust/crates/api-shell/src/public_api/backup.rs",
     "backend/app/services/backup.py",
     "backend/app/services/backup_catalog.py",
 )
@@ -59,7 +61,10 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "`_write_archive`\n"
             "- Why it is currently authoritative: `POST /api/v1/data/export` still lands on "
             "Python, `AsyncJob` status/attempt updates remain Python-owned, archive creation "
-            "still runs through the Python backup/export service, and the narrow hybrid "
+            "still runs through the Python backup/export service. Repo-side Rust public "
+            "contracts now exist for `POST /api/v1/data/export` and "
+            "`GET /api/v1/data/export/{{job_id}}/download`, but shipped gateway/default "
+            "trigger + download traffic still remains Python-owned, and the narrow hybrid "
             "`GET /api/v1/data/exports` family does not transfer export write ownership.\n"
             "- Baseline observation captured at: {timestamp_utc}\n\n"
             "If any item is unknown, write `unknown` rather than implying success.\n"
@@ -70,12 +75,14 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "2. Restore job execution to `app.services.backup.export_user_task` so archive "
             "creation returns to "
             "`app.services.backup_catalog.export_file_path(...)` / `_write_archive(...)`.\n"
-            "3. Re-check Python-owned export visibility through `GET /api/v1/data/exports` "
-            "and `GET /api/v1/data/jobs/{job_id}` before claiming rollback success.\n"
+            "3. If the live attempt had moved shipped download/file-serving too, restore "
+            "`GET /api/v1/data/export/{{job_id}}/download` ownership to Python as well; "
+            "otherwise keep that surface as an explicit non-claim boundary.\n"
+            "4. Re-check Python-owned export visibility through `GET /api/v1/data/exports` "
+            "and `GET /api/v1/data/jobs/{{job_id}}` before claiming rollback success.\n"
         ),
         "summary_note": (
-            "current repo baseline still shows Python owning export job creation, "
-            "archive write, and export cleanup"
+            "current repo baseline still shows Python owning shipped export trigger/download traffic, archive write, and export cleanup"
         ),
     },
     "backups": {
@@ -446,7 +453,10 @@ def populate_current_owner_baseline(
             / "rollback-discoverability"
             / "rollback-command.txt"
         )
-        _write_text(rollback_command, baseline["rollback_command"])
+        _write_text(
+            rollback_command,
+            baseline["rollback_command"].format(timestamp_utc=timestamp_utc),
+        )
         grounded_files.append(rollback_command.relative_to(packet_root).as_posix())
 
     grounding_note = (

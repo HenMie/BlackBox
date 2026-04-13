@@ -19,6 +19,8 @@ Before using any template in this tree, keep these truths explicit:
 - storage/artifact ownership handoff is still unproven
 - cleanup-handoff completion is still unproven
 - Python retirement is still unproven
+- repo-side Rust public export trigger/download contracts may already exist
+- shipped gateway/default export trigger + download ownership still remains Python
 
 So template instantiation is only allowed as:
 
@@ -125,6 +127,7 @@ Across every instantiated file:
 - do not convert placeholders into success claims without evidence
 - do not flip `candidate_ready` to `true` until the required live evidence exists
 - do not flip `ownership_handoff_claimable` to `true` until the handoff is truthfully claimable
+- do not treat repo-side public export trigger/download contract presence by itself as live owner-flip proof
 
 ## Minimum truthful packet shapes
 

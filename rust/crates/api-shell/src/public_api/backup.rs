@@ -2,8 +2,13 @@ use std::sync::Arc;
 
 use axum::{
     Json,
+    body::Body,
     extract::{Path, State},
+    http::{HeaderValue, StatusCode, header},
+    response::Response,
 };
+use tower::ServiceExt;
+use tower_http::services::ServeFile;
 use uuid::Uuid;
 
 use super::{error::ApiError, middleware::AuthUser};
@@ -12,10 +17,14 @@ use crate::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusResponseContract,
     AsyncJobExportHistoryLookupPort, BackupListLookupPort, BackupListLookupRequest,
-    BackupListResponseContract, ExportHistoryLookupError, ExportHistoryLookupRequest,
-    ExportHistoryResponseContract, async_job_backup_job_status_contracts,
-    materialize_async_job_backup_status, materialize_backup_list_response,
-    materialize_export_history_response,
+    BackupListResponseContract, CandidateExportStartRequest, CandidateWriteError,
+    CandidateWritePort, ExportDownloadMaterializedDetailContract,
+    ExportDownloadMissingFileMaterializedDetailContract, ExportHistoryLookupError,
+    ExportHistoryLookupRequest, ExportHistoryResponseContract, ExportStartResponseContract,
+    async_job_backup_job_status_contracts, materialize_async_job_backup_status,
+    materialize_backup_list_response, materialize_export_download_missing_file_detail,
+    materialize_export_download_not_ready_detail, materialize_export_history_response,
+    materialize_export_start_response,
 };
 
 fn backup_job_status_lookup_service(
@@ -43,6 +52,13 @@ fn backup_list_lookup_service(state: &AppState) -> Result<Arc<dyn BackupListLook
         .ok_or_else(|| ApiError::internal("backup list lookup service is not configured"))
 }
 
+fn candidate_write_service(state: &AppState) -> Result<Arc<dyn CandidateWritePort>, ApiError> {
+    state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| ApiError::internal("candidate write service is not configured"))
+}
+
 fn map_backup_job_status_lookup_error(err: AsyncJobBackupStatusLookupError) -> ApiError {
     match err {
         AsyncJobBackupStatusLookupError::NotFound => ApiError::not_found(
@@ -62,6 +78,123 @@ fn map_export_history_lookup_error(_: ExportHistoryLookupError) -> ApiError {
 
 fn map_backup_list_lookup_error(_: crate::BackupListLookupError) -> ApiError {
     ApiError::internal("Failed to load backup list")
+}
+
+fn map_candidate_write_error(err: CandidateWriteError) -> ApiError {
+    match err {
+        CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
+        CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
+        CandidateWriteError::InvalidInput(detail) => ApiError::unprocessable(detail),
+        CandidateWriteError::MissingConfig(detail) => {
+            ApiError::internal(format!("candidate write configuration missing: {detail}"))
+        }
+        CandidateWriteError::Database(_)
+        | CandidateWriteError::Redis(_)
+        | CandidateWriteError::Serialization(_)
+        | CandidateWriteError::EmbeddingRuntime(_)
+        | CandidateWriteError::TextRuntime(_)
+        | CandidateWriteError::ArchiveIo(_)
+        | CandidateWriteError::ArchivePath(_) => ApiError::internal("Failed to start export job"),
+    }
+}
+
+pub async fn trigger_export(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Json<ExportStartResponseContract>, ApiError> {
+    let service = candidate_write_service(&state)?;
+    let response = service
+        .start_export_runtime(&CandidateExportStartRequest { user_id: user.id })
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(materialize_export_start_response(&response.job_id)))
+}
+
+fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::path::PathBuf {
+    std::path::PathBuf::from(&state.storage_path)
+        .join("exports")
+        .join(user_id.to_string())
+        .join(format!("{job_id}.tar.gz"))
+}
+
+fn map_export_download_not_ready_error(
+    detail: ExportDownloadMaterializedDetailContract,
+) -> ApiError {
+    ApiError {
+        status: StatusCode::from_u16(detail.status_code)
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        detail: detail.detail,
+    }
+}
+
+fn map_export_download_missing_file_error(
+    detail: ExportDownloadMissingFileMaterializedDetailContract,
+) -> ApiError {
+    ApiError {
+        status: StatusCode::from_u16(detail.status_code)
+            .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+        detail: detail.detail,
+    }
+}
+
+pub async fn download_export(
+    Path(job_id): Path<Uuid>,
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> Result<Response, ApiError> {
+    let service = backup_job_status_lookup_service(&state)?;
+    let job = service
+        .load_backup_job_status(&AsyncJobBackupStatusLookupRequest {
+            user_id: user.id,
+            job_id,
+        })
+        .await
+        .map_err(map_backup_job_status_lookup_error)?;
+
+    if job.job_type != "export" {
+        return Err(ApiError::not_found(
+            async_job_backup_job_status_contracts()
+                .not_found_error
+                .detail,
+        ));
+    }
+
+    if job.status != "completed" {
+        return Err(map_export_download_not_ready_error(
+            materialize_export_download_not_ready_detail(&job.status),
+        ));
+    }
+
+    let file_path = export_archive_path(&state, user.id, job_id);
+    if !file_path.exists() {
+        return Err(map_export_download_missing_file_error(
+            materialize_export_download_missing_file_detail(),
+        ));
+    }
+
+    let filename = file_path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| ApiError::internal("Failed to resolve export filename"))?
+        .to_string();
+
+    let response = ServeFile::new(&file_path)
+        .oneshot(
+            axum::http::Request::builder()
+                .uri("/api/v1/data/export/download")
+                .body(Body::empty())
+                .expect("request"),
+        )
+        .await
+        .map_err(|_| ApiError::internal("Failed to serve export file"))?;
+
+    let (mut parts, body) = response.into_parts();
+    parts.headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_str(&format!("attachment; filename=\"{filename}\""))
+            .map_err(|_| ApiError::internal("Failed to build export filename header"))?,
+    );
+    Ok(Response::from_parts(parts, Body::new(body)))
 }
 
 pub async fn get_backup_list(
@@ -111,21 +244,40 @@ mod tests {
     use async_trait::async_trait;
     use axum::{
         Json,
+        body::to_bytes,
         extract::{Path, State},
+        http::{StatusCode, header},
     };
     use chrono::Utc;
     use serde_json::json;
     use uuid::Uuid;
 
-    use super::{get_backup_list, get_export_history, get_job_status};
+    use super::{
+        download_export, get_backup_list, get_export_history, get_job_status, trigger_export,
+    };
     use crate::app::AppState;
     use crate::public_api::middleware::AuthUser;
     use crate::{
         AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError,
         AsyncJobBackupStatusLookupPort, AsyncJobBackupStatusLookupRequest,
         AsyncJobExportHistoryLookupPort, BackupListFileContract, BackupListLookupError,
-        BackupListLookupPort, BackupListLookupRequest, ExportHistoryJobContract,
-        ExportHistoryLookupError, ExportHistoryLookupRequest,
+        BackupListLookupPort, BackupListLookupRequest,
+        CandidateBackupRestoreVectorRebuildEnqueueRequest,
+        CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateChatFinalizeRequest,
+        CandidateChatFinalizeResponse, CandidateExportStartRequest, CandidateExportStartResponse,
+        CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
+        CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
+        CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
+        CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
+        CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
+        CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
+        CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
+        CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
+        CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+        CandidateMessageContentResponse, CandidateMessageStartRequest,
+        CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
+        CandidateTokenLedgerEntry, CandidateWriteError, CandidateWritePort,
+        ExportHistoryJobContract, ExportHistoryLookupError, ExportHistoryLookupRequest,
     };
     use blackbox_runtime_kernel::RuntimeMode;
 
@@ -137,6 +289,9 @@ mod tests {
 
     #[derive(Default)]
     struct StubBackupListLookupPort;
+
+    #[derive(Default)]
+    struct StubCandidateWritePort;
 
     fn sample_user() -> AuthUser {
         AuthUser {
@@ -159,6 +314,22 @@ mod tests {
         ) -> Result<AsyncJobBackupStatusJobContract, AsyncJobBackupStatusLookupError> {
             if request.job_id == Uuid::nil() {
                 return Err(AsyncJobBackupStatusLookupError::NotFound);
+            }
+
+            if request.job_id
+                == Uuid::parse_str("00000000-0000-0000-0000-000000000100")
+                    .expect("uuid should parse")
+            {
+                return Ok(AsyncJobBackupStatusJobContract {
+                    id: request.job_id.to_string(),
+                    job_type: "export".to_string(),
+                    status: "failed".to_string(),
+                    result: json!({}),
+                    error_message: Some("job failed".to_string()),
+                    created_at: "2026-02-10T00:00:00Z".to_string(),
+                    updated_at: "2026-02-10T00:00:00Z".to_string(),
+                    export_file_exists: false,
+                });
             }
 
             Ok(AsyncJobBackupStatusJobContract {
@@ -199,6 +370,16 @@ mod tests {
                     export_file_exists: false,
                 },
                 ExportHistoryJobContract {
+                    job_id: "00000000-0000-0000-0000-000000000101".to_string(),
+                    status: "completed".to_string(),
+                    filename: Some("00000000-0000-0000-0000-000000000101.tar.gz".to_string()),
+                    size_bytes: Some(4096),
+                    created_at: "2026-02-09T12:00:00Z".to_string(),
+                    updated_at: "2026-02-09T12:05:00Z".to_string(),
+                    error_message: None,
+                    export_file_exists: true,
+                },
+                ExportHistoryJobContract {
                     job_id: "00000000-0000-0000-0000-000000000100".to_string(),
                     status: "failed".to_string(),
                     filename: None,
@@ -235,11 +416,149 @@ mod tests {
         }
     }
 
+    #[async_trait]
+    impl CandidateWritePort for StubCandidateWritePort {
+        async fn create_message_start(
+            &self,
+            _request: &CandidateMessageStartRequest,
+        ) -> Result<CandidateMessageStartResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn finalize_chat_message(
+            &self,
+            _request: &CandidateChatFinalizeRequest,
+        ) -> Result<CandidateChatFinalizeResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn persist_chat_message_content(
+            &self,
+            _request: &CandidateMessageContentRequest,
+        ) -> Result<CandidateMessageContentResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn record_token_usage(
+            &self,
+            _plan: &blackbox_runtime_kernel::ChatStreamWritePlan,
+        ) -> Result<CandidateTokenLedgerEntry, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn enqueue_memory_writeback(
+            &self,
+            _command: &blackbox_runtime_kernel::MemoryWritebackCommand,
+            _message_id: Uuid,
+        ) -> Result<CandidateMemoryWritebackStatus, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn prepare_memory_writeback(
+            &self,
+            _request: &CandidateMemoryWritebackPrepareRequest,
+        ) -> Result<CandidateMemoryWritebackPrepareResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn embed_memory_writeback_texts(
+            &self,
+            _request: &CandidateMemoryWritebackEmbedRequest,
+        ) -> Result<CandidateMemoryWritebackEmbedResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn generate_text(
+            &self,
+            _request: &CandidateTextGenerateRequest,
+        ) -> Result<CandidateTextGenerateResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn store_memory_vector_records(
+            &self,
+            _request: &CandidateMemoryVectorStoreRequest,
+        ) -> Result<CandidateMemoryVectorStoreResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn write_memory_writeback_progress(
+            &self,
+            _request: &CandidateMemoryWritebackProgressRequest,
+        ) -> Result<CandidateMemoryWritebackProgressResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn compress_memory_tables(
+            &self,
+            _request: &CandidateMemoryCompressionRequest,
+        ) -> Result<CandidateMemoryCompressionResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn execute_memory_writeback(
+            &self,
+            _request: &CandidateMemoryWritebackExecuteRequest,
+        ) -> Result<CandidateMemoryWritebackExecuteResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn start_memory_rebuild_runtime(
+            &self,
+            _request: &CandidateMemoryRebuildRuntimeStartRequest,
+        ) -> Result<CandidateMemoryRebuildRuntimeStartResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn cancel_memory_rebuild_runtime(
+            &self,
+            _request: &CandidateMemoryRebuildRuntimeCancelRequest,
+        ) -> Result<CandidateMemoryRebuildRuntimeCancelResponse, CandidateWriteError> {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn enqueue_backup_restore_vector_rebuilds(
+            &self,
+            _request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
+        ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>
+        {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn start_export_runtime(
+            &self,
+            request: &CandidateExportStartRequest,
+        ) -> Result<CandidateExportStartResponse, CandidateWriteError> {
+            Ok(CandidateExportStartResponse {
+                job_id: if request.user_id == Uuid::nil() {
+                    "00000000-0000-0000-0000-000000000000".to_string()
+                } else {
+                    "00000000-0000-0000-0000-000000000321".to_string()
+                },
+                status: "pending".to_string(),
+                message: "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+                    .to_string(),
+            })
+        }
+    }
+
     fn state_with_backup_public_read_ports() -> AppState {
         let mut state = AppState::test_stub(RuntimeMode::ReadOnlyParity);
         state.backup_job_status_lookup = Some(Arc::new(StubBackupJobStatusLookupPort));
         state.export_history_lookup = Some(Arc::new(StubExportHistoryLookupPort));
         state.backup_list_lookup = Some(Arc::new(StubBackupListLookupPort));
+        state
+    }
+
+    fn state_with_export_start_port() -> AppState {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        state
+    }
+
+    fn state_with_storage_path(storage_path: &str) -> AppState {
+        let mut state = state_with_backup_public_read_ports();
+        state.storage_path = storage_path.to_string();
         state
     }
 
@@ -295,6 +614,16 @@ mod tests {
                         "download_ready": false
                     },
                     {
+                        "job_id": "00000000-0000-0000-0000-000000000101",
+                        "status": "completed",
+                        "filename": "00000000-0000-0000-0000-000000000101.tar.gz",
+                        "size_bytes": 4096,
+                        "created_at": "2026-02-09T12:00:00Z",
+                        "updated_at": "2026-02-09T12:05:00Z",
+                        "error_message": serde_json::Value::Null,
+                        "download_ready": true
+                    },
+                    {
                         "job_id": "00000000-0000-0000-0000-000000000100",
                         "status": "failed",
                         "filename": serde_json::Value::Null,
@@ -346,6 +675,113 @@ mod tests {
 
         assert_eq!(err.status, axum::http::StatusCode::NOT_FOUND);
         assert_eq!(err.detail, "Async Job not found");
+    }
+
+    #[tokio::test]
+    async fn public_export_trigger_handler_materializes_public_contract() {
+        let Json(body) = trigger_export(State(state_with_export_start_port()), sample_user())
+            .await
+            .expect("export trigger should start");
+
+        assert_eq!(
+            serde_json::to_value(body).expect("body should serialize"),
+            json!({
+                "job_id": "00000000-0000-0000-0000-000000000321",
+                "status": "pending",
+                "message": "Export job started. Check status with GET /api/v1/data/jobs/{job_id}."
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn public_export_download_handler_serves_export_archive() {
+        let temp_dir = std::env::temp_dir().join(format!("blackbox-export-{}", Uuid::new_v4()));
+        let user = sample_user();
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let export_dir = temp_dir.join("exports").join(user.id.to_string());
+        std::fs::create_dir_all(&export_dir).expect("export dir should exist");
+        let archive_path = export_dir.join(format!("{job_id}.tar.gz"));
+        std::fs::write(&archive_path, b"archive-bytes").expect("archive should be written");
+
+        let response = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                temp_dir.to_str().expect("utf8 path"),
+            )),
+            user,
+        )
+        .await
+        .expect("download should succeed");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("application/gzip")
+        );
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_DISPOSITION)
+                .and_then(|value| value.to_str().ok()),
+            Some("attachment; filename=\"00000000-0000-0000-0000-000000000099.tar.gz\"")
+        );
+        let body = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        assert_eq!(body.as_ref(), b"archive-bytes");
+
+        let _ = std::fs::remove_dir_all(temp_dir);
+    }
+
+    #[tokio::test]
+    async fn public_export_download_handler_maps_missing_file_to_contract() {
+        let job_id =
+            Uuid::parse_str("00000000-0000-0000-0000-000000000099").expect("uuid should parse");
+        let err = download_export(
+            Path(job_id),
+            State(state_with_storage_path(
+                "/tmp/nonexistent-blackbox-export-storage",
+            )),
+            sample_user(),
+        )
+        .await
+        .expect_err("missing file should fail");
+
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Export file not found on disk");
+    }
+
+    #[tokio::test]
+    async fn public_export_download_handler_maps_not_ready_status_to_contract() {
+        let err = download_export(
+            Path(
+                Uuid::parse_str("00000000-0000-0000-0000-000000000100").expect("uuid should parse"),
+            ),
+            State(state_with_backup_public_read_ports()),
+            sample_user(),
+        )
+        .await
+        .expect_err("non-completed export should fail");
+
+        assert_eq!(err.status, StatusCode::BAD_REQUEST);
+        assert_eq!(err.detail, "Export not ready, status: failed");
+    }
+
+    #[tokio::test]
+    async fn public_export_trigger_handler_requires_candidate_write_service() {
+        let err = trigger_export(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+        )
+        .await
+        .expect_err("missing service should fail");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "candidate write service is not configured");
     }
 
     #[tokio::test]

@@ -123,6 +123,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "storage/artifact blocker now points back to executable compatibility, cleanup-authority, media/image, export/restore, and approval-readiness audits",
             "prose-only handoff summary",
+            "Rust public API now exposes the trigger contract while shipped gateway/default routing still keeps the write path on Python.",
             "optional Rust cleanup-owner candidate scaffold, and the optional resolved compose storage visibility nested as preparation-only context and scaffold-only compose shape rather than live docker inspect evidence or owner-switch proof.",
             "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
             "storage/artifact rollback handoff",
@@ -147,6 +148,8 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "same-stack Python cleanup probe as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
+            "gateway/default public trigger + download traffic still lands on Python for this export path",
+            "export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.",
         )
         and _has_all(
             normalized,
@@ -182,6 +185,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             "same-stack Python cleanup probe framed as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
+            "public Rust export trigger/download contracts exist in-repo",
+            "shipped Python trigger/download ownership still remains the live owner",
+            "not export handoff proof while shipped gateway/default ownership remains",
             "dedicated post-handoff cleanup rollback drill artifact",
         ),
         "keeps_storage_blocker_nonclaims_explicit": _has_all(
@@ -237,8 +243,10 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "same-stack Python cleanup probe framed as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
+            "gateway/default public trigger + download traffic still lands on Python for the shipped export path",
+            "shipped public owner flip is still missing",
             "dedicated post-handoff cleanup rollback drill artifact",
-            "optional Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
+            "Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional resolved compose storage visibility as scaffold-only compose shape",
             "cleanup-handoff missing-primitives audit",
         ),

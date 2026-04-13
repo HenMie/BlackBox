@@ -104,6 +104,8 @@ evidence, cleanup-handoff completion, or ownership handoff.
 # Pre-switch owner state
 
 - Current write owner truth:
+- Current repo-side Rust export trigger/download contract truth:
+- Current shipped Python export trigger/download owner truth:
 - Current cleanup owner truth:
 - Current rollback target:
 - Grounding references:
@@ -307,6 +309,7 @@ This template does **not** allow the following to be narrated as completion:
 
 - mixed old/new compatibility drill alone
 - narrow public-read rollback drill alone
+- repo-side public Rust export trigger/download contract presence alone
 - any cleanup-handoff narration derived from this template alone
 - artifact existence without producer attribution
 - rollback list success without prior Rust write proof

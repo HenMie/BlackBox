@@ -44,7 +44,8 @@ Current repo truth:
 
 - write owner: Python
 - cleanup owner: Python
-- narrow public-read GET route family: hybrid gateway default → Rust
+- narrow public-read GET route family (`/api/v1/data/exports`, `/api/v1/data/jobs/{job_id}`): hybrid gateway default → Rust
+- repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, but shipped gateway/default trigger + download ownership still remains Python
 - rollback target: Python backup/export router + Python storage helpers
 
 Grounding:
@@ -88,11 +89,15 @@ Grounding:
    - proves narrow public-read ingress is already hybrid-scoped
    - does **not** move write, cleanup, or download/file-serving ownership
 
+4. export-first repo-side feasibility audit
+   - proves the repo now has public Rust trigger/download surfaces plus repo-side export runtime/helper proof
+   - does **not** prove shipped trigger/download owner flip, Python stop-writing proof, or rollback discoverability after a real handoff
+
 ## Required proof mapping
 
 | Requirement | Exports | Backups | What is not enough |
 | --- | --- | --- | --- |
-| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence | real Rust-produced backup archive under normal backup root with repo-visible evidence | compatibility-shaped tarball only; gateway read-only probes only |
+| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence | real Rust-produced backup archive under normal backup root with repo-visible evidence | compatibility-shaped tarball only; gateway read-only probes only; repo-side trigger/download contract presence only |
 | Python stop-writing proof | proof Python no longer creates new export artifacts for the selected class | proof Python no longer creates new backup archives for the selected class | docs intent, TODO notes, or target-owner wording only |
 | rollback target explicit | Python rollback target still documented and runnable | Python rollback target still documented and runnable | vague "can roll back later" wording |
 | rollback discoverability proof | post-handoff Python can still list / read export metadata correctly | post-handoff Python can still list backup archives correctly | same-stack operational context only; public-read rollback drill alone |

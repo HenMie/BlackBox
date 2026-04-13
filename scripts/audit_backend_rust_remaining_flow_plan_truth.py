@@ -363,6 +363,7 @@ def audit_template_tree_index(content: str) -> dict[str, bool]:
             normalized,
             "It does **not** claim that any live Batch A evidence exists yet.",
             "This index is:",
+            "keep repo-side public export trigger/download contract presence below shipped owner-flip claims",
         )
         and _has_all(
             nonclaims,
@@ -404,6 +405,9 @@ def audit_template_usage_guide(content: str) -> dict[str, bool]:
             normalized,
             "It does **not** claim that any live Batch A evidence exists yet.",
             "Copying files is preparation only",
+            "repo-side Rust public export trigger/download contracts may already exist",
+            "shipped gateway/default export trigger + download ownership still remains Python",
+            "do not treat repo-side public export trigger/download contract presence by itself as live owner-flip proof",
         )
         and _has_all(
             nonclaims,
@@ -450,6 +454,7 @@ def audit_packet_examples(content: str) -> dict[str, bool]:
             "not runtime evidence",
             "not storage/artifact ownership handoff",
             "not cleanup-handoff completion",
+            "never treat repo-side public export trigger/download contract presence alone as shipped owner-flip proof",
         )
         and _has_all(
             nonclaims,

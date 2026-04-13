@@ -312,6 +312,24 @@ def test_phase5_blocker_missing_resolved_compose_shape_context_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_export_contract_stopline_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "gateway/default public trigger + download traffic still lands on Python for this export path",
+            "repo-side public export contract is enough",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -320,6 +338,22 @@ def test_readme_missing_storage_blocker_truth_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_storage_artifact_blocker_truth.py`",
             "`removed_storage_artifact_blocker_truth.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_export_contract_stopline_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "not export handoff proof while shipped gateway/default ownership remains",
+            "repo-side contract alone settles the outcome",
+            1,
         ),
     )
 
@@ -369,6 +403,24 @@ def test_verification_missing_storage_blocker_nonclaim_fails_audit():
         verification_evidence=verification.replace(
             "does **not** prove backup/export/restore runtime or archive/storage\n  ownership handoff",
             "export/restore state",
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_verification_missing_export_contract_stopline_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "shipped public owner\nflip is still missing.",
+            "repo-side contract alone settles shipped ownership.",
+            1,
         ),
     )
 

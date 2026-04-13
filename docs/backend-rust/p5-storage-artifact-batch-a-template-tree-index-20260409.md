@@ -100,6 +100,7 @@ Across every template/stub in this tree:
 - keep `candidate_ready = false` until live evidence proves otherwise
 - keep `ownership_handoff_claimable = false` until the handoff is truthfully claimable
 - keep `non_claims` explicit and mechanically stable
+- keep repo-side public export trigger/download contract presence below shipped owner-flip claims
 
 ## What this tree still does not provide
 

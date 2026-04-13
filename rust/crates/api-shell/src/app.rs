@@ -119,6 +119,7 @@ pub struct AppState {
     pub backup_job_status_lookup: Option<Arc<dyn AsyncJobBackupStatusLookupPort>>,
     pub export_history_lookup: Option<Arc<dyn AsyncJobExportHistoryLookupPort>>,
     pub backup_list_lookup: Option<Arc<dyn BackupListLookupPort>>,
+    pub storage_path: String,
     pub db_pool: Option<sqlx::PgPool>,
     pub redis_client: Option<redis::Client>,
     pub auth_settings: Option<blackbox_auth::AuthTokenSettings>,
@@ -693,6 +694,7 @@ pub fn build_app_state_from_config(
         backup_job_status_lookup: Some(backup_job_status_lookup),
         export_history_lookup: Some(export_history_lookup),
         backup_list_lookup: Some(backup_list_lookup),
+        storage_path: config.storage_path.clone(),
         db_pool: Some(db_pool),
         redis_client,
         auth_settings: Some(auth_settings),
@@ -1501,6 +1503,7 @@ impl AppState {
             backup_job_status_lookup: None,
             export_history_lookup: None,
             backup_list_lookup: None,
+            storage_path: "/app/storage".to_string(),
             db_pool: None,
             redis_client: None,
             auth_settings: None,
@@ -2272,6 +2275,63 @@ mod tests {
             json,
             serde_json::json!({ "detail": "database pool not configured" })
         );
+    }
+
+    async fn assert_public_export_trigger_route_is_registered() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/data/export")
+                    .header("authorization", "Bearer test-token")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
+    async fn assert_public_export_download_route_is_registered() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/v1/data/export/00000000-0000-0000-0000-000000000099/download")
+                    .header("authorization", "Bearer test-token")
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_export_trigger_route() {
+        assert_public_export_trigger_route_is_registered().await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_export_download_route() {
+        assert_public_export_download_route_is_registered().await;
     }
 
     #[tokio::test]

@@ -41,6 +41,9 @@ def _summary(module, **overrides):
         "rust_public_api_backup": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
         ).read_text(),
+        "rust_export_history": (
+            REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history.rs"
+        ).read_text(),
         "rust_export_history_lookup": (
             REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history_lookup.rs"
         ).read_text(),
@@ -70,9 +73,8 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "selected_candidate": "exports",
         "status": "blocked",
         "missing_primitives": [
-            "no public Rust POST /api/v1/data/export endpoint",
-            "no public Rust GET /api/v1/data/export/{job_id}/download endpoint",
-            "no public Rust owner flip for trigger_export traffic; Python still starts /api/v1/data/export jobs",
+            "no gateway/default public owner flip for POST /api/v1/data/export traffic; Python still starts shipped export jobs",
+            "no gateway/default public owner flip for GET /api/v1/data/export/{job_id}/download traffic; Python still serves shipped export downloads",
             "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
             "no post-handoff rollback discoverability proof after a real export owner flip",
         ],
@@ -115,7 +117,7 @@ def test_candidate_write_domain_catalog_without_export_lane_fails_audit():
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
 
 
-def test_public_api_mod_with_export_write_route_fails_audit():
+def test_public_api_mod_without_export_write_route_fails_audit():
     module = _load_module()
     public_api_mod = (
         REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
@@ -123,8 +125,26 @@ def test_public_api_mod_with_export_write_route_fails_audit():
     summary = _summary(
         module,
         rust_public_api_mod=public_api_mod.replace(
-            ".route(\"/api/v1/data/jobs/{job_id}\", get(backup::get_job_status))",
-            ".route(\"/api/v1/data/jobs/{job_id}\", get(backup::get_job_status))\n        .route(\"/api/v1/data/export\", post(backup::trigger_export))",
+            '.route("/api/v1/data/export", post(backup::trigger_export))\n',
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_route_surfaces_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_public_api_mod_without_export_download_route_fails_audit():
+    module = _load_module()
+    public_api_mod = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_public_api_mod=public_api_mod.replace(
+            '.route(\n            "/api/v1/data/export/{job_id}/download",\n            get(backup::download_export),\n        )\n',
+            "",
             1,
         ),
     )
@@ -207,4 +227,22 @@ def test_verification_missing_export_first_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_export_history_contract_without_completed_download_ready_fails_audit():
+    module = _load_module()
+    export_history = (
+        REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_export_history=export_history.replace(
+            'name: "completed_export_history_exposes_download_ready".to_string(),',
+            'name: "completed_export_history_no_longer_exposes_download_ready".to_string(),',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_lookup_ports_ready"] is False
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False

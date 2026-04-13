@@ -78,6 +78,12 @@ The first export evidence attempt should include at least:
 }
 ```
 
+The accompanying export attempt notes must also keep this repo truth explicit:
+
+- repo-side Rust public `POST /api/v1/data/export` contract exists
+- repo-side Rust public `GET /api/v1/data/export/{job_id}/download` contract exists
+- shipped gateway/default trigger + download ownership still remains Python until real handoff proof exists
+
 ## `artifact-path.txt` instance requirements
 
 This file should answer one question only:
@@ -187,6 +193,7 @@ Even with this instance template frozen, the following still do **not** count as
 export handoff proof:
 
 - public-read GET success only
+- repo-side public trigger/download contract presence only
 - mixed old/new compatibility drill only
 - docs-only owner changes
 - artifact path without producer identity

@@ -4112,6 +4112,37 @@ mod tests {
                 message: EXPORT_START_MESSAGE.to_string(),
             })
         }
+
+        async fn execute_export_runtime(
+            &self,
+            request: &CandidateExportExecuteRequest,
+            storage_path: &str,
+        ) -> Result<CandidateExportExecuteResponse, CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "export_execute:{}:{}",
+                request.job_id, storage_path
+            ));
+            Ok(CandidateExportExecuteResponse {
+                job_id: request.job_id.to_string(),
+                status: "completed".to_string(),
+                filename: Some(format!("{}.tar.gz", request.job_id)),
+                size_bytes: Some(128),
+                cleaned_exports: Some(0),
+                error: None,
+            })
+        }
+
+        async fn mark_export_runtime_failed(
+            &self,
+            job_id: Uuid,
+            error_message: &str,
+        ) -> Result<(), CandidateWriteError> {
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("export_failed:{}:{}", job_id, error_message));
+            Ok(())
+        }
     }
 
     #[derive(Clone, Default)]
@@ -4300,6 +4331,269 @@ mod tests {
         let queued = queue.export_entries.lock().unwrap();
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].to_string(), response.job_id);
+    }
+
+    #[tokio::test]
+    async fn start_export_runtime_marks_job_failed_when_queue_enqueue_fails() {
+        #[derive(Clone, Default)]
+        struct FailingExportQueue {
+            inner: StubQueue,
+        }
+
+        #[async_trait]
+        impl CandidateWriteQueue for FailingExportQueue {
+            async fn enqueue_memory_writeback(
+                &self,
+                command: &MemoryWritebackCommand,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_memory_writeback(command).await
+            }
+
+            async fn enqueue_memory_rebuild(
+                &self,
+                request: &CandidateMemoryRebuildRuntimeStartRequest,
+                job_id: Uuid,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_memory_rebuild(request, job_id).await
+            }
+
+            async fn write_memory_writeback_progress(
+                &self,
+                request: &CandidateMemoryWritebackProgressRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.write_memory_writeback_progress(request).await
+            }
+
+            async fn enqueue_export_runtime(
+                &self,
+                _request: &CandidateExportExecuteRequest,
+            ) -> Result<(), CandidateWriteError> {
+                Err(CandidateWriteError::MissingConfig(
+                    "export queue unavailable",
+                ))
+            }
+        }
+
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            FailingExportQueue::default(),
+        );
+        let user_id = Uuid::new_v4();
+        let err = service
+            .start_export_runtime(&CandidateExportStartRequest { user_id })
+            .await
+            .expect_err("queue enqueue should fail");
+
+        match err {
+            CandidateWriteError::MissingConfig(detail) => {
+                assert_eq!(detail, "export queue unavailable");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        let records = repo.records.lock().unwrap().clone();
+        assert!(
+            records
+                .iter()
+                .any(|entry| entry == &format!("export_start:{user_id}"))
+        );
+        assert!(records.iter().any(|entry| {
+            entry.contains("export_failed:00000000-0000-0000-0000-000000000222:")
+                && entry.contains(
+                    "Failed to enqueue: candidate write configuration missing: export queue unavailable",
+                )
+        }));
+    }
+
+    #[tokio::test]
+    async fn candidate_write_mode_executes_export_runtime_via_repo() {
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+        );
+        let request = CandidateExportExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+        };
+
+        let response = service
+            .execute_export_runtime(&request, "/tmp/blackbox-export-storage")
+            .await
+            .expect("export execute should succeed");
+
+        assert_eq!(response.job_id, request.job_id.to_string());
+        assert_eq!(response.status, "completed");
+        assert_eq!(
+            response.filename,
+            Some(format!("{}.tar.gz", request.job_id))
+        );
+        assert_eq!(response.size_bytes, Some(128));
+        assert_eq!(response.cleaned_exports, Some(0));
+        assert!(repo.records.lock().unwrap().iter().any(|entry| {
+            entry
+                == &format!(
+                    "export_execute:{}:/tmp/blackbox-export-storage",
+                    request.job_id
+                )
+        }));
+    }
+
+    #[tokio::test]
+    async fn read_only_parity_blocks_export_runtime_execution() {
+        let service = CandidateWriteService::new(
+            RuntimeMode::ReadOnlyParity,
+            StubRepository::default(),
+            StubQueue::default(),
+        );
+        let err = service
+            .execute_export_runtime(
+                &CandidateExportExecuteRequest {
+                    user_id: Uuid::new_v4(),
+                    job_id: Uuid::new_v4(),
+                },
+                "/tmp/blackbox-export-storage",
+            )
+            .await
+            .expect_err("read-only parity should reject export execution");
+
+        match err {
+            CandidateWriteError::OwnershipGate(detail) => {
+                assert!(detail.contains("export artifact worker"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    fn sqlx_repo_without_live_connection() -> SqlxCandidateWriteRepository {
+        SqlxCandidateWriteRepository::new(
+            sqlx::postgres::PgPoolOptions::new()
+                .connect_lazy("postgresql://blackbox:blackbox@localhost:5432/blackbox")
+                .expect("lazy pool"),
+        )
+    }
+
+    #[tokio::test]
+    async fn write_export_archive_packs_data_json_and_upload_files() {
+        use std::io::Read as _;
+
+        let repo = sqlx_repo_without_live_connection();
+        let temp_dir =
+            std::env::temp_dir().join(format!("blackbox-export-archive-{}", Uuid::new_v4()));
+        let uploads_root = temp_dir.join("uploads-root");
+        let nested_upload = uploads_root.join("nested").join("image.txt");
+        std::fs::create_dir_all(nested_upload.parent().expect("parent"))
+            .expect("upload dir should exist");
+        std::fs::write(&nested_upload, b"upload-bytes").expect("upload should be written");
+
+        let archive_path = temp_dir.join("exports").join("sample.tar.gz");
+        let archive_data = ExportArchiveData {
+            payload: json!({
+                "user": {"id": "user-1"},
+                "conversations": [{"id": "conversation-1"}],
+            }),
+            uploads_root: uploads_root.clone(),
+        };
+
+        let size = repo
+            .write_export_archive(&archive_path, &archive_data)
+            .await
+            .expect("archive write should succeed");
+
+        assert_eq!(
+            size,
+            std::fs::metadata(&archive_path).expect("metadata").len()
+        );
+
+        let file = std::fs::File::open(&archive_path).expect("archive file should exist");
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        let mut entry_names = Vec::new();
+        let mut data_json = None;
+        let mut upload_bytes = None;
+
+        for entry in archive.entries().expect("entries") {
+            let mut entry = entry.expect("entry");
+            let path = entry.path().expect("path").to_string_lossy().to_string();
+            if path == "data.json" {
+                let mut body = String::new();
+                entry
+                    .read_to_string(&mut body)
+                    .expect("data json should read");
+                data_json = Some(body);
+            }
+            if path == "uploads/nested/image.txt" {
+                let mut body = Vec::new();
+                entry
+                    .read_to_end(&mut body)
+                    .expect("upload bytes should read");
+                upload_bytes = Some(body);
+            }
+            entry_names.push(path);
+        }
+
+        assert!(entry_names.iter().any(|name| name == "data.json"));
+        assert!(
+            entry_names
+                .iter()
+                .any(|name| name == "uploads/nested/image.txt")
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&data_json.expect("data.json payload")).expect("json"),
+            archive_data.payload,
+        );
+        assert_eq!(upload_bytes.expect("upload body"), b"upload-bytes");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[tokio::test]
+    async fn cleanup_old_exports_removes_oldest_archives_beyond_keep_limit() {
+        let repo = sqlx_repo_without_live_connection();
+        let exports_dir =
+            std::env::temp_dir().join(format!("blackbox-export-retention-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&exports_dir).expect("exports dir should exist");
+
+        for idx in 0..12 {
+            let file = exports_dir.join(format!("{idx:02}.tar.gz"));
+            std::fs::write(&file, format!("archive-{idx}"))
+                .expect("archive file should be written");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        std::fs::write(exports_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+
+        let removed = repo
+            .cleanup_old_exports(&exports_dir)
+            .await
+            .expect("cleanup should succeed");
+
+        assert_eq!(removed, 2);
+        let mut remaining = std::fs::read_dir(&exports_dir)
+            .expect("dir entries")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        remaining.sort();
+
+        assert!(!remaining.iter().any(|name| name == "00.tar.gz"));
+        assert!(!remaining.iter().any(|name| name == "01.tar.gz"));
+        for idx in 2..12 {
+            assert!(
+                remaining
+                    .iter()
+                    .any(|name| name == &format!("{idx:02}.tar.gz"))
+            );
+        }
+        assert!(remaining.iter().any(|name| name == "ignore.txt"));
+
+        let _ = std::fs::remove_dir_all(&exports_dir);
     }
 
     #[tokio::test]

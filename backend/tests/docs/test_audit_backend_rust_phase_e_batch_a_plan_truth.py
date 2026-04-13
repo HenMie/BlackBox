@@ -24,6 +24,10 @@ def _load_module():
 
 def _summary(module, **overrides):
     payload = {
+        "phase_e_execution_board": (
+            REPO_ROOT
+            / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+        ).read_text(),
         "implementation_plan": (
             REPO_ROOT / "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md"
         ).read_text(),
@@ -50,6 +54,7 @@ def test_repo_phase_e_batch_a_plan_truth_audit_is_ready():
     summary = _summary(module)
 
     assert summary["stop_line"] == {
+        "phase_e_execution_board_ready": True,
         "implementation_plan_ready": True,
         "inventory_board_ready": True,
         "batch_a_appendix_ready": True,
@@ -78,6 +83,25 @@ def test_implementation_plan_missing_five_primitives_fails_audit():
     )
 
     assert summary["stop_line"]["implementation_plan_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_phase_e_execution_board_missing_shipped_owner_nonclaim_fails_audit():
+    module = _load_module()
+    board = (
+        REPO_ROOT
+        / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase_e_execution_board=board.replace(
+            "已有 internal/runtime + public trigger/download contract，未切 shipped owner",
+            "已有 export contract",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_e_execution_board_ready"] is False
     assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
 
 
@@ -135,6 +159,24 @@ def test_command_board_missing_real_handoff_discoverability_requirement_fails_au
     assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
 
 
+def test_batch_a_appendix_missing_public_trigger_download_nonclaim_fails_audit():
+    module = _load_module()
+    appendix = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_appendix=appendix.replace(
+            "repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, but shipped gateway/default trigger + download ownership still remains Python",
+            "repo-side export contract exists",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_appendix_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
 def test_readme_missing_phase_e_batch_a_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -143,6 +185,26 @@ def test_readme_missing_phase_e_batch_a_audit_index_fails_audit():
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_phase_e_batch_a_plan_truth.py`",
             "`removed_phase_e_batch_a_plan_truth.py`",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_readme_missing_tracked_phase_e_execution_board_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    target = (
+        "37ea. `audit_backend_rust_phase_e_batch_a_plan_truth.py` now audits\n"
+        "   `phase-e-storage-artifact-handoff-execution-board-20260411.md`,\n"
+    )
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            target,
+            "37ea. `audit_backend_rust_phase_e_batch_a_plan_truth.py` now audits\n",
             1,
         ),
     )
@@ -164,6 +226,29 @@ def test_verification_missing_phase_e_batch_a_nonclaim_fails_audit():
             + section.replace(
                 "does **not** prove storage/artifact ownership handoff",
                 "does **not** prove artifact progress",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+def test_verification_missing_tracked_phase_e_execution_board_reference_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Phase E / Batch A plan truth audit")
+    section_end = verification.index("## Prompt/model/provider internal-helper truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "phase-e-storage-artifact-handoff-execution-board-20260411.md",
+                "removed-phase-e-execution-board.md",
                 1,
             )
             + verification[section_end:]

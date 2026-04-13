@@ -108,6 +108,7 @@ Across all three packet shapes:
 - use `unknown` if a fact is not yet established
 - never mark `candidate_ready = true` without real evidence
 - never mark `ownership_handoff_claimable = true` without truthful handoff proof
+- never treat repo-side public export trigger/download contract presence alone as shipped owner-flip proof
 
 ## What these examples are not
 

@@ -8,6 +8,9 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+PHASE_E_EXECUTION_BOARD = (
+    REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
+)
 IMPLEMENTATION_PLAN = (
     REPO_ROOT / "docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md"
 )
@@ -121,6 +124,33 @@ def audit_implementation_plan(content: str) -> dict[str, bool]:
     }
 
 
+def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "keeps_export_current_truth_below_shipped_owner_flip_claims": _has_all(
+            normalized,
+            "Export write (trigger/archive)",
+            "已有 internal/runtime + public trigger/download contract，未切 shipped owner",
+            "`rust/crates/api-shell/src/public_api/mod.rs` 已有 public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract，但 gateway/default public traffic 仍未切过去",
+            "`rust/crates/api-shell/src/public_api/backup.rs` 已有 trigger + download handler，但 shipped owner / file-serving handoff 仍未完成",
+            "Python 独占完整链：`trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir`",
+        ),
+        "keeps_e1_repo_side_done_vs_live_remaining_split_explicit": _has_all(
+            normalized,
+            "#### E1: Export writer Rust live-proof progression",
+            "**当前 repo-side 已有**：",
+            "Rust export write domain / runtime primitive 已在 `candidate_write.rs` + `app.rs` 落地",
+            "Rust public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract 已落地",
+            "export list / job-status / download-ready public-read shape 已有 repo-side parity proof",
+            "**仍必须完成**：",
+            "gateway/default public `POST /api/v1/data/export` traffic owner flip（shipped path）",
+            "若首个 live claim 包含 download/file-serving，则补上 `GET /api/v1/data/export/{job_id}/download` owner-flip proof；否则继续把该面保持为显式 non-claim stop-line",
+            "complete Rust replacement for `trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir` on the shipped public path",
+            "该 proof 本身仍 **不等于** shipped public trigger/download owner flip；后两者仍需 gateway/default cutover + rollback discoverability 证据",
+        ),
+    }
+
+
 def audit_inventory_board(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     nonclaims = _normalize(_section(content, "## Non-claims"))
@@ -177,6 +207,8 @@ def audit_batch_a_appendix(content: str) -> dict[str, bool]:
             "mixed old/new compatibility drill",
             "does **not** prove Rust is the live write owner",
             "narrow backup public-read live rollback drill",
+            "repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, but shipped gateway/default trigger + download ownership still remains Python",
+            "does **not** prove shipped trigger/download owner flip, Python stop-writing proof, or rollback discoverability after a real handoff",
             "does **not** prove export/backup write handoff",
         ),
         "keeps_batch_a_requirements_and_stop_lines_explicit": _has_all(
@@ -222,6 +254,7 @@ def audit_command_board(content: str) -> dict[str, bool]:
             "capture pre-switch Python producer state for exports/backups",
             "perform rollback to Python target",
             "verify Python can still discover/list/read the Rust-produced export/backups",
+            "repo-side public trigger/download contract presence only",
         ),
         "keeps_batch_a_acceptance_and_missing_primitives_explicit": _has_all(
             normalized,
@@ -256,6 +289,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         "indexes_phase_e_batch_a_plan_truth_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_phase_e_batch_a_plan_truth.py`",
+            "`phase-e-storage-artifact-handoff-execution-board-20260411.md`",
             "`p5-storage-artifact-handoff-implementation-plan-20260409.md`",
             "`p5-storage-artifact-inventory-board-20260409.md`",
             "`p5-storage-artifact-batch-a-exports-backups-20260409.md`",
@@ -286,6 +320,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_phase_e_batch_a_plan_truth_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-a-plan-truth-audit",
+            "phase-e-storage-artifact-handoff-execution-board-20260411.md",
             "p5-storage-artifact-handoff-implementation-plan-20260409.md",
             "p5-storage-artifact-inventory-board-20260409.md",
             "p5-storage-artifact-batch-a-exports-backups-20260409.md",
@@ -311,6 +346,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
 
 def build_summary(
     *,
+    phase_e_execution_board: str,
     implementation_plan: str,
     inventory_board: str,
     batch_a_appendix: str,
@@ -318,6 +354,7 @@ def build_summary(
     backend_rust_readme: str,
     verification_evidence: str,
 ) -> dict[str, Any]:
+    execution_board = audit_phase_e_execution_board(phase_e_execution_board)
     plan = audit_implementation_plan(implementation_plan)
     inventory = audit_inventory_board(inventory_board)
     appendix = audit_batch_a_appendix(batch_a_appendix)
@@ -326,6 +363,7 @@ def build_summary(
     verification = audit_verification_evidence(verification_evidence)
 
     stop_line = {
+        "phase_e_execution_board_ready": all(execution_board.values()),
         "implementation_plan_ready": all(plan.values()),
         "inventory_board_ready": all(inventory.values()),
         "batch_a_appendix_ready": all(appendix.values()),
@@ -355,6 +393,7 @@ def build_summary(
 
     return {
         "files": {
+            "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
             "implementation_plan": display_path(IMPLEMENTATION_PLAN),
             "inventory_board": display_path(INVENTORY_BOARD),
             "batch_a_appendix": display_path(BATCH_A_APPENDIX),
@@ -363,6 +402,7 @@ def build_summary(
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
         },
         "checks": {
+            "phase_e_execution_board": execution_board,
             "implementation_plan": plan,
             "inventory_board": inventory,
             "batch_a_appendix": appendix,
@@ -386,6 +426,7 @@ def main() -> int:
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
+        phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
         implementation_plan=_read(IMPLEMENTATION_PLAN),
         inventory_board=_read(INVENTORY_BOARD),
         batch_a_appendix=_read(BATCH_A_APPENDIX),

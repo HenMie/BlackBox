@@ -1380,7 +1380,15 @@ to confirm the same helper can additionally ground the current Python owner
 baseline into the generated packet: shared pre-switch owner truth, export/backup
 pre-switch Python producer notes, and rollback-grounding step files are
 materialized from current repo truth while the readiness flags remain false.
-This grounding pass is still repo-side baseline preparation only.
+That baseline also keeps the newer export truth explicit: repo-side Rust public
+trigger/download contracts exist, but shipped gateway/default trigger +
+download ownership still remains Python. This grounding pass is still repo-side
+baseline preparation only.
+
+The companion Batch A first-live evidence shape and export-first instance shape
+must keep the same boundary: repo-side Rust public export trigger/download
+contracts may already exist before live evidence, but that presence alone is
+still not shipped trigger/download owner-flip proof.
 
 Run
 `python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --populate-current-owner-baseline --populate-compatibility-probe --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-compatibility --attempt-id compatibility-sample`
@@ -1431,12 +1439,29 @@ and the repo now has a real internal Rust export runtime primitive: `rust/crates
 now exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
 `/_internal/candidate-write/export/start`, and the Rust runtime now has a
 dedicated export worker lane that can write compatible export archives and
-close `async_jobs`. The shipped public owner flip is still missing: there is
-still no public Rust `POST /api/v1/data/export` or
-`GET /api/v1/data/export/{job_id}/download` endpoint, still no Rust
+close `async_jobs`. Rust public API now also exposes a
+public Rust `POST /api/v1/data/export` endpoint plus
+`GET /api/v1/data/export/{job_id}/download`, but the shipped public owner flip is still
+missing: gateway/default public trigger + download traffic still lands on
+Python for the shipped export path, and there is still no Rust
 replacement for Python `trigger_export -> export_user_task ->
 _export_user_data/_write_archive/_uploads_dir` on the shipped public path, and
 Python still owns the public route + download/file-serving chain.
+
+Focused repo-side runtime helper proofs for this same slice also include:
+
+- `cd rust && cargo test -p blackbox-api-shell candidate_write_mode_executes_export_runtime_via_repo --quiet`
+- `cd rust && cargo test -p blackbox-api-shell read_only_parity_blocks_export_runtime_execution --quiet`
+- `cd rust && cargo test -p blackbox-api-shell write_export_archive_packs_data_json_and_upload_files --quiet`
+- `cd rust && cargo test -p blackbox-api-shell cleanup_old_exports_removes_oldest_archives_beyond_keep_limit --quiet`
+- `cd rust && cargo test -p blackbox-api-shell start_export_runtime_marks_job_failed_when_queue_enqueue_fails --quiet`
+- `cd rust && cargo test -p blackbox-api-shell async_job_export_history --quiet` (locks completed export-history `download_ready=true` plus sanitized failed-export error materialization semantics)
+- `cd rust && cargo test -p blackbox-api-shell public_api::backup --quiet` (includes completed export history `download_ready=true` public-shape coverage)
+
+These commands prove repo-side execute gating, archive packing, and export
+retention cleanup behavior, and export-history discoverability/materialization
+semantics only; they do **not** by themselves prove shipped public owner flip,
+Python stop-writing proof, or rollback discoverability after real handoff.
 
 This verification maps export-first live writer feasibility only:
 
@@ -1473,7 +1498,10 @@ healthy-at-probe refresh from
 It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus
 `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` nested as
 export-first candidate-selection and live-writer-feasibility truth only, not
-live writer or handoff proof.
+live writer or handoff proof. Repo-side Rust public export trigger/download
+contracts may now exist, but gateway/default public trigger + download traffic
+still lands on Python for the shipped export path, so the shipped public owner
+flip is still missing.
 It also keeps the current same-stack Python cleanup probe framed as
 present-state operational context only, not rollback discoverability after a
 real handoff or a rollback-capable control plane; that future claim still
@@ -1672,14 +1700,17 @@ This verification maps remaining-flow plan truth only:
 
 Run
 `python3 scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-a-plan-truth-audit`
-to confirm `p5-storage-artifact-handoff-implementation-plan-20260409.md`,
+to confirm `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
+`p5-storage-artifact-handoff-implementation-plan-20260409.md`,
 `p5-storage-artifact-inventory-board-20260409.md`,
 `p5-storage-artifact-batch-a-exports-backups-20260409.md`, and
 `p5-storage-artifact-batch-a-evidence-command-board-20260409.md` plus the README
 and verification summary layers still keep this lane grounded as Phase E
 planning / evidence-prep truth only: per-artifact owner freeze, exports +
-backups first batch, then real Rust write proof, Python stop-writing proof,
-rollback discoverability after real handoff, and external storage sign-off.
+backups first batch, repo-side public Rust export trigger/download contract
+presence without shipped owner-flip claims, then real Rust write proof, Python
+stop-writing proof, rollback discoverability after real handoff, and external
+storage sign-off.
 
 This verification maps Phase E / Batch A plan truth only:
 

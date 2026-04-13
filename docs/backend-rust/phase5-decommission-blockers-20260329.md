@@ -186,6 +186,8 @@ remaining stop-line into a vague “approval pending” summary.
   remaining-gap truth, and cleanup-handoff feasibility truth, so scaffold-only
   prep, exact remaining gaps, and the current no-proof-runner state cannot
   drift into implied handoff/readiness claims.
+- Rust public API now exposes the trigger contract while shipped
+  gateway/default routing still keeps the write path on Python.
 - The storage/artifact blocker now also points back to executable Batch A live
   candidate selection truth, export-first live writer feasibility truth,
   remaining-flow planning truth, Phase E/G exact remaining-gap truth, and
@@ -197,18 +199,14 @@ remaining stop-line into a vague “approval pending” summary.
   exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
   `/_internal/candidate-write/export/start`, and the Rust runtime now has a
   dedicated export worker lane that can create compatible export archives plus
-  close `async_jobs`. That new primitive is still not the public owner flip:
-  `rust/crates/api-shell/src/public_api/mod.rs` still exposes no public Rust
-  `POST /api/v1/data/export` or
-  `GET /api/v1/data/export/{job_id}/download` endpoint,
-  `rust/crates/api-shell/src/public_api/backup.rs` still only serves read-only
-  GET handlers, and Python still owns
+  close `async_jobs`. `rust/crates/api-shell/src/public_api/mod.rs` now exposes public Rust
+  `POST /api/v1/data/export` plus
+  `GET /api/v1/data/export/{job_id}/download`, but that new primitive is still not the public
+  owner flip: gateway/default public trigger + download traffic still lands on Python for this export path, and Python still owns
   `backend/app/routers/backup.py::trigger_export` ->
   `backend/app/services/backup.py::export_user_task` ->
   `backend/app/services/backup_catalog.py::_export_user_data` /
-  `_write_archive` / `_uploads_dir` on the shipped public path; export-first
-  therefore remains missing-primitives / feasibility truth only, not public
-  owner-flip or handoff proof.
+  `_write_archive` / `_uploads_dir` on the shipped public path; export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.
 - The storage/artifact blocker now also keeps the cleanup-handoff
   missing-primitives audit, the optional Rust cleanup-owner candidate scaffold,
   and the optional resolved compose storage visibility nested as
