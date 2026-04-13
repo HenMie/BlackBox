@@ -37,17 +37,17 @@ def _payload(**overrides):
     payload = {
         "remaining_flow_ralplan": _read_repo_overlay(
             Path(
-                ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+                "docs/backend-rust/remaining-flow-ralplan-20260331.md"
             )
         ),
         "remaining_flow_prd": _read_repo_overlay(
             Path(
-                ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+                "docs/backend-rust/remaining-flow-prd-execution.md"
             )
         ),
         "remaining_flow_test_spec": _read_repo_overlay(
             Path(
-                ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+                "docs/backend-rust/remaining-flow-test-spec-execution.md"
             )
         ),
         "route_owner_artifact_readiness_audit": (
@@ -110,11 +110,61 @@ def test_repo_remaining_flow_plan_truth_audit_is_ready():
     ].lower()
 
 
+def test_readme_missing_tracked_remaining_flow_ralplan_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    section_start = readme.index(
+        "37. `audit_backend_rust_remaining_flow_plan_truth.py` now audits"
+    )
+    section_end = readme.index(
+        "37b. `docs/backend-rust/p5-storage-artifact-handoff-implementation-plan-20260409.md`"
+    )
+    section = readme[section_start:section_end]
+    summary = _summary(
+        module,
+        backend_rust_readme=(
+            readme[:section_start]
+            + section.replace(
+                "37. `audit_backend_rust_remaining_flow_plan_truth.py` now audits\n"
+                "   `remaining-flow-ralplan-20260331.md`,\n",
+                "37. `audit_backend_rust_remaining_flow_plan_truth.py` now audits\n",
+                1,
+            )
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_verification_missing_tracked_remaining_flow_ralplan_reference_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Remaining-flow plan truth audit")
+    section_end = verification.index("## Phase E / Batch A plan truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "`remaining-flow-ralplan-20260331.md`",
+                "`removed-remaining-flow-ralplan.md`",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_ralplan_missing_planning_only_guardrail_fails_audit():
     module = _load_module()
     ralplan = _read_repo_overlay(
         Path(
-            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+            "docs/backend-rust/remaining-flow-ralplan-20260331.md"
         )
     )
     summary = _summary(
@@ -133,7 +183,7 @@ def test_prd_missing_gate_b5_nonclaim_fails_audit():
     module = _load_module()
     prd = _read_repo_overlay(
         Path(
-            ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+            "docs/backend-rust/remaining-flow-prd-execution.md"
         )
     )
     summary = _summary(
@@ -152,7 +202,7 @@ def test_ralplan_missing_phase_e_blocker_exit_condition_fails_audit():
     module = _load_module()
     ralplan = _read_repo_overlay(
         Path(
-            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+            "docs/backend-rust/remaining-flow-ralplan-20260331.md"
         )
     )
     summary = _summary(
@@ -171,7 +221,7 @@ def test_ralplan_missing_phase_e_hard_stop_line_fails_audit():
     module = _load_module()
     ralplan = _read_repo_overlay(
         Path(
-            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+            "docs/backend-rust/remaining-flow-ralplan-20260331.md"
         )
     )
     summary = _summary(
@@ -190,7 +240,7 @@ def test_test_spec_missing_overclaim_guard_fails_audit():
     module = _load_module()
     test_spec = _read_repo_overlay(
         Path(
-            ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+            "docs/backend-rust/remaining-flow-test-spec-execution.md"
         )
     )
     summary = _summary(
@@ -247,7 +297,7 @@ def test_readme_missing_phase_e_gap_pending_truth_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "cleanup authority single-chain transfer\n   stays pending, and external storage sign-off is still missing",
+            "old-cleaner disablement remains unrecorded, cleanup authority single-chain\n   transfer stays pending, and external storage sign-off is still missing,",
             "cleanup ownership details stay pending while external storage review continues",
             1,
         ),
@@ -513,7 +563,7 @@ def test_remaining_flow_overlay_fallback_resolves_parent_repo_plan(tmp_path, mon
     parent_repo = tmp_path / "repo-root"
     fallback = (
         parent_repo
-        / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+        / "docs/backend-rust/remaining-flow-test-spec-execution.md"
     )
     fallback.parent.mkdir(parents=True, exist_ok=True)
     fallback.write_text("parent repo test spec")
@@ -530,7 +580,7 @@ def test_remaining_flow_summary_reports_overlay_plan_path(tmp_path, monkeypatch)
     parent_repo = tmp_path / "repo-root"
     fallback = (
         parent_repo
-        / ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+        / "docs/backend-rust/remaining-flow-test-spec-execution.md"
     )
     fallback.parent.mkdir(parents=True, exist_ok=True)
     fallback.write_text("parent repo test spec")

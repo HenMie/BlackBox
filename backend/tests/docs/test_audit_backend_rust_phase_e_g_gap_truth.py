@@ -36,17 +36,17 @@ def _payload(**overrides):
     payload = {
         "remaining_flow_ralplan": _read_repo_overlay(
             Path(
-                ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+                "docs/backend-rust/remaining-flow-ralplan-20260331.md"
             )
         ),
         "remaining_flow_prd": _read_repo_overlay(
             Path(
-                ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+                "docs/backend-rust/remaining-flow-prd-execution.md"
             )
         ),
         "remaining_flow_test_spec": _read_repo_overlay(
             Path(
-                ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+                "docs/backend-rust/remaining-flow-test-spec-execution.md"
             )
         ),
         "phase5_blockers": (
@@ -117,6 +117,28 @@ def test_repo_phase_e_g_gap_truth_audit_is_ready():
     assert summary["phase_e_missing_gaps"][0] == "python_storage_owner_still_active"
     assert summary["phase_g_missing_gaps"][-1] == "python_retirement_truth_not_ready"
     assert "phase e/g gap truth is now explicit and executable" in summary["conclusion"].lower()
+
+
+def test_verification_missing_tracked_remaining_flow_ralplan_reference_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Phase E/G gap truth audit")
+    section_end = verification.index("## Phase 5 completion readiness truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "`remaining-flow-ralplan-20260331.md`",
+                "`removed-remaining-flow-ralplan.md`",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
 
 
 def test_phase_e_missing_old_cleaner_disablement_phrase_fails_audit():
@@ -195,7 +217,7 @@ def test_phase_e_g_overlay_fallback_resolves_parent_repo_plan(tmp_path, monkeypa
     parent_repo = tmp_path / "repo-root"
     fallback = (
         parent_repo
-        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+        / "docs/backend-rust/remaining-flow-ralplan-20260331.md"
     )
     fallback.parent.mkdir(parents=True, exist_ok=True)
     fallback.write_text("parent repo plan")
@@ -212,7 +234,7 @@ def test_phase_e_g_summary_reports_overlay_plan_path(tmp_path, monkeypatch):
     parent_repo = tmp_path / "repo-root"
     fallback = (
         parent_repo
-        / ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+        / "docs/backend-rust/remaining-flow-ralplan-20260331.md"
     )
     fallback.parent.mkdir(parents=True, exist_ok=True)
     fallback.write_text("parent repo plan")

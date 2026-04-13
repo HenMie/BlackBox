@@ -1601,9 +1601,9 @@ This verification maps Phase 3 execution-plan truth only:
 
 Run
 `python3 scripts/audit_backend_rust_phase_e_g_gap_truth.py --artifacts-dir .omx/artifacts/phase-e-g-gap-truth-audit`
-to confirm `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
-`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
-`.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`,
+to confirm `remaining-flow-ralplan-20260331.md`,
+`remaining-flow-prd-execution.md`,
+`remaining-flow-test-spec-execution.md`,
 `phase5-decommission-blockers-20260329.md`, `route-owner-manifest-v0.md`,
 `storage-migration-adr-template.md`,
 `storage-mixed-old-new-artifact-drill-20260331.md`,
@@ -1679,9 +1679,9 @@ This verification maps Python-retirement blocker truth only:
 
 Run
 `python3 scripts/audit_backend_rust_remaining_flow_plan_truth.py --artifacts-dir .omx/artifacts/remaining-flow-plan-truth-audit`
-to confirm `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
-`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
-and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`,
+to confirm `remaining-flow-ralplan-20260331.md`,
+`remaining-flow-prd-execution.md`,
+and `remaining-flow-test-spec-execution.md`,
 `audit_backend_rust_route_owner_artifact_readiness_truth.py`,
 `audit_backend_rust_phase5_completion_readiness_truth.py`, plus the README
 execution addendum stay grounded as approval-first planning truth only while

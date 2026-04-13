@@ -9,13 +9,13 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REMAINING_FLOW_RALPLAN = Path(
-    ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+    "docs/backend-rust/remaining-flow-ralplan-20260331.md"
 )
 REMAINING_FLOW_PRD = Path(
-    ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+    "docs/backend-rust/remaining-flow-prd-execution.md"
 )
 REMAINING_FLOW_TEST_SPEC = Path(
-    ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+    "docs/backend-rust/remaining-flow-test-spec-execution.md"
 )
 ROUTE_OWNER_ARTIFACT_READINESS_AUDIT = Path(
     "scripts/audit_backend_rust_route_owner_artifact_readiness_truth.py"
@@ -247,9 +247,9 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_remaining_flow_plan_truth.py`",
             "`audit_backend_rust_phase5_completion_readiness_truth.py`",
-            "`.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`",
-            "`.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`",
-            "`.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`",
+            "`remaining-flow-ralplan-20260331.md`",
+            "`remaining-flow-prd-execution.md`",
+            "`remaining-flow-test-spec-execution.md`",
             "`audit_backend_rust_route_owner_artifact_readiness_truth.py`",
             "approval-first planning truth only",
             "pending route-owner / storage sign-off row",
@@ -293,9 +293,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             normalized,
             "python3 scripts/audit_backend_rust_remaining_flow_plan_truth.py --artifacts-dir .omx/artifacts/remaining-flow-plan-truth-audit",
             "audit_backend_rust_phase5_completion_readiness_truth.py",
-            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md",
-            ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md",
-            ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md",
+            "remaining-flow-ralplan-20260331.md",
+            "remaining-flow-prd-execution.md",
+            "remaining-flow-test-spec-execution.md",
             "audit_backend_rust_route_owner_artifact_readiness_truth.py",
             "approval-first planning truth only",
             "route-owner / storage sign-off row remains pending-state repo truth",

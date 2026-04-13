@@ -9,13 +9,13 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REMAINING_FLOW_RALPLAN = Path(
-    ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md"
+    "docs/backend-rust/remaining-flow-ralplan-20260331.md"
 )
 REMAINING_FLOW_PRD = Path(
-    ".omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md"
+    "docs/backend-rust/remaining-flow-prd-execution.md"
 )
 REMAINING_FLOW_TEST_SPEC = Path(
-    ".omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md"
+    "docs/backend-rust/remaining-flow-test-spec-execution.md"
 )
 PHASE5_BLOCKERS = Path("docs/backend-rust/phase5-decommission-blockers-20260329.md")
 ROUTE_OWNER_MANIFEST = Path("docs/backend-rust/route-owner-manifest-v0.md")
@@ -246,7 +246,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "indexes_phase_e_g_gap_truth_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_phase_e_g_gap_truth.py --artifacts-dir .omx/artifacts/phase-e-g-gap-truth-audit",
-            ".omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md",
+            "remaining-flow-ralplan-20260331.md",
             "phase5-decommission-blockers-20260329.md",
             "route-owner-manifest-v0.md",
             "storage-migration-adr-template.md",

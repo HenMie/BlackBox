@@ -47,6 +47,12 @@ Scope: deploy split, verification gates, evidence, and ADR scaffolding for
 - `memory-rebuild-runtime-phase-c-blockers-20260331.md` — repo-backed narrow C1
   record for the vectors-only `memory_rebuild_runtime` lane, kept as the
   memory-runtime sub-slice beneath the wider Phase C boundary
+- `remaining-flow-ralplan-20260331.md` — tracked repo copy of the remaining-flow
+  ralplan truth source for full replacement sequencing and non-claims
+- `remaining-flow-prd-execution.md` — tracked repo copy of the remaining-flow
+  execution PRD truth source
+- `remaining-flow-test-spec-execution.md` — tracked repo copy of the
+  remaining-flow execution test-spec truth source
 - `phase-e-storage-artifact-handoff-execution-board-20260411.md` — tracked
   repo copy of the current Phase E storage/artifact execution board, kept as
   planning/evidence-prep truth only and not as owner-handoff proof
@@ -765,20 +771,22 @@ work:
    row rather than drifting into approved Phase 3 cutover or Python-retirement
    claims.
 37a. `audit_backend_rust_phase_e_g_gap_truth.py` now audits
-   the remaining-flow plan, Phase 5 blocker matrix, route-owner manifest,
-   storage migration ADR/drill, route-owner packet, and the repo-facing
-   summary layers so Phase E exact remaining gaps stay explicit as rollback
-   discoverability after a real handoff remains unproven, old-cleaner
-   disablement remains unrecorded, cleanup authority single-chain transfer
-   stays pending, and external storage sign-off is still missing, while
-   Phase G exact remaining gaps stay explicit as broad public `/api`,
-   runtime/scheduler, storage/artifact, approval/review, and Python
-   retirement truth still pending rather than drifting into handoff or
-   decommission claims.
+   `remaining-flow-ralplan-20260331.md`,
+   `remaining-flow-prd-execution.md`,
+   `remaining-flow-test-spec-execution.md`, the Phase 5 blocker matrix,
+   route-owner manifest, storage migration ADR/drill, route-owner packet, and
+   the repo-facing summary layers so Phase E exact remaining gaps stay explicit
+   as rollback discoverability after a real handoff remains unproven,
+   old-cleaner disablement remains unrecorded, cleanup authority single-chain
+   transfer stays pending, and external storage sign-off is still missing,
+   while Phase G exact remaining gaps stay explicit as broad public `/api`,
+   runtime/scheduler, storage/artifact, approval/review, and Python retirement
+   truth still pending rather than drifting into handoff or decommission
+   claims.
 37. `audit_backend_rust_remaining_flow_plan_truth.py` now audits
-   `.omx/plans/ralplan-backend-rust-full-replacement-remaining-flow-20260331.md`,
-   `.omx/plans/prd-backend-rust-full-replacement-remaining-flow-execution.md`,
-   and `.omx/plans/test-spec-backend-rust-full-replacement-remaining-flow-execution.md`
+   `remaining-flow-ralplan-20260331.md`,
+   `remaining-flow-prd-execution.md`, and
+   `remaining-flow-test-spec-execution.md`
    plus `audit_backend_rust_route_owner_artifact_readiness_truth.py`,
    `audit_backend_rust_phase5_completion_readiness_truth.py`, and the
    README/verification summary layers so the full replacement remaining-flow
