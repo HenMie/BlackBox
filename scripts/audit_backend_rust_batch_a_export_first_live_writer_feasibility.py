@@ -240,6 +240,15 @@ def audit_rust_route_surfaces(
             "async fn candidate_write_export_start(",
             ".start_export_runtime(&request)",
         ),
+        "rust_public_export_history_tests_lock_completed_and_failed_public_shape": _has_all(
+            normalized_backup,
+            "async fn public_export_history_handler_materializes_sanitized_public_shape()",
+            '"status": "completed"',
+            '"download_ready": true',
+            '"status": "failed"',
+            '"error_message": "Export failed. Please try again. If the problem persists, contact support."',
+            '"download_ready": false',
+        ),
     }
 
 
@@ -400,7 +409,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "write_export_archive_packs_data_json_and_upload_files",
             "cleanup_old_exports_removes_oldest_archives_beyond_keep_limit",
             "start_export_runtime_marks_job_failed_when_queue_enqueue_fails",
-            "completed export history `download_ready=true` public-shape coverage",
+            "completed export history `download_ready=true` plus sanitized failed-export error public-shape coverage",
             "repo-side execute gating, archive packing, and export",
             "retention cleanup behavior",
             "export-history discoverability/materialization semantics only",

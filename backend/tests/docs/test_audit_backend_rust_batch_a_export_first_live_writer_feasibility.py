@@ -246,3 +246,21 @@ def test_export_history_contract_without_completed_download_ready_fails_audit():
 
     assert summary["stop_line"]["rust_lookup_ports_ready"] is False
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_public_backup_handler_without_failed_export_sanitized_shape_fails_audit():
+    module = _load_module()
+    public_api_backup = (
+        REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_public_api_backup=public_api_backup.replace(
+            '"error_message": "Export failed. Please try again. If the problem persists, contact support.",',
+            '"error_message": "traceback should stay private",',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_route_surfaces_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False

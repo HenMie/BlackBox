@@ -1456,7 +1456,7 @@ Focused repo-side runtime helper proofs for this same slice also include:
 - `cd rust && cargo test -p blackbox-api-shell cleanup_old_exports_removes_oldest_archives_beyond_keep_limit --quiet`
 - `cd rust && cargo test -p blackbox-api-shell start_export_runtime_marks_job_failed_when_queue_enqueue_fails --quiet`
 - `cd rust && cargo test -p blackbox-api-shell async_job_export_history --quiet` (locks completed export-history `download_ready=true` plus sanitized failed-export error materialization semantics)
-- `cd rust && cargo test -p blackbox-api-shell public_api::backup --quiet` (includes completed export history `download_ready=true` public-shape coverage)
+- `cd rust && cargo test -p blackbox-api-shell public_api::backup --quiet` (includes completed export history `download_ready=true` plus sanitized failed-export error public-shape coverage)
 
 These commands prove repo-side execute gating, archive packing, and export
 retention cleanup behavior, and export-history discoverability/materialization
