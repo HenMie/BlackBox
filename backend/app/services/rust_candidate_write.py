@@ -801,6 +801,18 @@ async def create_candidate_message_start(
     )
 
 
+async def create_candidate_export_start(
+    *,
+    user_id: uuid.UUID,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/export/start",
+        {
+            "user_id": str(user_id),
+        },
+    )
+
+
 async def persist_candidate_message_content(
     *,
     assistant_message_id: uuid.UUID,
