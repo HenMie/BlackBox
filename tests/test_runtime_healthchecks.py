@@ -94,6 +94,12 @@ class RuntimeHealthcheckTests(unittest.TestCase):
             "blackbox-rust-memory-rebuild-worker",
         )
 
+    def test_blackbox_gateway_waits_for_rust_export_worker(self) -> None:
+        self.assert_depends_on_service_started(
+            "blackbox-gateway",
+            "blackbox-rust-export-worker",
+        )
+
     def test_blackbox_gateway_exports_backup_read_upstream(self) -> None:
         self.assertRegex(
             self.text,

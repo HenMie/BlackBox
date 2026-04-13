@@ -53,11 +53,12 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "blackbox-rust-api:",
         "blackbox-rust-memory-writeback-worker:",
         "blackbox-rust-memory-rebuild-worker:",
+        "blackbox-rust-export-worker:",
     ]
     for service in required_services:
         assert service in content
 
-    assert content.count("healthcheck:") >= 7
+    assert content.count("healthcheck:") >= 8
     assert "BLACKBOX_RUNTIME_ROLE: api" in content
     assert "BLACKBOX_RUNTIME_ROLE: worker" in content
     assert "BLACKBOX_RUNTIME_ROLE: scheduler" in content
@@ -65,6 +66,7 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
     assert "BLACKBOX_RUNTIME_ROLE: rust-api" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker" in content
     assert "BLACKBOX_RUNTIME_ROLE: rust-memory-rebuild-worker" in content
+    assert "BLACKBOX_RUNTIME_ROLE: rust-export-worker" in content
     assert "target: ${BLACKBOX_API_BUILD_TARGET:-api-runtime}" in content
     assert "target: ${BLACKBOX_WORKER_BUILD_TARGET:-worker-runtime}" in content
     assert "target: ${BLACKBOX_SCHEDULER_BUILD_TARGET:-scheduler-runtime}" in content
@@ -79,7 +81,10 @@ def test_compose_defines_split_runtime_services_and_healthchecks():
         "target: ${BLACKBOX_RUST_MEMORY_REBUILD_WORKER_BUILD_TARGET:-"
         "rust-memory-rebuild-worker-runtime}" in content
     )
-
+    assert (
+        "target: ${BLACKBOX_RUST_EXPORT_WORKER_BUILD_TARGET:-"
+        "rust-export-worker-runtime}" in content
+    )
 
     assert "image: ${BLACKBOX_API_IMAGE:-chouann/blackbox-api:${BLACKBOX_VERSION:-latest}}" in content
     assert "image: ${BLACKBOX_GATEWAY_IMAGE:-chouann/blackbox-gateway:${BLACKBOX_VERSION:-latest}}" in content
@@ -97,9 +102,11 @@ def test_dockerfile_exposes_independent_runtime_targets():
     assert "FROM runtime-base AS rust-api-runtime" in content
     assert "FROM runtime-base AS rust-memory-writeback-worker-runtime" in content
     assert "FROM runtime-base AS rust-memory-rebuild-worker-runtime" in content
+    assert "FROM runtime-base AS rust-export-worker-runtime" in content
     assert 'LABEL io.blackbox.runtime-unit="api"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-memory-writeback-worker"' in content
     assert 'LABEL io.blackbox.runtime-unit="rust-memory-rebuild-worker"' in content
+    assert 'LABEL io.blackbox.runtime-unit="rust-export-worker"' in content
 
 
 def test_entrypoint_exposes_role_specific_launch_paths():
@@ -114,6 +121,7 @@ def test_entrypoint_exposes_role_specific_launch_paths():
         "rust-api)",
         "rust-memory-writeback-worker)",
         "rust-memory-rebuild-worker)",
+        "rust-export-worker)",
     ]
     for case in required_cases:
         assert case in content
@@ -123,6 +131,7 @@ def test_entrypoint_exposes_role_specific_launch_paths():
     assert "run_rust_memory_rebuild_worker()" in content
     assert 'BLACKBOX_RUST_ROLE="memory-writeback-worker"' in content
     assert 'BLACKBOX_RUST_ROLE="memory-rebuild-worker"' in content
+    assert 'BLACKBOX_RUST_ROLE="export-worker"' in content
     assert 'export AUTH_API_UPSTREAM="${AUTH_API_UPSTREAM:-$RUST_API_UPSTREAM}"' in content
     assert "${AUTH_API_UPSTREAM}" in content
 
@@ -179,8 +188,12 @@ def test_backup_public_read_shadow_switch_is_seeded_in_example_envs():
     assert "AUTH_API_UPSTREAM=127.0.0.1:8080" in _read(ENV_DEV_EXAMPLE)
     assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_EXAMPLE)
     assert "BLACKBOX_GATEWAY_BUILD_TARGET=gateway-runtime" in _read(ENV_EXAMPLE)
+    assert "BLACKBOX_RUST_EXPORT_WORKER_BUILD_TARGET=rust-export-worker-runtime" in _read(ENV_EXAMPLE)
+    assert "RUST_EXPORT_QUEUE_NAME=rust-export-artifact" in _read(ENV_EXAMPLE)
     assert "BLACKBOX_API_BUILD_TARGET=api-runtime" in _read(ENV_DEV_EXAMPLE)
     assert "BLACKBOX_GATEWAY_BUILD_TARGET=gateway-runtime" in _read(ENV_DEV_EXAMPLE)
+    assert "BLACKBOX_RUST_EXPORT_WORKER_BUILD_TARGET=rust-export-worker-runtime" in _read(ENV_DEV_EXAMPLE)
+    assert "RUST_EXPORT_QUEUE_NAME=rust-export-artifact" in _read(ENV_DEV_EXAMPLE)
 
 
 def test_deploy_split_review_tracks_split_service_reality():
@@ -211,6 +224,7 @@ def test_deploy_unit_inventory_tracks_stage_targeted_runtime_base():
     assert "Stage-targeted runtime base plus split runtime roles" in content
     assert "blackbox-rust-memory-writeback-worker" in content
     assert "blackbox-rust-memory-rebuild-worker" in content
+    assert "blackbox-rust-export-worker" in content
     assert "BACKUP_READ_API_UPSTREAM" in content
     assert "deploy-unit-restart-drill-20260331.md" in content
     assert "backup public-read shadow lookup traffic is a separate internal" in content
@@ -238,6 +252,7 @@ def test_deploy_unit_restart_drill_records_live_no_deps_restart_evidence():
     assert "blackbox-rust-memory-writeback-worker" in content
     assert "blackbox-rust-memory-rebuild-worker" in content
     assert "blackbox-gateway" in content
+    assert "blackbox-rust-export-worker" not in content
     assert "postgres" in content
     assert "redis" in content
     assert "changed container id" in content
@@ -296,6 +311,7 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "- api-runtime" in ci
     assert "- rust-memory-writeback-worker-runtime" in ci
     assert "- rust-memory-rebuild-worker-runtime" in ci
+    assert "- rust-export-worker-runtime" in ci
     assert "target: ${{ matrix.runtime_target }}" in ci
 
     assert "runtime_target: api-runtime" in release
@@ -304,6 +320,8 @@ def test_ci_and_release_publish_each_runtime_unit_separately():
     assert "image_suffix: rust-memory-writeback-worker" in release
     assert "runtime_target: rust-memory-rebuild-worker-runtime" in release
     assert "image_suffix: rust-memory-rebuild-worker" in release
+    assert "runtime_target: rust-export-worker-runtime" in release
+    assert "image_suffix: rust-export-worker" in release
     assert "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}" in release
     assert "target: ${{ matrix.runtime_target }}" in release
 

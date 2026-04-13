@@ -8,23 +8,24 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 
 ### Stage-targeted runtime base plus split runtime roles
 
-- `Dockerfile:24-102`
+- `Dockerfile:24-111`
   - one shared `runtime-base` still contains Python backend, TaskIQ worker,
     TaskIQ scheduler, Next.js standalone output, nginx, and the Rust API binary
   - the Dockerfile now also exposes explicit stage targets for `api-runtime`,
     `worker-runtime`, `scheduler-runtime`, `frontend-runtime`,
     `gateway-runtime`, `rust-api-runtime`,
-    `rust-memory-writeback-worker-runtime`, and
-    `rust-memory-rebuild-worker-runtime`
+    `rust-memory-writeback-worker-runtime`,
+    `rust-memory-rebuild-worker-runtime`, and
+    `rust-export-worker-runtime`
   - each runtime target stamps an `io.blackbox.runtime-unit` label and defaults
     `BLACKBOX_RUNTIME_ROLE` to the matching unit, so the build graph can emit
     independently taggable artifacts without changing the shared filesystem
     payload yet
-- `docker-entrypoint.sh:4-197`
+- `docker-entrypoint.sh:4-235`
   - one shared entrypoint script still ships with the image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
     `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
-    `rust-memory-rebuild-worker`, and `all`
+    `rust-memory-rebuild-worker`, `rust-export-worker`, and `all`
 - `nginx.conf:5-225`
   - env-driven upstream selection now exists for the current narrow
     candidate-write internals (`CHAT_API_UPSTREAM`,
@@ -38,12 +39,13 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `GET /api/v1/data/jobs/{job_id}` through `BACKUP_READ_API_UPSTREAM`
     without changing backup/export/restore writes, download/file-serving, or
     the Python runtime/storage owner chain
-- `docker-compose.yml:38-252`
+- `docker-compose.yml:38-335`
   - compose now exposes separate runtime services for `blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
-    `blackbox-gateway`, `blackbox-rust-api`, and
-    `blackbox-rust-memory-writeback-worker`, and
-    `blackbox-rust-memory-rebuild-worker`
+    `blackbox-gateway`, `blackbox-rust-api`,
+    `blackbox-rust-memory-writeback-worker`,
+    `blackbox-rust-memory-rebuild-worker`, and
+    `blackbox-rust-export-worker`
   - each runtime service now points at its own Docker build target
     (`BLACKBOX_*_BUILD_TARGET`) and its own default image ref
     (`BLACKBOX_*_IMAGE`) instead of relying on one shared runtime tag
@@ -55,17 +57,20 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
 - `.github/workflows/release.yml:12-88`
   - release now publishes per-unit tags (`blackbox-api`, `blackbox-worker`,
     `blackbox-scheduler`, `blackbox-frontend`, `blackbox-gateway`,
-    `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`, and
-    `blackbox-rust-memory-rebuild-worker`) from the
-    matching runtime targets
+    `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`,
+    `blackbox-rust-memory-rebuild-worker`, and
+    `blackbox-rust-export-worker`) from the matching runtime targets
   - stop line: this is image-versioning infrastructure only; it does **not** by
     itself claim storage handoff, broad public `/api` ownership transfer, or
     Python retirement
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
-  - repo-backed summary of one live drill proving each runtime service can be
-    force-recreated with `docker compose --env-file <effective-env> up -d
-    --no-deps --force-recreate <service>` while the other runtime services and
-    dependency services keep their container ids
+  - repo-backed summary of one live drill proving the pre-export-worker
+    runtime services can be force-recreated with `docker compose --env-file
+    <effective-env> up -d --no-deps --force-recreate <service>` while the other
+    runtime services and dependency services keep their container ids
+  - stop line: that 2026-03-31 drill predates `blackbox-rust-export-worker`,
+    so the export worker lane still needs its own no-deps restart evidence
+    before claiming restart coverage for every current runtime unit
   - the linked `.omx/artifacts/.../compose-effective.env` captures the
     compose-safe env rewrite needed because `.env.dev` is host-oriented
 
@@ -106,6 +111,7 @@ path:
 6. `blackbox-rust-api`
 7. `blackbox-rust-memory-writeback-worker`
 8. `blackbox-rust-memory-rebuild-worker`
+9. `blackbox-rust-export-worker`
 
 Current remaining limitations:
 
@@ -117,6 +123,8 @@ Current remaining limitations:
   intentionally Python-owned
 - storage/artifact ownership is still intentionally Python-owned
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
+- `blackbox-rust-export-worker` no-deps restart evidence is still missing from
+  the older 2026-03-31 drill
 - the new restart drill proves **service-scoped force-recreate / no-deps
   restartability**, but it does **not** yet prove image-tag rollback across
   two different release versions
@@ -287,7 +295,9 @@ The repo now carries one repo-backed live summary under:
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
 
 This adds repo-backed evidence for **service-scoped runtime-unit
-restartability** across the current split topology.
+restartability** across the pre-export-worker split topology.
+`blackbox-rust-export-worker` is now a current runtime unit, but this older
+drill does not include that lane.
 
 What this drill did:
 
@@ -319,6 +329,8 @@ What it proved:
   without changing the Python runtime services or gateway
 - `blackbox-gateway` can be restarted independently without changing any API or
   worker lane
+- stop line: this drill predates `blackbox-rust-export-worker`; export-worker
+  no-deps restart evidence remains pending
 - dependency services `postgres` and `redis` kept the same container ids across
   every runtime-only restart step
 

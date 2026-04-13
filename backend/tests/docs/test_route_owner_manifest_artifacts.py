@@ -20,6 +20,7 @@ DOMAIN_LABELS = {
     "chat_message_stream": "chat message stream write path",
     "token_usage_ledger": "token usage ledger write path",
     "memory_writeback": "memory writeback producer / consumer primitives",
+    "export_artifact": "export artifact internal runtime primitive",
 }
 
 

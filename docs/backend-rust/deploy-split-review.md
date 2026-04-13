@@ -23,19 +23,22 @@ service” snapshot at the compose / entrypoint layer:
 - `docker-compose.yml` now defines separate runtime services for
   `blackbox-api`, `blackbox-worker`, `blackbox-scheduler`,
   `blackbox-frontend`, `blackbox-gateway`, `blackbox-rust-api`,
-  `blackbox-rust-memory-writeback-worker`, and
-  `blackbox-rust-memory-rebuild-worker`
+  `blackbox-rust-memory-writeback-worker`,
+  `blackbox-rust-memory-rebuild-worker`, and
+  `blackbox-rust-export-worker`
 - `docker-entrypoint.sh` now exposes matching role-specific launch paths
 - `nginx.conf` now carries env-driven upstream selection for the current narrow
   Rust candidate-write domains
 - `Dockerfile`, `docker-compose.yml`, CI, and release workflow now define
   per-unit runtime targets and publication paths for API / worker / scheduler /
   frontend / gateway / Rust API / Rust memory-writeback worker /
-  Rust memory-rebuild worker
-- `docs/backend-rust/deploy-unit-restart-drill-20260331.md` now proves that
-  each of those runtime services can be force-recreated with a `--no-deps`
+  Rust memory-rebuild worker / Rust export worker
+- `docs/backend-rust/deploy-unit-restart-drill-20260331.md` proves that the
+  pre-export-worker runtime services can be force-recreated with a `--no-deps`
   service-scoped compose action while the other runtime services and
-  dependency services keep their container ids
+  dependency services keep their container ids; it predates
+  `blackbox-rust-export-worker`, so that export worker lane still needs its own
+  restart evidence
   and the drill script now has per-service image override + image-id capture
   support ready for a future published-tag rollback rehearsal, including
   baseline-vs-rollback image separation for the selected runtime units
@@ -53,18 +56,19 @@ any live shadow enablement beyond the current reviewed evidence set.
 
 ### Runtime bundling
 
-- `Dockerfile:24-102`
+- `Dockerfile:24-111`
   - one shared `runtime-base` still contains Python backend, TaskIQ worker,
     TaskIQ scheduler, Next.js standalone output, nginx, and the Rust API binary
   - explicit runtime targets now exist for `api-runtime`, `worker-runtime`,
     `scheduler-runtime`, `frontend-runtime`, `gateway-runtime`,
-    `rust-api-runtime`, `rust-memory-writeback-worker-runtime`, and
-    `rust-memory-rebuild-worker-runtime`
-- `docker-entrypoint.sh:4-197`
+    `rust-api-runtime`, `rust-memory-writeback-worker-runtime`,
+    `rust-memory-rebuild-worker-runtime`, and
+    `rust-export-worker-runtime`
+- `docker-entrypoint.sh:4-235`
   - one shell entrypoint still ships with the shared image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
     `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
-    `rust-memory-rebuild-worker`, and `all`
+    `rust-memory-rebuild-worker`, `rust-export-worker`, and `all`
 - `nginx.conf:5-280`
   - env-driven upstream selection now exists for `DEFAULT_API_UPSTREAM`,
     `CHAT_API_UPSTREAM`, `TOKEN_USAGE_API_UPSTREAM`,
@@ -89,9 +93,10 @@ any live shadow enablement beyond the current reviewed evidence set.
   the current route-owner switch surface for the approved narrow candidate
   lanes is therefore executable end-to-end instead of being a gateway-only
   scaffold
-- `docker-compose.yml:38-252`
+- `docker-compose.yml:38-335`
   - compose now defines separate runtime services for API / worker /
-    scheduler / frontend / gateway / Rust API / Rust memory-writeback worker
+    scheduler / frontend / gateway / Rust API / Rust memory-writeback worker /
+    Rust memory-rebuild worker / Rust export worker
   - each runtime service now builds from its matching Docker target
     (`BLACKBOX_*_BUILD_TARGET`) and defaults to its own published image ref
     (`BLACKBOX_*_IMAGE`)
@@ -105,15 +110,19 @@ any live shadow enablement beyond the current reviewed evidence set.
   - tag releases now publish per-unit runtime images (`blackbox-api`,
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
     `blackbox-gateway`, `blackbox-rust-api`,
-    `blackbox-rust-memory-writeback-worker`, and
-    `blackbox-rust-memory-rebuild-worker`)
+    `blackbox-rust-memory-writeback-worker`,
+    `blackbox-rust-memory-rebuild-worker`, and
+    `blackbox-rust-export-worker`)
   - stop line: this is deploy-unit versioning infrastructure only, not evidence
     of broad route-owner transfer, storage/artifact handoff, or Python
     retirement
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
   - one live repo-local drill now proves service-scoped `docker compose ...
-    up -d --no-deps --force-recreate <service>` works for every runtime unit
-    in the split topology, and that `postgres` / `redis` remain untouched
+    up -d --no-deps --force-recreate <service>` works for every pre-export-worker
+    runtime unit in the split topology, and that `postgres` / `redis` remain
+    untouched
+  - stop line: that drill predates `blackbox-rust-export-worker`, so it does
+    not yet prove no-deps restart coverage for every current runtime unit
   - the same drill also surfaced a real environment blocker first: `.env.dev`
     is host-oriented (`localhost` DB/Redis) and must be rewritten to
     compose-safe service hosts for multi-container proof; the drill captures
@@ -205,8 +214,9 @@ That coupling is too wide for a safe first write-owner handoff.
 - [x] health checks are per-unit, not single-container aggregate only
 - [x] ownership artifact names storage/artifact owner explicitly
 - [x] runtime units now have independent build targets and release tags
-- [x] each current runtime unit has repo-backed `--no-deps --force-recreate`
+- [x] each pre-export-worker runtime unit has repo-backed `--no-deps --force-recreate`
   restart evidence without changing sibling runtime unit container ids
+- [ ] `blackbox-rust-export-worker` no-deps restart evidence recorded
 
 ### Gate B — truth-source corpus complete
 
