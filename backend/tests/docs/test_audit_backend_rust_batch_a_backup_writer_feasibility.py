@@ -26,6 +26,7 @@ def _load_module():
 
 def _summary(module, **overrides):
     payload = {
+        "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
         "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
         "backup_catalog": (
             REPO_ROOT / "backend/app/services/backup_catalog.py"
@@ -103,6 +104,22 @@ def test_constants_with_backup_job_type_fails_audit():
         constants=constants.replace(
             '    MEMORY_REBUILD = "memory_rebuild"\n',
             '    MEMORY_REBUILD = "memory_rebuild"\n    BACKUP = "backup"\n',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["python_backup_owner_chain_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
+def test_router_with_backup_create_public_route_fails_audit():
+    module = _load_module()
+    backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=backup_router.replace(
+            '@router.post("/export", response_model=ExportResponse)\nasync def trigger_export(',
+            '@router.post("/backup", response_model=ExportResponse)\nasync def trigger_backup(\n    user: User = Depends(get_current_user),\n    db: AsyncSession = Depends(get_db),\n):\n    return {"job_id": "00000000-0000-0000-0000-000000000001", "status": "pending", "message": "Backup job started."}\n\n\n@router.post("/export", response_model=ExportResponse)\nasync def trigger_export(',
             1,
         ),
     )

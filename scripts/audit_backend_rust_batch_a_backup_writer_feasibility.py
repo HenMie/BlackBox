@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
 TASKIQ_SCHEDULER = REPO_ROOT / "backend/app/taskiq_scheduler.py"
@@ -100,16 +101,27 @@ def _extract_candidate_variants(content: str) -> list[str]:
 
 
 def audit_python_backup_owner_chain(
+    backup_router: str,
     backup_service: str,
     backup_catalog: str,
     taskiq_scheduler: str,
     constants: str,
 ) -> dict[str, bool]:
+    normalized_router = _normalize(backup_router)
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
     normalized_scheduler = _normalize(taskiq_scheduler)
     normalized_constants = _normalize(constants)
     return {
+        "python_router_still_has_no_backup_create_public_route": _has_all(
+            normalized_router,
+            '@router.post("/restore", response_model=RestoreResponse)',
+            '@router.post("/export", response_model=ExportResponse)',
+            '@router.post("/import", response_model=ImportResponse)',
+        )
+        and 'def trigger_backup(' not in backup_router
+        and '@router.post("/backup"' not in backup_router
+        and '@router.post("/backups"' not in backup_router,
         "python_manual_backup_task_still_owns_archive_creation": _has_all(
             normalized_service,
             "@broker.task async def backup_user_task(",
@@ -306,6 +318,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
 
 def build_summary(
     *,
+    backup_router: str,
     backup_service: str,
     backup_catalog: str,
     taskiq_scheduler: str,
@@ -321,6 +334,7 @@ def build_summary(
     verification_evidence: str,
 ) -> dict[str, Any]:
     python_owner_chain = audit_python_backup_owner_chain(
+        backup_router,
         backup_service,
         backup_catalog,
         taskiq_scheduler,
@@ -376,6 +390,7 @@ def build_summary(
             "backup_catalog": display_path(BACKUP_CATALOG),
             "taskiq_scheduler": display_path(TASKIQ_SCHEDULER),
             "constants": display_path(CONSTANTS),
+            "backup_router": display_path(BACKUP_ROUTER),
             "rust_runtime_candidate_write": display_path(RUST_RUNTIME_CANDIDATE_WRITE),
             "rust_api_candidate_write": display_path(RUST_API_CANDIDATE_WRITE),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
@@ -432,6 +447,7 @@ def main() -> int:
 
     artifact_dir = ensure_artifact_dir(args.artifacts_dir)
     summary = build_summary(
+        backup_router=_read(BACKUP_ROUTER),
         backup_service=_read(BACKUP_SERVICE),
         backup_catalog=_read(BACKUP_CATALOG),
         taskiq_scheduler=_read(TASKIQ_SCHEDULER),
