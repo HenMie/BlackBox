@@ -1466,6 +1466,27 @@ This verification maps export-first live writer feasibility only:
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
 
+## Batch A backup-writer feasibility audit
+
+Run
+`python3 scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-backup-writer-feasibility-audit`
+to confirm Python `backup_user_task` and `backup_cron_task` still both call
+`create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`, the shipped API
+still has no backup-create `POST` route or `JobType.BACKUP`, Rust still has no
+`backup_artifact` candidate domain, backup start/execute queue or backup worker
+role, and public Rust backup surfaces remain GET-only read/control-plane
+helpers.
+
+This verification maps backup-writer feasibility only:
+
+- it does **not** prove backup runtime migration to Rust
+- it does **not** prove backup artifact ownership handoff
+- it does **not** prove scheduler owner transfer
+- it does **not** prove Python stop-writing proof
+- it does **not** prove rollback discoverability after a real handoff
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run
@@ -1487,7 +1508,25 @@ including the recorded current worker-backed cleanup field evidence plus the
 later same-stack repaired live boot/repair operational context plus the fresh
 healthy-at-probe refresh from
 `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.
-It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` nested as export-first candidate-selection and live-writer-feasibility truth only, not live writer or handoff proof. Repo-side Rust public export trigger/download contracts may now exist, but gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path, so the shipped public owner flip is still missing. It also keeps the current same-stack Python cleanup probe framed as present-state operational context only, not rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact. It also keeps the current Python-vs-Rust storage visibility split explicit: the Python storage-visible services still bind-mount `/app/backend/storage`, while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`, and keeps the optional Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof beneath the cleanup-handoff missing-primitives audit, plus the optional resolved compose storage visibility as scaffold-only compose shape rather than live docker inspect evidence. The fresh healthy-at-probe refresh remains operational context only.
+It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus
+`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` nested as
+export-first candidate-selection and live-writer-feasibility truth only, and
+now also keeps `audit_backend_rust_batch_a_backup_writer_feasibility.py`
+nested as backup-writer feasibility truth only, not live writer or handoff
+proof. Repo-side Rust public export trigger/download contracts may now exist,
+but gateway exact-match public trigger + download traffic can now land on Rust
+while storage/artifact ownership remains Python for the shipped export path, so the shipped public owner flip is still missing.
+Backups remain the second Batch A class, but Python `backup_user_task` and
+`backup_cron_task` still both call `create_backup(...)` plus
+`cleanup_old_backups_if_enabled(...)`, the shipped API still has no
+backup-create `POST` route or `JobType.BACKUP`, Rust still has no
+`backup_artifact` candidate domain, backup start/execute queue, or backup
+worker role, and public Rust backup surfaces remain GET-only read/control-plane
+helpers. It also keeps the current same-stack Python cleanup probe framed as
+present-state operational context only, not rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact.
+It also keeps the current Python-vs-Rust storage visibility split explicit: the
+Python storage-visible services still bind-mount `/app/backend/storage`, while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`, and keeps the optional Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof beneath the cleanup-handoff missing-primitives audit, plus the optional resolved compose storage visibility as scaffold-only compose shape rather than live docker inspect evidence.
+The fresh healthy-at-probe refresh remains operational context only.
 
 This verification maps storage/artifact blocker truth only:
 

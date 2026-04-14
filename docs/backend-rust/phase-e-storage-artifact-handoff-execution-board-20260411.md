@@ -84,6 +84,12 @@ export write path，无 cron/manual 多生产者问题。
 **约束**：backup 比 export 复杂（manual + cron 双生产者），需要与 Phase D cron
 迁移协调。
 
+**当前 repo truth / missing primitives**：
+- Python `backup_user_task` 与 `backup_cron_task` 仍都调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`
+- 当前 shipped public `/api/v1/data` 没有 backup create `POST` route，也没有 `JobType.BACKUP`
+- Rust 只有 `GET /api/v1/data/backups` public-read helper；没有 `backup_artifact` candidate domain、backup start/execute request、queue/worker lane、或 `trigger_backup`
+- 因此 E2 当前仍是 backup-writer feasibility / missing-primitives truth，不是 live owner flip
+
 ### Batch B: Restore + Upload/Media
 
 #### E3: Restore readability + stage-and-swap parity

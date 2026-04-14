@@ -963,6 +963,17 @@ work:
   live owner flip, **not** full storage/artifact handoff, **not** rollback
   discoverability after a real handoff, **not** storage/artifact ownership
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
+37s5. `audit_backend_rust_batch_a_backup_writer_feasibility.py` now turns the
+   next truthful E2 stop-line into executable repo truth: backups remain the
+   second Batch A class, but Python `backup_user_task` and `backup_cron_task`
+   still both call `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`,
+   the shipped API still has no backup-create `POST` route or `JobType.BACKUP`,
+   and Rust still has no `backup_artifact` candidate domain, backup
+   start/execute queue, or backup worker role. The Batch A backup-writer
+   feasibility audit is **not** backup runtime migration to Rust, **not**
+   backup artifact ownership handoff, **not** scheduler owner transfer, **not**
+   Python stop-writing proof, **not** rollback discoverability after a real
+   handoff, **not** Phase 5 decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
    route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,
@@ -1365,6 +1376,10 @@ work:
 - The Phase E / Batch A plan truth audit is **not** storage/artifact ownership
   handoff, **not** cleanup-handoff completion, **not** broad public `/api`
   cutover, **not** Phase 5 decommission, and **not** Python retirement.
+- The Batch A backup-writer feasibility audit is **not** backup runtime migration to Rust,
+  **not** backup artifact ownership handoff, **not** scheduler owner transfer,
+  **not** Python stop-writing proof, **not** rollback discoverability after a
+  real handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The prompt/model/provider internal-helper truth audit is **not** public
   `/api/v1/providers/credentials` cutover, **not** public `/api/v1/prompts` or
   `/api/v1/model-presets` cutover, **not** admin/settings route ownership

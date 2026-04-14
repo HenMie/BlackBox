@@ -138,6 +138,23 @@ def test_phase5_blocker_missing_backup_public_read_live_rollback_reference_fails
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_backup_writer_feasibility_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py",
+            "removed_backup_writer_feasibility.py",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_backup_public_read_review_evidence_nonclaim_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -161,6 +178,21 @@ def test_readme_missing_backup_public_read_live_rollback_audit_index_fails_audit
         backend_rust_readme=readme.replace(
             "`audit_backend_rust_backup_public_read_live_rollback.py`",
             "`removed_backup_public_read_live_rollback.py`",
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
+def test_readme_missing_backup_writer_feasibility_audit_index_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_batch_a_backup_writer_feasibility.py`",
+            "`removed_backup_writer_feasibility.py`",
         ),
     )
 
