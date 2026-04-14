@@ -948,22 +948,21 @@ work:
    an internal `/_internal/candidate-write/export/start` surface, and the Rust
    runtime now has a dedicated export worker lane that can write compatible
    export archives plus close `async_jobs`. Rust public API now also exposes a
-   public Rust `POST /api/v1/data/export` endpoint plus
-   `GET /api/v1/data/export/{job_id}/download`, but that still stops short of the shipped public
-   owner flip: gateway/default public trigger + download traffic still lands on
-   Python for this export path,
-   while Python still owns
-   `backend/app/routers/backup.py::trigger_export` ->
-   `backend/app/services/backup.py::export_user_task` ->
-   `backend/app/services/backup_catalog.py::_export_user_data` /
-   `_write_archive` / `_uploads_dir` on the shipped public path; there is still
-   no complete public-path Rust replacement for the Python
-   `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`
-   chain. The export-first live writer feasibility audit is **not** public Rust
-   export route ownership handoff, **not** Python stop-writing proof, **not** a live owner flip, **not**
-   download/file-serving handoff, **not** rollback discoverability after a
-   real handoff, **not** storage/artifact ownership handoff, **not** Phase 5
-   decommission, and **not** Python retirement.
+  public Rust `POST /api/v1/data/export` endpoint plus
+  `GET /api/v1/data/export/{job_id}/download`, and gateway exact-match public
+  trigger + download traffic can now land on Rust while storage/artifact
+  ownership remains Python. Python still owns
+  `backend/app/routers/backup.py::trigger_export` ->
+  `backend/app/services/backup.py::export_user_task` ->
+  `backend/app/services/backup_catalog.py::_export_user_data` /
+  `_write_archive` / `_uploads_dir` on the shipped public path; there is still
+  no complete Rust replacement for the Python
+  `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`
+  chain. The export-first live writer feasibility audit is **not** public Rust
+  export route ownership handoff, **not** Python stop-writing proof, **not** a
+  live owner flip, **not** full storage/artifact handoff, **not** rollback
+  discoverability after a real handoff, **not** storage/artifact ownership
+  handoff, **not** Phase 5 decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
    route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,
@@ -1251,7 +1250,7 @@ work:
   **not** Phase 5 decommission, and **not** Python retirement.
 - The reviewer-facing backup public-read evidence audit is **not** broad public
   `/api` cutover, **not** backup/export/restore write ownership handoff,
-  **not** download/file-serving handoff, **not** storage/artifact ownership
+  **not** full storage/artifact handoff, **not** storage/artifact ownership
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The media/image owner-boundary truth audit is **not** image job runtime
   ownership handoff, **not** `MediaAsset` / `MessageMedia` ownership handoff,
@@ -1318,13 +1317,12 @@ work:
   Phase 5 decommission, and **not** Python retirement.
 - The export-first live writer feasibility audit is **not** live Rust export
   write proof, **not** public Rust export route ownership handoff, **not** Python stop-writing proof, **not** a live owner flip,
-  **not** download/file-serving handoff, **not** rollback discoverability
+  **not** full storage/artifact handoff, **not** rollback discoverability
   after a real handoff, **not** storage/artifact ownership handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
 - `audit_backend_rust_batch_a_live_candidate_selection.py` plus
   `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` keep
-  export-first candidate-selection and missing-primitives truth only, not
-  public owner-flip or handoff proof.
+  export-first candidate-selection and missing-primitives truth only, not public owner-flip or handoff proof.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python

@@ -48,12 +48,12 @@ pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainO
             },
             HybridCandidateDomainOwnerChainRow {
                 domain: "export_artifact".to_string(),
-                traffic_owner: "python".to_string(),
+                traffic_owner: "hybrid_exact_export_trigger".to_string(),
                 db_write_owner: "rust".to_string(),
                 job_emitter_owner: "rust".to_string(),
                 scheduler_owner: "rust".to_string(),
                 rollback_target: "python".to_string(),
-                notes: "public /api/v1/data/export traffic still lands on Python for now, but Rust now owns an internal export start + worker execution primitive that creates compatible export archives and closes async_jobs; download/file-serving and broad storage/artifact owner flip remain Python-owned until a later handoff.".to_string(),
+                notes: "gateway exact-match public POST /api/v1/data/export plus GET /api/v1/data/export/{job_id}/download can land on Rust, and Rust now owns export start + worker execution primitives that create compatible export archives and close async_jobs; broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
             },
         ],
     }

@@ -181,10 +181,13 @@ services:
       BLACKBOX_RUNTIME_ROLE: rust-api
       RUST_API_PORT: ${RUST_API_PORT:-8080}
       RUST_API_BIND_ADDR: 0.0.0.0:${RUST_API_PORT:-8080}
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
     depends_on:
       redis:
         condition: service_healthy
+    volumes:
+      - ./storage:/app/backend/storage
     expose:
       - "${RUST_API_PORT:-8080}"
     healthcheck:
@@ -209,7 +212,8 @@ services:
       - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-memory-writeback-worker
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
     depends_on:
       postgres:
         condition: service_healthy
@@ -217,6 +221,8 @@ services:
         condition: service_healthy
       blackbox-rust-api:
         condition: service_started
+    volumes:
+      - ./storage:/app/backend/storage
     healthcheck:
       test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=memory-writeback-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
       interval: 15s
@@ -239,7 +245,8 @@ services:
       - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-memory-rebuild-worker
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
     depends_on:
       postgres:
         condition: service_healthy
@@ -247,6 +254,8 @@ services:
         condition: service_healthy
       blackbox-rust-api:
         condition: service_started
+    volumes:
+      - ./storage:/app/backend/storage
     healthcheck:
       test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=memory-rebuild-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
       interval: 15s
@@ -269,7 +278,8 @@ services:
       - ${BLACKBOX_ENV_FILE:-.env}
     environment:
       BLACKBOX_RUNTIME_ROLE: rust-export-worker
-      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-shadow}
+      STORAGE_PATH: /app/backend/storage
+      RUST_RUNTIME_MODE: ${RUST_RUNTIME_MODE:-candidate_write}
     depends_on:
       postgres:
         condition: service_healthy
@@ -277,6 +287,8 @@ services:
         condition: service_healthy
       blackbox-rust-api:
         condition: service_started
+    volumes:
+      - ./storage:/app/backend/storage
     healthcheck:
       test: ["CMD-SHELL", "python -c \"from pathlib import Path; import sys; data=Path('/proc/1/environ').read_bytes(); sys.exit(0 if b'BLACKBOX_RUST_ROLE=export-worker' in data and b'RUST_RUNTIME_MODE=' in data else 1)\""]
       interval: 15s

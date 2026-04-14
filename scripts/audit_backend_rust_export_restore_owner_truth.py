@@ -141,7 +141,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_export_restore_storage_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
+            "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],

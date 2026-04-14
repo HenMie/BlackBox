@@ -42,10 +42,12 @@ Excluded:
 
 Current repo truth:
 
-- write owner: Python
+- trigger/write owner: Rust
+- download/file-serving owner: Python
+- cleanup owner: Python
 - cleanup owner: Python
 - narrow public-read GET route family (`/api/v1/data/exports`, `/api/v1/data/jobs/{job_id}`): hybrid gateway default → Rust
-- repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, but shipped gateway/default trigger + download ownership still remains Python
+- repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, and shipped exact-match trigger + download ownership is now Rust while storage/artifact ownership still remains Python
 - rollback target: Python backup/export router + Python storage helpers
 
 Grounding:
@@ -91,7 +93,7 @@ Grounding:
 
 4. export-first repo-side feasibility audit
    - proves the repo now has public Rust trigger/download surfaces plus repo-side export runtime/helper proof
-   - does **not** prove shipped trigger/download owner flip, Python stop-writing proof, or rollback discoverability after a real handoff
+   - does **not** prove Python stop-writing proof, full storage/artifact handoff, or rollback discoverability after a real handoff
 
 ## Required proof mapping
 
@@ -170,7 +172,7 @@ This appendix is:
 
 - **not** export ownership handoff
 - **not** backup ownership handoff
-- **not** download/file-serving handoff
+- **not** full storage/artifact handoff
 - **not** cleanup authority handoff
 - **not** Phase 5 decommission
 - **not** Python retirement

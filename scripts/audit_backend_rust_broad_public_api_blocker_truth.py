@@ -105,6 +105,8 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
     expected_locations = {
         "location = /api/v1/data/backups {",
         "location = /api/v1/data/exports {",
+        "location = /api/v1/data/export {",
+        "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
         "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
         "location ^~ /api/v1/auth/ {",
         "location /api/ {",
@@ -122,6 +124,9 @@ def audit_gateway(nginx_conf: str) -> dict[str, bool]:
             "proxy_pass http://${AUTH_API_UPSTREAM};",
             "location = /api/v1/data/backups {",
             "location = /api/v1/data/exports {",
+            "location = /api/v1/data/export {",
+            "location ~ ^/api/v1/data/export/[0-9A-Fa-f-]+/download$ {",
+            "proxy_pass http://${RUST_API_UPSTREAM};",
             "location ~ ^/api/v1/data/jobs/[0-9A-Fa-f-]+$ {",
             "proxy_pass http://${BACKUP_READ_API_UPSTREAM};",
         )

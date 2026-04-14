@@ -37,7 +37,7 @@ Must include:
 - `attempt_id`
 - `timestamp_utc`
 - `artifact_classes` = `["exports", "backups"]`
-- `current_owner_truth` = `python`
+- `current_owner_truth` = `split: POST export trigger = rust; download/storage side = python`
 - `target_owner_truth` = `rust`
 - `rollback_target_truth` = `python`
 - `scope_note`
@@ -50,7 +50,7 @@ Must record:
 - current manifest / blocker references
 - current Python write owner truth
 - current repo-side Rust export trigger/download contract truth
-- current shipped Python export trigger/download owner truth
+- current shipped split export trigger/download owner truth
 - current Python cleanup owner truth
 - exact rollback target before switch
 

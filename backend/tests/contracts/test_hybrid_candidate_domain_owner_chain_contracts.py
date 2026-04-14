@@ -18,7 +18,9 @@ def test_hybrid_candidate_domain_owner_chain_domains_are_exact():
 
 
 def test_hybrid_candidate_domain_owner_chain_keeps_python_traffic_owner():
-    assert all(item["traffic_owner"] == "python" for item in OWNER_CHAIN_FIXTURE["candidate_domains"])
+    assert all(item["traffic_owner"] == "python" for item in OWNER_CHAIN_FIXTURE["candidate_domains"] if item["domain"] != "export_artifact")
+    export_artifact = next(item for item in OWNER_CHAIN_FIXTURE["candidate_domains"] if item["domain"] == "export_artifact")
+    assert export_artifact["traffic_owner"] == "hybrid_exact_export_trigger"
     assert all(item["rollback_target"] == "python" for item in OWNER_CHAIN_FIXTURE["candidate_domains"])
 
 
@@ -38,11 +40,10 @@ def test_hybrid_candidate_domain_owner_chain_marks_export_artifact_as_internal_r
         for item in OWNER_CHAIN_FIXTURE["candidate_domains"]
         if item["domain"] == "export_artifact"
     )
-    assert export_artifact["traffic_owner"] == "python"
+    assert export_artifact["traffic_owner"] == "hybrid_exact_export_trigger"
     assert export_artifact["db_write_owner"] == "rust"
     assert export_artifact["job_emitter_owner"] == "rust"
     assert export_artifact["scheduler_owner"] == "rust"
     assert export_artifact["rollback_target"] == "python"
-    assert "public /api/v1/data/export traffic still lands on Python" in export_artifact["notes"]
-    assert "download/file-serving" in export_artifact["notes"]
-    assert "broad storage/artifact owner flip remain Python-owned" in export_artifact["notes"]
+    assert "gateway exact-match public POST /api/v1/data/export plus GET /api/v1/data/export/{job_id}/download can land on Rust" in export_artifact["notes"]
+    assert "broad storage/artifact owner flip remains Python-owned" in export_artifact["notes"]

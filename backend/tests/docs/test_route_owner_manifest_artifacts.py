@@ -23,6 +23,10 @@ DOMAIN_LABELS = {
     "export_artifact": "export artifact internal runtime primitive",
 }
 
+TRAFFIC_OWNER_PREFIXES = {
+    "hybrid_exact_export_trigger": "hybrid exact-match gateway route",
+}
+
 
 def _read(path: Path) -> str:
     return path.read_text()
@@ -61,8 +65,12 @@ def test_manifest_candidate_snapshot_matches_hybrid_owner_chain_fixture():
         label = DOMAIN_LABELS[fixture_row["domain"]]
         manifest_row = rows_by_label[label]
 
+        expected_traffic_prefix = TRAFFIC_OWNER_PREFIXES.get(
+            fixture_row["traffic_owner"],
+            fixture_row["traffic_owner"],
+        )
         assert manifest_row["Traffic owner"].lower().startswith(
-            fixture_row["traffic_owner"]
+            expected_traffic_prefix
         )
         assert manifest_row["DB write owner"].lower().startswith(
             fixture_row["db_write_owner"]
@@ -107,7 +115,7 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
         assert row["Traffic mode"] == "production"
         assert row["Rollback target"] == "Python"
         route = row["Route prefix / domain"]
-        if "/api/v1/auth" in route or "backup public-read GET family" in route:
+        if "/api/v1/auth" in route or "backup public-read GET family" in route or "export trigger + download" in route:
             assert "hybrid" in row["Traffic owner"].lower()
         else:
             assert row["Traffic owner"] == "Python"
@@ -310,7 +318,7 @@ def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned
     backup_write_row = next(
         row
         for row in domain_rows
-        if "write + download/file-serving" in row["Route prefix / domain"]
+        if "backup/restore/import writes" in row["Route prefix / domain"]
     )
     assert backup_write_row["Traffic owner"] == "Python"
     assert backup_write_row["Storage / artifact owner"] == "Python"

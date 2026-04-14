@@ -85,7 +85,7 @@ evidence, cleanup-handoff completion, or ownership handoff.
   "attempt_id": "p5-batch-a-exports-backups-first-live-evidence-<timestamp>",
   "timestamp_utc": "YYYY-MM-DDTHH:MM:SSZ",
   "artifact_classes": ["exports", "backups"],
-  "current_owner_truth": "python",
+  "current_owner_truth": "split: POST export trigger = rust; download/storage side = python",
   "target_owner_truth": "rust",
   "rollback_target_truth": "python",
   "scope_note": "First Batch A live evidence attempt for exports and backups",
@@ -105,7 +105,7 @@ evidence, cleanup-handoff completion, or ownership handoff.
 
 - Current write owner truth:
 - Current repo-side Rust export trigger/download contract truth:
-- Current shipped Python export trigger/download owner truth:
+- Current shipped split export trigger/download owner truth:
 - Current cleanup owner truth:
 - Current rollback target:
 - Grounding references:

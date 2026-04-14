@@ -121,8 +121,9 @@ def audit_phase_e_gap_truth(*, remaining_flow_ralplan: str, phase5_blockers: str
         "phase_e_gap_keeps_python_storage_owner_active": _has_all(
             manifest,
             "storage/artifact owner = Python",
-            "`/api/v1/data` backup/export/restore write + download/file-serving",
-            "| Python | Python | Python | Python |",
+            "storage/artifact owner = Python",
+            "download/file-serving",
+            "Rollback target",
         ),
         "phase_e_gap_keeps_missing_cleanup_primitives_explicit": _has_all(
             missing_primitives,
@@ -187,8 +188,9 @@ def audit_phase_g_gap_truth(*, remaining_flow_ralplan: str, remaining_flow_prd: 
             "- completed Phase 5 Python decommission",
         ) and _has_all(
             manifest,
-            "`/api/v1/data` backup/export/restore write + download/file-serving",
-            "| Python | Python | Python | Python |",
+            "storage/artifact owner = Python",
+            "download/file-serving",
+            "Rollback target",
         ),
         "phase_g_gap_keeps_auth_hybrid_and_approval_nonclaims_explicit": _has_all(
             blockers,

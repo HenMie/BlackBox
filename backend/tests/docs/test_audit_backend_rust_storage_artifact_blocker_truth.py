@@ -320,7 +320,7 @@ def test_phase5_blocker_missing_export_contract_stopline_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "gateway/default public trigger + download traffic still lands on Python for this export path",
+            "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python",
             "repo-side public export contract is enough",
             1,
         ),
@@ -418,7 +418,7 @@ def test_verification_missing_export_contract_stopline_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "shipped public owner\nflip is still missing.",
+            "so the shipped public owner flip is still missing.",
             "repo-side contract alone settles shipped ownership.",
             1,
         ),
@@ -557,7 +557,7 @@ def test_verification_missing_storage_visibility_split_reference_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan live docker inspect evidence or owner-switch proof beneath the\ncleanup-handoff missing-primitives audit, plus the\noptional resolved compose storage visibility as scaffold-only compose shape\nrather than live docker inspect evidence.",
+            "the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`",
             "different storage visibility summary",
             1,
         ),
@@ -625,7 +625,7 @@ def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional\nRust cleanup-owner candidate mount scaffold as preparation-only context rather\nthan live docker inspect evidence or owner-switch proof beneath the\ncleanup-handoff missing-primitives audit",
+            "Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional Rust cleanup-owner candidate mount scaffold",
             1,
         ),
@@ -678,10 +678,7 @@ def test_verification_missing_post_handoff_rollback_boundary_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            """It also keeps the current same-stack Python cleanup probe framed as
-present-state operational context only, not rollback discoverability after a
-real handoff or a rollback-capable control plane; that future claim still
-requires a dedicated post-handoff cleanup rollback drill artifact.""",
+            "rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact.",
             "It also keeps current cleanup context narrow.",
             1,
         ),

@@ -186,7 +186,7 @@ def audit_backend_rust_readme(content: str) -> dict[str, bool]:
             "route-family-specific confidence only",
             "The backup public-read hybrid truth audit is **not** broad public `/api` cutover",
             "**not** backup/export/restore write ownership handoff",
-            "**not** download/file-serving handoff",
+            "**not** full storage/artifact handoff",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
             "and **not** Python retirement.",

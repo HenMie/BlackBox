@@ -39,6 +39,7 @@ from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     get_candidate_backup_list,
     get_candidate_backup_job_status,
+    create_candidate_export_start,
     get_candidate_export_history,
     materialize_candidate_backup_job_status_not_found_detail,
     materialize_candidate_export_download_missing_file_detail,
@@ -1034,6 +1035,19 @@ async def trigger_export(
     db: AsyncSession = Depends(get_db),
 ):
     """Start async data export. Returns a job ID to poll for status."""
+    if rust_candidate_write_enabled():
+        try:
+            rust_payload = await create_candidate_export_start(user_id=user.id)
+            job_id = uuid.UUID(str(rust_payload.get("job_id")))
+            return await _materialize_export_start_public_response(job_id)
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust export start response validation failed",
+            ) from exc
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
+
     job = AsyncJob(
         user_id=user.id,
         job_type=JobType.EXPORT,
@@ -1050,11 +1064,6 @@ async def trigger_export(
         status="pending",
         message="Export job started. Check status with GET /api/v1/data/jobs/{job_id}.",
     )
-    if rust_candidate_write_enabled():
-        try:
-            return await _materialize_export_start_public_response(job.id)
-        except CandidateWriteClientError as err:
-            _raise_backup_control_plane_error(err)
     return response
 
 

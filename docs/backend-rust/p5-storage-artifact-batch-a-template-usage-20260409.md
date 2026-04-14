@@ -20,7 +20,7 @@ Before using any template in this tree, keep these truths explicit:
 - cleanup-handoff completion is still unproven
 - Python retirement is still unproven
 - repo-side Rust public export trigger/download contracts may already exist
-- shipped gateway/default export trigger + download ownership still remains Python
+- shipped exact-match export trigger + download ownership is now Rust while storage/artifact ownership still remains Python
 
 So template instantiation is only allowed as:
 

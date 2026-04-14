@@ -1382,7 +1382,7 @@ pre-switch Python producer notes, and rollback-grounding step files are
 materialized from current repo truth while the readiness flags remain false.
 That baseline also keeps the newer export truth explicit: repo-side Rust public
 trigger/download contracts exist, but shipped gateway/default trigger +
-download ownership still remains Python. This grounding pass is still repo-side
+storage/artifact ownership still remains Python. This grounding pass is still repo-side
 baseline preparation only.
 
 The companion Batch A first-live evidence shape and export-first instance shape
@@ -1441,12 +1441,7 @@ now exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
 dedicated export worker lane that can write compatible export archives and
 close `async_jobs`. Rust public API now also exposes a
 public Rust `POST /api/v1/data/export` endpoint plus
-`GET /api/v1/data/export/{job_id}/download`, but the shipped public owner flip is still
-missing: gateway/default public trigger + download traffic still lands on
-Python for the shipped export path, and there is still no Rust
-replacement for Python `trigger_export -> export_user_task ->
-_export_user_data/_write_archive/_uploads_dir` on the shipped public path, and
-Python still owns the public route + download/file-serving chain.
+`GET /api/v1/data/export/{job_id}/download`, and gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path. There is still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` on the shipped public path, and Python still owns rollback/direct-route download/file-serving semantics while storage/artifact ownership remains Python.
 
 Focused repo-side runtime helper proofs for this same slice also include:
 
@@ -1458,17 +1453,14 @@ Focused repo-side runtime helper proofs for this same slice also include:
 - `cd rust && cargo test -p blackbox-api-shell async_job_export_history --quiet` (locks completed export-history `download_ready=true` plus sanitized failed-export error materialization semantics)
 - `cd rust && cargo test -p blackbox-api-shell public_api::backup --quiet` (includes completed export history `download_ready=true` plus sanitized failed-export error public-shape coverage)
 
-These commands prove repo-side execute gating, archive packing, and export
-retention cleanup behavior, and export-history discoverability/materialization
-semantics only; they do **not** by themselves prove shipped public owner flip,
-Python stop-writing proof, or rollback discoverability after real handoff.
+These commands prove repo-side execute gating, archive packing, and export retention cleanup behavior, and export-history discoverability/materialization semantics only; they do **not** by themselves prove shipped public owner flip, Python stop-writing proof, or rollback discoverability after real handoff.
 
 This verification maps export-first live writer feasibility only:
 
 - it does **not** prove public Rust export route ownership handoff
 - it does **not** prove Python stop-writing proof
 - it does **not** prove a live owner flip
-- it does **not** prove download/file-serving handoff
+- it does **not** prove full storage/artifact handoff
 - it does **not** prove rollback discoverability after real handoff
 - it does **not** prove storage/artifact ownership handoff
 - it does **not** prove Phase 5 decommission
@@ -1495,26 +1487,7 @@ including the recorded current worker-backed cleanup field evidence plus the
 later same-stack repaired live boot/repair operational context plus the fresh
 healthy-at-probe refresh from
 `.omx/artifacts/cleanup-authority-live-field-evidence-20260407-refresh/`.
-It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus
-`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` nested as
-export-first candidate-selection and live-writer-feasibility truth only, not
-live writer or handoff proof. Repo-side Rust public export trigger/download
-contracts may now exist, but gateway/default public trigger + download traffic
-still lands on Python for the shipped export path, so the shipped public owner
-flip is still missing.
-It also keeps the current same-stack Python cleanup probe framed as
-present-state operational context only, not rollback discoverability after a
-real handoff or a rollback-capable control plane; that future claim still
-requires a dedicated post-handoff cleanup rollback drill artifact.
-It also keeps the current Python-vs-Rust storage visibility split explicit:
-the Python storage-visible services still bind-mount
-`/app/backend/storage`, while the current Rust services have no
-`/app/backend/storage` bind mount in `docker inspect`, and keeps the optional
-Rust cleanup-owner candidate mount scaffold as preparation-only context rather
-than live docker inspect evidence or owner-switch proof beneath the
-cleanup-handoff missing-primitives audit, plus the
-optional resolved compose storage visibility as scaffold-only compose shape
-rather than live docker inspect evidence.
+It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` nested as export-first candidate-selection and live-writer-feasibility truth only, not live writer or handoff proof. Repo-side Rust public export trigger/download contracts may now exist, but gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path, so the shipped public owner flip is still missing. It also keeps the current same-stack Python cleanup probe framed as present-state operational context only, not rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact. It also keeps the current Python-vs-Rust storage visibility split explicit: the Python storage-visible services still bind-mount `/app/backend/storage`, while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`, and keeps the optional Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof beneath the cleanup-handoff missing-primitives audit, plus the optional resolved compose storage visibility as scaffold-only compose shape rather than live docker inspect evidence. The fresh healthy-at-probe refresh remains operational context only.
 
 This verification maps storage/artifact blocker truth only:
 

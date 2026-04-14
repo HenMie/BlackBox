@@ -20,9 +20,9 @@
     },
     {
       "domain": "export_artifact",
-      "surface": "internal_control_plane",
+      "surface": "split_public_trigger_plus_internal_runtime",
       "owner": "rust",
-      "notes": "Rust now owns an internal export start + worker execution primitive that creates compatible export archives and async_jobs closeout; public /api/v1/data/export traffic, download/file-serving, and broad storage/artifact owner flip remain Python-owned until a later handoff."
+      "notes": "Rust now owns a split public POST /api/v1/data/export trigger + GET /api/v1/data/export/{job_id}/download file-serving surface plus internal export start + worker execution primitives that create compatible export archives and async_jobs closeout; broad storage/artifact owner flip remains Python-owned until a later handoff."
     },
     {
       "domain": "memory_rebuild_control_plane",
@@ -40,7 +40,7 @@
       "domain": "backup_restore_vector_rebuild_followup",
       "surface": "internal_control_plane",
       "owner": "rust",
-      "notes": "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns public /api/v1/data traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback"
+      "notes": "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback"
     },
     {
       "domain": "memory_rebuild_runtime",

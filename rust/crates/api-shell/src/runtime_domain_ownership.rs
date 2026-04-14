@@ -36,9 +36,9 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
             },
             RuntimeDomainOwnershipSurface {
                 domain: "export_artifact".to_string(),
-                surface: "internal_control_plane".to_string(),
+                surface: "split_public_trigger_plus_internal_runtime".to_string(),
                 owner: "rust".to_string(),
-                notes: "Rust now owns an internal export start + worker execution primitive that creates compatible export archives and async_jobs closeout; public /api/v1/data/export traffic, download/file-serving, and broad storage/artifact owner flip remain Python-owned until a later handoff.".to_string(),
+                notes: "Rust now owns a split public POST /api/v1/data/export trigger + GET /api/v1/data/export/{job_id}/download file-serving surface plus internal export start + worker execution primitives that create compatible export archives and async_jobs closeout; broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
             },
             RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_control_plane".to_string(),
@@ -56,7 +56,7 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 domain: "backup_restore_vector_rebuild_followup".to_string(),
                 surface: "internal_control_plane".to_string(),
                 owner: "rust".to_string(),
-                notes: "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns public /api/v1/data traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback".to_string(),
+                notes: "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback".to_string(),
             },
             RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_runtime".to_string(),
@@ -106,7 +106,7 @@ pub fn runtime_state_ownership_surfaces(
             domain: "export_artifact".to_string(),
             surface: "internal_control_plane".to_string(),
             owner: "python".to_string(),
-            notes: "candidate_write disabled; Python remains the active owner because the Rust internal export runtime primitive is not active and public /api/v1/data/export plus download/file-serving still land on Python.".to_string(),
+            notes: "candidate_write disabled; Python remains the active owner because the Rust split public export trigger/download and internal export runtime primitives are not active.".to_string(),
         },
         RuntimeDomainOwnershipSurface {
             domain: "memory_rebuild_control_plane".to_string(),

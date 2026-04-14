@@ -202,7 +202,7 @@ remaining stop-line into a vague “approval pending” summary.
   close `async_jobs`. `rust/crates/api-shell/src/public_api/mod.rs` now exposes public Rust
   `POST /api/v1/data/export` plus
   `GET /api/v1/data/export/{job_id}/download`, but that new primitive is still not the public
-  owner flip: gateway/default public trigger + download traffic still lands on Python for this export path, and Python still owns
+  owner flip: export download/file-serving can now land on Rust on the exact-match route, but storage/artifact owner flip remains Python-owned; gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python, and Python still owns
   `backend/app/routers/backup.py::trigger_export` ->
   `backend/app/services/backup.py::export_user_task` ->
   `backend/app/services/backup_catalog.py::_export_user_data` /

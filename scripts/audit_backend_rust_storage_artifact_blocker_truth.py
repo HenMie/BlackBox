@@ -148,7 +148,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "same-stack Python cleanup probe as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
-            "gateway/default public trigger + download traffic still lands on Python for this export path",
+            "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python",
             "export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.",
         )
         and _has_all(
@@ -243,7 +243,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "same-stack Python cleanup probe framed as present-state operational context only",
             "rollback discoverability after a real handoff",
             "rollback-capable control plane",
-            "gateway/default public trigger + download traffic still lands on Python for the shipped export path",
+            "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path",
             "shipped public owner flip is still missing",
             "dedicated post-handoff cleanup rollback drill artifact",
             "Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",

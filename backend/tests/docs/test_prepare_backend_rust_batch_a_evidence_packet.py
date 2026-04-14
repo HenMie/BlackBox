@@ -478,14 +478,14 @@ def test_batch_a_first_live_evidence_shape_keeps_export_contract_nonclaim_bounda
     ).read_text()
 
     assert "current repo-side Rust export trigger/download contract truth" in batch_shape
-    assert "current shipped Python export trigger/download owner truth" in batch_shape
+    assert "current shipped split export trigger/download owner truth" in batch_shape
     assert "repo-side public Rust export trigger/download contract presence alone" in batch_shape
 
     assert "repo-side Rust public `POST /api/v1/data/export` contract exists" in export_shape
     assert "repo-side Rust public `GET /api/v1/data/export/{job_id}/download` contract exists" in export_shape
-    assert "shipped gateway/default trigger + download ownership still remains Python" in export_shape
+    assert "shipped gateway/default trigger + storage/artifact ownership still remains Python" in export_shape
     assert "repo-side public trigger/download contract presence only" in export_shape
 
     assert "Current repo-side Rust export trigger/download contract truth:" in bundle_template
-    assert "Current shipped Python export trigger/download owner truth:" in bundle_template
+    assert "Current shipped split export trigger/download owner truth:" in bundle_template
     assert "repo-side public Rust export trigger/download contract presence alone" in bundle_template

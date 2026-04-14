@@ -94,25 +94,29 @@ run_gateway() {
 
 run_rust_api() {
   export RUST_API_BIND_ADDR="${RUST_API_BIND_ADDR:-0.0.0.0:${RUST_API_PORT:-8080}}"
-  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
   exec blackbox-rust-api
 }
 
 run_rust_memory_writeback_worker() {
   export BLACKBOX_RUST_ROLE="memory-writeback-worker"
-  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
   exec blackbox-rust-api
 }
 
 run_rust_memory_rebuild_worker() {
   export BLACKBOX_RUST_ROLE="memory-rebuild-worker"
-  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
   exec blackbox-rust-api
 }
 
 run_rust_export_worker() {
   export BLACKBOX_RUST_ROLE="export-worker"
-  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
   exec blackbox-rust-api
 }
 
@@ -120,9 +124,8 @@ run_all() {
   export PYTHON_API_HOST="127.0.0.1"
   export FRONTEND_HOST="127.0.0.1"
   export RUN_DB_MIGRATIONS="${RUN_DB_MIGRATIONS:-1}"
-  if [ "${RUST_RUNTIME_MODE:-shadow}" = "candidate_write" ]; then
-    export ENABLE_RUST_API="${ENABLE_RUST_API:-1}"
-  fi
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export ENABLE_RUST_API="${ENABLE_RUST_API:-1}"
   configure_candidate_write_base_url
 
   run_db_migrations
@@ -148,26 +151,26 @@ run_all() {
   if [ "${ENABLE_RUST_API:-0}" = "1" ]; then
     echo "Starting Rust API lane..."
     RUST_API_BIND_ADDR="127.0.0.1:${RUST_API_PORT:-8080}" \
-    RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
+    RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
     blackbox-rust-api &
     RUST_API_PID=$!
 
-    if [ "${RUST_RUNTIME_MODE:-shadow}" = "candidate_write" ]; then
+    if [ "${RUST_RUNTIME_MODE:-candidate_write}" = "candidate_write" ]; then
       echo "Starting Rust memory writeback worker..."
       BLACKBOX_RUST_ROLE="memory-writeback-worker" \
-      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
       blackbox-rust-api &
       RUST_WRITEBACK_WORKER_PID=$!
 
       echo "Starting Rust memory rebuild worker..."
       BLACKBOX_RUST_ROLE="memory-rebuild-worker" \
-      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
       blackbox-rust-api &
       RUST_MEMORY_REBUILD_WORKER_PID=$!
 
       echo "Starting Rust export worker..."
       BLACKBOX_RUST_ROLE="export-worker" \
-      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-shadow}" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
       blackbox-rust-api &
       RUST_EXPORT_WORKER_PID=$!
     else

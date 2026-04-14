@@ -95,7 +95,7 @@ def test_phase_e_execution_board_missing_shipped_owner_nonclaim_fails_audit():
     summary = _summary(
         module,
         phase_e_execution_board=board.replace(
-            "已有 internal/runtime + public trigger/download contract，未切 shipped owner",
+            "已有 internal/runtime + public trigger/download contract，POST shipped owner 已切，download/file-serving 已切到 Rust；storage/artifact owner 仍未切",
             "已有 export contract",
             1,
         ),
@@ -167,7 +167,7 @@ def test_batch_a_appendix_missing_public_trigger_download_nonclaim_fails_audit()
     summary = _summary(
         module,
         batch_a_appendix=appendix.replace(
-            "repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, but shipped gateway/default trigger + download ownership still remains Python",
+            "repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, and shipped exact-match trigger + download ownership is now Rust while storage/artifact ownership still remains Python",
             "repo-side export contract exists",
             1,
         ),

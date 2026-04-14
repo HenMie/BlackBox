@@ -73,8 +73,7 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "selected_candidate": "exports",
         "status": "blocked",
         "missing_primitives": [
-            "no gateway/default public owner flip for POST /api/v1/data/export traffic; Python still starts shipped export jobs",
-            "no gateway/default public owner flip for GET /api/v1/data/export/{job_id}/download traffic; Python still serves shipped export downloads",
+            "no live rollback-discoverability proof for Rust-served GET /api/v1/data/export/{job_id}/download on the shipped public path",
             "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
             "no post-handoff rollback discoverability proof after a real export owner flip",
         ],

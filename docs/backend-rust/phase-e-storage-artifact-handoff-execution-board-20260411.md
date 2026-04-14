@@ -20,7 +20,7 @@ writer 原语，但 export lane 已有 repo-side Rust writer/runtime primitive�
 
 | 域 | 当前 owner | Rust 状态 | 证据 |
 |---|---|---|---|
-| Export write (trigger/archive) | Python | **已有 internal/runtime + public trigger/download contract，未切 shipped owner** | `backend/app/services/backup.py::export_user_task`, `rust/crates/api-shell/src/public_api/backup.rs`, `rust/crates/api-shell/src/candidate_write.rs` |
+| Export write (trigger/archive) | Python | **已有 internal/runtime + public trigger/download contract，POST shipped owner 已切，download/file-serving 已切到 Rust；storage/artifact owner 仍未切** | `backend/app/services/backup.py::export_user_task`, `rust/crates/api-shell/src/public_api/backup.rs`, `rust/crates/api-shell/src/candidate_write.rs` |
 | Backup write (create/archive) | Python | **无 writer** | `backend/app/services/backup.py`, `backup_catalog.py` |
 | Restore execution | Python | **无 writer** | `backend/app/services/backup_restore.py` |
 | Upload path / media | Python | **无 writer** | `backend/app/services/media.py` |
@@ -31,8 +31,8 @@ writer 原语，但 export lane 已有 repo-side Rust writer/runtime primitive�
 ### 当前缺失原语（来自 feasibility audit）
 
 - `rust/crates/runtime-kernel/src/candidate_write.rs` 已有 export write domain / runtime primitive
-- `rust/crates/api-shell/src/public_api/mod.rs` 已有 public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract，但 gateway/default public traffic 仍未切过去
-- `rust/crates/api-shell/src/public_api/backup.rs` 已有 trigger + download handler，但 shipped owner / file-serving handoff 仍未完成
+- `rust/crates/api-shell/src/public_api/mod.rs` 已有 public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract，且 gateway exact-match public `POST /api/v1/data/export` 已切到 Rust
+- `rust/crates/api-shell/src/public_api/backup.rs` 已有 trigger + download handler，且 gateway download/file-serving handoff 已切到 Rust，但 storage/artifact handoff 仍未完成
 - Python 独占完整链：`trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir`
 
 ### 已有准备工作
@@ -65,14 +65,14 @@ export write path，无 cron/manual 多生产者问题。
 4. focused repo-side execute gating / archive packing / retention cleanup / export-history discoverability tests 已存在
 
 **仍必须完成**：
-1. gateway/default public `POST /api/v1/data/export` traffic owner flip（shipped path）
-2. 若首个 live claim 包含 download/file-serving，则补上 `GET /api/v1/data/export/{job_id}/download` owner-flip proof；否则继续把该面保持为显式 non-claim stop-line
+1. gateway exact-match public `POST /api/v1/data/export` traffic owner flip（shipped path）已记录，仍需保持 rollback target explicit
+2. `GET /api/v1/data/export/{job_id}/download` owner-flip 已记录；继续把 storage/artifact handoff、Python stop-writing proof、rollback discoverability 保持为显式 non-claim stop-line
 3. complete Rust replacement for `trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir` on the shipped public path
 4. export list visibility / discoverability 在 real Rust write 后与 Python 语义一致
 
 **Rust write proof 要求**：
 - Rust 独立触发 export -> 产出 archive file -> Python 可发现/列举/下载
-- 该 proof 本身仍 **不等于** shipped public trigger/download owner flip；后两者仍需 gateway/default cutover + rollback discoverability 证据
+- 该 proof 本身仍 **不等于** full storage/artifact handoff；后两者仍需 rollback discoverability 证据
 
 #### E2: Backup writer Rust 实现
 

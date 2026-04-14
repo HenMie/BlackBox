@@ -163,7 +163,7 @@ def audit_sources(
             'domain: "backup_restore_vector_rebuild_followup".to_string()',
             'surface: "internal_control_plane".to_string()',
             'owner: "rust".to_string()',
-            "Python still owns public /api/v1/data traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
+            "Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
         ),
         "backup_creation_stays_blocked_on_cron_boundary": _has_all(
             normalized_service,

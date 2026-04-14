@@ -137,8 +137,8 @@ def test_verification_missing_storage_nonclaim_fails_review_evidence_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "it does **not** prove storage/artifact ownership handoff",
-            "it does **not** prove later state",
+            "This verification maps reviewer-facing backup public-read evidence only:\n\n- it does **not** prove backup/export/restore write ownership handoff\n- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff\n- it does **not** prove storage/artifact ownership handoff",
+            "This verification maps reviewer-facing backup public-read evidence only:\n\n- it does **not** prove backup/export/restore write ownership handoff\n- it does **not** prove `GET /api/v1/data/export/{job_id}/download` / file-serving handoff\n- it does **not** prove later state",
             1,
         ),
     )

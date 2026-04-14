@@ -28,12 +28,10 @@ def test_runtime_domain_ownership_contract_marks_export_artifact_as_internal_con
         for item in OWNERSHIP_FIXTURE["ownership_surfaces"]
         if item["domain"] == "export_artifact"
     )
-    assert control_plane_row["surface"] == "internal_control_plane"
+    assert control_plane_row["surface"] == "split_public_trigger_plus_internal_runtime"
     assert control_plane_row["owner"] == "rust"
-    assert "internal export start + worker execution primitive" in control_plane_row["notes"]
-    assert "public /api/v1/data/export traffic" in control_plane_row["notes"]
-    assert "download/file-serving" in control_plane_row["notes"]
-    assert "broad storage/artifact owner flip remain Python-owned" in control_plane_row["notes"]
+    assert "split public POST /api/v1/data/export trigger + GET /api/v1/data/export/{job_id}/download file-serving surface" in control_plane_row["notes"]
+    assert "broad storage/artifact owner flip remains Python-owned" in control_plane_row["notes"]
 
 
 def test_runtime_domain_ownership_contract_marks_memory_rebuild_runtime_rust_owned_for_vectors_lane():

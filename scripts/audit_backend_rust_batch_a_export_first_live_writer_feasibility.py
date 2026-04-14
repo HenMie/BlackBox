@@ -140,7 +140,7 @@ def audit_python_export_owner_chain(
     normalized_service = _normalize(backup_service)
     normalized_catalog = _normalize(backup_catalog)
     return {
-        "python_router_still_starts_export_jobs": _has_all(
+        "python_export_owner_chain_ready_python_rollback_path": _has_all(
             normalized_router,
             '@router.post("/export", response_model=ExportResponse)',
             "job = AsyncJob(",
@@ -324,7 +324,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "`rust/crates/api-shell/src/public_api/mod.rs` now exposes public Rust",
         "`POST /api/v1/data/export` plus",
         "`GET /api/v1/data/export/{job_id}/download`",
-        "gateway/default public trigger + download traffic still lands on Python for this export path",
+        "export download/file-serving can now land on Rust on the exact-match route, but storage/artifact owner flip remains Python-owned",
         "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
         "export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.",
     )
@@ -340,7 +340,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "first truthful candidate",
             "current missing-primitives state",
             "live writer/handoff/readiness claims",
-            "gateway/default public trigger + download traffic still lands on Python for this export path",
+            "export download/file-serving can now land on Rust on the exact-match route, but storage/artifact owner flip remains Python-owned",
         )
         and ordered_truth
         and _has_all(
@@ -359,7 +359,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
             "real internal Rust export runtime primitive",
-            "gateway/default public trigger + download traffic still lands on Python for this export path",
+            "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python",
             "`trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
             "export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
         )
@@ -380,7 +380,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
             "**not** Python stop-writing proof",
             "**not** a live owner flip",
-            "**not** download/file-serving handoff",
+            "**not** full storage/artifact handoff",
             "**not** rollback discoverability after a real handoff",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
@@ -401,9 +401,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "`/_internal/candidate-write/export/start`",
             "public Rust `POST /api/v1/data/export`",
             "`GET /api/v1/data/export/{job_id}/download`",
-            "gateway/default public trigger + download traffic still lands on Python for the shipped export path",
+            "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path",
             "still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` on the shipped public path",
-            "Python still owns the public route + download/file-serving chain",
+            "Python still owns rollback/direct-route download/file-serving semantics while storage/artifact ownership remains Python",
             "candidate_write_mode_executes_export_runtime_via_repo",
             "read_only_parity_blocks_export_runtime_execution",
             "write_export_archive_packs_data_json_and_upload_files",
@@ -424,7 +424,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "does **not** prove public Rust export route ownership handoff",
             "does **not** prove Python stop-writing proof",
             "does **not** prove a live owner flip",
-            "does **not** prove download/file-serving handoff",
+            "does **not** prove full storage/artifact handoff",
             "does **not** prove rollback discoverability after real handoff",
             "does **not** prove storage/artifact ownership handoff",
             "does **not** prove Phase 5 decommission",
@@ -531,8 +531,7 @@ def build_summary(
             "selected_candidate": "exports",
             "status": "blocked",
             "missing_primitives": [
-                "no gateway/default public owner flip for POST /api/v1/data/export traffic; Python still starts shipped export jobs",
-                "no gateway/default public owner flip for GET /api/v1/data/export/{job_id}/download traffic; Python still serves shipped export downloads",
+                "no live rollback-discoverability proof for Rust-served GET /api/v1/data/export/{job_id}/download on the shipped public path",
                 "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
                 "no post-handoff rollback discoverability proof after a real export owner flip",
             ],
@@ -552,7 +551,7 @@ def build_summary(
             "not public Rust export route ownership handoff",
             "not Python stop-writing proof",
             "not a live owner flip",
-            "not download/file-serving handoff",
+            "not full storage/artifact handoff",
             "not rollback discoverability after a real handoff",
             "not storage/artifact ownership handoff",
             "not Phase 5 decommission",

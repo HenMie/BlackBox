@@ -205,7 +205,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "compose-effective-rollback.env",
             "distinct from the current `blackbox-rust-drill` tmp cleanup probe",
             "**not** backup/export/restore write ownership handoff",
-            "**not** download/file-serving handoff",
+            "**not** full storage/artifact handoff",
             "**not** storage/artifact ownership handoff",
             "**not** Phase 5 decommission",
             "**not** Python retirement",

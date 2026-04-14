@@ -130,9 +130,9 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
         "keeps_export_current_truth_below_shipped_owner_flip_claims": _has_all(
             normalized,
             "Export write (trigger/archive)",
-            "已有 internal/runtime + public trigger/download contract，未切 shipped owner",
-            "`rust/crates/api-shell/src/public_api/mod.rs` 已有 public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract，但 gateway/default public traffic 仍未切过去",
-            "`rust/crates/api-shell/src/public_api/backup.rs` 已有 trigger + download handler，但 shipped owner / file-serving handoff 仍未完成",
+            "已有 internal/runtime + public trigger/download contract，POST shipped owner 已切，download/file-serving 已切到 Rust；storage/artifact owner 仍未切",
+            "`rust/crates/api-shell/src/public_api/mod.rs` 已有 public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract，且 gateway exact-match public `POST /api/v1/data/export` 已切到 Rust",
+            "`rust/crates/api-shell/src/public_api/backup.rs` 已有 trigger + download handler，且 gateway download/file-serving handoff 已切到 Rust，但 storage/artifact handoff 仍未完成",
             "Python 独占完整链：`trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir`",
         ),
         "keeps_e1_repo_side_done_vs_live_remaining_split_explicit": _has_all(
@@ -143,10 +143,10 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
             "Rust public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract 已落地",
             "export list / job-status / download-ready public-read shape 已有 repo-side parity proof",
             "**仍必须完成**：",
-            "gateway/default public `POST /api/v1/data/export` traffic owner flip（shipped path）",
-            "若首个 live claim 包含 download/file-serving，则补上 `GET /api/v1/data/export/{job_id}/download` owner-flip proof；否则继续把该面保持为显式 non-claim stop-line",
+            "gateway exact-match public `POST /api/v1/data/export` traffic owner flip（shipped path）已记录，仍需保持 rollback target explicit",
+            "`GET /api/v1/data/export/{job_id}/download` owner-flip 已记录；继续把 storage/artifact handoff、Python stop-writing proof、rollback discoverability 保持为显式 non-claim stop-line",
             "complete Rust replacement for `trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir` on the shipped public path",
-            "该 proof 本身仍 **不等于** shipped public trigger/download owner flip；后两者仍需 gateway/default cutover + rollback discoverability 证据",
+            "该 proof 本身仍 **不等于** full storage/artifact handoff；后两者仍需 rollback discoverability 证据",
         ),
     }
 
@@ -207,8 +207,8 @@ def audit_batch_a_appendix(content: str) -> dict[str, bool]:
             "mixed old/new compatibility drill",
             "does **not** prove Rust is the live write owner",
             "narrow backup public-read live rollback drill",
-            "repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, but shipped gateway/default trigger + download ownership still remains Python",
-            "does **not** prove shipped trigger/download owner flip, Python stop-writing proof, or rollback discoverability after a real handoff",
+            "repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, and shipped exact-match trigger + download ownership is now Rust while storage/artifact ownership still remains Python",
+            "does **not** prove Python stop-writing proof, full storage/artifact handoff, or rollback discoverability after a real handoff",
             "does **not** prove export/backup write handoff",
         ),
         "keeps_batch_a_requirements_and_stop_lines_explicit": _has_all(
@@ -228,7 +228,7 @@ def audit_batch_a_appendix(content: str) -> dict[str, bool]:
             nonclaims,
             "**not** export ownership handoff",
             "**not** backup ownership handoff",
-            "**not** download/file-serving handoff",
+            "**not** full storage/artifact handoff",
             "**not** cleanup authority handoff",
             "**not** Phase 5 decommission",
             "**not** Python retirement",
