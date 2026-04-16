@@ -104,6 +104,24 @@ def test_phase5_blocker_missing_backup_public_helper_audit_reference_fails_audit
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+
+
+def test_phase5_blocker_missing_phase_e_batch_b_prep_truth_reference_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py",
+            "removed_phase_e_batch_b_prep_truth.py",
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
 def test_phase5_blocker_missing_backup_public_read_review_evidence_reference_fails_audit():
     module = _load_module()
     blockers = (
@@ -208,8 +226,8 @@ def test_phase5_blocker_missing_executable_suite_wording_fails_audit():
     summary = _summary(
         module,
         phase5_blockers=blockers.replace(
-            "compatibility, cleanup-authority, current worker-backed cleanup field\n     evidence, media/image, export/restore, the landed\n     `backup_restore_vector_rebuild_followup` anchor, the route-family-specific\n     backup public-read live rollback proof, and approval-pending stop lines\n     executable so this blocker cannot collapse back into a prose-only\n     owner-transfer summary.",
-            "storage stop lines summarized elsewhere",
+            "approval-pending stop lines executable",
+            "approval-pending stop lines summarized",
             1,
         ),
     )
@@ -377,6 +395,23 @@ def test_readme_missing_storage_blocker_truth_index_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+
+
+def test_readme_missing_phase_e_batch_b_prep_truth_reference_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
+            "`removed_phase_e_batch_b_prep_truth.py`",
+            2,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
 def test_readme_missing_export_contract_stopline_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -512,6 +547,26 @@ def test_verification_missing_backup_public_read_live_rollback_reference_fails_a
     assert summary["stop_line"]["verification_evidence_ready"] is False
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
+
+
+
+def test_verification_missing_phase_e_batch_b_prep_truth_reference_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    needle = "audit_backend_rust_phase_e_batch_b_prep_truth.py"
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            needle,
+            "removed_phase_e_batch_b_prep_truth.py",
+            verification.count(needle),
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 def test_readme_missing_repaired_cleanup_context_reference_fails_audit():
     module = _load_module()

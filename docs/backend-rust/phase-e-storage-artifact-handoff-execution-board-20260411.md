@@ -21,7 +21,7 @@ writer 原语，但 export lane 已有 repo-side Rust writer/runtime primitive�
 | 域 | 当前 owner | Rust 状态 | 证据 |
 |---|---|---|---|
 | Export write (trigger/archive) | Python | **已有 internal/runtime + public trigger/download contract，POST shipped owner 已切，download/file-serving 已切到 Rust；storage/artifact owner 仍未切** | `backend/app/services/backup.py::export_user_task`, `rust/crates/api-shell/src/public_api/backup.rs`, `rust/crates/api-shell/src/candidate_write.rs` |
-| Backup write (create/archive) | Python | **无 writer** | `backend/app/services/backup.py`, `backup_catalog.py` |
+| Backup write (create/archive) | Python | **已有 internal backup runtime primitive，未切 shipped owner** | `backend/app/services/backup.py`, `backup_catalog.py`, `rust/crates/api-shell/src/candidate_write.rs` |
 | Restore execution | Python | **无 writer** | `backend/app/services/backup_restore.py` |
 | Upload path / media | Python | **无 writer** | `backend/app/services/media.py` |
 | Cleanup authority | Python | **无候选** | `backup_catalog.py::cleanup_old_backups/exports` |
@@ -84,11 +84,12 @@ export write path，无 cron/manual 多生产者问题。
 **约束**：backup 比 export 复杂（manual + cron 双生产者），需要与 Phase D cron
 迁移协调。
 
-**当前 repo truth / missing primitives**：
+**当前 repo truth / remaining stop-lines**：
 - Python `backup_user_task` 与 `backup_cron_task` 仍都调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`
 - 当前 shipped public `/api/v1/data` 没有 backup create `POST` route，也没有 `JobType.BACKUP`
-- Rust 只有 `GET /api/v1/data/backups` public-read helper；没有 `backup_artifact` candidate domain、backup start/execute request、queue/worker lane、或 `trigger_backup`
-- 因此 E2 当前仍是 backup-writer feasibility / missing-primitives truth，不是 live owner flip
+- Rust 已有 internal backup artifact primitive：`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`
+- Rust public backup surfaces 仍保持 GET-only read/control-plane helper；没有 `trigger_backup`
+- 因此 E2 当前只证明 internal backup runtime primitive 已落地，不是 public/manual/cron owner transfer，也不是 live owner flip
 
 ### Batch B: Restore + Upload/Media
 
@@ -99,12 +100,27 @@ export write path，无 cron/manual 多生产者问题。
 2. stage-and-swap safety parity
 3. import/restore status closeout
 
+**当前 repo truth / remaining stop-lines**：
+- Python `POST /api/v1/data/restore` 仍创建 `AsyncJob(job_type=restore)` 并调用 `restore_user_task.kiq(...)`
+- Python `restore_user_task` 仍负责 AsyncJob `running/completed/failed` closeout
+- `restore_from_backup(...)` 仍负责 `user.status = "restoring" -> "active"`、`_wipe_and_import(...)`、`_extract_upload_files(...)`、以及 post-restore vector rebuild enqueue
+- import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime
+- 当前 landed Rust slice 仍只有 internal `backup_restore_vector_rebuild_followup` helper
+- 因此 E3 当前不证明 restore runtime ownership handoff、Rust-side stage-and-swap parity、或 import/restore closeout handoff
+
 #### E4: Upload / media path compatibility
 
 **必须完成**：
 1. Rust upload path generation 等价 `media.py` 逻辑
 2. MIME detection / dangerous extension rejection parity
 3. filesystem boundary enforcement
+
+**当前 repo truth / remaining stop-lines**：
+- `/api/v1/media` upload/list/delete 仍全部由 Python router/service 执行
+- `media.py` 仍负责 MIME detection、dangerous extension rejection、storage path resolution、以及 file save/delete
+- `image_gen.py` 仍负责 detached image job create/execute 与 generated image storage write path
+- 当前没有 Rust upload/media candidate primitive 或 public route owner flip
+- 因此 E4 当前不证明 upload/media runtime ownership handoff、filesystem boundary handoff、或 generated-image storage ownership transfer
 
 ### Batch C: Cleanup Authority Handoff（最后）
 

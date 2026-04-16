@@ -164,10 +164,12 @@ pub use backup_list_lookup::{
     FsBackupListLookupService, build_backup_list_lookup_service,
 };
 pub use candidate_write::{
+    CandidateBackupExecuteRequest, CandidateBackupExecuteResponse,
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse,
-    CandidateBackupRestoreVectorRebuildQueuedJob, CandidateChatFinalizeRequest,
-    CandidateChatFinalizeResponse, CandidateExportExecuteRequest, CandidateExportExecuteResponse,
+    CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
+    CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
+    CandidateExportExecuteRequest, CandidateExportExecuteResponse,
     CandidateExportStartRequest, CandidateExportStartResponse, CandidateMemoryCompressionRequest,
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
     CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
@@ -184,8 +186,8 @@ pub use candidate_write::{
     CandidateTokenLedgerEntry, CandidateTokenUsageEvent, CandidateWriteConfig, CandidateWriteError,
     CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
-    build_live_candidate_write_service, run_export_worker, run_memory_rebuild_worker,
-    run_memory_writeback_worker,
+    build_live_candidate_write_service, run_backup_worker, run_export_worker,
+    run_memory_rebuild_worker, run_memory_writeback_worker,
 };
 pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,

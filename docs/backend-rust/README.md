@@ -968,12 +968,25 @@ work:
    second Batch A class, but Python `backup_user_task` and `backup_cron_task`
    still both call `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`,
    the shipped API still has no backup-create `POST` route or `JobType.BACKUP`,
-   and Rust still has no `backup_artifact` candidate domain, backup
-   start/execute queue, or backup worker role. The Batch A backup-writer
-   feasibility audit is **not** backup runtime migration to Rust, **not**
+   and Rust public backup surfaces still remain GET-only read/control-plane
+   helpers. Repo-side truth has moved forward, though: Rust now has a
+   `backup_artifact` candidate domain plus internal backup start/execute
+   queue/worker plumbing beneath `/_internal/candidate-write/backup/start`.
+   The Batch A backup-writer feasibility audit is **not** backup runtime migration to Rust, **not**
    backup artifact ownership handoff, **not** scheduler owner transfer, **not**
    Python stop-writing proof, **not** rollback discoverability after a real
    handoff, **not** Phase 5 decommission, and **not** Python retirement.
+37s6. `audit_backend_rust_phase_e_batch_b_prep_truth.py` now freezes the next
+   truthful Phase E Batch B stop-line in executable form: restore remains
+   Python TaskIQ/runtime plus archive/import closeout, upload/media remains
+   Python route/storage-path owner, and the only landed Rust slice in this
+   family still remains the internal `backup_restore_vector_rebuild_followup`
+   helper. The Phase E Batch B restore/upload prep truth audit is **not**
+   restore runtime ownership handoff, **not** restore/import status closeout
+   handoff, **not** upload/media runtime or storage ownership handoff, **not**
+   generated-image storage ownership transfer, **not** Rust-side stage-and-swap
+   parity, **not** public `/api/v1/data` or `/api/v1/media` cutover, **not**
+   Phase 5 decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
    Phase 5 blocker matrix, route-owner manifest, Phase E/G gap truth, the
    route-owner readiness truth audit, `audit_backend_rust_phase5_blocker_truth.py`,
@@ -1162,7 +1175,11 @@ work:
   chain now also keeps `audit_backend_rust_batch_a_live_candidate_selection.py`
   plus `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`
   nested as export-first candidate-selection and missing-primitives truth only,
-  not live writer or handoff proof.
+  not live writer or handoff proof. It now also keeps
+  `audit_backend_rust_batch_a_backup_writer_feasibility.py` as Batch A backup
+  internal-runtime truth only, and `audit_backend_rust_phase_e_batch_b_prep_truth.py`
+  as the Batch B restore/upload Python-owner stop-line, not runtime or storage
+  handoff proof.
 - This is the first real public route-family hybrid in the repo; it is **not**
   broad public `/api` cutover, and it is **not** Python retirement.
 - Treat the auth hybrid evidence as route-family-specific confidence only, not
@@ -1281,6 +1298,12 @@ work:
   write-route ownership handoff, **not** export file-serving or
   archive/storage ownership handoff, **not** restore/import executor
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
+- The Phase E Batch B restore/upload prep truth audit is **not** restore
+  runtime ownership handoff, **not** restore/import status closeout handoff,
+  **not** upload/media runtime or storage ownership handoff, **not**
+  generated-image storage ownership transfer, **not** Rust-side stage-and-swap
+  parity, **not** public `/api/v1/data` or `/api/v1/media` cutover, **not**
+  Phase 5 decommission, and **not** Python retirement.
 - The backup public-helper truth audit is **not** backup/export/restore write
   ownership handoff.
 - Rust now serves the narrow backup public-read GET family through the gateway
@@ -1334,6 +1357,14 @@ work:
 - `audit_backend_rust_batch_a_live_candidate_selection.py` plus
   `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py` keep
   export-first candidate-selection and missing-primitives truth only, not public owner-flip or handoff proof.
+- The Batch A backup-writer feasibility audit is **not** backup runtime
+  migration to Rust, **not** storage/artifact ownership handoff, and **not**
+  Python retirement.
+- The Phase E Batch B restore/upload prep truth audit is **not** restore
+  runtime ownership handoff, **not** restore/import status closeout handoff,
+  **not** upload/media runtime or storage ownership handoff, **not**
+  generated-image storage ownership transfer, **not** Rust-side stage-and-swap
+  parity, **not** Phase 5 decommission, and **not** Python retirement.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact
   ownership handoff, **not** Phase 5 decommission, and **not** Python

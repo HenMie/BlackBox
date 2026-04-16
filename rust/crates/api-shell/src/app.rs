@@ -17,8 +17,9 @@ use serde_json::{Map, Value, json};
 
 use crate::candidate_write::{
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
-    CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateChatFinalizeRequest,
-    CandidateChatFinalizeResponse, CandidateExportStartRequest, CandidateExportStartResponse,
+    CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
+    CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
+    CandidateExportStartRequest, CandidateExportStartResponse,
     CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
     CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
     CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
@@ -447,6 +448,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/_internal/backup/export-start/materialize",
             post(export_start_materialize),
+        )
+        .route(
+            "/_internal/candidate-write/backup/start",
+            post(candidate_write_backup_start),
         )
         .route(
             "/_internal/candidate-write/export/start",
@@ -1165,6 +1170,21 @@ async fn export_start_materialize(
     Json(materialize_export_start_response(&request.job_id))
 }
 
+async fn candidate_write_backup_start(
+    State(state): State<AppState>,
+    Json(request): Json<CandidateBackupStartRequest>,
+) -> Result<Json<CandidateBackupStartResponse>, (StatusCode, Json<ErrorPayload>)> {
+    let service = state
+        .candidate_write
+        .clone()
+        .ok_or_else(|| internal_error("candidate write service is not configured"))?;
+    let response = service
+        .start_backup_runtime(&request)
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(response))
+}
+
 async fn candidate_write_export_start(
     State(state): State<AppState>,
     Json(request): Json<CandidateExportStartRequest>,
@@ -1530,8 +1550,9 @@ mod tests {
     use crate::candidate_write::{
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
         CandidateBackupRestoreVectorRebuildEnqueueResponse,
-        CandidateBackupRestoreVectorRebuildQueuedJob, CandidateChatFinalizeRequest,
-        CandidateChatFinalizeResponse, CandidateExportStartRequest, CandidateExportStartResponse,
+        CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
+        CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
+        CandidateExportStartRequest, CandidateExportStartResponse,
         CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
         CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
         CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
@@ -1796,6 +1817,17 @@ mod tests {
                     )
                     .collect(),
                 warnings: vec![],
+            })
+        }
+
+        async fn start_backup_runtime(
+            &self,
+            request: &CandidateBackupStartRequest,
+        ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
+            Ok(CandidateBackupStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000322".to_string(),
+                status: "pending".to_string(),
+                target_date: request.target_date.clone(),
             })
         }
 
@@ -2091,6 +2123,7 @@ mod tests {
                 "token_usage_ledger",
                 "memory_writeback",
                 "export_artifact",
+                "backup_artifact",
             ]
         );
         assert_eq!(payload.ownership_surfaces.len(), 8);
@@ -2205,7 +2238,8 @@ mod tests {
                     "chat_message_stream",
                     "token_usage_ledger",
                     "memory_writeback",
-                    "export_artifact"
+                    "export_artifact",
+                    "backup_artifact"
                 ],
                 "ownership_surfaces": [
                     {
@@ -2225,6 +2259,12 @@ mod tests {
                         "surface": "production_write",
                         "owner": "python",
                         "notes": "candidate_write disabled; Python remains the active owner for enqueue plus consumer follow-up"
+                    },
+                    {
+                        "domain": "export_artifact",
+                        "surface": "internal_control_plane",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python remains the active owner because the Rust split public export trigger/download and internal export runtime primitives are not active."
                     },
                     {
                         "domain": "memory_rebuild_control_plane",
@@ -2410,6 +2450,7 @@ mod tests {
                 "token_usage_ledger",
                 "memory_writeback",
                 "export_artifact",
+                "backup_artifact",
             ]
         );
         assert_eq!(
@@ -2827,7 +2868,8 @@ mod tests {
                 "chat_message_stream",
                 "token_usage_ledger",
                 "memory_writeback",
-                "export_artifact"
+                "export_artifact",
+                "backup_artifact"
             ])
         );
         assert_eq!(
@@ -4435,6 +4477,45 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!(crate::export_start_contracts().response_contract)
+        );
+    }
+
+    #[tokio::test]
+    async fn router_starts_candidate_write_backup_runtime() {
+        let app = build_router({
+            let mut s = AppState::test_stub(RuntimeMode::CandidateWrite);
+            s.candidate_write = Some(Arc::new(StubCandidateWritePort));
+            s
+        });
+        let body = serde_json::json!({
+            "user_id": "00000000-0000-0000-0000-000000000111",
+            "target_date": "2026-04-15"
+        });
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/candidate-write/backup/start")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body.to_string()))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "job_id": "00000000-0000-0000-0000-000000000322",
+                "status": "pending",
+                "target_date": "2026-04-15",
+            })
         );
     }
 

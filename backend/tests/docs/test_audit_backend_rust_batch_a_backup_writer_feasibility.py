@@ -77,8 +77,8 @@ def test_repo_backup_writer_feasibility_audit_is_ready():
         "missing_primitives": [
             "manual + cron Python emitters still both call create_backup(...) plus cleanup_old_backups_if_enabled(...)",
             "no shipped public backup-create POST route or JobType.BACKUP contract exists today",
-            "no Rust backup_artifact candidate domain, backup start/execute queue, or backup worker lane exists",
-            "Rust backup public surfaces remain GET-only read/control-plane helpers rather than a backup write path",
+            "no public/manual/cron caller has been transferred onto the landed Rust internal backup primitive",
+            "no Python stop-writing proof or rollback discoverability after a real handoff exists for backups",
         ],
         "recommended_next_slice": "land an internal backup artifact primitive first, then revisit public/manual/cron owner transfer with separate stop-writing and rollback proof",
     }
@@ -137,7 +137,7 @@ def test_phase_e_execution_board_missing_backup_writer_stop_line_fails_audit():
     summary = _summary(
         module,
         phase_e_execution_board=board.replace(
-            "因此 E2 当前仍是 backup-writer feasibility / missing-primitives truth，不是 live owner flip",
+            "因此 E2 当前只证明 internal backup runtime primitive 已落地，不是 public/manual/cron owner transfer，也不是 live owner flip",
             "因此 E2 可以直接进入 owner flip。",
             1,
         ),

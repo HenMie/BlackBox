@@ -8,14 +8,16 @@ pub enum CandidateWriteDomain {
     TokenUsageLedger,
     MemoryWriteback,
     ExportArtifact,
+    BackupArtifact,
 }
 
 impl CandidateWriteDomain {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::ChatMessageStream,
         Self::TokenUsageLedger,
         Self::MemoryWriteback,
         Self::ExportArtifact,
+        Self::BackupArtifact,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -24,6 +26,7 @@ impl CandidateWriteDomain {
             Self::TokenUsageLedger => "token_usage_ledger",
             Self::MemoryWriteback => "memory_writeback",
             Self::ExportArtifact => "export_artifact",
+            Self::BackupArtifact => "backup_artifact",
         }
     }
 }
@@ -99,7 +102,7 @@ mod tests {
     }
 
     #[test]
-    fn candidate_domain_catalog_matches_phase3_scope() {
+    fn candidate_domain_catalog_matches_current_repo_scope() {
         let actual = CandidateWriteDomain::ALL
             .into_iter()
             .map(CandidateWriteDomain::as_str)
@@ -111,6 +114,7 @@ mod tests {
                 "token_usage_ledger",
                 "memory_writeback",
                 "export_artifact",
+                "backup_artifact",
             ]
         );
     }

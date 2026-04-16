@@ -1472,10 +1472,9 @@ Run
 `python3 scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-backup-writer-feasibility-audit`
 to confirm Python `backup_user_task` and `backup_cron_task` still both call
 `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`, the shipped API
-still has no backup-create `POST` route or `JobType.BACKUP`, Rust still has no
-`backup_artifact` candidate domain, backup start/execute queue or backup worker
-role, and public Rust backup surfaces remain GET-only read/control-plane
-helpers.
+still has no backup-create `POST` route or `JobType.BACKUP`, Rust now has an
+internal `backup_artifact` candidate domain plus backup start/execute queue and
+worker plumbing beneath `/_internal/candidate-write/backup/start`, and public Rust backup surfaces remain GET-only read/control-plane helpers.
 
 This verification maps backup-writer feasibility only:
 
@@ -1486,6 +1485,29 @@ This verification maps backup-writer feasibility only:
 - it does **not** prove rollback discoverability after a real handoff
 - it does **not** prove Phase 5 decommission
 - it does **not** prove Python retirement
+
+## Phase E Batch B restore/upload prep truth audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-b-prep-truth-audit`
+to confirm restore still stays Python-owned across `POST /api/v1/data/restore`,
+`restore_user_task`, `restore_from_backup(...)`, and request-scoped
+`import_user_data(...)`, while upload/media still stays Python-owned across
+`/api/v1/media`, `media.py`, and `image_gen.py`, and the only landed Rust slice
+in this family still remains the internal `backup_restore_vector_rebuild_followup`
+helper beneath Python-owned restore/import and storage semantics.
+
+This verification maps Phase E Batch B restore/upload prep truth only:
+
+- it does **not** prove restore runtime ownership handoff
+- it does **not** prove restore/import status closeout handoff
+- it does **not** prove upload/media runtime or storage ownership handoff
+- it does **not** prove generated-image storage ownership transfer
+- it does **not** prove Rust-side stage-and-swap parity
+- it does **not** prove public `/api/v1/data` or `/api/v1/media` cutover
+- it does **not** prove Phase 5 decommission
+- it does **not** prove Python retirement
+- it does **not** prove Phase 5 blocker closure
 
 ## Storage/artifact blocker truth audit
 
@@ -1501,7 +1523,8 @@ to confirm `phase5-decommission-blockers-20260329.md` plus
 `audit_backend_rust_backup_restore_followup_truth.py`, and
 `audit_backend_rust_backup_public_read_review_evidence.py`, and
 `audit_backend_rust_backup_public_read_live_rollback.py`,
-`audit_backend_rust_storage_approval_readiness_truth.py`, and
+`audit_backend_rust_storage_approval_readiness_truth.py`,
+`audit_backend_rust_phase_e_batch_b_prep_truth.py`, and
 `audit_backend_rust_cleanup_handoff_missing_primitives.py` still keep the Phase 5
 storage/artifact blocker decomposed into executable Python-owned stop lines,
 including the recorded current worker-backed cleanup field evidence plus the
@@ -1513,15 +1536,17 @@ It also keeps `audit_backend_rust_batch_a_live_candidate_selection.py` plus
 export-first candidate-selection and live-writer-feasibility truth only, and
 now also keeps `audit_backend_rust_batch_a_backup_writer_feasibility.py`
 nested as backup-writer feasibility truth only, not live writer or handoff
-proof. Repo-side Rust public export trigger/download contracts may now exist,
+proof, and `audit_backend_rust_phase_e_batch_b_prep_truth.py` nested as the
+Batch B restore/upload Python-owner stop-line only, not restore runtime,
+import closeout, upload/media storage, or generated-image handoff proof. Repo-side Rust public export trigger/download contracts may now exist,
 but gateway exact-match public trigger + download traffic can now land on Rust
 while storage/artifact ownership remains Python for the shipped export path, so the shipped public owner flip is still missing.
 Backups remain the second Batch A class, but Python `backup_user_task` and
 `backup_cron_task` still both call `create_backup(...)` plus
 `cleanup_old_backups_if_enabled(...)`, the shipped API still has no
-backup-create `POST` route or `JobType.BACKUP`, Rust still has no
-`backup_artifact` candidate domain, backup start/execute queue, or backup
-worker role, and public Rust backup surfaces remain GET-only read/control-plane
+backup-create `POST` route or `JobType.BACKUP`, Rust now has an internal
+`backup_artifact` candidate domain plus backup start/execute queue/worker
+plumbing, and public Rust backup surfaces remain GET-only read/control-plane
 helpers. It also keeps the current same-stack Python cleanup probe framed as
 present-state operational context only, not rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact.
 It also keeps the current Python-vs-Rust storage visibility split explicit: the

@@ -3,7 +3,8 @@ use std::net::SocketAddr;
 use axum::serve;
 use blackbox_api_shell::{
     ApiShellConfig, CandidateWriteConfig, build_app_state_from_config, build_router,
-    run_export_worker, run_memory_rebuild_worker, run_memory_writeback_worker,
+    run_backup_worker, run_export_worker, run_memory_rebuild_worker,
+    run_memory_writeback_worker,
 };
 
 #[tokio::main]
@@ -28,6 +29,12 @@ async fn main() {
         run_export_worker(&candidate_config)
             .await
             .expect("export worker should start");
+        return;
+    }
+    if std::env::var("BLACKBOX_RUST_ROLE").ok().as_deref() == Some("backup-worker") {
+        run_backup_worker(&candidate_config)
+            .await
+            .expect("backup worker should start");
         return;
     }
     let app_state = build_app_state_from_config(&candidate_config)

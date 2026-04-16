@@ -813,6 +813,20 @@ async def create_candidate_export_start(
     )
 
 
+async def create_candidate_backup_start(
+    *,
+    user_id: uuid.UUID,
+    target_date: str,
+) -> dict[str, Any]:
+    return await _post_candidate_write(
+        "/_internal/candidate-write/backup/start",
+        {
+            "user_id": str(user_id),
+            "target_date": target_date,
+        },
+    )
+
+
 async def persist_candidate_message_content(
     *,
     assistant_message_id: uuid.UUID,

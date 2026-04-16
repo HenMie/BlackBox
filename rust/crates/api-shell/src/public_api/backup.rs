@@ -263,8 +263,9 @@ mod tests {
         AsyncJobExportHistoryLookupPort, BackupListFileContract, BackupListLookupError,
         BackupListLookupPort, BackupListLookupRequest,
         CandidateBackupRestoreVectorRebuildEnqueueRequest,
-        CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateChatFinalizeRequest,
-        CandidateChatFinalizeResponse, CandidateExportStartRequest, CandidateExportStartResponse,
+        CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
+        CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
+        CandidateExportStartRequest, CandidateExportStartResponse,
         CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
         CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
         CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
@@ -522,6 +523,13 @@ mod tests {
             _request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
         ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>
         {
+            unreachable!("not used in backup public api tests")
+        }
+
+        async fn start_backup_runtime(
+            &self,
+            _request: &CandidateBackupStartRequest,
+        ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
             unreachable!("not used in backup public api tests")
         }
 

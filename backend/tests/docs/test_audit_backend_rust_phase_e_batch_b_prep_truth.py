@@ -1,0 +1,124 @@
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "audit_backend_rust_phase_e_batch_b_prep_truth.py"
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location(
+        "audit_backend_rust_phase_e_batch_b_prep_truth",
+        SCRIPT_PATH,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _summary(module, **overrides):
+    payload = {
+        "backup_router": (REPO_ROOT / "backend/app/routers/backup.py").read_text(),
+        "backup_service": (REPO_ROOT / "backend/app/services/backup.py").read_text(),
+        "backup_restore": (REPO_ROOT / "backend/app/services/backup_restore.py").read_text(),
+        "media_router": (REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        "media_service": (REPO_ROOT / "backend/app/services/media.py").read_text(),
+        "image_gen_service": (REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
+        "rust_candidate_write": (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text(),
+        "runtime_domain_ownership": (REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs").read_text(),
+        "phase_e_execution_board": (REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md").read_text(),
+        "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        "verification_evidence": (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text(),
+    }
+    payload.update(overrides)
+    return module.build_summary(**payload)
+
+
+def test_repo_phase_e_batch_b_prep_truth_is_ready():
+    module = _load_module()
+    summary = _summary(module)
+
+    assert summary["landed_rust_slice"] == "backup_restore_vector_rebuild_followup"
+    assert summary["batch_b_scope"] == [
+        "restore_runtime_and_import_closeout_remain_python_owned",
+        "upload_media_and_generated_image_storage_remain_python_owned",
+        "landed_rust_slice_remains_internal_followup_only",
+    ]
+    assert summary["stop_line"] == {
+        "sources_ready": True,
+        "phase_e_board_ready": True,
+        "readme_ready": True,
+        "verification_ready": True,
+        "phase_e_batch_b_prep_truth_ready": True,
+    }
+    assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
+
+
+def test_restore_router_missing_taskiq_enqueue_fails_audit():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=router.replace(
+            "await restore_user_task.kiq(str(user.id), body.filename)",
+            "await some_other_task()",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_import_route_missing_request_scoped_closeout_fails_audit():
+    module = _load_module()
+    router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
+    summary = _summary(
+        module,
+        backup_router=router.replace(
+            "result = await import_user_data(db, user.id, str(tmp_path), mode=mode)",
+            "result = await import_in_background()",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_phase_e_doc_missing_restore_stop_line_fails_audit():
+    module = _load_module()
+    doc = (REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md").read_text()
+    summary = _summary(
+        module,
+        phase_e_execution_board=doc.replace(
+            "import 仍是 request-scoped `import_user_data(...)` closeout，不是单独 Rust/TaskIQ restore runtime",
+            "import is now a separate Rust restore runtime",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase_e_board_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_verification_missing_public_cutover_nonclaim_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    summary = _summary(
+        module,
+        verification_evidence=verification.replace(
+            "it does **not** prove public `/api/v1/data` or `/api/v1/media` cutover",
+            "it does **not** prove public cutover progress",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["verification_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False

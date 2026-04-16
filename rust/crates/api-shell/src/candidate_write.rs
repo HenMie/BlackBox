@@ -1,4 +1,5 @@
 use async_trait::async_trait;
+use chrono::NaiveDate;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use std::collections::{HashMap, HashSet};
@@ -134,6 +135,36 @@ pub struct CandidateExportExecuteResponse {
     pub filename: Option<String>,
     pub size_bytes: Option<u64>,
     pub cleaned_exports: Option<u64>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateBackupStartRequest {
+    pub user_id: Uuid,
+    pub target_date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateBackupStartResponse {
+    pub job_id: String,
+    pub status: String,
+    pub target_date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CandidateBackupExecuteRequest {
+    pub user_id: Uuid,
+    pub job_id: Uuid,
+    pub target_date: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CandidateBackupExecuteResponse {
+    pub job_id: String,
+    pub status: String,
+    pub filename: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub cleaned_backups: Option<u64>,
     pub error: Option<String>,
 }
 
@@ -403,6 +434,7 @@ pub struct CandidateWriteConfig {
     pub memory_writeback_queue_name: String,
     pub memory_rebuild_queue_name: String,
     pub export_queue_name: String,
+    pub backup_queue_name: String,
     pub redis_url: String,
     pub encryption_key_b64: String,
     pub openai_compat_litellm_enabled: bool,
@@ -416,6 +448,8 @@ const MEMORY_REBUILD_EXECUTE_TASK_NAME: &str = "rust.memory_rebuild.execute";
 const DEFAULT_MEMORY_REBUILD_QUEUE_NAME: &str = "rust-memory-rebuild";
 const EXPORT_EXECUTE_TASK_NAME: &str = "rust.export.execute";
 const DEFAULT_EXPORT_QUEUE_NAME: &str = "rust-export-artifact";
+const BACKUP_EXECUTE_TASK_NAME: &str = "rust.backup.execute";
+const DEFAULT_BACKUP_QUEUE_NAME: &str = "rust-backup-artifact";
 const EXPORT_START_MESSAGE: &str =
     "Export job started. Check status with GET /api/v1/data/jobs/{job_id}.";
 
@@ -429,7 +463,7 @@ impl CandidateWriteConfig {
         let candidate_runtime_assets_required = matches!(runtime_mode, RuntimeMode::CandidateWrite)
             || matches!(
                 rust_role.as_deref(),
-                Some("memory-writeback-worker" | "memory-rebuild-worker" | "export-worker")
+                Some("memory-writeback-worker" | "memory-rebuild-worker" | "export-worker" | "backup-worker")
             );
         let redis_url = if candidate_runtime_assets_required {
             std::env::var("REDIS_URL")
@@ -451,6 +485,8 @@ impl CandidateWriteConfig {
             .unwrap_or_else(|_| DEFAULT_MEMORY_REBUILD_QUEUE_NAME.to_string());
         let export_queue_name = std::env::var("RUST_EXPORT_QUEUE_NAME")
             .unwrap_or_else(|_| DEFAULT_EXPORT_QUEUE_NAME.to_string());
+        let backup_queue_name = std::env::var("RUST_BACKUP_QUEUE_NAME")
+            .unwrap_or_else(|_| DEFAULT_BACKUP_QUEUE_NAME.to_string());
         let openai_compat_litellm_enabled = std::env::var("OPENAI_COMPAT_LITELLM_ENABLED")
             .map(|raw| {
                 matches!(
@@ -467,6 +503,7 @@ impl CandidateWriteConfig {
             memory_writeback_queue_name,
             memory_rebuild_queue_name,
             export_queue_name,
+            backup_queue_name,
             redis_url,
             encryption_key_b64,
             openai_compat_litellm_enabled,
@@ -520,6 +557,17 @@ fn build_export_execute_payload(request: &CandidateExportExecuteRequest) -> serd
         json!({
             "user_id": request.user_id.to_string(),
             "job_id": request.job_id.to_string(),
+        }),
+    )
+}
+
+fn build_backup_execute_payload(request: &CandidateBackupExecuteRequest) -> serde_json::Value {
+    build_queue_payload(
+        BACKUP_EXECUTE_TASK_NAME,
+        json!({
+            "user_id": request.user_id.to_string(),
+            "job_id": request.job_id.to_string(),
+            "target_date": request.target_date,
         }),
     )
 }
@@ -921,6 +969,33 @@ pub trait CandidateWriteRepository: Send + Sync {
         Ok(())
     }
 
+    async fn begin_backup_runtime(
+        &self,
+        _request: &CandidateBackupStartRequest,
+    ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "backup runtime start is not configured".to_string(),
+        ))
+    }
+
+    async fn execute_backup_runtime(
+        &self,
+        _request: &CandidateBackupExecuteRequest,
+        _storage_path: &str,
+    ) -> Result<CandidateBackupExecuteResponse, CandidateWriteError> {
+        Err(CandidateWriteError::InvalidInput(
+            "backup runtime execution is not configured".to_string(),
+        ))
+    }
+
+    async fn mark_backup_runtime_failed(
+        &self,
+        _job_id: Uuid,
+        _error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        Ok(())
+    }
+
     async fn begin_export_runtime(
         &self,
         _request: &CandidateExportStartRequest,
@@ -962,6 +1037,17 @@ struct ExportArchiveData {
 impl SqlxCandidateWriteRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    fn normalize_backup_target_date(target_date: &str) -> Result<String, CandidateWriteError> {
+        Ok(NaiveDate::parse_from_str(target_date, "%Y-%m-%d")
+            .map_err(|_| {
+                CandidateWriteError::InvalidInput(
+                    "backup target_date must use YYYY-MM-DD".to_string(),
+                )
+            })?
+            .format("%Y-%m-%d")
+            .to_string())
     }
 
     async fn load_export_archive_data(
@@ -1033,6 +1119,33 @@ impl SqlxCandidateWriteRepository {
 
         let mut removed = 0_u64;
         for file in files.into_iter().skip(KEEP) {
+            if file.exists() {
+                fs::remove_file(&file)?;
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    async fn cleanup_old_backups(&self, backups_dir: &Path) -> Result<u64, CandidateWriteError> {
+        const KEEP: usize = 7;
+        if !backups_dir.exists() {
+            return Ok(0);
+        }
+
+        let mut files = fs::read_dir(backups_dir)?
+            .filter_map(|entry| entry.ok().map(|value| value.path()))
+            .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("gz"))
+            .collect::<Vec<_>>();
+        files.sort_by_key(|path| path.file_name().map(|value| value.to_os_string()));
+
+        if files.len() <= KEEP {
+            return Ok(0);
+        }
+
+        let remove_count = files.len() - KEEP;
+        let mut removed = 0_u64;
+        for file in files.into_iter().take(remove_count) {
             if file.exists() {
                 fs::remove_file(&file)?;
                 removed += 1;
@@ -2079,6 +2192,148 @@ impl CandidateWriteRepository for SqlxCandidateWriteRepository {
         Self::persist_memory_rebuild_runtime_failure(self, job_id, error_message).await
     }
 
+    async fn begin_backup_runtime(
+        &self,
+        request: &CandidateBackupStartRequest,
+    ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
+        let target_date = Self::normalize_backup_target_date(&request.target_date)?;
+        let job_id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO async_jobs
+             (id, user_id, job_type, status, payload, result, attempts, max_attempts, error_message)
+             VALUES ($1, $2, 'backup', 'pending', $3::jsonb, NULL, 0, 3, NULL)",
+        )
+        .bind(job_id)
+        .bind(request.user_id)
+        .bind(json!({ "target_date": target_date }))
+        .execute(&self.pool)
+        .await?;
+
+        Ok(CandidateBackupStartResponse {
+            job_id: job_id.to_string(),
+            status: "pending".to_string(),
+            target_date,
+        })
+    }
+
+    async fn execute_backup_runtime(
+        &self,
+        request: &CandidateBackupExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateBackupExecuteResponse, CandidateWriteError> {
+        let target_date = Self::normalize_backup_target_date(&request.target_date)?;
+        let updated = sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'running',
+                 attempts = attempts + 1,
+                 updated_at = NOW()
+             WHERE id = $1
+               AND user_id = $2
+               AND job_type = 'backup'",
+        )
+        .bind(request.job_id)
+        .bind(request.user_id)
+        .execute(&self.pool)
+        .await?;
+        if updated.rows_affected() != 1 {
+            return Err(CandidateWriteError::NotFound(
+                "Backup job not found".to_string(),
+            ));
+        }
+
+        let backups_dir = PathBuf::from(storage_path)
+            .join("backups")
+            .join(request.user_id.to_string());
+        let archive_path = backups_dir.join(format!("{target_date}.tar.gz"));
+        let uploads_root = PathBuf::from(storage_path)
+            .join("uploads")
+            .join(request.user_id.to_string());
+
+        let result = async {
+            let archive_data = self
+                .load_export_archive_data(request.user_id, uploads_root)
+                .await?;
+            let size = self
+                .write_export_archive(&archive_path, &archive_data)
+                .await?;
+            let cleaned = self.cleanup_old_backups(&backups_dir).await?;
+            Ok::<(u64, u64), CandidateWriteError>((size, cleaned))
+        }
+        .await;
+
+        match result {
+            Ok((size, cleaned)) => {
+                let filename = archive_path
+                    .file_name()
+                    .and_then(|v| v.to_str())
+                    .ok_or_else(|| {
+                        CandidateWriteError::ArchivePath("invalid backup filename".to_string())
+                    })?
+                    .to_string();
+                let result_json = json!({
+                    "filename": filename,
+                    "size_bytes": size,
+                    "cleaned_backups": cleaned,
+                    "target_date": target_date,
+                });
+                sqlx::query(
+                    "UPDATE async_jobs
+                     SET status = 'completed',
+                         result = $3::jsonb,
+                         error_message = NULL,
+                         updated_at = NOW()
+                     WHERE id = $1
+                       AND user_id = $2",
+                )
+                .bind(request.job_id)
+                .bind(request.user_id)
+                .bind(&result_json)
+                .execute(&self.pool)
+                .await?;
+                Ok(CandidateBackupExecuteResponse {
+                    job_id: request.job_id.to_string(),
+                    status: "completed".to_string(),
+                    filename: result_json["filename"].as_str().map(str::to_string),
+                    size_bytes: result_json["size_bytes"].as_u64(),
+                    cleaned_backups: result_json["cleaned_backups"].as_u64(),
+                    error: None,
+                })
+            }
+            Err(err) => {
+                let message = err.to_string().chars().take(500).collect::<String>();
+                self.mark_backup_runtime_failed(request.job_id, &message)
+                    .await?;
+                Ok(CandidateBackupExecuteResponse {
+                    job_id: request.job_id.to_string(),
+                    status: "failed".to_string(),
+                    filename: None,
+                    size_bytes: None,
+                    cleaned_backups: None,
+                    error: Some(message),
+                })
+            }
+        }
+    }
+
+    async fn mark_backup_runtime_failed(
+        &self,
+        job_id: Uuid,
+        error_message: &str,
+    ) -> Result<(), CandidateWriteError> {
+        sqlx::query(
+            "UPDATE async_jobs
+             SET status = 'failed',
+                 error_message = $2,
+                 updated_at = NOW()
+             WHERE id = $1",
+        )
+        .bind(job_id)
+        .bind(error_message.chars().take(500).collect::<String>())
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     async fn begin_export_runtime(
         &self,
         request: &CandidateExportStartRequest,
@@ -2240,6 +2495,11 @@ pub trait CandidateWriteQueue: Send + Sync {
         &self,
         request: &CandidateExportExecuteRequest,
     ) -> Result<(), CandidateWriteError>;
+
+    async fn enqueue_backup_runtime(
+        &self,
+        request: &CandidateBackupExecuteRequest,
+    ) -> Result<(), CandidateWriteError>;
 }
 
 pub struct RedisCandidateWriteQueue {
@@ -2247,6 +2507,7 @@ pub struct RedisCandidateWriteQueue {
     memory_writeback_queue_name: String,
     memory_rebuild_queue_name: String,
     export_queue_name: String,
+    backup_queue_name: String,
 }
 
 impl RedisCandidateWriteQueue {
@@ -2255,6 +2516,7 @@ impl RedisCandidateWriteQueue {
         memory_writeback_queue_name: impl Into<String>,
         memory_rebuild_queue_name: impl Into<String>,
         export_queue_name: impl Into<String>,
+        backup_queue_name: impl Into<String>,
     ) -> Result<Self, CandidateWriteError> {
         let client = redis::Client::open(redis_url)?;
         Ok(Self {
@@ -2262,6 +2524,7 @@ impl RedisCandidateWriteQueue {
             memory_writeback_queue_name: memory_writeback_queue_name.into(),
             memory_rebuild_queue_name: memory_rebuild_queue_name.into(),
             export_queue_name: export_queue_name.into(),
+            backup_queue_name: backup_queue_name.into(),
         })
     }
 }
@@ -2327,6 +2590,17 @@ impl CandidateWriteQueue for RedisCandidateWriteQueue {
         let _: i64 = conn.lpush(&self.export_queue_name, encoded).await?;
         Ok(())
     }
+
+    async fn enqueue_backup_runtime(
+        &self,
+        request: &CandidateBackupExecuteRequest,
+    ) -> Result<(), CandidateWriteError> {
+        let payload = build_backup_execute_payload(request);
+        let encoded = serde_json::to_string(&payload)?;
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let _: i64 = conn.lpush(&self.backup_queue_name, encoded).await?;
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2356,6 +2630,11 @@ struct MemoryRebuildExecuteTask {
 }
 
 struct RedisExportWorkerQueue {
+    client: redis::Client,
+    queue_name: String,
+}
+
+struct RedisBackupWorkerQueue {
     client: redis::Client,
     queue_name: String,
 }
@@ -2422,6 +2701,34 @@ impl RedisExportWorkerQueue {
         if envelope.task_name != EXPORT_EXECUTE_TASK_NAME {
             return Err(CandidateWriteError::InvalidInput(format!(
                 "unexpected export task name: {}",
+                envelope.task_name
+            )));
+        }
+        Ok(envelope.kwargs)
+    }
+}
+
+impl RedisBackupWorkerQueue {
+    fn new(redis_url: &str, queue_name: impl Into<String>) -> Result<Self, CandidateWriteError> {
+        let client = redis::Client::open(redis_url)?;
+        Ok(Self {
+            client,
+            queue_name: queue_name.into(),
+        })
+    }
+
+    async fn dequeue_backup(&self) -> Result<CandidateBackupExecuteRequest, CandidateWriteError> {
+        let mut conn = self.client.get_multiplexed_async_connection().await?;
+        let (_queue_name, payload): (String, String) = redis::cmd("BRPOP")
+            .arg(&self.queue_name)
+            .arg(0)
+            .query_async(&mut conn)
+            .await?;
+        let envelope: QueuedTaskEnvelope<CandidateBackupExecuteRequest> =
+            serde_json::from_str(&payload)?;
+        if envelope.task_name != BACKUP_EXECUTE_TASK_NAME {
+            return Err(CandidateWriteError::InvalidInput(format!(
+                "unexpected backup task name: {}",
                 envelope.task_name
             )));
         }
@@ -2622,6 +2929,11 @@ pub trait CandidateWritePort: Send + Sync {
         &self,
         request: &CandidateBackupRestoreVectorRebuildEnqueueRequest,
     ) -> Result<CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateWriteError>;
+
+    async fn start_backup_runtime(
+        &self,
+        request: &CandidateBackupStartRequest,
+    ) -> Result<CandidateBackupStartResponse, CandidateWriteError>;
 
     async fn start_export_runtime(
         &self,
@@ -3286,6 +3598,33 @@ where
         Ok(response)
     }
 
+    pub async fn start_backup_runtime(
+        &self,
+        request: &CandidateBackupStartRequest,
+    ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("backup artifact producer")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        let response = self.repo.begin_backup_runtime(request).await?;
+        let job_id = Uuid::parse_str(&response.job_id).map_err(|_| {
+            CandidateWriteError::InvalidInput("backup runtime returned invalid job id".to_string())
+        })?;
+        if let Err(err) = self
+            .queue
+            .enqueue_backup_runtime(&CandidateBackupExecuteRequest {
+                user_id: request.user_id,
+                job_id,
+                target_date: response.target_date.clone(),
+            })
+            .await
+        {
+            let message = format!("Failed to enqueue: {err}");
+            let _ = self.repo.mark_backup_runtime_failed(job_id, &message).await;
+            return Err(err);
+        }
+        Ok(response)
+    }
+
     pub async fn start_export_runtime(
         &self,
         request: &CandidateExportStartRequest,
@@ -3310,6 +3649,19 @@ where
             return Err(err);
         }
         Ok(response)
+    }
+
+    pub async fn execute_backup_runtime(
+        &self,
+        request: &CandidateBackupExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateBackupExecuteResponse, CandidateWriteError> {
+        self.gate
+            .forbid_production_write("backup artifact worker")
+            .map_err(|err| CandidateWriteError::OwnershipGate(err.to_string()))?;
+        self.repo
+            .execute_backup_runtime(request, storage_path)
+            .await
     }
 
     pub async fn execute_export_runtime(
@@ -3490,6 +3842,13 @@ where
         CandidateWriteService::enqueue_backup_restore_vector_rebuilds(self, request).await
     }
 
+    async fn start_backup_runtime(
+        &self,
+        request: &CandidateBackupStartRequest,
+    ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
+        CandidateWriteService::start_backup_runtime(self, request).await
+    }
+
     async fn start_export_runtime(
         &self,
         request: &CandidateExportStartRequest,
@@ -3499,6 +3858,14 @@ where
 }
 
 impl CandidateWriteService<SqlxCandidateWriteRepository, RedisCandidateWriteQueue> {
+    pub async fn execute_backup_runtime_live(
+        &self,
+        request: &CandidateBackupExecuteRequest,
+        storage_path: &str,
+    ) -> Result<CandidateBackupExecuteResponse, CandidateWriteError> {
+        self.execute_backup_runtime(request, storage_path).await
+    }
+
     pub async fn execute_export_runtime_live(
         &self,
         request: &CandidateExportExecuteRequest,
@@ -3763,6 +4130,7 @@ pub fn build_live_candidate_write_service(
         config.memory_writeback_queue_name.clone(),
         config.memory_rebuild_queue_name.clone(),
         config.export_queue_name.clone(),
+        config.backup_queue_name.clone(),
     )?;
     let embedding_gateway = Arc::new(LiveCandidateEmbeddingGateway::new(
         Arc::new(SqlxEmbeddingRuntimeResolver::new(pool.clone())),
@@ -3847,6 +4215,18 @@ pub async fn run_memory_writeback_worker(
             }
             return Err(err);
         }
+    }
+}
+
+pub async fn run_backup_worker(config: &CandidateWriteConfig) -> Result<(), CandidateWriteError> {
+    let service = build_live_candidate_write_service(config)?;
+    let queue = RedisBackupWorkerQueue::new(&config.redis_url, config.backup_queue_name.clone())?;
+
+    loop {
+        let request = queue.dequeue_backup().await?;
+        let _ = service
+            .execute_backup_runtime_live(&request, &config.storage_path)
+            .await?;
     }
 }
 
@@ -4098,6 +4478,52 @@ mod tests {
             })
         }
 
+        async fn begin_backup_runtime(
+            &self,
+            request: &CandidateBackupStartRequest,
+        ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("backup_start:{}:{}", request.user_id, request.target_date));
+            Ok(CandidateBackupStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000322".to_string(),
+                status: "pending".to_string(),
+                target_date: request.target_date.clone(),
+            })
+        }
+
+        async fn execute_backup_runtime(
+            &self,
+            request: &CandidateBackupExecuteRequest,
+            storage_path: &str,
+        ) -> Result<CandidateBackupExecuteResponse, CandidateWriteError> {
+            self.records.lock().unwrap().push(format!(
+                "backup_execute:{}:{}:{}",
+                request.job_id, request.target_date, storage_path
+            ));
+            Ok(CandidateBackupExecuteResponse {
+                job_id: request.job_id.to_string(),
+                status: "completed".to_string(),
+                filename: Some(format!("{}.tar.gz", request.target_date)),
+                size_bytes: Some(256),
+                cleaned_backups: Some(1),
+                error: None,
+            })
+        }
+
+        async fn mark_backup_runtime_failed(
+            &self,
+            job_id: Uuid,
+            error_message: &str,
+        ) -> Result<(), CandidateWriteError> {
+            self.records
+                .lock()
+                .unwrap()
+                .push(format!("backup_failed:{}:{}", job_id, error_message));
+            Ok(())
+        }
+
         async fn begin_export_runtime(
             &self,
             request: &CandidateExportStartRequest,
@@ -4150,6 +4576,7 @@ mod tests {
         entries: Arc<Mutex<Vec<MemoryWritebackCommand>>>,
         memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         export_entries: Arc<Mutex<Vec<Uuid>>>,
+        backup_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
     }
 
@@ -4191,6 +4618,17 @@ mod tests {
             request: &CandidateExportExecuteRequest,
         ) -> Result<(), CandidateWriteError> {
             self.export_entries.lock().unwrap().push(request.job_id);
+            Ok(())
+        }
+
+        async fn enqueue_backup_runtime(
+            &self,
+            request: &CandidateBackupExecuteRequest,
+        ) -> Result<(), CandidateWriteError> {
+            self.backup_entries
+                .lock()
+                .unwrap()
+                .push((request.job_id, request.target_date.clone()));
             Ok(())
         }
     }
@@ -4312,6 +4750,174 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn start_backup_runtime_enqueues_backup_job() {
+        let queue = StubQueue::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            StubRepository::default(),
+            queue.clone(),
+        );
+        let user_id = Uuid::new_v4();
+        let target_date = "2026-04-15".to_string();
+
+        let response = service
+            .start_backup_runtime(&CandidateBackupStartRequest {
+                user_id,
+                target_date: target_date.clone(),
+            })
+            .await
+            .expect("backup start should succeed");
+
+        assert_eq!(response.status, "pending");
+        assert_eq!(response.target_date, target_date);
+        let queued = queue.backup_entries.lock().unwrap();
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].0.to_string(), response.job_id);
+        assert_eq!(queued[0].1, response.target_date);
+    }
+
+    #[tokio::test]
+    async fn start_backup_runtime_marks_job_failed_when_queue_enqueue_fails() {
+        #[derive(Clone, Default)]
+        struct FailingBackupQueue {
+            inner: StubQueue,
+        }
+
+        #[async_trait]
+        impl CandidateWriteQueue for FailingBackupQueue {
+            async fn enqueue_memory_writeback(
+                &self,
+                command: &MemoryWritebackCommand,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_memory_writeback(command).await
+            }
+
+            async fn enqueue_memory_rebuild(
+                &self,
+                request: &CandidateMemoryRebuildRuntimeStartRequest,
+                job_id: Uuid,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_memory_rebuild(request, job_id).await
+            }
+
+            async fn write_memory_writeback_progress(
+                &self,
+                request: &CandidateMemoryWritebackProgressRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.write_memory_writeback_progress(request).await
+            }
+
+            async fn enqueue_export_runtime(
+                &self,
+                request: &CandidateExportExecuteRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_export_runtime(request).await
+            }
+
+            async fn enqueue_backup_runtime(
+                &self,
+                _request: &CandidateBackupExecuteRequest,
+            ) -> Result<(), CandidateWriteError> {
+                Err(CandidateWriteError::MissingConfig(
+                    "backup queue unavailable",
+                ))
+            }
+        }
+
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            FailingBackupQueue::default(),
+        );
+        let user_id = Uuid::new_v4();
+        let err = service
+            .start_backup_runtime(&CandidateBackupStartRequest {
+                user_id,
+                target_date: "2026-04-15".to_string(),
+            })
+            .await
+            .expect_err("queue enqueue should fail");
+
+        match err {
+            CandidateWriteError::MissingConfig(detail) => {
+                assert_eq!(detail, "backup queue unavailable");
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        let records = repo.records.lock().unwrap().clone();
+        assert!(records
+            .iter()
+            .any(|entry| entry == &format!("backup_start:{user_id}:2026-04-15")));
+        assert!(records.iter().any(|entry| {
+            entry.contains("backup_failed:00000000-0000-0000-0000-000000000322:")
+                && entry.contains(
+                    "Failed to enqueue: candidate write configuration missing: backup queue unavailable",
+                )
+        }));
+    }
+
+    #[tokio::test]
+    async fn candidate_write_mode_executes_backup_runtime_via_repo() {
+        let repo = StubRepository::default();
+        let service = CandidateWriteService::new(
+            RuntimeMode::CandidateWrite,
+            repo.clone(),
+            StubQueue::default(),
+        );
+        let request = CandidateBackupExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+            target_date: "2026-04-15".to_string(),
+        };
+
+        let response = service
+            .execute_backup_runtime(&request, "/tmp/blackbox-backup-storage")
+            .await
+            .expect("backup execute should succeed");
+
+        assert_eq!(response.job_id, request.job_id.to_string());
+        assert_eq!(response.status, "completed");
+        assert_eq!(response.filename, Some("2026-04-15.tar.gz".to_string()));
+        assert_eq!(response.size_bytes, Some(256));
+        assert_eq!(response.cleaned_backups, Some(1));
+        assert!(repo.records.lock().unwrap().iter().any(|entry| {
+            entry
+                == &format!(
+                    "backup_execute:{}:{}:/tmp/blackbox-backup-storage",
+                    request.job_id, request.target_date
+                )
+        }));
+    }
+
+    #[tokio::test]
+    async fn read_only_parity_blocks_backup_runtime_execution() {
+        let service = CandidateWriteService::new(
+            RuntimeMode::ReadOnlyParity,
+            StubRepository::default(),
+            StubQueue::default(),
+        );
+        let err = service
+            .execute_backup_runtime(
+                &CandidateBackupExecuteRequest {
+                    user_id: Uuid::new_v4(),
+                    job_id: Uuid::new_v4(),
+                    target_date: "2026-04-15".to_string(),
+                },
+                "/tmp/blackbox-backup-storage",
+            )
+            .await
+            .expect_err("read-only parity should reject backup execution");
+
+        match err {
+            CandidateWriteError::OwnershipGate(detail) => {
+                assert!(detail.contains("backup artifact worker"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[tokio::test]
     async fn start_export_runtime_enqueues_export_job() {
         let queue = StubQueue::default();
         let service = CandidateWriteService::new(
@@ -4371,6 +4977,13 @@ mod tests {
                 Err(CandidateWriteError::MissingConfig(
                     "export queue unavailable",
                 ))
+            }
+
+            async fn enqueue_backup_runtime(
+                &self,
+                request: &CandidateBackupExecuteRequest,
+            ) -> Result<(), CandidateWriteError> {
+                self.inner.enqueue_backup_runtime(request).await
             }
         }
 
@@ -4547,6 +5160,87 @@ mod tests {
         assert_eq!(upload_bytes.expect("upload body"), b"upload-bytes");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn backup_execute_payload_uses_rust_worker_task_name() {
+        let request = CandidateBackupExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+            target_date: "2026-04-15".to_string(),
+        };
+
+        let payload = build_backup_execute_payload(&request);
+
+        assert_eq!(payload["task_name"], BACKUP_EXECUTE_TASK_NAME);
+        assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
+        assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
+        assert_eq!(payload["kwargs"]["target_date"], request.target_date);
+    }
+
+    #[test]
+    fn backup_target_date_must_use_yyyy_mm_dd() {
+        assert_eq!(
+            SqlxCandidateWriteRepository::normalize_backup_target_date("2026-04-15")
+                .expect("date should normalize"),
+            "2026-04-15"
+        );
+        let err = SqlxCandidateWriteRepository::normalize_backup_target_date("2026/04/15")
+            .expect_err("invalid backup date should fail");
+        assert!(err
+            .to_string()
+            .contains("backup target_date must use YYYY-MM-DD"));
+    }
+
+    #[tokio::test]
+    async fn cleanup_old_backups_removes_oldest_archives_beyond_keep_limit() {
+        let repo = sqlx_repo_without_live_connection();
+        let backups_dir =
+            std::env::temp_dir().join(format!("blackbox-backup-retention-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&backups_dir).expect("backups dir should exist");
+
+        for day in 1..=10 {
+            let file = backups_dir.join(format!("2026-04-{day:02}.tar.gz"));
+            std::fs::write(&file, format!("backup-{day}"))
+                .expect("backup file should be written");
+        }
+        std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
+
+        let removed = repo
+            .cleanup_old_backups(&backups_dir)
+            .await
+            .expect("cleanup should succeed");
+
+        assert_eq!(removed, 3);
+        let mut remaining = std::fs::read_dir(&backups_dir)
+            .expect("dir entries")
+            .map(|entry| {
+                entry
+                    .expect("entry")
+                    .file_name()
+                    .to_string_lossy()
+                    .to_string()
+            })
+            .collect::<Vec<_>>();
+        remaining.sort();
+
+        for day in 1..=3 {
+            assert!(
+                !remaining
+                    .iter()
+                    .any(|name| name == &format!("2026-04-{day:02}.tar.gz"))
+            );
+        }
+        for day in 4..=10 {
+            assert!(
+                remaining
+                    .iter()
+                    .any(|name| name == &format!("2026-04-{day:02}.tar.gz"))
+            );
+        }
+        assert!(remaining.iter().any(|name| name == "ignore.txt"));
+
+        let _ = std::fs::remove_dir_all(&backups_dir);
     }
 
     #[tokio::test]
