@@ -406,7 +406,7 @@ def audit_template_usage_guide(content: str) -> dict[str, bool]:
             "It does **not** claim that any live Batch A evidence exists yet.",
             "Copying files is preparation only",
             "repo-side Rust public export trigger/download contracts may already exist",
-            "shipped gateway/default export trigger + storage/artifact ownership still remains Python",
+            "shipped exact-match export trigger + download ownership is now Rust while storage/artifact ownership still remains Python",
             "do not treat repo-side public export trigger/download contract presence by itself as live owner-flip proof",
         )
         and _has_all(
