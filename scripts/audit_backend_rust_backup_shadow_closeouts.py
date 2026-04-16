@@ -147,9 +147,8 @@ def audit_readme(content: str) -> dict[str, bool]:
         ),
         "keeps_backup_shadow_index_truthful": _has_all(
             normalized,
-            "backup public-read shadow compare remains a Rust **internal control-plane only** surface",
-            "not as public `/api/v1/data` owner transfer",
-            "This audit is **not** public `/api/v1/data` owner transfer",
+            "internal-control-plane only, not public `/api/v1/data` owner transfer",
+            "backup public-read shadow closeouts stay frozen as Rust internal-control-plane-only stop lines rather than being re-narrated as public `/api/v1/data` owner transfer or storage/runtime handoff.",
             "**not** storage/artifact ownership handoff",
             "**not** backup/export/restore runtime ownership handoff",
             "**not** Python retirement",

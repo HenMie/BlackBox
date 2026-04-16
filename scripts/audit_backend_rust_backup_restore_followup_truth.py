@@ -127,7 +127,7 @@ def audit_sources(
             "domain: \"backup_restore_vector_rebuild_followup\".to_string()",
             "surface: \"internal_control_plane\".to_string()",
             "owner: \"rust\".to_string()",
-            "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns public /api/v1/data traffic, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
+            "Rust batches vectors-mode memory rebuild enqueue plus warning aggregation after Python-owned restore/import execution completes; Python still owns restore/import public traffic, download/file-serving, archive read/write, uploads extraction, import/restore status closeout, and storage/artifact rollback",
             "owner: \"python\".to_string()",
             "candidate_write disabled; Python keeps restore/import post-processing and vectors-mode rebuild follow-up local after archive/import execution",
         ),
@@ -138,18 +138,33 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     domain_rows = _table_rows(content, "## Domain manifest v0")
     excluded_rows = _table_rows(content, "## Explicitly excluded from Phase 3")
-    data_row = next(
-        row for row in domain_rows if "/api/v1/data" in row["Route prefix / domain"]
+    export_trigger_download_row = next(
+        row
+        for row in domain_rows
+        if "export trigger + download" in row["Route prefix / domain"]
+    )
+    backup_restore_import_row = next(
+        row
+        for row in domain_rows
+        if "backup/restore/import writes" in row["Route prefix / domain"]
     )
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
     return {
         "public_data_route_stays_python_owned": (
-            data_row["Traffic owner"] == "Python"
-            and data_row["DB write owner"] == "Python"
-            and data_row["Job emitter owner"] == "Python"
-            and data_row["Scheduler owner"] == "Python"
-            and data_row["Storage / artifact owner"] == "Python"
-            and data_row["Rollback target"] == "Python"
+            export_trigger_download_row["Traffic owner"]
+            == "hybrid (gateway exact-match → Rust)"
+            and export_trigger_download_row["DB write owner"]
+            == "hybrid (Rust public trigger/download handlers; Python router still mounted for rollback)"
+            and export_trigger_download_row["Job emitter owner"] == "Rust"
+            and export_trigger_download_row["Scheduler owner"] == "Rust"
+            and export_trigger_download_row["Storage / artifact owner"] == "Python"
+            and export_trigger_download_row["Rollback target"] == "Python"
+            and backup_restore_import_row["Traffic owner"] == "Python"
+            and backup_restore_import_row["DB write owner"] == "Python"
+            and backup_restore_import_row["Job emitter owner"] == "Python"
+            and backup_restore_import_row["Scheduler owner"] == "Python"
+            and backup_restore_import_row["Storage / artifact owner"] == "Python"
+            and backup_restore_import_row["Rollback target"] == "Python"
         ),
         "backup_domain_stays_excluded_from_phase3": (
             excluded_reasons["backup/export/restore"]
@@ -157,7 +172,8 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         ),
         "manifest_keeps_followup_out_of_public_handoff": _has_all(
             normalized,
-            "| `/api/v1/data` backup/export/restore | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
     }
@@ -206,7 +222,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
-    current_status = _normalize(_section(content, "## Current auth route-family status"))
+    current_status = _normalize(_section(content, "## Current backup public-read route-family status"))
     return {
         "indexes_followup_truth_audit": _has_all(
             execution_addendum,
@@ -232,7 +248,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         and _has_all(
             normalized,
             "`backup_restore_vector_rebuild_followup` anchor stays grounded as Rust internal follow-up only",
-            "storage/artifact rollback remain Python-owned",
+            "archive/storage ownership, restore/import status closeout, public `/api/v1/data`, and storage/artifact rollback remain Python-owned",
         ),
     }
 
