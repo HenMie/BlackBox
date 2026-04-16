@@ -62,7 +62,7 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
         "attempt_id": "p5-batch-a-exports-backups-first-live-evidence-attempt-123",
         "timestamp_utc": "2026-04-09T06:00:00Z",
         "artifact_classes": ["exports", "backups"],
-        "current_owner_truth": "python",
+        "current_owner_truth": "split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; export archive discoverability/storage/cleanup + backup archive production/cleanup = python",
         "target_owner_truth": "rust",
         "rollback_target_truth": "python",
         "scope_note": "First Batch A live evidence attempt for exports and backups",
@@ -284,6 +284,8 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "Current write owner truth: Python still owns Batch A export/backup writes" in pre_switch
     assert "`backend/app/routers/backup.py`" in pre_switch
     assert "`rust/crates/api-shell/src/public_api/mod.rs`" in pre_switch
+    assert "Current repo-side Rust export trigger/download contract truth" in pre_switch
+    assert "Current shipped split export trigger/download owner truth" in pre_switch
     assert "`new_owner_writes_every_artifact_class`" in pre_switch
     assert "Selected Rust write path under test: unknown" in post_switch
     assert "live Rust write proof" in post_switch
@@ -291,7 +293,7 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "`backend/app/routers/backup.py::trigger_export`" in export_pre_switch
     assert "`POST /api/v1/data/export`" in export_pre_switch
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_pre_switch
-    assert "`GET /api/v1/data/exports` family does not transfer export write ownership" in export_pre_switch
+    assert "`GET /api/v1/data/exports` family does not transfer export archive write ownership" in export_pre_switch
     assert "`backend/app/routers/backup.py::trigger_export`" in export_rollback
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_rollback
     assert "`GET /api/v1/data/exports`" in export_rollback
@@ -304,7 +306,7 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert packet_summary["exports"]["candidate_ready"] is False
     assert packet_summary["backups"]["candidate_ready"] is False
     assert packet_summary["exports"]["notes"] == [
-        "current repo baseline still shows Python owning shipped export trigger/download traffic, archive write, and export cleanup",
+        "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
     assert packet_summary["backups"]["notes"] == [
@@ -483,7 +485,8 @@ def test_batch_a_first_live_evidence_shape_keeps_export_contract_nonclaim_bounda
 
     assert "repo-side Rust public `POST /api/v1/data/export` contract exists" in export_shape
     assert "repo-side Rust public `GET /api/v1/data/export/{job_id}/download` contract exists" in export_shape
-    assert "shipped gateway/default trigger + storage/artifact ownership still remains Python" in export_shape
+    assert "exact-match trigger + download ingress can now land on Rust" in export_shape
+    assert "archive write/discoverability/storage/cleanup still remain Python" in export_shape
     assert "repo-side public trigger/download contract presence only" in export_shape
 
     assert "Current repo-side Rust export trigger/download contract truth:" in bundle_template

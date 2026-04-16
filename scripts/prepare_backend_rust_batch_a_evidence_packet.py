@@ -59,13 +59,12 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "`app.services.backup.export_user_task` -> "
             "`app.services.backup_catalog.export_file_path` / `_export_user_data` / "
             "`_write_archive`\n"
-            "- Why it is currently authoritative: `POST /api/v1/data/export` still lands on "
-            "Python, `AsyncJob` status/attempt updates remain Python-owned, archive creation "
-            "still runs through the Python backup/export service. Repo-side Rust public "
-            "contracts now exist for `POST /api/v1/data/export` and "
-            "`GET /api/v1/data/export/{{job_id}}/download`, but shipped gateway/default "
-            "trigger + download traffic still remains Python-owned, and the narrow hybrid "
-            "`GET /api/v1/data/exports` family does not transfer export write ownership.\n"
+            "- Why it is currently authoritative: exact-match public `POST /api/v1/data/export` "
+            "and `GET /api/v1/data/export/{{job_id}}/download` ingress can now land on Rust, "
+            "but `AsyncJob` status/attempt updates, archive creation, discoverability, and "
+            "cleanup still run through the Python backup/export service. The narrow hybrid "
+            "`GET /api/v1/data/exports` family does not transfer export archive write "
+            "ownership.\n"
             "- Baseline observation captured at: {timestamp_utc}\n\n"
             "If any item is unknown, write `unknown` rather than implying success.\n"
         ),
@@ -82,7 +81,7 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "and `GET /api/v1/data/jobs/{{job_id}}` before claiming rollback success.\n"
         ),
         "summary_note": (
-            "current repo baseline still shows Python owning shipped export trigger/download traffic, archive write, and export cleanup"
+            "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup"
         ),
     },
     "backups": {
@@ -381,6 +380,12 @@ def _shared_pre_switch_owner_state(timestamp_utc: str) -> str:
         "- Current write owner truth: Python still owns Batch A export/backup writes through "
         "`backend/app/routers/backup.py`, `app.services.backup`, and "
         "`app.services.backup_catalog`.\n"
+        "- Current repo-side Rust export trigger/download contract truth: "
+        "`rust/crates/api-shell/src/public_api/mod.rs` exposes exact-match public "
+        "`POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` surfaces.\n"
+        "- Current shipped split export trigger/download owner truth: gateway exact-match "
+        "public trigger + download ingress can now land on Rust while archive write, "
+        "discoverability, storage ownership, and cleanup remain Python-owned.\n"
         "- Current cleanup owner truth: Python still owns export/backup cleanup through "
         "`cleanup_old_exports_if_enabled(...)` and `cleanup_old_backups_if_enabled(...)`.\n"
         "- Current rollback target: Python backup/export router + Python storage helpers remain "

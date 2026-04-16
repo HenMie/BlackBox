@@ -418,7 +418,7 @@ def test_readme_missing_export_contract_stopline_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "not export handoff proof while shipped gateway/default ownership remains",
+            "not export handoff proof while the shipped path remains a narrow split",
             "repo-side contract alone settles the outcome",
             1,
         ),

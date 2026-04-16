@@ -37,7 +37,7 @@ Must include:
 - `attempt_id`
 - `timestamp_utc`
 - `artifact_classes` = `["exports", "backups"]`
-- `current_owner_truth` = `split: POST export trigger = rust; download/storage side = python`
+- `current_owner_truth` = `split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; export archive discoverability/storage/cleanup + backup archive production/cleanup = python`
 - `target_owner_truth` = `rust`
 - `rollback_target_truth` = `python`
 - `scope_note`

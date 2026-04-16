@@ -42,9 +42,9 @@ Excluded:
 
 Current repo truth:
 
-- trigger/write owner: Rust
-- download/file-serving owner: Python
-- cleanup owner: Python
+- exact-match public `POST /api/v1/data/export` ingress: Rust
+- exact-match public `GET /api/v1/data/export/{job_id}/download` ingress: Rust
+- archive write/discoverability owner: Python
 - cleanup owner: Python
 - narrow public-read GET route family (`/api/v1/data/exports`, `/api/v1/data/jobs/{job_id}`): hybrid gateway default → Rust
 - repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, and shipped exact-match trigger + download ownership is now Rust while storage/artifact ownership still remains Python

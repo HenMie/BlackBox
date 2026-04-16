@@ -832,18 +832,21 @@ work:
    `p5-storage-artifact-batch-a-evidence-command-board-20260409.md` plus the
    README / verification summary layers so this lane stays grounded as Phase E
    planning / evidence-prep truth only: per-artifact owner freeze first,
-   exports + backups first batch, then real Rust write proof, Python
-   stop-writing proof, rollback discoverability after real handoff, and
-   external storage sign-off, rather than drifting into completed
-   storage/artifact handoff claims.
+   exports + backups first batch, the already-landed exact-match public Rust
+   export trigger/download ingress split below archive/storage handoff claims,
+   then real Rust write proof, Python stop-writing proof, rollback
+   discoverability after real handoff, and external storage sign-off, rather
+   than drifting into completed archive/storage handoff claims.
 37f. `docs/backend-rust/p5-storage-artifact-batch-a-first-live-evidence-shape-20260409.md`
    now freezes the first real Batch A evidence-bundle shape for exports +
    backups: exact folder layout, required captures, per-class key questions,
    and `summary.json` fields, so the first live handoff attempt has a concrete
    artifact contract without being misreported as completed handoff evidence.
    It now also requires the shared pre-switch capture to keep current export
-   repo truth explicit: repo-side Rust trigger/download contracts exist, while
-   shipped Python trigger/download ownership still remains the live owner.
+   repo truth explicit: repo-side Rust trigger/download contracts exist, and
+   the shipped export path is already a narrow split where exact-match public
+   trigger/download ingress can land on Rust while
+   archive/discoverability/storage/cleanup still remain Python-owned.
 37g. `docs/backend-rust/p5-storage-artifact-batch-a-export-first-evidence-instance-shape-20260409.md`
    now freezes the first export-only evidence instance template beneath Batch A:
    concrete `run-metadata.json`, `artifact-path.txt`, `producer-identity.md`,
@@ -851,8 +854,8 @@ work:
    `candidate_ready = false` until real Rust write, Python stop-writing,
    rollback discoverability, and external sign-off evidence all exist. It also
    now records that repo-side public trigger/download contract presence alone is
-   not export handoff proof while shipped gateway/default ownership remains
-   Python.
+   not export handoff proof while the shipped path remains a narrow split
+   between Rust exact-match ingress and Python archive/storage ownership.
 37h. `docs/backend-rust/p5-storage-artifact-batch-a-backup-first-evidence-instance-shape-20260409.md`
    now freezes the first backup-only evidence instance template beneath Batch A:
    concrete `run-metadata.json`, `artifact-path.txt`, `producer-identity.md`,

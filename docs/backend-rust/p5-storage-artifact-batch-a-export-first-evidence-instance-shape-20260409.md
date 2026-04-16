@@ -65,7 +65,7 @@ The first export evidence attempt should include at least:
   "attempt_id": "batch-a-export-first-live-evidence-<timestamp>",
   "timestamp_utc": "YYYY-MM-DDTHH:MM:SSZ",
   "artifact_classes": ["exports"],
-  "current_owner_truth": "split: POST export trigger = rust; download/storage side = python",
+  "current_owner_truth": "split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; export archive discoverability/storage/cleanup = python",
   "target_owner_truth": "rust",
   "rollback_target_truth": "python",
   "scope_note": "First export-only live evidence attempt for Batch A",
@@ -82,7 +82,7 @@ The accompanying export attempt notes must also keep this repo truth explicit:
 
 - repo-side Rust public `POST /api/v1/data/export` contract exists
 - repo-side Rust public `GET /api/v1/data/export/{job_id}/download` contract exists
-- shipped gateway/default trigger + storage/artifact ownership still remains Python, even though exact-match trigger + download traffic can now land on Rust until real handoff proof exists
+- shipped export ownership is already a narrow split: exact-match trigger + download ingress can now land on Rust, while archive write/discoverability/storage/cleanup still remain Python until real handoff proof exists
 
 ## `artifact-path.txt` instance requirements
 

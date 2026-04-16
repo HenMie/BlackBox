@@ -1745,10 +1745,10 @@ to confirm `phase-e-storage-artifact-handoff-execution-board-20260411.md`,
 `p5-storage-artifact-batch-a-evidence-command-board-20260409.md` plus the README
 and verification summary layers still keep this lane grounded as Phase E
 planning / evidence-prep truth only: per-artifact owner freeze, exports +
-backups first batch, repo-side public Rust export trigger/download contract
-presence without shipped owner-flip claims, then real Rust write proof, Python
-stop-writing proof, rollback discoverability after real handoff, and external
-storage sign-off.
+backups first batch, the already-landed exact-match public Rust export
+trigger/download ingress split without archive/storage handoff claims, then
+real Rust write proof, Python stop-writing proof, rollback discoverability
+after real handoff, and external storage sign-off.
 
 This verification maps Phase E / Batch A plan truth only:
 
