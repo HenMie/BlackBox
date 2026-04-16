@@ -1101,6 +1101,7 @@ Run
 `python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/backup-public-helper-truth-audit`
 to confirm `backend/app/routers/backup.py`,
 `backend/app/services/rust_candidate_write.py`,
+`rust/crates/api-shell/src/app.rs`,
 `rust/crates/api-shell/src/public_api/backup.rs`,
 `rust/crates/api-shell/src/public_api/mod.rs`,
 `route-owner-manifest-v0.md`,

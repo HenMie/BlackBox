@@ -10,6 +10,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 ROUTE_OWNER_MANIFEST = REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
@@ -142,7 +143,8 @@ def audit_backup_router(content: str) -> dict[str, bool]:
             "@router.post(\"/import\", response_model=ImportResponse)",
             "@router.get(\"/export/{job_id}/download\")",
             "if rust_candidate_write_enabled():",
-            "return await _materialize_export_start_public_response(job.id)",
+            "rust_payload = await create_candidate_export_start(user_id=user.id)",
+            "return await _materialize_export_start_public_response(job_id)",
             "return await _materialize_restore_start_public_response(job.id)",
             "return await _materialize_import_success_public_response(",
         ),
@@ -162,6 +164,31 @@ def audit_rust_candidate_write(content: str) -> dict[str, bool]:
             "\"/_internal/backup/import-error/invalid-archive/materialize\"",
             "\"/_internal/backup/import-error/archive-too-large/materialize\"",
             "\"/_internal/backup/restore-error/backup-not-found/materialize\"",
+        ),
+    }
+
+
+def audit_rust_api_app(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "rust_api_app_registers_backup_public_helper_materializers": _has_all(
+            normalized,
+            "\"/_internal/backup/export-start/materialize\"",
+            "post(export_start_materialize)",
+            "\"/_internal/backup/restore-start/materialize\"",
+            "post(restore_start_materialize)",
+            "\"/_internal/backup/import-success/materialize\"",
+            "post(import_success_materialize)",
+            "\"/_internal/backup/import-error/invalid-archive/materialize\"",
+            "post(import_invalid_archive_materialize)",
+            "\"/_internal/backup/import-error/archive-too-large/materialize\"",
+            "post(import_archive_too_large_materialize)",
+            "\"/_internal/backup/export-download/not-ready/materialize\"",
+            "post(export_download_not_ready_materialize)",
+            "\"/_internal/backup/export-download/missing-file/materialize\"",
+            "post(export_download_missing_file_materialize)",
+            "\"/_internal/backup/restore-error/backup-not-found/materialize\"",
+            "post(restore_backup_not_found_materialize)",
         ),
     }
 
@@ -239,10 +266,15 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         for row in domain_rows
         if "backup public-read GET family" in row["Route prefix / domain"]
     )
-    write_row = next(
+    export_trigger_download_row = next(
         row
         for row in domain_rows
-        if "write + download/file-serving" in row["Route prefix / domain"]
+        if "export trigger + download" in row["Route prefix / domain"]
+    )
+    restore_import_row = next(
+        row
+        for row in domain_rows
+        if "backup/restore/import writes" in row["Route prefix / domain"]
     )
     return {
         "route_owner_manifest_keeps_backup_owner_split_truthful": (
@@ -253,10 +285,20 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             and public_read_row["Scheduler owner"] == "Python"
             and public_read_row["Storage / artifact owner"] == "Python"
             and public_read_row["Rollback target"] == "Python"
-            and write_row["Traffic owner"] == "Python"
-            and write_row["DB write owner"] == "Python"
-            and write_row["Storage / artifact owner"] == "Python"
-            and write_row["Rollback target"] == "Python"
+            and export_trigger_download_row["Traffic owner"]
+            == "hybrid (gateway exact-match → Rust)"
+            and export_trigger_download_row["DB write owner"]
+            == "hybrid (Rust public trigger/download handlers; Python router still mounted for rollback)"
+            and export_trigger_download_row["Job emitter owner"] == "Rust"
+            and export_trigger_download_row["Scheduler owner"] == "Rust"
+            and export_trigger_download_row["Storage / artifact owner"] == "Python"
+            and export_trigger_download_row["Rollback target"] == "Python"
+            and restore_import_row["Traffic owner"] == "Python"
+            and restore_import_row["DB write owner"] == "Python"
+            and restore_import_row["Job emitter owner"] == "Python"
+            and restore_import_row["Scheduler owner"] == "Python"
+            and restore_import_row["Storage / artifact owner"] == "Python"
+            and restore_import_row["Rollback target"] == "Python"
         ),
     }
 
@@ -287,6 +329,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_backup_public_helper_truth.py`",
             "`backend/app/routers/backup.py`",
             "`backend/app/services/rust_candidate_write.py`",
+            "`rust/crates/api-shell/src/app.rs`",
             "`rust/crates/api-shell/src/async_job_export_start.rs`",
             "`rust/crates/api-shell/src/async_job_restore_start.rs`",
             "`rust/crates/api-shell/src/async_job_import_success.rs`",
@@ -319,6 +362,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_backup_public_helper_truth.py --artifacts-dir .omx/artifacts/backup-public-helper-truth-audit",
             "backend/app/routers/backup.py",
             "backend/app/services/rust_candidate_write.py",
+            "rust/crates/api-shell/src/app.rs",
             "rust/crates/api-shell/src/public_api/backup.rs",
             "rust/crates/api-shell/src/public_api/mod.rs",
             "route-owner-manifest-v0.md",
@@ -340,6 +384,7 @@ def build_summary(
     *,
     backup_router: str,
     rust_candidate_write: str,
+    rust_api_app: str,
     rust_public_backup_api: str,
     rust_public_api_mod: str,
     route_owner_manifest: str,
@@ -350,6 +395,7 @@ def build_summary(
 ) -> dict[str, Any]:
     router = audit_backup_router(backup_router)
     rust_client = audit_rust_candidate_write(rust_candidate_write)
+    rust_api_app_audit = audit_rust_api_app(rust_api_app)
     rust_contracts = audit_rust_contracts(rust_contract_texts)
     rust_public_api = audit_rust_public_api(rust_public_backup_api, rust_public_api_mod)
     route_owner_manifest_audit = audit_route_owner_manifest(route_owner_manifest)
@@ -360,6 +406,7 @@ def build_summary(
     stop_line = {
         "backup_router_ready": all(router.values()),
         "rust_candidate_write_ready": all(rust_client.values()),
+        "rust_api_app_ready": all(rust_api_app_audit.values()),
         "rust_contracts_ready": all(rust_contracts.values()),
         "rust_public_api_ready": all(rust_public_api.values()),
         "route_owner_manifest_ready": all(route_owner_manifest_audit.values()),
@@ -398,6 +445,7 @@ def build_summary(
         "files": {
             "backup_router": display_path(BACKUP_ROUTER),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "rust_api_app": display_path(RUST_API_APP),
             "rust_public_backup_api": display_path(RUST_PUBLIC_BACKUP_API),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "route_owner_manifest": display_path(ROUTE_OWNER_MANIFEST),
@@ -411,6 +459,7 @@ def build_summary(
         "checks": {
             "backup_router": router,
             "rust_candidate_write": rust_client,
+            "rust_api_app": rust_api_app_audit,
             "rust_contracts": rust_contracts,
             "rust_public_api": rust_public_api,
             "route_owner_manifest": route_owner_manifest_audit,
@@ -441,6 +490,7 @@ def main() -> int:
     summary = build_summary(
         backup_router=_read(BACKUP_ROUTER),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        rust_api_app=_read(RUST_API_APP),
         rust_public_backup_api=_read(RUST_PUBLIC_BACKUP_API),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         route_owner_manifest=_read(ROUTE_OWNER_MANIFEST),

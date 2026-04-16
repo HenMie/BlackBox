@@ -486,6 +486,7 @@ work:
 28c. `audit_backend_rust_backup_public_helper_truth.py` now audits
    `backend/app/routers/backup.py`,
    `backend/app/services/rust_candidate_write.py`,
+   `rust/crates/api-shell/src/app.rs`,
    `rust/crates/api-shell/src/public_api/backup.rs`,
    `rust/crates/api-shell/src/public_api/mod.rs`,
    `rust/crates/api-shell/src/async_job_export_start.rs`,

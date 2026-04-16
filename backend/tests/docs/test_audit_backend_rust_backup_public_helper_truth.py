@@ -28,6 +28,7 @@ def _summary(module, **overrides):
         "rust_candidate_write": (
             REPO_ROOT / "backend/app/services/rust_candidate_write.py"
         ).read_text(),
+        "rust_api_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "rust_public_backup_api": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
         ).read_text(),
@@ -81,6 +82,7 @@ def test_repo_backup_public_helper_truth_audit_is_ready():
     assert summary["stop_line"] == {
         "backup_router_ready": True,
         "rust_candidate_write_ready": True,
+        "rust_api_app_ready": True,
         "rust_contracts_ready": True,
         "rust_public_api_ready": True,
         "route_owner_manifest_ready": True,
@@ -123,6 +125,21 @@ def test_rust_candidate_write_missing_restore_start_endpoint_fails_audit():
     )
 
     assert summary["stop_line"]["rust_candidate_write_ready"] is False
+    assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
+
+
+def test_rust_api_app_missing_restore_start_route_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            "\"/_internal/backup/restore-start/materialize\"",
+            "\"/_internal/backup/restore-start/removed\"",
+        ),
+    )
+
+    assert summary["stop_line"]["rust_api_app_ready"] is False
     assert summary["stop_line"]["backup_public_helper_truth_ready"] is False
 
 
