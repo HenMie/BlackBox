@@ -106,10 +106,11 @@ For cleanup authority specifically, add:
 
 The next executable slice should be:
 
-1. freeze a detailed exports + backups appendix
-2. name exact evidence commands / artifact paths for that pair
-3. record what counts as Rust write proof vs Python stop-writing proof
-4. keep cleanup authority out of the first live owner flip attempt
+1. freeze a detailed exports + backups appendix — completed in `docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md`
+2. name exact evidence commands / artifact paths for that pair — completed in `docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md`
+3. record what counts as Rust write proof vs Python stop-writing proof — completed in the Batch A appendix and command board
+4. keep cleanup authority out of the first live owner flip attempt — still required
+5. after that prep, keep exports as the first truthful Batch A live owner-flip candidate and backups second until a real Rust write proof exists
 
 ## Non-claims
 
