@@ -31,6 +31,7 @@ def _summary(module, **overrides):
         "media_service": (REPO_ROOT / "backend/app/services/media.py").read_text(),
         "image_gen_service": (REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         "rust_candidate_write": (REPO_ROOT / "backend/app/services/rust_candidate_write.py").read_text(),
+        "rust_api_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
         "runtime_domain_ownership": (REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs").read_text(),
         "phase_e_execution_board": (REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md").read_text(),
         "backend_rust_readme": (REPO_ROOT / "docs/backend-rust/README.md").read_text(),
@@ -121,4 +122,20 @@ def test_verification_missing_public_cutover_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["verification_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
+def test_rust_app_missing_internal_followup_route_fails_audit():
+    module = _load_module()
+    rust_api_app = (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text()
+    summary = _summary(
+        module,
+        rust_api_app=rust_api_app.replace(
+            '"/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue"',
+            '"/_internal/candidate-write/backup-restore/vector-rebuilds/removed"',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False

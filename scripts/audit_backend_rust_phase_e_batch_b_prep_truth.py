@@ -15,6 +15,7 @@ MEDIA_ROUTER = REPO_ROOT / "backend/app/routers/media.py"
 MEDIA_SERVICE = REPO_ROOT / "backend/app/services/media.py"
 IMAGE_GEN_SERVICE = REPO_ROOT / "backend/app/services/image_gen.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+RUST_API_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 RUNTIME_DOMAIN_OWNERSHIP = (
     REPO_ROOT / "rust/crates/api-shell/src/runtime_domain_ownership.rs"
 )
@@ -85,6 +86,7 @@ def audit_sources(
     media_service: str,
     image_gen_service: str,
     rust_candidate_write: str,
+    rust_api_app: str,
     runtime_domain_ownership: str,
 ) -> dict[str, bool]:
     normalized_backup_router = _normalize(backup_router)
@@ -94,6 +96,7 @@ def audit_sources(
     normalized_media_service = _normalize(media_service)
     normalized_image_gen_service = _normalize(image_gen_service)
     normalized_rust_candidate_write = _normalize(rust_candidate_write)
+    normalized_rust_api_app = _normalize(rust_api_app)
     normalized_runtime_domain_ownership = _normalize(runtime_domain_ownership)
     restore_stack = (
         normalized_backup_router
@@ -185,6 +188,11 @@ def audit_sources(
             normalized_rust_candidate_write,
             "async def enqueue_candidate_backup_restore_vector_rebuilds(",
             '"/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue"',
+        )
+        and _has_all(
+            normalized_rust_api_app,
+            '.route( "/_internal/candidate-write/backup-restore/vector-rebuilds/enqueue", post(candidate_write_backup_restore_vector_rebuilds_enqueue), )',
+            "async fn candidate_write_backup_restore_vector_rebuilds_enqueue(",
         )
         and _has_all(
             normalized_runtime_domain_ownership,
@@ -287,6 +295,7 @@ def build_summary(
     media_service: str,
     image_gen_service: str,
     rust_candidate_write: str,
+    rust_api_app: str,
     runtime_domain_ownership: str,
     phase_e_execution_board: str,
     backend_rust_readme: str,
@@ -300,6 +309,7 @@ def build_summary(
         media_service=media_service,
         image_gen_service=image_gen_service,
         rust_candidate_write=rust_candidate_write,
+        rust_api_app=rust_api_app,
         runtime_domain_ownership=runtime_domain_ownership,
     )
     phase_e_board_checks = audit_phase_e_execution_board(phase_e_execution_board)
@@ -347,6 +357,7 @@ def build_summary(
             "media_service": display_path(MEDIA_SERVICE),
             "image_gen_service": display_path(IMAGE_GEN_SERVICE),
             "rust_candidate_write": display_path(RUST_CANDIDATE_WRITE),
+            "rust_api_app": display_path(RUST_API_APP),
             "runtime_domain_ownership": display_path(RUNTIME_DOMAIN_OWNERSHIP),
             "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -389,6 +400,7 @@ def main() -> int:
         media_service=_read(MEDIA_SERVICE),
         image_gen_service=_read(IMAGE_GEN_SERVICE),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        rust_api_app=_read(RUST_API_APP),
         runtime_domain_ownership=_read(RUNTIME_DOMAIN_OWNERSHIP),
         phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
         backend_rust_readme=_read(BACKEND_RUST_README),
