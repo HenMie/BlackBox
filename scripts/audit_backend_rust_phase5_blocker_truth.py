@@ -260,9 +260,10 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "scripts/audit_backend_rust_backup_creation_cron_owner_truth.py",
             "scripts/audit_backend_rust_moments_diary_cron_owner_truth.py",
             "scripts/audit_backend_rust_table_fill_auto_fill_owner_truth.py",
-            "job-runtime/scheduler blocker now points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits",
+            "The job-runtime/scheduler blocker now points back to executable Phase C memory-runtime / internal-read parity truth plus backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
+            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the landed Phase C memory-runtime / internal-read parity, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
+            "In Phase 5 closeout wording, that same runtime/scheduler blocker now also points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
             "backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned",
-            "The job-runtime/scheduler blocker now also points back to executable `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency audit only: it keeps the vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill blocker wording synchronized across the blocker matrix, sub-audits, README, and verification map, and does not by itself directly prove live runtime ownership in broker, scheduler, or worker implementation files.",
         ),
         "indexes_gate_b5_release_proof": _has_all(
             broader_row["Exact repo evidence"],
@@ -290,7 +291,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         and _has_all(
             truthful_statement,
             "route-family-specific confidence only",
-            "job-runtime/scheduler blocker now points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits",
+            "In Phase 5 closeout wording, that same runtime/scheduler blocker now also points back to executable vectors-only memory-rebuild, backup creation / cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits instead of a single prose-only runtime blocker summary.",
             "backup creation runtime, moments/diary scheduled execution, table-fill / auto-fill orchestration, and broader scheduler/runtime ownership remain Python-owned",
             "`backup_restore_vector_rebuild_followup` anchor still stays beneath those Python-owned export/restore and storage/artifact stop lines",
             "storage/artifact rollback handoff",

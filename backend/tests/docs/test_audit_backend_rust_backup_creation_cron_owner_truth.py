@@ -113,6 +113,22 @@ def test_route_owner_manifest_missing_cron_stop_line_fails_audit():
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 
+def test_route_owner_manifest_missing_backup_restore_import_row_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
+
+
 def test_phase3_execution_plan_missing_python_owned_conclusion_fails_audit():
     module = _load_module()
     execution_plan = (

@@ -551,7 +551,7 @@ def test_phase5_blocker_missing_runtime_decomposition_truth_fails_audit():
 
     summary = module.build_summary(
         phase5_blockers=blockers.replace(
-            "job-runtime/scheduler blocker now points back to executable vectors-only\n  memory-rebuild, backup creation / cron, moments/diary cron, and table-fill /\n  auto-fill owner-boundary audits instead of a single prose-only runtime\n  blocker summary.",
+            "In Phase 5 closeout wording, that same runtime/scheduler blocker now also\n  points back to executable vectors-only memory-rebuild, backup creation /\n  cron, moments/diary cron, and table-fill / auto-fill owner-boundary audits\n  instead of a single prose-only runtime blocker summary.",
             "job runtime details summarized elsewhere.",
             1,
         ),
@@ -575,8 +575,9 @@ def test_phase5_blocker_missing_top_level_runtime_scheduler_truth_statement_fail
         phase5_blockers=blockers.replace(
             "The job-runtime/scheduler blocker now also points back to executable\n"
             "  `scripts/audit_backend_rust_runtime_scheduler_blocker_truth.py` consistency\n"
-            "  audit only: it keeps the vectors-only memory-rebuild, backup creation / cron,\n"
-            "  moments/diary cron, and table-fill / auto-fill blocker wording synchronized\n"
+            "  audit only: it keeps the landed Phase C memory-runtime / internal-read\n"
+            "  parity, backup creation / cron, moments/diary cron, and table-fill /\n"
+            "  auto-fill blocker wording synchronized\n"
             "  across the blocker matrix, sub-audits, README, and verification map, and\n"
             "  does not by itself directly prove live runtime ownership in broker,\n"
             "  scheduler, or worker implementation files.",

@@ -64,8 +64,37 @@ def test_manifest_missing_backup_python_owner_truth_fails_audit():
 
     summary = module.build_summary(
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+        ),
+        deploy_split_review=(
+            REPO_ROOT / "docs/backend-rust/deploy-split-review.md"
+        ).read_text(),
+        deploy_unit_inventory=(
+            REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md"
+        ).read_text(),
+        phase5_blockers=(
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
+        verification_evidence=(
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["backup_shadow_owner_truth_ready"] is False
+
+
+def test_manifest_missing_export_trigger_download_split_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = module.build_summary(
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Rust | Python |",
+            1,
         ),
         deploy_split_review=(
             REPO_ROOT / "docs/backend-rust/deploy-split-review.md"

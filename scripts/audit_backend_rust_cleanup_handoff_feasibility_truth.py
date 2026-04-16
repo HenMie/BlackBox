@@ -143,7 +143,8 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "route_owner_manifest_keeps_storage_owner_python": _has_all(
             normalized,
             "storage/artifact owner = Python",
-            "`/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python",
+            "`/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "`/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
         ),
     }
 

@@ -93,10 +93,15 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         for row in domain_rows
         if "backup public-read GET family" in row["Route prefix / domain"]
     )
-    backup_write_row = next(
+    export_trigger_download_row = next(
         row
         for row in domain_rows
-        if "write + download/file-serving" in row["Route prefix / domain"]
+        if "export trigger + download" in row["Route prefix / domain"]
+    )
+    backup_restore_import_row = next(
+        row
+        for row in domain_rows
+        if "backup/restore/import writes" in row["Route prefix / domain"]
     )
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
     return {
@@ -108,17 +113,26 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
             and backup_public_row["Scheduler owner"] == "Python"
             and backup_public_row["Storage / artifact owner"] == "Python"
             and backup_public_row["Rollback target"] == "Python"
-            and backup_write_row["Traffic owner"] == "Python"
-            and backup_write_row["DB write owner"] == "Python"
-            and backup_write_row["Job emitter owner"] == "Python"
-            and backup_write_row["Scheduler owner"] == "Python"
-            and backup_write_row["Storage / artifact owner"] == "Python"
-            and backup_write_row["Rollback target"] == "Python"
+            and export_trigger_download_row["Traffic owner"]
+            == "hybrid (gateway exact-match → Rust)"
+            and export_trigger_download_row["DB write owner"]
+            == "hybrid (Rust public trigger/download handlers; Python router still mounted for rollback)"
+            and export_trigger_download_row["Job emitter owner"] == "Rust"
+            and export_trigger_download_row["Scheduler owner"] == "Rust"
+            and export_trigger_download_row["Storage / artifact owner"] == "Python"
+            and export_trigger_download_row["Rollback target"] == "Python"
+            and backup_restore_import_row["Traffic owner"] == "Python"
+            and backup_restore_import_row["DB write owner"] == "Python"
+            and backup_restore_import_row["Job emitter owner"] == "Python"
+            and backup_restore_import_row["Scheduler owner"] == "Python"
+            and backup_restore_import_row["Storage / artifact owner"] == "Python"
+            and backup_restore_import_row["Rollback target"] == "Python"
         ),
         "backup_shadow_boundary_stays_internal_only": _has_all(
             normalized,
             "| `/api/v1/data` backup public-read GET family (`/backups`, `/exports`, `/jobs/{job_id}`) | hybrid (gateway default → Rust) | production | hybrid (Rust public-read query handlers; Python router still mounted for rollback) | Python | Python | Python | Python |",
-            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
         "backup_storage_handoff_stays_excluded": (
@@ -205,7 +219,7 @@ def audit_readme(content: str) -> dict[str, bool]:
         "keeps_readme_backup_shadow_boundary_truthful": _has_all(
             normalized,
             "backup public-read shadow compare remains a Rust **internal control-plane only** surface",
-            "The backup shadow owner-boundary truth audit is **not** storage/artifact ownership handoff",
+            "- The backup shadow owner-boundary truth audit is **not** storage/artifact ownership handoff, **not** backup/export/restore runtime ownership handoff, **not** Phase 5 decommission, and **not** Python retirement.",
             "**not** storage/artifact ownership handoff",
             "**not** backup/export/restore runtime ownership handoff",
             "**not** Phase 5 decommission",

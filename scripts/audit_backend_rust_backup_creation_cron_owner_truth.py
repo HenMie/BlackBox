@@ -122,7 +122,8 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     return {
         "route_owner_manifest_keeps_backup_route_and_scheduler_python_owned": _has_all(
             normalized,
-            "| `/api/v1/data` backup/export/restore write + download/file-serving (`POST /export`, `POST /restore`, `POST /import`, `GET /export/{job_id}/download`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             "- scheduler owner = Python",
             "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
@@ -166,7 +167,7 @@ def audit_readme(content: str) -> dict[str, bool]:
     return {
         "readme_indexes_backup_creation_cron_truth_audit": _has_all(
             execution_addendum,
-            "`audit_backend_rust_backup_creation_cron_owner_truth.py`",
+            "28a. `audit_backend_rust_backup_creation_cron_owner_truth.py` now audits",
             "`backend/app/services/backup.py`",
             "`backend/app/services/backup_catalog.py`",
             "`backend/app/taskiq_scheduler.py`",
