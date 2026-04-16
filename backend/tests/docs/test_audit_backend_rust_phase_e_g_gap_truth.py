@@ -212,6 +212,23 @@ def test_phase_g_missing_route_owner_pending_nonclaim_fails_audit():
     assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
 
 
+def test_phase_e_missing_batch_b_storage_blocker_phrase_fails_audit():
+    module = _load_module()
+    storage_blocker = (
+        REPO_ROOT / "scripts/audit_backend_rust_storage_artifact_blocker_truth.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        storage_artifact_blocker_audit=storage_blocker.replace(
+            "The Phase E Batch B restore/upload prep truth audit now freezes restore as",
+            "The Batch B stop-line is summarized elsewhere",
+            1,
+        ),
+    )
+    assert summary["stop_line"]["phase_e_gap_ready"] is False
+    assert summary["stop_line"]["phase_e_g_gap_truth_ready"] is False
+
+
 def test_phase_e_g_overlay_fallback_resolves_parent_repo_plan(tmp_path, monkeypatch):
     module = _load_module()
     parent_repo = tmp_path / "repo-root"
