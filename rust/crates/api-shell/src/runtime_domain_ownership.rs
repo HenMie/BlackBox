@@ -41,6 +41,12 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
                 notes: "Rust now owns a split public POST /api/v1/data/export trigger + GET /api/v1/data/export/{job_id}/download file-serving surface plus internal export start + worker execution primitives that create compatible export archives and async_jobs closeout; broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
             },
             RuntimeDomainOwnershipSurface {
+                domain: "backup_artifact".to_string(),
+                surface: "job_runtime".to_string(),
+                owner: "rust".to_string(),
+                notes: "Rust owns the internal backup start + worker execution primitive that can create compatible backup archives and async_jobs closeout; Python manual + cron backup archive production, shipped backup-create ingress, and broad storage/artifact owner flip remain Python-owned until a later handoff.".to_string(),
+            },
+            RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_control_plane".to_string(),
                 surface: "internal_control_plane".to_string(),
                 owner: "rust".to_string(),
@@ -107,6 +113,12 @@ pub fn runtime_state_ownership_surfaces(
             surface: "internal_control_plane".to_string(),
             owner: "python".to_string(),
             notes: "candidate_write disabled; Python remains the active owner because the Rust split public export trigger/download and internal export runtime primitives are not active.".to_string(),
+        },
+        RuntimeDomainOwnershipSurface {
+            domain: "backup_artifact".to_string(),
+            surface: "job_runtime".to_string(),
+            owner: "python".to_string(),
+            notes: "candidate_write disabled; Python keeps manual + cron backup archive creation local because the Rust internal backup runtime primitive is not active.".to_string(),
         },
         RuntimeDomainOwnershipSurface {
             domain: "memory_rebuild_control_plane".to_string(),

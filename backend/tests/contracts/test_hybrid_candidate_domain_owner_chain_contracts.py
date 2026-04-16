@@ -14,6 +14,7 @@ def test_hybrid_candidate_domain_owner_chain_domains_are_exact():
         "token_usage_ledger",
         "memory_writeback",
         "export_artifact",
+        "backup_artifact",
     ]
 
 
@@ -32,6 +33,21 @@ def test_hybrid_candidate_domain_owner_chain_marks_memory_writeback_emitter_as_r
     )
     assert memory_writeback["job_emitter_owner"] == "rust"
     assert memory_writeback["db_write_owner"] == "rust"
+
+
+def test_hybrid_candidate_domain_owner_chain_marks_backup_artifact_as_internal_runtime_only():
+    backup_artifact = next(
+        item
+        for item in OWNER_CHAIN_FIXTURE["candidate_domains"]
+        if item["domain"] == "backup_artifact"
+    )
+    assert backup_artifact["traffic_owner"] == "python"
+    assert backup_artifact["db_write_owner"] == "rust"
+    assert backup_artifact["job_emitter_owner"] == "rust"
+    assert backup_artifact["scheduler_owner"] == "rust"
+    assert backup_artifact["rollback_target"] == "python"
+    assert "no shipped public backup-create route exists yet" in backup_artifact["notes"]
+    assert "broad storage/artifact owner flip remains Python-owned" in backup_artifact["notes"]
 
 
 def test_hybrid_candidate_domain_owner_chain_marks_export_artifact_as_internal_rust_runtime_only():

@@ -2126,7 +2126,7 @@ mod tests {
                 "backup_artifact",
             ]
         );
-        assert_eq!(payload.ownership_surfaces.len(), 8);
+        assert_eq!(payload.ownership_surfaces.len(), 9);
         let backup_shadow = payload
             .ownership_surfaces
             .iter()
@@ -2265,6 +2265,12 @@ mod tests {
                         "surface": "internal_control_plane",
                         "owner": "python",
                         "notes": "candidate_write disabled; Python remains the active owner because the Rust split public export trigger/download and internal export runtime primitives are not active."
+                    },
+                    {
+                        "domain": "backup_artifact",
+                        "surface": "job_runtime",
+                        "owner": "python",
+                        "notes": "candidate_write disabled; Python keeps manual + cron backup archive creation local because the Rust internal backup runtime primitive is not active."
                     },
                     {
                         "domain": "memory_rebuild_control_plane",
@@ -2458,7 +2464,7 @@ mod tests {
                 .hybrid_candidate_domain_owner_chain
                 .candidate_domains
                 .len(),
-            4
+            5
         );
         assert_eq!(
             payload
@@ -2488,7 +2494,7 @@ mod tests {
                 .job_emitter_owner,
             "rust"
         );
-        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 8);
+        assert_eq!(payload.runtime_domain_ownership.ownership_surfaces.len(), 9);
         let memory_rebuild_control_plane = payload
             .runtime_domain_ownership
             .ownership_surfaces

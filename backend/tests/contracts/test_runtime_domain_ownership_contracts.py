@@ -15,6 +15,7 @@ def test_runtime_domain_ownership_contract_has_expected_domains():
         "token_usage_ledger",
         "memory_writeback",
         "export_artifact",
+        "backup_artifact",
         "memory_rebuild_control_plane",
         "backup_public_read_shadow_control_plane",
         "backup_restore_vector_rebuild_followup",
@@ -32,6 +33,18 @@ def test_runtime_domain_ownership_contract_marks_export_artifact_as_internal_con
     assert control_plane_row["owner"] == "rust"
     assert "split public POST /api/v1/data/export trigger + GET /api/v1/data/export/{job_id}/download file-serving surface" in control_plane_row["notes"]
     assert "broad storage/artifact owner flip remains Python-owned" in control_plane_row["notes"]
+
+
+def test_runtime_domain_ownership_contract_marks_backup_artifact_as_internal_runtime_only():
+    runtime_row = next(
+        item
+        for item in OWNERSHIP_FIXTURE["ownership_surfaces"]
+        if item["domain"] == "backup_artifact"
+    )
+    assert runtime_row["surface"] == "job_runtime"
+    assert runtime_row["owner"] == "rust"
+    assert "internal backup start + worker execution primitive" in runtime_row["notes"]
+    assert "broad storage/artifact owner flip remain Python-owned" in runtime_row["notes"]
 
 
 def test_runtime_domain_ownership_contract_marks_memory_rebuild_runtime_rust_owned_for_vectors_lane():

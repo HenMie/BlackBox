@@ -21,6 +21,7 @@ DOMAIN_LABELS = {
     "token_usage_ledger": "token usage ledger write path",
     "memory_writeback": "memory writeback producer / consumer primitives",
     "export_artifact": "export artifact internal runtime primitive",
+    "backup_artifact": "backup artifact internal runtime primitive",
 }
 
 TRAFFIC_OWNER_PREFIXES = {
@@ -88,6 +89,25 @@ def test_manifest_candidate_snapshot_matches_hybrid_owner_chain_fixture():
         assert manifest_row["Rollback target"].lower() == fixture_row[
             "rollback_target"
         ]
+
+
+def test_manifest_candidate_snapshot_keeps_backup_artifact_internal_runtime_narrow():
+    manifest = _read(ROUTE_OWNER_MANIFEST)
+    snapshot_rows = _table_rows(
+        manifest,
+        "## Current implemented candidate-write owner snapshot",
+    )
+    backup_row = {
+        row["Candidate domain"]: row for row in snapshot_rows
+    }["backup artifact internal runtime primitive"]
+
+    assert backup_row["Traffic owner"].startswith("Python manual + cron backup flows")
+    assert backup_row["DB write owner"].lower().startswith("rust")
+    assert backup_row["Job emitter owner"].lower().startswith("rust")
+    assert backup_row["Scheduler owner"] == "rust"
+    assert backup_row["Rollback target"] == "Python"
+    assert "no shipped public backup-create route exists yet" in backup_row["Traffic owner"]
+    assert "storage/artifact owner chain and rollback target remain Python-owned" in backup_row["Notes"]
 
 
 def test_manifest_keeps_non_candidate_blockers_explicit():

@@ -35,6 +35,15 @@
       "scheduler_owner": "rust",
       "rollback_target": "python",
       "notes": "gateway exact-match public POST /api/v1/data/export plus GET /api/v1/data/export/{job_id}/download can land on Rust, and Rust now owns export start + worker execution primitives that create compatible export archives and close async_jobs; broad storage/artifact owner flip remains Python-owned until a later handoff."
+    },
+    {
+      "domain": "backup_artifact",
+      "traffic_owner": "python",
+      "db_write_owner": "rust",
+      "job_emitter_owner": "rust",
+      "scheduler_owner": "rust",
+      "rollback_target": "python",
+      "notes": "no shipped public backup-create route exists yet; Python still owns manual + cron backup archive production while Rust owns the internal backup start + worker execution primitive beneath /_internal/candidate-write/backup/start; broad storage/artifact owner flip remains Python-owned until a later handoff."
     }
   ]
 }
