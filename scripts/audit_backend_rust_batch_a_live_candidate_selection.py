@@ -103,12 +103,22 @@ def audit_source_topology(backup_service: str, backup_router: str) -> dict[str, 
             "size = await _write_archive(archive_path, payload, _uploads_dir(uid))",
             "cleaned = cleanup_old_exports_if_enabled(uid)",
         ),
-        "backup_lane_still_spans_manual_and_cron_emitters": _has_all(
+        "backup_lane_keeps_producer_transfer_below_storage_handoff": _has_all(
+            normalized_router,
+            '@router.post("/backup", response_model=BackupCreateResponse)',
+            "rust_payload = await create_candidate_backup_start(",
+            "return await _materialize_backup_start_public_response(",
+            "job_type=JobType.BACKUP",
+            "await backup_user_task.kiq(str(user.id), target_date)",
+        )
+        and _has_all(
             normalized_service,
             "async def backup_user_task(",
             "path = await create_backup(db, uid, target)",
             "cleaned = cleanup_old_backups_if_enabled(uid)",
             "async def backup_cron_task(",
+            "candidate_write_active = rust_candidate_write_enabled()",
+            "rust_job = await create_candidate_backup_start(",
             "path = await create_backup(db, user.id, today)",
             "cleaned = cleanup_old_backups_if_enabled(user.id)",
         ),
@@ -149,8 +159,8 @@ def audit_phase_e_docs(
         "batch_a_appendix_keeps_real_write_proof_boundary_explicit": _has_all(
             normalized_appendix,
             "Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence",
-            "real Rust-produced backup archive under normal backup root with repo-visible evidence",
-            "Rust can only emit compatibility-shaped archives, but not live production artifacts",
+            "repo-local Rust-produced backup archive/list parity is present; final proof still requires live shipped-worker backup archive evidence under normal backup root",
+            "repo-local probe alone without shipped-worker handoff proof",
             "Until then, Batch A remains planning + evidence-prep truth only.",
         ),
     }
@@ -201,7 +211,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`audit_backend_rust_batch_a_live_candidate_selection.py`",
             "exports remain the first truthful Batch A live owner-flip candidate",
             "one route-driven Python export write path",
-            "manual + cron archive producers",
+            "public/manual + cron producer transfer on the shipped path",
             "backup public-read hybrid still stays below write ownership",
         ),
         "keeps_batch_a_live_candidate_selection_nonclaims_explicit": _has_all(
@@ -225,7 +235,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "python3 scripts/audit_backend_rust_batch_a_live_candidate_selection.py --artifacts-dir .omx/artifacts/batch-a-live-candidate-selection-audit",
             "exports as the first truthful Batch A live owner-flip candidate",
             "single route-driven export write path",
-            "backups still carry both manual + cron archive emitters",
+            "backups now have public/manual + cron producer transfer on the shipped path",
             "backup public-read hybrid remains read/control-plane context only",
         ),
         "keeps_batch_a_live_candidate_selection_nonclaims_explicit": _has_all(
@@ -285,7 +295,10 @@ def build_summary(
             "blocker matrix, the packet-helper stop line, README index, and verification "
             "map. Exports remain the first truthful live owner-flip candidate because the "
             "repo currently shows one route-driven Python export write path, while backups "
-            "still carry manual + cron archive emission plus Python cleanup."
+            "now have public/manual + cron producer transfer and repo-local Rust-produced "
+            "archive/list parity on the shipped shape but still lack live shipped-worker "
+            "archive handoff proof, storage/cleanup ownership proof, and rollback "
+            "discoverability after a real handoff."
         )
     else:
         conclusion = (
@@ -311,7 +324,7 @@ def build_summary(
             "selected_second_candidate": "backups",
             "why_exports_first": [
                 "Current repo shows one route-driven export write path: `POST /api/v1/data/export` -> `export_user_task` -> `_write_archive(...)` plus Python export cleanup.",
-                "Backups still span both manual and cron archive emitters: `backup_user_task` and `backup_cron_task` each call `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`.",
+                "Backups now have public/manual + cron producer transfer and repo-local Rust-produced archive/list parity on the shipped shape, but live shipped-worker handoff proof, backup storage/discoverability ownership, cleanup ownership, and rollback discoverability still remain below completion.",
                 "The landed backup public-read hybrid and rollback drill remain read/control-plane context only; they do not reduce backup write-owner or scheduler scope.",
             ],
             "export_minimum_missing_primitives": [
@@ -321,8 +334,8 @@ def build_summary(
                 "external storage sign-off for the claimed transfer",
             ],
             "backup_minimum_missing_primitives": [
-                "real Rust backup archive writer under the normal backup root",
-                "owner flip that closes both manual and cron Python backup emission paths",
+                "live shipped-worker Rust backup archive proof under the normal backup root",
+                "storage/artifact owner-flip proof for Rust-produced backups beyond repo-local probe parity",
                 "backup rollback discoverability after a real handoff without duplicate cleanup",
                 "external storage sign-off for the claimed transfer",
             ],

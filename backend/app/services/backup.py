@@ -13,6 +13,10 @@ from app.db import async_session
 from app.models.token_usage import AsyncJob
 from app.models.user import User
 from app.taskiq_broker import broker
+from app.services.rust_candidate_write import (
+    create_candidate_backup_start,
+    rust_candidate_write_enabled,
+)
 
 from . import backup_catalog as _backup_catalog
 from . import backup_restore as _backup_restore
@@ -153,8 +157,25 @@ async def backup_cron_task() -> dict:
         users = list(user_result.scalars().all())
 
     today = date.today()
+    target_date = today.isoformat()
+    candidate_write_active = rust_candidate_write_enabled()
     for user in users:
         try:
+            if candidate_write_active:
+                rust_job = await create_candidate_backup_start(
+                    user_id=user.id,
+                    target_date=target_date,
+                )
+                results.append(
+                    {
+                        "user_id": str(user.id),
+                        "status": rust_job.get("status", "pending"),
+                        "job_id": rust_job.get("job_id"),
+                        "target_date": rust_job.get("target_date", target_date),
+                    }
+                )
+                continue
+
             async with async_session() as db:
                 path = await create_backup(db, user.id, today)
                 cleaned = cleanup_old_backups_if_enabled(user.id)

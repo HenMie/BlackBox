@@ -640,7 +640,10 @@ to confirm `deploy-unit-restart-drill-20260331.md`,
 `deploy-unit-inventory.md`, and `deploy-split-review.md` still keep the
 recorded Gate B.5 drill grounded as service-scoped runtime-unit restartability
 beneath the executable storage/artifact blocker decomposition plus local
-distinct-image auth-lane follow-up only.
+distinct-image auth-lane follow-up only. The current deploy surface also
+includes a `blackbox-rust-backup-worker` runtime target/service/release path,
+but that is deploy plumbing only and does not close backup artifact ownership
+or rollback-discoverability gates.
 
 This verification maps deploy-unit restartability truth only:
 
@@ -1129,9 +1132,11 @@ to confirm `backend/app/services/backup.py`,
 `backend/app/taskiq_scheduler.py`,
 `route-owner-manifest-v0.md`,
 `phase5-decommission-blockers-20260329.md`, and
-`phase3-prereq-execution-plan.md` still keep backup creation runtime, backup
-artifact cleanup, and scheduler wiring grounded as Python-owned truth rather
-than drifting into owner-transfer claims.
+`phase3-prereq-execution-plan.md` still keep the current split boundary
+grounded: exact-match public backup trigger plus candidate_write cron producer
+delegation can now land on Rust, while backup artifact creation/cleanup/storage
+owner chain and scheduler wiring remain Python-owned / Python-gated rather than
+drifting into owner-transfer claims.
 
 This verification maps backup creation / cron owner-boundary truth only:
 
@@ -1377,14 +1382,14 @@ can start from copied files instead of reconstructing the tree by hand.
 
 Run
 `python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --populate-current-owner-baseline --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-grounded --attempt-id grounded-sample`
-to confirm the same helper can additionally ground the current Python owner
+to confirm the same helper can additionally ground the current repo owner
 baseline into the generated packet: shared pre-switch owner truth, export/backup
 pre-switch Python producer notes, and rollback-grounding step files are
 materialized from current repo truth while the readiness flags remain false.
 That baseline also keeps the newer export truth explicit: repo-side Rust public
-trigger/download contracts exist, but shipped gateway/default trigger +
-storage/artifact ownership still remains Python. This grounding pass is still repo-side
-baseline preparation only.
+trigger/download contracts exist, and exact-match shipped trigger + download
+ingress is now Rust while storage/artifact ownership still remains Python.
+This grounding pass is still repo-side baseline preparation only.
 
 The companion Batch A first-live evidence shape and export-first instance shape
 must keep the same boundary: repo-side Rust public export trigger/download
@@ -1393,12 +1398,17 @@ still not shipped trigger/download owner-flip proof.
 
 Run
 `python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode combined --populate-current-owner-baseline --populate-compatibility-probe --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-compatibility --attempt-id compatibility-sample`
+or
+`python3 scripts/prepare_backend_rust_batch_a_evidence_packet.py --mode export-only --populate-current-owner-baseline --populate-compatibility-probe --artifacts-dir .omx/artifacts/backend-rust-batch-a-evidence-packet-export-compatibility --attempt-id export-compatibility-sample`
 to confirm the helper can also run the existing Rust
 `storage_mixed_artifact_probe` and fill the compatibility-only
 `rust-write-proof/{command,stdout,artifact-path,producer-identity,list-visibility-after-write}`
-captures for exports/backups into the packet while all readiness flags remain
-false. This probe grounding still records compatibility evidence only at a
-probe storage root, not a live owner flip.
+captures into the generated combined/export-only packet while all readiness flags remain
+false. The same probe grounding can also fill the companion Python
+stop-writing / rollback follow-up files as explicit not-attempted proof-shape
+placeholders from that probe snapshot. This probe grounding still records
+compatibility evidence only at a probe storage root, not a live owner flip.
+When overriding `--probe-user-id` or `--probe-export-job-id`, both values must be UUIDs because the underlying `storage_mixed_artifact_probe` parses them with `Uuid::parse_str(...)`; invalid values now fail fast in the helper before any Rust subprocess is launched or any Batch A packet scaffold is materialized.
 
 This verification maps repo-side Batch A packet scaffold materialization only:
 
@@ -1418,9 +1428,10 @@ Run
 `python3 scripts/audit_backend_rust_batch_a_live_candidate_selection.py --artifacts-dir .omx/artifacts/batch-a-live-candidate-selection-audit`
 to confirm the current repo still selects exports as the first truthful Batch A
 live owner-flip candidate: the export lane is still a single route-driven
-export write path, while backups still carry both manual + cron archive
-emitters plus Python cleanup and the landed backup public-read hybrid remains
-read/control-plane context only.
+export write path, while backups now have public/manual + cron producer
+transfer on the shipped path but still keep backup archive/storage/cleanup
+ownership plus rollback discoverability below handoff proof, and the landed
+backup public-read hybrid remains read/control-plane context only.
 
 This verification maps candidate selection only:
 
@@ -1442,7 +1453,7 @@ now exposes `export_artifact`, `rust/crates/api-shell/src/app.rs` now adds
 dedicated export worker lane that can write compatible export archives and
 close `async_jobs`. Rust public API now also exposes a
 public Rust `POST /api/v1/data/export` endpoint plus
-`GET /api/v1/data/export/{job_id}/download`, and gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path. There is still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` on the shipped public path, and Python still owns rollback/direct-route download/file-serving semantics while storage/artifact ownership remains Python.
+`GET /api/v1/data/export/{job_id}/download`, and gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path. Rust public trigger/download ingress and internal export runtime are landed, while Python still owns archive discoverability/storage owner chain and rollback target semantics beneath the same shipped-path split.
 
 Focused repo-side runtime helper proofs for this same slice also include:
 
@@ -1454,7 +1465,9 @@ Focused repo-side runtime helper proofs for this same slice also include:
 - `cd rust && cargo test -p blackbox-api-shell async_job_export_history --quiet` (locks completed export-history `download_ready=true` plus sanitized failed-export error materialization semantics)
 - `cd rust && cargo test -p blackbox-api-shell public_api::backup --quiet` (includes completed export history `download_ready=true` plus sanitized failed-export error public-shape coverage)
 
-These commands prove repo-side execute gating, archive packing, and export retention cleanup behavior, and export-history discoverability/materialization semantics only; they do **not** by themselves prove shipped public owner flip, Python stop-writing proof, or rollback discoverability after real handoff.
+These commands prove repo-side execute gating, archive packing, and export retention cleanup behavior, and export-history discoverability/materialization semantics only; they do **not** by themselves prove shipped storage/artifact handoff, Python stop-writing proof, or rollback discoverability after real handoff.
+
+Focused repo-local Rust-produced export archive/list/download parity now also exists for the still-Python-owned visibility surface: `backend/tests/unit/services/test_backup_service.py::TestRustCompatibleExportVisibility::test_probe_generated_export_archive_is_list_visible_and_download_ready` runs `storage_mixed_artifact_probe write-compatible-artifacts`, writes a Rust-compatible export archive under the normal export root, and then proves `list_export_records(...)` marks that archive `download_ready=true`. `backend/tests/api/test_backup_router.py::test_get_export_history_reads_rust_compatible_archive_from_normal_export_root` proves `GET /api/v1/data/exports` surfaces the same normal-root archive with `download_ready=true`, and `backend/tests/api/test_backup_router.py::test_download_export_reads_rust_compatible_archive_from_normal_export_root` proves the Python rollback target can still serve that compatible archive from the normal export root. This is repo-local compatibility-only parity beneath the current shipped-path split; it does **not** prove live Rust write proof, shipped storage/artifact handoff, Python stop-writing proof, or rollback discoverability after a real handoff.
 
 This verification maps export-first live writer feasibility only:
 
@@ -1471,11 +1484,28 @@ This verification maps export-first live writer feasibility only:
 
 Run
 `python3 scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-backup-writer-feasibility-audit`
-to confirm Python `backup_user_task` and `backup_cron_task` still both call
-`create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`, the shipped API
-still has no backup-create `POST` route or `JobType.BACKUP`, Rust now has an
-internal `backup_artifact` candidate domain plus backup start/execute queue and
-worker plumbing beneath `/_internal/candidate-write/backup/start`, and public Rust backup surfaces remain GET-only read/control-plane helpers.
+to confirm Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode, the shipped exact-match public
+`POST /api/v1/data/backup` route plus `JobType.BACKUP` now exist, Rust now has
+public/internal backup start materialization plus a `backup_artifact` candidate
+domain, internal `backup_artifact` candidate domain plus backup start/execute queue and
+worker plumbing beneath `/_internal/candidate-write/backup/start`, and the remaining stop-line is storage/artifact proof plus rollback discoverability rather than missing producer transfer.
+
+Focused repo-local Rust-produced archive/list parity now also exists for the
+still-Python-owned backup archive visibility surface:
+`backend/tests/unit/services/test_backup_service.py::TestImportUserData::test_python_restore_and_discoverability_accepts_rust_compatible_artifacts`
+executes `storage_mixed_artifact_probe`, whose `create_archive(...)` path now
+reuses Rust `write_storage_archive(...)`, and then proves Python
+`list_backups(...)` can discover the produced backup archive under the normal
+shipped backup root.
+`backend/tests/unit/services/test_backup_service.py::TestListBackups::test_lists_rust_compatible_archive_from_normal_backup_root`
+keeps the pure Python list helper regression for a pre-placed compatible
+archive, and
+`backend/tests/api/test_backup_router.py::test_list_backups_reads_rust_compatible_archive_from_normal_backup_root`
+proves `GET /api/v1/data/backups` surfaces that same archive layout through the
+public Python list path. This is repo-local writer/list parity beneath the
+post-producer-transfer boundary; it still does not claim live shipped-worker
+handoff proof, backup artifact owner flip, Python stop-writing proof, or
+rollback discoverability after a real handoff.
 
 This verification maps backup-writer feasibility only:
 
@@ -1497,6 +1527,15 @@ to confirm restore still stays Python-owned across `POST /api/v1/data/restore`,
 `/api/v1/media`, `media.py`, and `image_gen.py`, and the only landed Rust slice
 in this family still remains the internal `backup_restore_vector_rebuild_followup`
 helper beneath Python-owned restore/import and storage semantics.
+
+Focused repo-local compatibility coverage now also includes the restore ingress
+acceptance boundary: `backend/tests/api/test_backup_router.py::test_trigger_restore_accepts_rust_compatible_archive_from_normal_backup_root`
+proves `POST /api/v1/data/restore` accepts a Rust-compatible archive filename
+when that archive is present under the normal shipped backup root, keeping the
+current restore entry validation compatible with the Rust-shaped backup archive
+layout. This is restore-entry discoverability/acceptance compatibility only; it
+still does not claim restore runtime ownership handoff, restore/import status
+closeout handoff, or rollback discoverability after a real handoff.
 
 This verification maps Phase E Batch B restore/upload prep truth only:
 
@@ -1541,14 +1580,9 @@ proof, and `audit_backend_rust_phase_e_batch_b_prep_truth.py` nested as the
 Batch B restore/upload Python-owner stop-line only, not restore runtime,
 import closeout, upload/media storage, or generated-image handoff proof. Repo-side Rust public export trigger/download contracts may now exist,
 but gateway exact-match public trigger + download traffic can now land on Rust
-while storage/artifact ownership remains Python for the shipped export path, so the shipped public owner flip is still missing.
-Backups remain the second Batch A class, but Python `backup_user_task` and
-`backup_cron_task` still both call `create_backup(...)` plus
-`cleanup_old_backups_if_enabled(...)`, the shipped API still has no
-backup-create `POST` route or `JobType.BACKUP`, Rust now has an internal
-`backup_artifact` candidate domain plus backup start/execute queue/worker
-plumbing, and public Rust backup surfaces remain GET-only read/control-plane
-helpers. It also keeps the current same-stack Python cleanup probe framed as
+while storage/artifact ownership remains Python for the shipped export path, so the shipped storage/artifact handoff is still incomplete.
+Backups remain the second Batch A class. public/manual backup trigger transfer is now landed on the shipped exact-match path: shipped `POST /api/v1/data/backup` route plus `JobType.BACKUP` now exist, `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode, `backup_artifact` candidate domain plus backup start/execute queue/worker plumbing are landed beneath `/_internal/candidate-write/backup/start`, and repo-local Rust-produced backup archive/list parity exists through the shared Rust archive writer. live shipped-worker archive handoff proof, storage/artifact handoff, and rollback discoverability after a real handoff remain missing. This storage/artifact blocker framing still keeps the narrower repo truth that manual + cron backup producer transfer and repo-local archive/list parity are landed beneath `audit_backend_rust_batch_a_backup_writer_feasibility.py`, while the broader blocker remains below handoff proof. It also keeps the current
+same-stack Python cleanup probe framed as
 present-state operational context only, not rollback discoverability after a real handoff or a rollback-capable control plane; that future claim still requires a dedicated post-handoff cleanup rollback drill artifact.
 It also keeps the current Python-vs-Rust storage visibility split explicit: the
 Python storage-visible services still bind-mount `/app/backend/storage`, while the current Rust services have no `/app/backend/storage` bind mount in `docker inspect`, and keeps the optional Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof beneath the cleanup-handoff missing-primitives audit, plus the optional resolved compose storage visibility as scaffold-only compose shape rather than live docker inspect evidence.

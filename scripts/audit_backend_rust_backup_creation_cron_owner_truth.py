@@ -73,17 +73,20 @@ def _section(markdown: str, heading: str) -> str:
 def audit_backup_service(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "backup_user_task_keeps_python_runtime_and_artifact_chain": _has_all(
+        "backup_user_task_keeps_python_artifact_creation_and_cleanup_chain": _has_all(
             normalized,
             "@broker.task async def backup_user_task(",
             "path = await create_backup(db, uid, target)",
             "cleaned = cleanup_old_backups_if_enabled(uid)",
             "\"old_backups_cleaned\": cleaned",
         ),
-        "backup_cron_task_keeps_python_scheduler_runtime_and_cleanup_chain": _has_all(
+        "backup_cron_task_keeps_python_scheduler_wiring_but_delegates_producer_on_candidate_write": _has_all(
             normalized,
             "@broker.task async def backup_cron_task(",
             "stmt = select(User).where(User.status == \"active\")",
+            "candidate_write_active = rust_candidate_write_enabled()",
+            "rust_job = await create_candidate_backup_start(",
+            "\"target_date\": rust_job.get(\"target_date\", target_date)",
             "path = await create_backup(db, user.id, today)",
             "cleaned = cleanup_old_backups_if_enabled(user.id)",
             "\"old_backups_cleaned\": cleaned",
@@ -120,10 +123,12 @@ def audit_taskiq_scheduler(content: str) -> dict[str, bool]:
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "route_owner_manifest_keeps_backup_route_and_scheduler_python_owned": _has_all(
+        "route_owner_manifest_keeps_split_backup_producer_boundary_explicit": _has_all(
             normalized,
             "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger handler; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| backup artifact internal runtime primitive | hybrid exact-match gateway route for public `POST /api/v1/data/backup`; Rust now owns manual + cron backup producer entrypoints while Python still owns broader `/api/v1/data` write traffic | Rust in `candidate_write` mode for backup start + worker execution primitive | Rust for backup job emission | rust | Python | gateway exact-match `POST /api/v1/data/backup` can now land on Rust, cron now delegates to Rust backup start in `candidate_write`, and repo-local Rust archive/list parity exists through `write_storage_archive(...)`; live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned until a later handoff. |",
             "- scheduler owner = Python",
             "| full cron runtime | blocked on job semantics ADR and scheduler uniqueness proof |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
@@ -134,11 +139,16 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "phase5_blockers_keep_backup_runtime_scheduler_storage_on_python": _has_all(
+        "phase5_blockers_keep_backup_producer_transfer_below_storage_handoff": _has_all(
             normalized,
             "Job runtime and scheduler ownership still remain partly Python",
             "`backend/app/taskiq_scheduler.py` still defines the production",
             "`backend/app/services/backup.py` still exposes Python-owned `@broker.task`",
+            "Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode rather than calling `create_backup(...)` plus",
+            "`cleanup_old_backups_if_enabled(...)` directly, so the repo now proves **manual + cron backup producer transfer**",
+            "Backup-writer work therefore remains producer-transfer plus",
+            "repo-local archive/list parity truth, not storage/artifact handoff and not",
+            "Phase 5 proof.",
             "Storage / artifact ownership still remains Python",
             "`backend/app/services/backup_catalog.py` still defines the live backup,",
         ),
@@ -148,7 +158,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
-        "phase3_execution_plan_closes_backup_creation_cron_as_python_stop_line": _has_all(
+        "phase3_execution_plan_keeps_historical_closeout_and_later_split_boundary_explicit": _has_all(
             normalized,
             "**backup creation / cron owner-boundary re-evaluation** is now treated as closed",
             "backup creation and cron boundaries remain explicitly Python-owned",
@@ -157,6 +167,11 @@ def audit_phase3_execution_plan(content: str) -> dict[str, bool]:
             "no backup runtime migration to Rust",
             "no backup artifact owner handoff",
             "no scheduler owner transfer",
+            "Later Phase E follow-up (current repo truth):",
+            "public `POST /api/v1/data/backup` exact-match trigger can now land on Rust",
+            "`backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode",
+            "backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
+            "still no backup artifact owner handoff, no scheduler owner transfer, and no Phase 5 proof",
         ),
     }
 
@@ -174,7 +189,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
             "`phase3-prereq-execution-plan.md`",
-            "so backup creation / cron stays grounded as Python-owned runtime, artifact, and scheduler truth rather than drifting into backup runtime handoff, artifact owner transfer, scheduler ownership transfer, or Phase 5 decommission claims.",
+            "so backup creation / cron stays grounded as a split producer/runtime boundary: exact-match public backup trigger plus candidate_write cron producer delegation can land on Rust, while backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated rather than drifting into backup artifact handoff, scheduler ownership transfer, or Phase 5 decommission claims.",
         ),
         "readme_keeps_backup_creation_cron_nonclaims_explicit": _has_all(
             normalized,
@@ -200,6 +215,8 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
             "phase3-prereq-execution-plan.md",
+            "exact-match public backup trigger plus candidate_write cron producer delegation can now land on Rust",
+            "backup artifact creation/cleanup/storage owner chain and scheduler wiring remain Python-owned / Python-gated",
         ),
         "verification_keeps_backup_creation_cron_stop_line": _has_all(
             section,
@@ -254,9 +271,11 @@ def build_summary(
             "Backup creation / cron owner-boundary truth is explicit and executable "
             "across the Python backup tasks, backup artifact helpers, TaskIQ scheduler "
             "wiring, route-owner manifest, Phase 5 blocker matrix, Phase 3 execution "
-            "plan stop-line, README index, and verification map. The repo keeps backup "
-            "creation runtime, cleanup authority, and scheduler ownership on Python "
-            "while any Rust backup-runtime or artifact handoff remains out of scope."
+            "plan stop-line, README index, and verification map. The repo now keeps "
+            "the split boundary explicit: exact-match public backup trigger plus "
+            "candidate_write cron producer delegation can land on Rust, while backup "
+            "artifact creation/cleanup/storage ownership and scheduler wiring remain "
+            "Python-owned / Python-gated until a later handoff."
         )
     else:
         conclusion = (

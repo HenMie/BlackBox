@@ -328,6 +328,8 @@ def build_summary(
         conclusion = (
             "Phase E Batch B restore/upload prep truth is explicit and executable: "
             "restore remains Python TaskIQ/runtime plus archive/import closeout, "
+            "repo-local restore ingress compatibility now also exists for a "
+            "Rust-compatible archive filename under the normal shipped backup root, "
             "upload/media remains Python route/storage-path owner, and the only "
             "landed Rust slice in this family remains the internal "
             "backup_restore_vector_rebuild_followup helper."

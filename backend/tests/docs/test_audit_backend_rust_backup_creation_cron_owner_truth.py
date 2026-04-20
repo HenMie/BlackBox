@@ -113,14 +113,14 @@ def test_route_owner_manifest_missing_cron_stop_line_fails_audit():
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 
-def test_route_owner_manifest_missing_backup_restore_import_row_fails_audit():
+def test_route_owner_manifest_missing_backup_trigger_split_row_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
     summary = _summary(
         module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger handler; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Python | production | Python | Python | Python | Python | Python |",
             1,
         ),
     )
@@ -129,7 +129,7 @@ def test_route_owner_manifest_missing_backup_restore_import_row_fails_audit():
     assert summary["stop_line"]["backup_creation_cron_owner_truth_ready"] is False
 
 
-def test_phase3_execution_plan_missing_python_owned_conclusion_fails_audit():
+def test_phase3_execution_plan_missing_later_split_boundary_note_fails_audit():
     module = _load_module()
     execution_plan = (
         REPO_ROOT / "docs/backend-rust/phase3-prereq-execution-plan.md"
@@ -137,8 +137,8 @@ def test_phase3_execution_plan_missing_python_owned_conclusion_fails_audit():
     summary = _summary(
         module,
         phase3_execution_plan=execution_plan.replace(
-            "TaskIQ scheduler wiring remains attached to the\n    Python broker instead of any Rust runtime lane",
-            "scheduler ownership already moved to Rust",
+            "Later Phase E follow-up (current repo truth):",
+            "Later follow-up omitted:",
             1,
         ),
     )

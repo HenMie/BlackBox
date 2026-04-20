@@ -18,7 +18,9 @@ RUST_RUNTIME_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/runtime-kernel/src/candi
 RUST_API_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
+RUST_STORAGE_PROBE = REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
 RUST_MAIN = REPO_ROOT / "rust/crates/api-shell/src/main.rs"
+BACKUP_SERVICE_TEST = REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
 PHASE_E_EXECUTION_BOARD = (
     REPO_ROOT / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
 )
@@ -113,15 +115,19 @@ def audit_python_backup_owner_chain(
     normalized_scheduler = _normalize(taskiq_scheduler)
     normalized_constants = _normalize(constants)
     return {
-        "python_router_still_has_no_backup_create_public_route": _has_all(
+        "python_router_manual_backup_trigger_is_rust_ready": _has_all(
             normalized_router,
+            '@router.post("/backup", response_model=BackupCreateResponse)',
+            "async def trigger_backup(",
+            "job_type=JobType.BACKUP",
+            'payload={"target_date": target_date}',
+            "await backup_user_task.kiq(str(user.id), target_date)",
+            "rust_payload = await create_candidate_backup_start(",
+            "return await _materialize_backup_start_public_response(",
             '@router.post("/restore", response_model=RestoreResponse)',
             '@router.post("/export", response_model=ExportResponse)',
             '@router.post("/import", response_model=ImportResponse)',
-        )
-        and 'def trigger_backup(' not in backup_router
-        and '@router.post("/backup"' not in backup_router
-        and '@router.post("/backups"' not in backup_router,
+        ),
         "python_manual_backup_task_still_owns_archive_creation": _has_all(
             normalized_service,
             "@broker.task async def backup_user_task(",
@@ -154,11 +160,11 @@ def audit_python_backup_owner_chain(
         and _has_all(
             normalized_constants,
             "class JobType(StrEnum):",
+            'BACKUP = "backup"',
             'EXPORT = "export"',
             'RESTORE = "restore"',
             'IMPORT = "import"',
-        )
-        and 'BACKUP = "backup"' not in constants,
+        ),
     }
 
 
@@ -182,8 +188,9 @@ def audit_rust_backup_writer_gap(
             "BackupArtifact",
         ]
         and "BackupArtifact" in runtime_candidate_write,
-        "rust_public_backup_surface_remains_get_only": _has_all(
+        "rust_public_backup_surface_includes_manual_trigger_only": _has_all(
             normalized_public_mod,
+            '.route("/api/v1/data/backup", post(backup::trigger_backup))',
             '.route("/api/v1/data/backups", get(backup::get_backup_list))',
             '.route("/api/v1/data/exports", get(backup::get_export_history))',
             '.route("/api/v1/data/jobs/{job_id}", get(backup::get_job_status))',
@@ -191,13 +198,12 @@ def audit_rust_backup_writer_gap(
         )
         and _has_all(
             normalized_public_backup,
+            "pub async fn trigger_backup(",
             "pub async fn get_backup_list(",
             "pub async fn get_export_history(",
             "pub async fn get_job_status(",
             "pub async fn trigger_export(",
-        )
-        and '"/api/v1/data/backup"' not in public_api_mod
-        and 'pub async fn trigger_backup(' not in public_api_backup,
+        ),
         "rust_internal_backup_start_execute_queue_and_worker_are_landed": _has_all(
             normalized_api_candidate,
             "pub struct CandidateBackupStartRequest",
@@ -211,18 +217,60 @@ def audit_rust_backup_writer_gap(
     }
 
 
+def audit_repo_local_backup_archive_parity(
+    rust_api_candidate_write: str,
+    rust_storage_probe: str,
+    backup_service_test: str,
+) -> dict[str, bool]:
+    normalized_api_candidate = _normalize(rust_api_candidate_write)
+    normalized_probe = _normalize(rust_storage_probe)
+    normalized_test = _normalize(backup_service_test)
+    return {
+        "shared_rust_archive_writer_is_used_by_backup_runtime_and_probe": _has_all(
+            normalized_api_candidate,
+            "pub fn write_storage_archive(",
+            "write_storage_archive(",
+            "&archive_data.payload",
+            "&archive_data.uploads_root",
+            "async fn execute_backup_runtime(",
+            "let archive_path = backups_dir.join(format!(\"{target_date}.tar.gz\"));",
+        )
+        and _has_all(
+            normalized_probe,
+            "storage_mixed_artifact_probe write-backup-archive",
+            '"write-backup-archive" => write_backup_archive(&args[2..])',
+            "write_storage_archive(archive_path, &payload, &uploads_dir)?;",
+            "write-compatible-artifacts",
+            "list-backups",
+        )
+        and 'Command::new("tar")' not in rust_storage_probe,
+        "repo_local_probe_runs_rust_writer_then_python_discoverability": _has_all(
+            normalized_test,
+            '"storage_mixed_artifact_probe"',
+            '"write-compatible-artifacts"',
+            'str(storage_root)',
+            '"rust-mixed-2026-03-31.tar.gz"',
+            "created = json.loads(completed.stdout)",
+            "backup_list = list_backups(USER_ID)",
+            'tarfile.open(created["backup_path"], "r:gz")',
+            "assert any(item[\"filename\"] == \"rust-mixed-2026-03-31.tar.gz\" for item in backup_list)",
+        ),
+    }
+
+
 def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     return {
         "phase_e_execution_board_keeps_backup_writer_stop_line_explicit": _has_all(
             normalized,
-            "| Backup write (create/archive) | Python | **已有 internal backup runtime primitive，未切 shipped owner** |",
+            "| Backup write (create/archive) | hybrid (Rust producer + repo-local Rust archive writer parity, Python storage/artifact owner) | **已有 internal backup runtime primitive，manual + cron producer 已转 Rust，且 repo-local Rust archive writer 可产出 Python list/read 可见的 backup archive；storage-artifact handoff 仍未发生** |",
             "#### E2: Backup writer Rust 实现",
-            "Python `backup_user_task` 与 `backup_cron_task` 仍都调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`",
-            "当前 shipped public `/api/v1/data` 没有 backup create `POST` route，也没有 `JobType.BACKUP`",
-            "Rust 已有 internal backup artifact primitive：`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`",
-            "Rust public backup surfaces 仍保持 GET-only read/control-plane helper；没有 `trigger_backup`",
-            "因此 E2 当前只证明 internal backup runtime primitive 已落地，不是 public/manual/cron owner transfer，也不是 live owner flip",
+            "Python `backup_cron_task` 在 `candidate_write` 模式下已改为调用 `create_candidate_backup_start(...)`，不再直接调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`",
+            "当前 shipped public `/api/v1/data/backup` exact-match route 已落到 Rust，`backend/app/constants.py` 已有 `JobType.BACKUP`",
+            "Rust 已有 backup public trigger + internal backup artifact primitive：public `trigger_backup`、`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`",
+            "repo-local shipped backup root 现在已有一条更窄的 Rust archive writer + list-visibility parity regression：`storage_mixed_artifact_probe` 复用 Rust `write_storage_archive(...)` 在正常 backup root 下产出 Rust-compatible archive，随后 Python `list_backups(...)` 与 `GET /api/v1/data/backups` 都能列出该 archive shape",
+            "backup public trigger owner 与 cron producer 都已转到 Rust，但 storage/artifact owner chain、rollback discoverability、以及完整 handoff proof 仍未完成",
+            "因此 E2 当前已从 manual-only 推进到 **manual + cron backup producer transferred + repo-local Rust archive/list parity landed**，但仍不是 storage/artifact handoff、也不是 Phase 5 proof",
         ),
     }
 
@@ -247,12 +295,15 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             truthful_statement,
             "Backups remain the second Batch A class. The repo now has an internal backup",
             "runtime primitive: `backup_artifact` is in the Rust candidate-domain catalog,",
+            "`rust/crates/api-shell/src/public_api/mod.rs` now registers public `POST /api/v1/data/backup`",
+            "`backend/app/constants.py` now includes `JobType.BACKUP`",
             "`/_internal/candidate-write/backup/start`, and the Rust runtime now has backup",
             "start/execute queue + worker plumbing in `rust/crates/api-shell/src/candidate_write.rs`.",
-            "Python `backup_user_task` and `backup_cron_task` both call `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`",
-            "the shipped API still has no backup-create `POST` route or `JobType.BACKUP`",
-            "public Rust backup surfaces still remain GET-only read/control-plane helpers",
-            "not public/manual/cron owner transfer, not storage/artifact handoff, and not Phase 5 proof.",
+            "Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode rather than calling `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)` directly",
+            "manual + cron backup producer transfer",
+            "public/manual backup trigger can land on Rust",
+            "storage/artifact handoff, rollback discoverability after a real handoff, and full handoff proof are still missing",
+            "not storage/artifact handoff and not Phase 5 proof",
         )
         and _has_all(
             normalized,
@@ -263,15 +314,15 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 
 
 def audit_readme(content: str) -> dict[str, bool]:
-    normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
     return {
         "readme_indexes_backup_writer_feasibility_audit": _has_all(
             execution_addendum,
             "`audit_backend_rust_batch_a_backup_writer_feasibility.py`",
             "backups remain the second Batch A class",
-            "Python `backup_user_task` and `backup_cron_task` still both call `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`",
-            "the shipped API still has no backup-create `POST` route or `JobType.BACKUP`",
+            "public `POST /api/v1/data/backup` exact-match trigger can land on Rust",
+            "`JobType.BACKUP` is present",
+            "Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode",
             "Rust now has a",
             "`backup_artifact` candidate domain plus internal backup start/execute",
             "queue/worker plumbing beneath `/_internal/candidate-write/backup/start`",
@@ -296,12 +347,12 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
         "verification_indexes_backup_writer_feasibility_command": _has_all(
             normalized,
             "python3 scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-backup-writer-feasibility-audit",
-            "Python `backup_user_task` and `backup_cron_task` still both call `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`",
-            "shipped API still has no backup-create `POST` route or `JobType.BACKUP`",
-            "Rust now has an",
+            "Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode",
+            "shipped exact-match public `POST /api/v1/data/backup` route plus `JobType.BACKUP` now exist",
+            "Rust now has public/internal backup start materialization plus a `backup_artifact` candidate domain",
             "internal `backup_artifact` candidate domain plus backup start/execute queue and",
             "worker plumbing beneath `/_internal/candidate-write/backup/start`",
-            "public Rust backup surfaces remain GET-only read/control-plane helpers",
+            "remaining stop-line is storage/artifact proof plus rollback discoverability rather than missing producer transfer",
         ),
         "verification_keeps_backup_writer_feasibility_nonclaims_explicit": _has_all(
             section,
@@ -327,7 +378,9 @@ def build_summary(
     rust_api_candidate_write: str,
     rust_public_api_mod: str,
     rust_public_api_backup: str,
+    rust_storage_probe: str,
     rust_main: str,
+    backup_service_test: str,
     phase_e_execution_board: str,
     phase5_blockers: str,
     backend_rust_readme: str,
@@ -347,6 +400,11 @@ def build_summary(
         rust_public_api_backup,
         rust_main,
     )
+    repo_local_backup_archive_parity = audit_repo_local_backup_archive_parity(
+        rust_api_candidate_write,
+        rust_storage_probe,
+        backup_service_test,
+    )
     phase_e_board = audit_phase_e_execution_board(phase_e_execution_board)
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
@@ -355,6 +413,9 @@ def build_summary(
     stop_line = {
         "python_backup_owner_chain_ready": all(python_owner_chain.values()),
         "rust_backup_writer_gap_ready": all(rust_gap.values()),
+        "repo_local_backup_archive_parity_ready": all(
+            repo_local_backup_archive_parity.values()
+        ),
         "phase_e_execution_board_ready": all(phase_e_board.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
@@ -370,12 +431,14 @@ def build_summary(
     if stop_line["batch_a_backup_writer_feasibility_ready"]:
         conclusion = (
             "Batch A backup-writer feasibility is now explicit and executable across the "
-            "current Python backup owner chain, landed Rust internal primitive, Phase E "
-            "execution board, top-level Phase 5 blocker wording, README index, and "
-            "verification map. Backups remain blocked at internal-runtime-only status: "
-            "Python still owns both manual + cron archive emission plus cleanup, the shipped "
-            "API has no backup-create POST route or JobType contract, and public/manual/cron "
-            "owner transfer plus rollback proof are still absent."
+            "current Python backup owner chain, landed Rust backup public/internal primitive, "
+            "repo-local Rust-produced backup archive/list parity, Phase E execution board, "
+            "top-level Phase 5 blocker wording, README index, and verification map. Backups "
+            "now have public/manual + cron producer transfer on the exact-match shipped path, "
+            "and repo-local Rust-produced archive visibility parity now exists through the "
+            "shared Rust archive writer under the normal backup root, but backup "
+            "artifact owner flip, Python stop-writing proof, storage/cleanup ownership, and "
+            "rollback discoverability after a real handoff are still absent."
         )
     else:
         conclusion = (
@@ -395,7 +458,9 @@ def build_summary(
             "rust_api_candidate_write": display_path(RUST_API_CANDIDATE_WRITE),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
+            "rust_storage_probe": display_path(RUST_STORAGE_PROBE),
             "rust_main": display_path(RUST_MAIN),
+            "backup_service_test": display_path(BACKUP_SERVICE_TEST),
             "phase_e_execution_board": display_path(PHASE_E_EXECUTION_BOARD),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
@@ -404,18 +469,18 @@ def build_summary(
         "feasibility": {
             "lane": "E2 backup writer",
             "selected_candidate": "backups",
-            "status": "blocked",
+            "status": "partial",
             "missing_primitives": [
-                "manual + cron Python emitters still both call create_backup(...) plus cleanup_old_backups_if_enabled(...)",
-                "no shipped public backup-create POST route or JobType.BACKUP contract exists today",
-                "no public/manual/cron caller has been transferred onto the landed Rust internal backup primitive",
-                "no Python stop-writing proof or rollback discoverability after a real handoff exists for backups",
+                "live shipped-worker Rust-produced backup archive handoff proof is still unproven",
+                "Python stop-writing proof for backup archive/storage ownership is still missing",
+                "no rollback discoverability after a real handoff exists for backups",
             ],
-            "recommended_next_slice": "land an internal backup artifact primitive first, then revisit public/manual/cron owner transfer with separate stop-writing and rollback proof",
+            "recommended_next_slice": "treat manual + cron backup producer transfer and repo-local Rust-produced archive/list parity as landed, keep docs/audits/tests synchronized with that narrower truth, then move to shipped-worker handoff proof, Python stop-writing proof, and rollback discoverability",
         },
         "checks": {
             "python_backup_owner_chain": python_owner_chain,
             "rust_backup_writer_gap": rust_gap,
+            "repo_local_backup_archive_parity": repo_local_backup_archive_parity,
             "phase_e_execution_board": phase_e_board,
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
@@ -456,7 +521,9 @@ def main() -> int:
         rust_api_candidate_write=_read(RUST_API_CANDIDATE_WRITE),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),
+        rust_storage_probe=_read(RUST_STORAGE_PROBE),
         rust_main=_read(RUST_MAIN),
+        backup_service_test=_read(BACKUP_SERVICE_TEST),
         phase_e_execution_board=_read(PHASE_E_EXECUTION_BOARD),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),

@@ -3,8 +3,7 @@ use std::net::SocketAddr;
 use axum::serve;
 use blackbox_api_shell::{
     ApiShellConfig, CandidateWriteConfig, build_app_state_from_config, build_router,
-    run_backup_worker, run_export_worker, run_memory_rebuild_worker,
-    run_memory_writeback_worker,
+    run_backup_worker, run_export_worker, run_memory_rebuild_worker, run_memory_writeback_worker,
 };
 
 #[tokio::main]

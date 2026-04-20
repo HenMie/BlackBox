@@ -16,6 +16,8 @@ from app.deps import get_current_user
 from app.models.token_usage import AsyncJob
 from app.models.user import User
 from app.schemas.backup import (
+    BackupCreateRequest,
+    BackupCreateResponse,
     BackupListResponse,
     ExportHistoryItem,
     ExportHistoryResponse,
@@ -26,6 +28,7 @@ from app.schemas.backup import (
     RestoreResponse,
 )
 from app.services.backup import (
+    backup_user_task,
     export_file_path,
     list_export_records,
     import_user_data,
@@ -40,8 +43,10 @@ from app.services.rust_candidate_write import (
     get_candidate_backup_list,
     get_candidate_backup_job_status,
     create_candidate_export_start,
+    create_candidate_backup_start,
     get_candidate_export_history,
     materialize_candidate_backup_job_status_not_found_detail,
+    materialize_candidate_backup_start_response,
     materialize_candidate_export_download_missing_file_detail,
     materialize_candidate_export_download_not_ready_detail,
     materialize_candidate_export_start_response,
@@ -60,6 +65,7 @@ router = APIRouter(prefix="/api/v1/data", tags=["backup"])
 settings = get_settings()
 MAX_IMPORT_SIZE_BYTES = 500 * 1024 * 1024
 _SHADOW_COMPARE_JOB_TYPES = {
+    JobType.BACKUP.value,
     JobType.EXPORT.value,
     JobType.RESTORE.value,
     JobType.IMPORT.value,
@@ -195,6 +201,34 @@ async def _materialize_backup_list_response(backups: list[dict]) -> BackupListRe
             "Rust backup list materialize response validation failed",
             status_code=502,
             body={"error": "Rust backup list materialize response validation failed"},
+        ) from exc
+
+
+async def _materialize_backup_start_public_response(
+    *,
+    job_id: uuid.UUID,
+    target_date: str,
+) -> BackupCreateResponse:
+    payload = _require_exact_materialized_public_contract(
+        await materialize_candidate_backup_start_response(
+            job_id=str(job_id),
+            target_date=target_date,
+        ),
+        expected_payload={
+            "job_id": str(job_id),
+            "status": "pending",
+            "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            "target_date": target_date,
+        },
+        error_message="Rust backup start materialize response validation failed",
+    )
+    try:
+        return BackupCreateResponse.model_validate(payload)
+    except ValidationError as exc:
+        raise CandidateWriteClientError(
+            "Rust backup start materialize response validation failed",
+            status_code=502,
+            body={"error": "Rust backup start materialize response validation failed"},
         ) from exc
 
 
@@ -982,6 +1016,57 @@ async def get_backup_list(
         except CandidateWriteClientError as err:
             _raise_backup_control_plane_error(err)
     return response
+
+
+@router.post("/backup", response_model=BackupCreateResponse)
+async def trigger_backup(
+    body: BackupCreateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Start async backup creation. Returns a job ID to poll for status."""
+    target_date = body.target_date.isoformat()
+
+    if rust_candidate_write_enabled():
+        try:
+            rust_payload = await create_candidate_backup_start(
+                user_id=user.id,
+                target_date=target_date,
+            )
+            job_id = uuid.UUID(str(rust_payload.get("job_id")))
+            rust_target_date = str(rust_payload.get("target_date"))
+            if rust_target_date != target_date:
+                raise ValueError("target_date mismatch")
+            return await _materialize_backup_start_public_response(
+                job_id=job_id,
+                target_date=rust_target_date,
+            )
+        except (TypeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Rust backup start response validation failed",
+            ) from exc
+        except CandidateWriteClientError as err:
+            _raise_backup_control_plane_error(err)
+
+    job = AsyncJob(
+        user_id=user.id,
+        job_type=JobType.BACKUP,
+        status=JobStatus.PENDING,
+        payload={"target_date": target_date},
+    )
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+
+    await backup_user_task.kiq(str(user.id), target_date)
+
+    return BackupCreateResponse(
+        job_id=job.id,
+        status="pending",
+        message="Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+        target_date=target_date,
+    )
 
 
 @router.post("/restore", response_model=RestoreResponse)

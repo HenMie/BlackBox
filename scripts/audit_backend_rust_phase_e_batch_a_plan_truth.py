@@ -222,7 +222,7 @@ def audit_batch_a_appendix(content: str) -> dict[str, bool]:
             "rollback discoverability proof",
             "external sign-off",
             "Batch A must still stop if any of these are true:",
-            "Rust can only emit compatibility-shaped archives, but not live production artifacts",
+            "Rust proof remains repo-local probe parity only and does not include live shipped-worker production artifacts",
             "external storage verdict is still pending",
             "cleanup authority would need to move early to make Batch A look complete",
             "Until then, Batch A remains planning + evidence-prep truth only.",

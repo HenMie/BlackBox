@@ -187,8 +187,9 @@ remaining stop-line into a vague “approval pending” summary.
   remaining-gap truth, and cleanup-handoff feasibility truth, so scaffold-only
   prep, exact remaining gaps, and the current no-proof-runner state cannot
   drift into implied handoff/readiness claims.
-- Rust public API now exposes the trigger contract while shipped
-  gateway/default routing still keeps the write path on Python.
+- Rust public API now exposes the trigger contract, and exact-match shipped
+  trigger + download ingress can now land on Rust while storage/artifact
+  ownership still remains Python.
 - The storage/artifact blocker now also points back to executable Batch A live
   candidate selection truth, export-first live writer feasibility truth,
   backup-writer feasibility truth,
@@ -211,17 +212,24 @@ remaining stop-line into a vague “approval pending” summary.
   `_write_archive` / `_uploads_dir` on the shipped public path; export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.
 - Backups remain the second Batch A class. The repo now has an internal backup
   runtime primitive: `backup_artifact` is in the Rust candidate-domain catalog,
+  `rust/crates/api-shell/src/public_api/mod.rs` now registers public
+  `POST /api/v1/data/backup`, `nginx.conf` exact-match shipped backup trigger
+  can now land on Rust, `backend/app/constants.py` now includes `JobType.BACKUP`,
   `rust/crates/api-shell/src/app.rs` now serves
   `/_internal/candidate-write/backup/start`, and the Rust runtime now has backup
   start/execute queue + worker plumbing in `rust/crates/api-shell/src/candidate_write.rs`.
-  Python `backup_user_task` and `backup_cron_task` both call
-  `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)`, the shipped API
-  still has no backup-create `POST` route or `JobType.BACKUP`, Rust now has an
-  internal `backup_artifact` candidate domain plus backup start/execute queue/worker plumbing,
-  and public Rust backup surfaces still remain GET-only read/control-plane
-  helpers rather than a shipped backup write path. Backup-writer work therefore remains
-  internal-runtime primitive truth only, not public/manual/cron owner transfer,
-  not storage/artifact handoff, and not Phase 5 proof.
+  Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode rather than calling `create_backup(...)` plus
+  `cleanup_old_backups_if_enabled(...)` directly, so the repo now proves **manual + cron backup
+  producer transfer**: public/manual backup trigger can land on Rust and scheduled
+  cron emission can also land on Rust. Repo-local Rust-produced archive/list
+  parity now also exists because `storage_mixed_artifact_probe` reuses Rust
+  `write_storage_archive(...)` to create a compatible backup archive under the
+  normal backup root and Python `list_backups(...)` can discover it, but live
+  shipped-worker handoff proof, storage/artifact handoff, rollback
+  discoverability after a real handoff, and full handoff proof are still
+  missing. Backup-writer work therefore remains producer-transfer plus
+  repo-local archive/list parity truth, not storage/artifact handoff and not
+  Phase 5 proof.
 - The Phase E Batch B restore/upload prep truth audit now freezes restore as
   Python TaskIQ/runtime plus archive/import closeout, upload/media as Python
   route/storage-path owner, and the landed

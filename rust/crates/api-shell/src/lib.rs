@@ -1,6 +1,7 @@
 pub mod app;
 pub mod async_job_backup_job_status;
 pub mod async_job_backup_job_status_lookup;
+pub mod async_job_backup_start;
 pub mod async_job_export_download_missing_file;
 pub mod async_job_export_download_not_ready;
 pub mod async_job_export_history;
@@ -65,6 +66,10 @@ pub use async_job_backup_job_status_lookup::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
     SqlxAsyncJobBackupStatusLookupService, build_async_job_backup_status_lookup_service,
+};
+pub use async_job_backup_start::{
+    BackupStartContracts, BackupStartMaterializeRequest, BackupStartResponseContract,
+    backup_start_contracts, materialize_backup_start_response,
 };
 pub use async_job_export_download_missing_file::{
     ExportDownloadMissingFileContracts, ExportDownloadMissingFileDetailContract,
@@ -169,8 +174,8 @@ pub use candidate_write::{
     CandidateBackupRestoreVectorRebuildEnqueueResponse,
     CandidateBackupRestoreVectorRebuildQueuedJob, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-    CandidateExportExecuteRequest, CandidateExportExecuteResponse,
-    CandidateExportStartRequest, CandidateExportStartResponse, CandidateMemoryCompressionRequest,
+    CandidateExportExecuteRequest, CandidateExportExecuteResponse, CandidateExportStartRequest,
+    CandidateExportStartResponse, CandidateMemoryCompressionRequest,
     CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
     CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
     CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryUpdateEvent,
@@ -187,7 +192,7 @@ pub use candidate_write::{
     CandidateWritePort, CandidateWriteQueue, CandidateWriteRepository, CandidateWriteService,
     LiveCandidateWriteService, RedisCandidateWriteQueue, SqlxCandidateWriteRepository,
     build_live_candidate_write_service, run_backup_worker, run_export_worker,
-    run_memory_rebuild_worker, run_memory_writeback_worker,
+    run_memory_rebuild_worker, run_memory_writeback_worker, write_storage_archive,
 };
 pub use character_http_errors::{
     CharacterHttpErrorCase, CharacterHttpErrorContracts, character_http_error_contracts,

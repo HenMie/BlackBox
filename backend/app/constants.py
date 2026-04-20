@@ -105,6 +105,7 @@ class ActorType(StrEnum):
 
 
 class JobType(StrEnum):
+    BACKUP = "backup"
     RESTORE = "restore"
     EXPORT = "export"
     IMPORT = "import"

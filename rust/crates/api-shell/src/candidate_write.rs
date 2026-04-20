@@ -463,7 +463,12 @@ impl CandidateWriteConfig {
         let candidate_runtime_assets_required = matches!(runtime_mode, RuntimeMode::CandidateWrite)
             || matches!(
                 rust_role.as_deref(),
-                Some("memory-writeback-worker" | "memory-rebuild-worker" | "export-worker" | "backup-worker")
+                Some(
+                    "memory-writeback-worker"
+                        | "memory-rebuild-worker"
+                        | "export-worker"
+                        | "backup-worker"
+                )
             );
         let redis_url = if candidate_runtime_assets_required {
             std::env::var("REDIS_URL")
@@ -1034,6 +1039,47 @@ struct ExportArchiveData {
     uploads_root: PathBuf,
 }
 
+pub fn write_storage_archive(
+    archive_path: &Path,
+    payload: &Value,
+    uploads_root: &Path,
+) -> Result<u64, CandidateWriteError> {
+    if let Some(parent) = archive_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let file = fs::File::create(archive_path)?;
+    let encoder = GzEncoder::new(file, Compression::default());
+    let mut tar = TarBuilder::new(encoder);
+
+    let json_bytes = serde_json::to_vec_pretty(payload)?;
+    let mut header = TarHeader::new_gnu();
+    header.set_size(json_bytes.len() as u64);
+    header.set_mode(0o644);
+    header.set_cksum();
+    tar.append_data(&mut header, "data.json", Cursor::new(json_bytes))?;
+
+    if uploads_root.exists() {
+        for entry in WalkDir::new(uploads_root) {
+            let entry = entry.map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let relative = path
+                .strip_prefix(uploads_root)
+                .map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
+            let arcname = Path::new("uploads").join(relative);
+            tar.append_path_with_name(path, &arcname)?;
+        }
+    }
+
+    tar.finish()?;
+    let encoder = tar.into_inner()?;
+    let _ = encoder.finish()?;
+    Ok(fs::metadata(archive_path)?.len())
+}
+
 impl SqlxCandidateWriteRepository {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
@@ -1159,41 +1205,11 @@ impl SqlxCandidateWriteRepository {
         archive_path: &Path,
         archive_data: &ExportArchiveData,
     ) -> Result<u64, CandidateWriteError> {
-        if let Some(parent) = archive_path.parent() {
-            fs::create_dir_all(parent)?;
-        }
-
-        let file = fs::File::create(archive_path)?;
-        let encoder = GzEncoder::new(file, Compression::default());
-        let mut tar = TarBuilder::new(encoder);
-
-        let json_bytes = serde_json::to_vec_pretty(&archive_data.payload)?;
-        let mut header = TarHeader::new_gnu();
-        header.set_size(json_bytes.len() as u64);
-        header.set_mode(0o644);
-        header.set_cksum();
-        tar.append_data(&mut header, "data.json", Cursor::new(json_bytes))?;
-
-        if archive_data.uploads_root.exists() {
-            for entry in WalkDir::new(&archive_data.uploads_root) {
-                let entry =
-                    entry.map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
-                let path = entry.path();
-                if !path.is_file() {
-                    continue;
-                }
-                let relative = path
-                    .strip_prefix(&archive_data.uploads_root)
-                    .map_err(|err| CandidateWriteError::ArchivePath(err.to_string()))?;
-                let arcname = Path::new("uploads").join(relative);
-                tar.append_path_with_name(path, &arcname)?;
-            }
-        }
-
-        tar.finish()?;
-        let encoder = tar.into_inner()?;
-        let _ = encoder.finish()?;
-        Ok(fs::metadata(archive_path)?.len())
+        write_storage_archive(
+            archive_path,
+            &archive_data.payload,
+            &archive_data.uploads_root,
+        )
     }
 
     async fn clear_character_vectors_for_rebuild(
@@ -4482,10 +4498,10 @@ mod tests {
             &self,
             request: &CandidateBackupStartRequest,
         ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
-            self.records
-                .lock()
-                .unwrap()
-                .push(format!("backup_start:{}:{}", request.user_id, request.target_date));
+            self.records.lock().unwrap().push(format!(
+                "backup_start:{}:{}",
+                request.user_id, request.target_date
+            ));
             Ok(CandidateBackupStartResponse {
                 job_id: "00000000-0000-0000-0000-000000000322".to_string(),
                 status: "pending".to_string(),
@@ -4846,9 +4862,11 @@ mod tests {
             other => panic!("unexpected error: {other}"),
         }
         let records = repo.records.lock().unwrap().clone();
-        assert!(records
-            .iter()
-            .any(|entry| entry == &format!("backup_start:{user_id}:2026-04-15")));
+        assert!(
+            records
+                .iter()
+                .any(|entry| entry == &format!("backup_start:{user_id}:2026-04-15"))
+        );
         assert!(records.iter().any(|entry| {
             entry.contains("backup_failed:00000000-0000-0000-0000-000000000322:")
                 && entry.contains(
@@ -5187,9 +5205,10 @@ mod tests {
         );
         let err = SqlxCandidateWriteRepository::normalize_backup_target_date("2026/04/15")
             .expect_err("invalid backup date should fail");
-        assert!(err
-            .to_string()
-            .contains("backup target_date must use YYYY-MM-DD"));
+        assert!(
+            err.to_string()
+                .contains("backup target_date must use YYYY-MM-DD")
+        );
     }
 
     #[tokio::test]
@@ -5201,8 +5220,7 @@ mod tests {
 
         for day in 1..=10 {
             let file = backups_dir.join(format!("2026-04-{day:02}.tar.gz"));
-            std::fs::write(&file, format!("backup-{day}"))
-                .expect("backup file should be written");
+            std::fs::write(&file, format!("backup-{day}")).expect("backup file should be written");
         }
         std::fs::write(backups_dir.join("ignore.txt"), b"ignore").expect("ignored file");
 

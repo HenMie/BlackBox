@@ -2087,6 +2087,15 @@ Latest closeout update:
   - no backup artifact owner handoff
   - no scheduler owner transfer
 
+Later Phase E follow-up (current repo truth):
+
+- public `POST /api/v1/data/backup` exact-match trigger can now land on Rust
+- `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in
+  `candidate_write` mode
+- backup artifact creation/cleanup/storage owner chain and scheduler wiring
+  remain Python-owned / Python-gated
+- still no backup artifact owner handoff, no scheduler owner transfer, and no Phase 5 proof
+
 Next selected executable slice after this closeout:
 
 - **moments/diary cron owner-boundary re-evaluation**

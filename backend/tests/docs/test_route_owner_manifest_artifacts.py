@@ -26,6 +26,7 @@ DOMAIN_LABELS = {
 
 TRAFFIC_OWNER_PREFIXES = {
     "hybrid_exact_export_trigger": "hybrid exact-match gateway route",
+    "hybrid_exact_backup_trigger": "hybrid exact-match gateway route",
 }
 
 
@@ -101,13 +102,16 @@ def test_manifest_candidate_snapshot_keeps_backup_artifact_internal_runtime_narr
         row["Candidate domain"]: row for row in snapshot_rows
     }["backup artifact internal runtime primitive"]
 
-    assert backup_row["Traffic owner"].startswith("Python manual + cron backup flows")
+    assert backup_row["Traffic owner"].startswith(
+        "hybrid exact-match gateway route for public `POST /api/v1/data/backup`"
+    )
     assert backup_row["DB write owner"].lower().startswith("rust")
     assert backup_row["Job emitter owner"].lower().startswith("rust")
     assert backup_row["Scheduler owner"] == "rust"
     assert backup_row["Rollback target"] == "Python"
-    assert "no shipped public backup-create route exists yet" in backup_row["Traffic owner"]
-    assert "storage/artifact owner chain and rollback target remain Python-owned" in backup_row["Notes"]
+    assert "Rust now owns manual + cron backup producer entrypoints" in backup_row["Traffic owner"]
+    assert "repo-local Rust archive/list parity exists through `write_storage_archive(...)`" in backup_row["Notes"]
+    assert "live shipped-worker archive/storage/cleanup owner chain and rollback target remain Python-owned" in backup_row["Notes"]
 
 
 def test_manifest_keeps_non_candidate_blockers_explicit():
@@ -135,7 +139,7 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
         assert row["Traffic mode"] == "production"
         assert row["Rollback target"] == "Python"
         route = row["Route prefix / domain"]
-        if "/api/v1/auth" in route or "backup public-read GET family" in route or "export trigger + download" in route:
+        if "/api/v1/auth" in route or "backup public-read GET family" in route or "export trigger + download" in route or "backup trigger (`POST /backup`)" in route:
             assert "hybrid" in row["Traffic owner"].lower()
         else:
             assert row["Traffic owner"] == "Python"
@@ -335,13 +339,21 @@ def test_backup_shadow_control_plane_guard_keeps_public_data_routes_python_owned
     assert "storage ownership" in shadow_row["notes"]
     assert "rollback target" in shadow_row["notes"]
 
-    backup_write_row = next(
+    backup_trigger_row = next(
         row
         for row in domain_rows
-        if "backup/restore/import writes" in row["Route prefix / domain"]
+        if "backup trigger (`POST /backup`)" in row["Route prefix / domain"]
     )
-    assert backup_write_row["Traffic owner"] == "Python"
-    assert backup_write_row["Storage / artifact owner"] == "Python"
+    assert backup_trigger_row["Traffic owner"] == "hybrid (gateway exact-match → Rust)"
+    assert backup_trigger_row["Storage / artifact owner"] == "Python"
+
+    restore_import_row = next(
+        row
+        for row in domain_rows
+        if "restore/import writes" in row["Route prefix / domain"]
+    )
+    assert restore_import_row["Traffic owner"] == "Python"
+    assert restore_import_row["Storage / artifact owner"] == "Python"
 
     normalized_readme = " ".join(readme.split())
     assert (

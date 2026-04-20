@@ -19,19 +19,19 @@ use crate::candidate_write::{
     CandidateBackupRestoreVectorRebuildEnqueueRequest,
     CandidateBackupRestoreVectorRebuildEnqueueResponse, CandidateBackupStartRequest,
     CandidateBackupStartResponse, CandidateChatFinalizeRequest, CandidateChatFinalizeResponse,
-    CandidateExportStartRequest, CandidateExportStartResponse,
-    CandidateMemoryCompressionRequest, CandidateMemoryCompressionResponse,
-    CandidateMemoryRebuildRuntimeCancelRequest, CandidateMemoryRebuildRuntimeCancelResponse,
-    CandidateMemoryRebuildRuntimeStartRequest, CandidateMemoryRebuildRuntimeStartResponse,
-    CandidateMemoryVectorStoreRequest, CandidateMemoryVectorStoreResponse,
-    CandidateMemoryWritebackEmbedRequest, CandidateMemoryWritebackEmbedResponse,
-    CandidateMemoryWritebackEnqueueRequest, CandidateMemoryWritebackExecuteRequest,
-    CandidateMemoryWritebackExecuteResponse, CandidateMemoryWritebackPrepareRequest,
-    CandidateMemoryWritebackPrepareResponse, CandidateMemoryWritebackProgressRequest,
-    CandidateMemoryWritebackProgressResponse, CandidateMemoryWritebackStatus,
-    CandidateMessageContentRequest, CandidateMessageContentResponse, CandidateMessageStartRequest,
-    CandidateMessageStartResponse, CandidateTextGenerateRequest, CandidateTextGenerateResponse,
-    CandidateTokenLedgerEntry, CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
+    CandidateExportStartRequest, CandidateExportStartResponse, CandidateMemoryCompressionRequest,
+    CandidateMemoryCompressionResponse, CandidateMemoryRebuildRuntimeCancelRequest,
+    CandidateMemoryRebuildRuntimeCancelResponse, CandidateMemoryRebuildRuntimeStartRequest,
+    CandidateMemoryRebuildRuntimeStartResponse, CandidateMemoryVectorStoreRequest,
+    CandidateMemoryVectorStoreResponse, CandidateMemoryWritebackEmbedRequest,
+    CandidateMemoryWritebackEmbedResponse, CandidateMemoryWritebackEnqueueRequest,
+    CandidateMemoryWritebackExecuteRequest, CandidateMemoryWritebackExecuteResponse,
+    CandidateMemoryWritebackPrepareRequest, CandidateMemoryWritebackPrepareResponse,
+    CandidateMemoryWritebackProgressRequest, CandidateMemoryWritebackProgressResponse,
+    CandidateMemoryWritebackStatus, CandidateMessageContentRequest,
+    CandidateMessageContentResponse, CandidateMessageStartRequest, CandidateMessageStartResponse,
+    CandidateTextGenerateRequest, CandidateTextGenerateResponse, CandidateTokenLedgerEntry,
+    CandidateWriteConfig, CandidateWriteError, CandidateWritePort,
     build_live_candidate_write_service,
 };
 use crate::{
@@ -40,22 +40,22 @@ use crate::{
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
     AsyncJobBackupStatusResponseContract, AsyncJobExportHistoryLookupPort, BackupListContracts,
     BackupListLookupError, BackupListLookupPort, BackupListLookupRequest,
-    BackupListMaterializeRequest, BackupListResponseContract, CharacterHttpErrorCase,
-    CharacterHttpErrorContracts, CharacterMemoryRecallConfigPayload,
-    CharacterMemoryRecallContractError, CharacterMemoryToggleContractError,
-    CharacterMemoryToggleState, CharacterReadContracts, ConversationHttpErrorCase,
-    ConversationHttpErrorContracts, ConversationReadContracts, ExportDownloadMissingFileContracts,
-    ExportDownloadNotReadyContracts, ExportDownloadNotReadyMaterializeRequest,
-    ExportHistoryContracts, ExportHistoryLookupError, ExportHistoryLookupRequest,
-    ExportHistoryMaterializeRequest, ExportHistoryResponseContract, ExportStartContracts,
-    ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts, ImportErrorContracts,
-    ImportErrorMaterializedDetailContract, ImportSuccessContracts, ImportSuccessMaterializeRequest,
-    MemoryRebuildActiveLookupRequest, MemoryRebuildCancelLookupRequest,
-    MemoryRebuildCancelOrchestrationRequest, MemoryRebuildCancelPayloadRequest,
-    MemoryRebuildContractCatalog, MemoryRebuildControlPlaneMaterializeRequest,
-    MemoryRebuildControlPlaneResponseContract, MemoryRebuildEstimateContract,
-    MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase, MemoryRebuildLookupError,
-    MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
+    BackupListMaterializeRequest, BackupListResponseContract, BackupStartContracts,
+    BackupStartMaterializeRequest, CharacterHttpErrorCase, CharacterHttpErrorContracts,
+    CharacterMemoryRecallConfigPayload, CharacterMemoryRecallContractError,
+    CharacterMemoryToggleContractError, CharacterMemoryToggleState, CharacterReadContracts,
+    ConversationHttpErrorCase, ConversationHttpErrorContracts, ConversationReadContracts,
+    ExportDownloadMissingFileContracts, ExportDownloadNotReadyContracts,
+    ExportDownloadNotReadyMaterializeRequest, ExportHistoryContracts, ExportHistoryLookupError,
+    ExportHistoryLookupRequest, ExportHistoryMaterializeRequest, ExportHistoryResponseContract,
+    ExportStartContracts, ExportStartMaterializeRequest, HybridCandidateDomainOwnerChainContracts,
+    ImportErrorContracts, ImportErrorMaterializedDetailContract, ImportSuccessContracts,
+    ImportSuccessMaterializeRequest, MemoryRebuildActiveLookupRequest,
+    MemoryRebuildCancelLookupRequest, MemoryRebuildCancelOrchestrationRequest,
+    MemoryRebuildCancelPayloadRequest, MemoryRebuildContractCatalog,
+    MemoryRebuildControlPlaneMaterializeRequest, MemoryRebuildControlPlaneResponseContract,
+    MemoryRebuildEstimateContract, MemoryRebuildEstimateLookupRequest, MemoryRebuildHttpErrorCase,
+    MemoryRebuildLookupError, MemoryRebuildLookupPort, MemoryRebuildStartOrchestrationRequest,
     MemoryRebuildStartPayloadRequest, MemoryRebuildStatusLookupRequest, MemoryRecallFieldState,
     MemoryTableFillHttpErrorContracts, MessageHistoryPageContract, ModelPresetCanonicalizeRequest,
     ModelPresetContracts, ModelPresetHttpErrorCase, ModelPresetHttpErrorContracts,
@@ -72,7 +72,7 @@ use crate::{
     SettingsModelPresetValidationContracts, SettingsModelPresetValidationRequest,
     SettingsModelPresetValidationResponseContract, apply_character_memory_toggle_patch,
     apply_memory_rebuild_cancel_payload, async_job_backup_job_status_contracts,
-    backup_list_contracts, build_async_job_backup_status_lookup_service,
+    backup_list_contracts, backup_start_contracts, build_async_job_backup_status_lookup_service,
     build_async_job_export_history_lookup_service, build_backup_list_lookup_service,
     build_character_create_memory_recall_payload, build_character_memory_toggle_patch,
     build_character_response_memory_recall_payload, build_character_update_memory_recall_payload,
@@ -82,12 +82,13 @@ use crate::{
     export_download_not_ready_contracts, export_history_contracts, export_start_contracts,
     hybrid_candidate_domain_owner_chain_contracts, import_error_contracts,
     import_success_contracts, materialize_async_job_backup_status,
-    materialize_async_job_backup_status_not_found_error, materialize_character_not_found_error,
-    materialize_conversation_message_not_found_error, materialize_conversation_not_found_error,
-    materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
-    materialize_export_history_response, materialize_export_start_response,
-    materialize_import_archive_too_large_detail, materialize_import_invalid_archive_detail,
-    materialize_import_success_response, materialize_memory_rebuild_cancel_not_found_error,
+    materialize_async_job_backup_status_not_found_error, materialize_backup_start_response,
+    materialize_character_not_found_error, materialize_conversation_message_not_found_error,
+    materialize_conversation_not_found_error, materialize_export_download_missing_file_detail,
+    materialize_export_download_not_ready_detail, materialize_export_history_response,
+    materialize_export_start_response, materialize_import_archive_too_large_detail,
+    materialize_import_invalid_archive_detail, materialize_import_success_response,
+    materialize_memory_rebuild_cancel_not_found_error,
     materialize_memory_rebuild_control_plane_response,
     materialize_memory_rebuild_start_conflict_error,
     materialize_memory_rebuild_start_enqueue_failure_error,
@@ -183,6 +184,7 @@ pub struct ParityContractsPayload {
     pub runtime_domain_ownership: RuntimeDomainOwnershipContracts,
     pub backup_list_contracts: BackupListContracts,
     pub backup_job_status_contracts: AsyncJobBackupStatusContracts,
+    pub backup_start_contracts: BackupStartContracts,
     pub export_download_missing_file_contracts: ExportDownloadMissingFileContracts,
     pub export_download_not_ready_contracts: ExportDownloadNotReadyContracts,
     pub export_history_contracts: ExportHistoryContracts,
@@ -248,6 +250,7 @@ pub fn parity_contracts_payload() -> ParityContractsPayload {
         runtime_domain_ownership: runtime_domain_ownership_contracts(),
         backup_list_contracts: backup_list_contracts(),
         backup_job_status_contracts: async_job_backup_job_status_contracts(),
+        backup_start_contracts: backup_start_contracts(),
         export_download_missing_file_contracts: export_download_missing_file_contracts(),
         export_download_not_ready_contracts: export_download_not_ready_contracts(),
         export_history_contracts: export_history_contracts(),
@@ -445,6 +448,10 @@ pub fn build_router(state: AppState) -> Router {
             post(backup_list_materialize),
         )
         .route("/_internal/backup/list/lookup", post(backup_list_lookup))
+        .route(
+            "/_internal/backup/backup-start/materialize",
+            post(backup_start_materialize),
+        )
         .route(
             "/_internal/backup/export-start/materialize",
             post(export_start_materialize),
@@ -1164,6 +1171,15 @@ async fn backup_list_lookup(
     Ok(Json(crate::materialize_backup_list_response(&backups)))
 }
 
+async fn backup_start_materialize(
+    Json(request): Json<BackupStartMaterializeRequest>,
+) -> Json<crate::BackupStartResponseContract> {
+    Json(materialize_backup_start_response(
+        &request.job_id,
+        &request.target_date,
+    ))
+}
+
 async fn export_start_materialize(
     Json(request): Json<ExportStartMaterializeRequest>,
 ) -> Json<crate::ExportStartResponseContract> {
@@ -1572,7 +1588,7 @@ mod tests {
         AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
         AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusMaterializeRequest,
         AsyncJobExportHistoryLookupPort, BackupListLookupError, BackupListLookupPort,
-        BackupListLookupRequest, BackupListMaterializeRequest,
+        BackupListLookupRequest, BackupListMaterializeRequest, BackupStartMaterializeRequest,
         ExportDownloadNotReadyMaterializeRequest, ExportHistoryJobContract,
         ExportHistoryLookupError, ExportHistoryLookupRequest, ExportHistoryMaterializeRequest,
         ExportStartMaterializeRequest, ImportSuccessMaterializeRequest,
@@ -2347,6 +2363,31 @@ mod tests {
         );
     }
 
+    async fn assert_public_backup_trigger_route_is_registered() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/data/backup")
+                    .header("authorization", "Bearer test-token")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{\"target_date\":\"2026-04-15\"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
     async fn assert_public_export_download_route_is_registered() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
@@ -2373,6 +2414,11 @@ mod tests {
     #[tokio::test]
     async fn router_registers_public_export_trigger_route() {
         assert_public_export_trigger_route_is_registered().await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_backup_trigger_route() {
+        assert_public_backup_trigger_route_is_registered().await;
     }
 
     #[tokio::test]
@@ -2552,6 +2598,18 @@ mod tests {
                 "filename": "00000000-0000-0000-0000-000000000099.tar.gz",
                 "size_bytes": 1024
             }))
+        );
+        assert_eq!(
+            payload.backup_start_contracts.response_contract.status,
+            "pending"
+        );
+        assert_eq!(
+            payload.backup_start_contracts.response_contract.message,
+            "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}."
+        );
+        assert_eq!(
+            payload.backup_start_contracts.response_contract.target_date,
+            "2026-04-15"
         );
         assert_eq!(
             payload
@@ -2932,6 +2990,18 @@ mod tests {
         assert_eq!(
             json["backup_job_status_contracts"]["cases"][1]["expected_response"]["error_message"],
             "Export failed. Please try again. If the problem persists, contact support."
+        );
+        assert_eq!(
+            json["backup_start_contracts"]["response_contract"]["status"],
+            "pending"
+        );
+        assert_eq!(
+            json["backup_start_contracts"]["response_contract"]["message"],
+            "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}."
+        );
+        assert_eq!(
+            json["backup_start_contracts"]["response_contract"]["target_date"],
+            "2026-04-15"
         );
         assert_eq!(
             json["export_download_missing_file_contracts"]["missing_file"]["detail"],
@@ -4453,6 +4523,43 @@ mod tests {
         )
         .expect("json");
         assert_eq!(empty_json, serde_json::json!({ "backups": [] }));
+    }
+
+    #[tokio::test]
+    async fn router_materializes_internal_backup_start_response() {
+        let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
+        let body = serde_json::to_string(&BackupStartMaterializeRequest {
+            job_id: "00000000-0000-0000-0000-000000000070".to_string(),
+            target_date: "2026-04-15".to_string(),
+        })
+        .expect("body should serialize");
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/_internal/backup/backup-start/materialize")
+                    .header("content-type", "application/json")
+                    .body(Body::from(body))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::OK);
+        let json: Value = serde_json::from_slice(
+            &to_bytes(response.into_body(), usize::MAX)
+                .await
+                .expect("body bytes"),
+        )
+        .expect("json");
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "job_id": "00000000-0000-0000-0000-000000000070",
+                "status": "pending",
+                "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+                "target_date": "2026-04-15",
+            })
+        );
     }
 
     #[tokio::test]

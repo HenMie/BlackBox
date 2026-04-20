@@ -39,6 +39,7 @@ _BACKUP_CONTROL_PLANE_PATHS = {
     "/_internal/backup/job-status/error/not-found/materialize",
     "/_internal/backup/export-history/materialize",
     "/_internal/backup/list/materialize",
+    "/_internal/backup/backup-start/materialize",
     "/_internal/backup/export-start/materialize",
     "/_internal/backup/restore-start/materialize",
     "/_internal/backup/import-success/materialize",
@@ -344,6 +345,21 @@ async def materialize_candidate_backup_list_response(
             "backups": backups,
         },
         "Rust backup list materialize endpoint returned non-object JSON",
+    )
+
+
+async def materialize_candidate_backup_start_response(
+    *,
+    job_id: str,
+    target_date: str,
+) -> dict[str, Any]:
+    return await _post_internal_object_response(
+        "/_internal/backup/backup-start/materialize",
+        {
+            "job_id": job_id,
+            "target_date": target_date,
+        },
+        "Rust backup start materialize endpoint returned non-object JSON",
     )
 
 

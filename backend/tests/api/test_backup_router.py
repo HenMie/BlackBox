@@ -1,6 +1,7 @@
 """Tests for the backup/data router."""
 
 import json
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -8,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.config import get_settings
 from app.models.token_usage import AsyncJob
 from app.schemas.backup import ExportHistoryItem
 from app.services.backup import EXPORT_FAILURE_MESSAGE
@@ -40,6 +42,9 @@ IMPORT_ERROR_FIXTURE = json.loads(
 )
 BACKUP_LIST_FIXTURE = json.loads(
     (FIXTURES_DIR / "backup_list_contracts.json").read_text()
+)
+BACKUP_START_FIXTURE = json.loads(
+    (FIXTURES_DIR / "async_job_backup_start_contracts.json").read_text()
 )
 
 
@@ -141,6 +146,15 @@ def _materialize_export_start_payload(*, job_id: str) -> dict:
     }
 
 
+def _materialize_backup_start_payload(*, job_id: str, target_date: str) -> dict:
+    return {
+        "job_id": job_id,
+        "status": BACKUP_START_FIXTURE["response_contract"]["status"],
+        "message": BACKUP_START_FIXTURE["response_contract"]["message"],
+        "target_date": target_date,
+    }
+
+
 def _materialize_restore_start_payload(*, job_id: str) -> dict:
     return {
         "job_id": job_id,
@@ -210,6 +224,9 @@ def backup_materialize_mocks():
     async def _export_start_side_effect(*, job_id):
         return _materialize_export_start_payload(job_id=job_id)
 
+    async def _backup_start_side_effect(*, job_id, target_date):
+        return _materialize_backup_start_payload(job_id=job_id, target_date=target_date)
+
     async def _restore_start_side_effect(*, job_id):
         return _materialize_restore_start_payload(job_id=job_id)
 
@@ -254,6 +271,11 @@ def backup_materialize_mocks():
             new_callable=AsyncMock,
             side_effect=_backup_job_status_side_effect,
         ) as backup_job_status_mock,
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+            side_effect=_backup_start_side_effect,
+        ) as backup_start_mock,
         patch(
             "app.routers.backup.materialize_candidate_export_start_response",
             new_callable=AsyncMock,
@@ -304,6 +326,7 @@ def backup_materialize_mocks():
             "backup_list": backup_list_mock,
             "export_history": export_history_mock,
             "backup_job_status": backup_job_status_mock,
+            "backup_start": backup_start_mock,
             "export_start": export_start_mock,
             "restore_start": restore_start_mock,
             "import_success": import_success_mock,
@@ -331,6 +354,35 @@ async def test_list_backups(client, mock_db):
 
     assert resp.status_code == 200
     assert resp.json() == BACKUP_LIST_FIXTURE["response_contract"]
+
+
+@pytest.mark.asyncio
+async def test_list_backups_reads_rust_compatible_archive_from_normal_backup_root(
+    client, mock_db
+):
+    backup_root = Path(get_settings().STORAGE_PATH) / "backups" / str(USER_ID)
+    backup_path = backup_root / "2026-04-18.tar.gz"
+    payload = b"rust-compatible backup archive"
+    backup_root.mkdir(parents=True, exist_ok=True)
+    backup_path.write_bytes(payload)
+
+    try:
+        resp = await client.get("/api/v1/data/backups")
+    finally:
+        backup_path.unlink(missing_ok=True)
+        shutil.rmtree(backup_root, ignore_errors=True)
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "backups": [
+            {
+                "filename": "2026-04-18.tar.gz",
+                "date": "2026-04-18",
+                "size_bytes": len(payload),
+                "size_human": f"{len(payload)} B",
+            }
+        ]
+    }
 
 
 @pytest.mark.asyncio
@@ -728,6 +780,141 @@ async def test_get_backup_list_candidate_write_shadow_compare_mismatch_event_kee
 
 
 @pytest.mark.asyncio
+async def test_trigger_backup(client, mock_db, backup_materialize_mocks):
+    """POST /api/v1/data/backup creates a backup job."""
+
+    def _refresh_side_effect(obj):
+        obj.id = JOB_ID
+        obj.user_id = USER_ID
+        obj.job_type = "backup"
+        obj.status = "pending"
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+        ) as mock_backup_start,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == BACKUP_START_FIXTURE["response_contract"]
+    backup_materialize_mocks["backup_start"].assert_awaited_once_with(
+        job_id=str(JOB_ID),
+        target_date="2026-04-15",
+    )
+    mock_backup_start.assert_awaited_once_with(
+        user_id=USER_ID,
+        target_date="2026-04-15",
+    )
+
+
+@pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_target_date_mismatch(client, mock_db):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-14",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup start response validation failed"
+
+
+@pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_wrong_materialized_message(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Backup queued successfully",
+                "target_date": "2026-04-15",
+            },
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup start materialize response validation failed"
+
+
+@pytest.mark.asyncio
+async def test_trigger_backup_candidate_write_rejects_missing_target_date_key(
+    client,
+    mock_db,
+):
+    with (
+        patch(
+            "app.routers.backup.create_candidate_backup_start",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "target_date": "2026-04-15",
+            },
+        ),
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=True),
+        patch(
+            "app.routers.backup.materialize_candidate_backup_start_response",
+            new_callable=AsyncMock,
+            return_value={
+                "job_id": str(JOB_ID),
+                "status": "pending",
+                "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+            },
+        ),
+    ):
+        resp = await client.post(
+            "/api/v1/data/backup",
+            json={"target_date": "2026-04-15"},
+        )
+
+    assert resp.status_code == 502
+    assert resp.json()["detail"] == "Rust backup start materialize response validation failed"
+
+
+@pytest.mark.asyncio
 async def test_trigger_export(client, mock_db, backup_materialize_mocks):
     """POST /api/v1/data/export creates an export job."""
 
@@ -880,6 +1067,50 @@ async def test_trigger_export_candidate_write_rejects_wrong_materialized_job_id(
 
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust export start materialize response validation failed"
+
+
+@pytest.mark.asyncio
+async def test_get_export_history_reads_rust_compatible_archive_from_normal_export_root(
+    client, mock_db
+):
+    rust_job_id = uuid.UUID("00000000-0000-0000-0000-000000000071")
+    export_path = (
+        Path(get_settings().STORAGE_PATH)
+        / "exports"
+        / str(USER_ID)
+        / f"{rust_job_id}.tar.gz"
+    )
+    export_path.parent.mkdir(parents=True, exist_ok=True)
+    export_path.write_bytes(b"rust-compatible export archive")
+
+    job = _make_job(
+        id=rust_job_id,
+        result={"filename": f"{rust_job_id}.tar.gz", "size_bytes": export_path.stat().st_size},
+    )
+    result = MagicMock()
+    result.scalars = MagicMock(
+        return_value=MagicMock(all=MagicMock(return_value=[job]))
+    )
+    mock_db.execute = AsyncMock(return_value=result)
+
+    try:
+        resp = await client.get("/api/v1/data/exports")
+    finally:
+        shutil.rmtree(export_path.parent, ignore_errors=True)
+
+    assert resp.status_code == 200
+    assert resp.json()["exports"] == [
+        {
+            "job_id": str(rust_job_id),
+            "status": "completed",
+            "filename": f"{rust_job_id}.tar.gz",
+            "size_bytes": len(b"rust-compatible export archive"),
+            "created_at": "2026-02-09T00:00:00Z",
+            "updated_at": "2026-02-09T00:00:00Z",
+            "error_message": None,
+            "download_ready": True,
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -1592,6 +1823,40 @@ async def test_trigger_restore_success(client, mock_db, backup_materialize_mocks
     data = resp.json()
     assert data["status"] == "pending"
     backup_materialize_mocks["restore_start"].assert_awaited_once_with(job_id=str(JOB_ID))
+
+
+@pytest.mark.asyncio
+async def test_trigger_restore_accepts_rust_compatible_archive_from_normal_backup_root(
+    client, mock_db
+):
+    def _refresh_side_effect(obj):
+        obj.id = JOB_ID
+        obj.status = "pending"
+
+    mock_db.refresh = AsyncMock(side_effect=_refresh_side_effect)
+
+    backup_root = Path(get_settings().STORAGE_PATH) / "backups" / str(USER_ID)
+    backup_path = backup_root / "2026-04-18.tar.gz"
+    backup_root.mkdir(parents=True, exist_ok=True)
+    backup_path.write_bytes(b"rust-compatible backup archive")
+
+    with (
+        patch("app.routers.backup.restore_user_task") as mock_task,
+        patch("app.routers.backup.rust_candidate_write_enabled", return_value=False),
+    ):
+        mock_task.kiq = AsyncMock()
+        try:
+            resp = await client.post(
+                "/api/v1/data/restore",
+                json={"filename": "2026-04-18.tar.gz"},
+            )
+        finally:
+            backup_path.unlink(missing_ok=True)
+            shutil.rmtree(backup_root, ignore_errors=True)
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "pending"
+    mock_task.kiq.assert_awaited_once_with(str(USER_ID), "2026-04-18.tar.gz")
 
 
 @pytest.mark.asyncio
@@ -3445,6 +3710,37 @@ async def test_download_export_uses_safe_path(client, mock_db):
         assert resp.content == b"test"
     finally:
         export_path.unlink(missing_ok=True)
+
+
+@pytest.mark.asyncio
+async def test_download_export_reads_rust_compatible_archive_from_normal_export_root(
+    client, mock_db
+):
+    rust_job_id = uuid.UUID("00000000-0000-0000-0000-000000000071")
+    export_path = (
+        Path(get_settings().STORAGE_PATH)
+        / "exports"
+        / str(USER_ID)
+        / f"{rust_job_id}.tar.gz"
+    )
+    export_path.parent.mkdir(parents=True, exist_ok=True)
+    export_path.write_bytes(b"rust-compatible export archive")
+
+    job = _make_job(
+        id=rust_job_id,
+        result={"filename": f"{rust_job_id}.tar.gz", "size_bytes": export_path.stat().st_size},
+    )
+    result = MagicMock()
+    result.scalar_one_or_none = MagicMock(return_value=job)
+    mock_db.execute = AsyncMock(return_value=result)
+
+    try:
+        resp = await client.get(f"/api/v1/data/export/{rust_job_id}/download")
+    finally:
+        shutil.rmtree(export_path.parent, ignore_errors=True)
+
+    assert resp.status_code == 200
+    assert resp.content == b"rust-compatible export archive"
 
 
 @pytest.mark.asyncio

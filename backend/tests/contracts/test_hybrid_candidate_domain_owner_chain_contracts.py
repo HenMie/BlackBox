@@ -19,9 +19,15 @@ def test_hybrid_candidate_domain_owner_chain_domains_are_exact():
 
 
 def test_hybrid_candidate_domain_owner_chain_keeps_python_traffic_owner():
-    assert all(item["traffic_owner"] == "python" for item in OWNER_CHAIN_FIXTURE["candidate_domains"] if item["domain"] != "export_artifact")
+    assert all(
+        item["traffic_owner"] == "python"
+        for item in OWNER_CHAIN_FIXTURE["candidate_domains"]
+        if item["domain"] not in {"export_artifact", "backup_artifact"}
+    )
     export_artifact = next(item for item in OWNER_CHAIN_FIXTURE["candidate_domains"] if item["domain"] == "export_artifact")
     assert export_artifact["traffic_owner"] == "hybrid_exact_export_trigger"
+    backup_artifact = next(item for item in OWNER_CHAIN_FIXTURE["candidate_domains"] if item["domain"] == "backup_artifact")
+    assert backup_artifact["traffic_owner"] == "hybrid_exact_backup_trigger"
     assert all(item["rollback_target"] == "python" for item in OWNER_CHAIN_FIXTURE["candidate_domains"])
 
 
@@ -41,12 +47,12 @@ def test_hybrid_candidate_domain_owner_chain_marks_backup_artifact_as_internal_r
         for item in OWNER_CHAIN_FIXTURE["candidate_domains"]
         if item["domain"] == "backup_artifact"
     )
-    assert backup_artifact["traffic_owner"] == "python"
+    assert backup_artifact["traffic_owner"] == "hybrid_exact_backup_trigger"
     assert backup_artifact["db_write_owner"] == "rust"
     assert backup_artifact["job_emitter_owner"] == "rust"
     assert backup_artifact["scheduler_owner"] == "rust"
     assert backup_artifact["rollback_target"] == "python"
-    assert "no shipped public backup-create route exists yet" in backup_artifact["notes"]
+    assert "gateway exact-match public POST /api/v1/data/backup can land on Rust" in backup_artifact["notes"]
     assert "broad storage/artifact owner flip remains Python-owned" in backup_artifact["notes"]
 
 

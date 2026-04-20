@@ -2,8 +2,10 @@
 
 import io
 import json
+import shutil
 import tarfile
 import uuid
+from datetime import date
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -34,6 +36,7 @@ from app.services.backup import (
     export_record_from_job,
     import_user_data,
     list_backups,
+    list_export_records,
     python_storage_cleanup_enabled,
     public_job_error_message,
     public_job_result,
@@ -107,7 +110,6 @@ class TestSerializeValue:
         assert "12:30" in result
 
     def test_date_to_isoformat(self):
-        from datetime import date
         d = date(2026, 2, 10)
         assert _serialize_value(d) == "2026-02-10"
 
@@ -242,6 +244,122 @@ class TestExportUserData:
         assert "message_media.message_id" in compiled
         assert "messages.conversation_id" in compiled
         assert "conversations.user_id" in compiled
+
+
+class TestRustCompatibleExportVisibility:
+    @pytest.mark.asyncio
+    async def test_probe_generated_export_archive_is_list_visible_and_download_ready(self, mock_db):
+        settings = get_settings()
+        storage_root = Path(settings.STORAGE_PATH)
+        backup_storage_root = storage_root / "backups" / str(USER_ID)
+        export_storage_root = storage_root / "exports" / str(USER_ID)
+        uploads_storage_root = storage_root / "uploads" / str(USER_ID)
+        tmp_storage_root = storage_root / "tmp"
+
+        created_paths = [
+            backup_storage_root,
+            export_storage_root,
+            uploads_storage_root,
+            tmp_storage_root,
+        ]
+        for path in created_paths:
+            path.mkdir(parents=True, exist_ok=True)
+
+        probe_cmd = [
+            "cargo",
+            "run",
+            "--manifest-path",
+            str(REPO_ROOT / "rust/Cargo.toml"),
+            "-p",
+            "blackbox-api-shell",
+            "--bin",
+            "storage_mixed_artifact_probe",
+            "--quiet",
+            "--",
+            "write-compatible-artifacts",
+            "--storage-root",
+            str(storage_root),
+            "--user-id",
+            str(USER_ID),
+            "--backup-filename",
+            "rust-mixed-2026-03-31.tar.gz",
+            "--export-job-id",
+            str(RUST_PROBE_EXPORT_JOB_ID),
+            "--label",
+            "rust-proof",
+        ]
+
+        import subprocess
+
+        completed = subprocess.run(
+            probe_cmd,
+            check=True,
+            capture_output=True,
+            text=True,
+            cwd=REPO_ROOT,
+        )
+        created = json.loads(completed.stdout)
+
+        job = _make_job(
+            id=RUST_PROBE_EXPORT_JOB_ID,
+            result={
+                "filename": f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz",
+                "size_bytes": Path(created["export_path"]).stat().st_size,
+            },
+        )
+        result = MagicMock()
+        result.scalars = MagicMock(
+            return_value=MagicMock(all=MagicMock(return_value=[job]))
+        )
+        mock_db.execute = AsyncMock(return_value=result)
+
+        expected_size = Path(created["export_path"]).stat().st_size
+        try:
+            records = await list_export_records(mock_db, USER_ID)
+        finally:
+            for path in reversed(created_paths):
+                if path.exists():
+                    shutil.rmtree(path, ignore_errors=True)
+
+        assert len(records) == 1
+        record = records[0]
+        assert record.job_id == RUST_PROBE_EXPORT_JOB_ID
+        assert record.filename == f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz"
+        assert record.size_bytes == expected_size
+        assert record.download_ready is True
+
+    @pytest.mark.asyncio
+    async def test_list_export_records_marks_rust_compatible_archive_ready(self, mock_db):
+        settings = get_settings()
+        export_storage_root = Path(settings.STORAGE_PATH) / "exports" / str(USER_ID)
+        export_storage_root.mkdir(parents=True, exist_ok=True)
+        export_path = export_storage_root / f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz"
+        export_path.write_bytes(b"rust-compatible export archive")
+
+        job = _make_job(
+            id=RUST_PROBE_EXPORT_JOB_ID,
+            result={
+                "filename": f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz",
+                "size_bytes": export_path.stat().st_size,
+            },
+        )
+        result = MagicMock()
+        result.scalars = MagicMock(
+            return_value=MagicMock(all=MagicMock(return_value=[job]))
+        )
+        mock_db.execute = AsyncMock(return_value=result)
+
+        try:
+            records = await list_export_records(mock_db, USER_ID)
+        finally:
+            shutil.rmtree(export_storage_root, ignore_errors=True)
+
+        assert len(records) == 1
+        record = records[0]
+        assert record.job_id == RUST_PROBE_EXPORT_JOB_ID
+        assert record.filename == f"{RUST_PROBE_EXPORT_JOB_ID}.tar.gz"
+        assert record.size_bytes == len(b"rust-compatible export archive")
+        assert record.download_ready is True
 
 
 class TestPublicExportErrors:
@@ -409,6 +527,30 @@ class TestListBackups:
     def test_backup_date_from_filename_handles_tar_gz(self):
         assert backup_date_from_filename("2026-02-09.tar.gz") == "2026-02-09"
 
+    def test_lists_rust_compatible_archive_from_normal_backup_root(self):
+        user_id = uuid.UUID("00000000-0000-0000-0000-000000000081")
+        backup_path = (
+            Path(get_settings().STORAGE_PATH)
+            / "backups"
+            / str(user_id)
+            / "2026-04-18.tar.gz"
+        )
+        payload = b"rust-compatible backup archive"
+        backup_path.parent.mkdir(parents=True, exist_ok=True)
+        backup_path.write_bytes(payload)
+
+        try:
+            result = list_backups(user_id)
+        finally:
+            backup_path.unlink(missing_ok=True)
+
+        assert any(
+            item["filename"] == "2026-04-18.tar.gz"
+            and item["date"] == "2026-04-18"
+            and item["size_bytes"] == len(payload)
+            for item in result
+        )
+
 
 class TestCleanupOldBackups:
     def test_no_dir_returns_zero(self):
@@ -525,6 +667,135 @@ class TestPythonCleanupDisablementScaffold:
 
             assert cleanup_old_exports_if_enabled(USER_ID, keep=9) == 2
             mock_cleanup.assert_called_once_with(USER_ID, keep=9)
+
+
+class _AsyncSessionContext:
+    def __init__(self, session):
+        self._session = session
+
+    async def __aenter__(self):
+        return self._session
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+
+class TestBackupCronTask:
+    @pytest.mark.asyncio
+    async def test_candidate_write_cron_delegates_to_rust_backup_start(self):
+        from app.services.backup import backup_cron_task
+
+        user_one = MagicMock(id=USER_ID, status="active")
+        user_two_id = uuid.UUID("00000000-0000-0000-0000-000000000099")
+        user_two = MagicMock(id=user_two_id, status="active")
+
+        initial_session = AsyncMock()
+        initial_result = MagicMock()
+        initial_result.scalars.return_value.all.return_value = [user_one, user_two]
+        initial_session.execute = AsyncMock(return_value=initial_result)
+
+        async_session_factory = MagicMock(return_value=_AsyncSessionContext(initial_session))
+
+        today = date(2026, 4, 19)
+        rust_results = [
+            {
+                "job_id": "00000000-0000-0000-0000-000000000201",
+                "status": "pending",
+                "target_date": today.isoformat(),
+            },
+            {
+                "job_id": "00000000-0000-0000-0000-000000000202",
+                "status": "pending",
+                "target_date": today.isoformat(),
+            },
+        ]
+
+        with (
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=True),
+            patch(
+                "app.services.backup.create_candidate_backup_start",
+                new_callable=AsyncMock,
+                side_effect=rust_results,
+            ) as mock_start,
+            patch("app.services.backup.date") as mock_date,
+        ):
+            mock_date.today.return_value = today
+            result = await backup_cron_task()
+
+        assert result == {
+            "total": 2,
+            "results": [
+                {
+                    "user_id": str(USER_ID),
+                    "status": "pending",
+                    "job_id": "00000000-0000-0000-0000-000000000201",
+                    "target_date": today.isoformat(),
+                },
+                {
+                    "user_id": str(user_two_id),
+                    "status": "pending",
+                    "job_id": "00000000-0000-0000-0000-000000000202",
+                    "target_date": today.isoformat(),
+                },
+            ],
+        }
+        assert async_session_factory.call_count == 1
+        mock_start.assert_any_await(user_id=USER_ID, target_date=today.isoformat())
+        mock_start.assert_any_await(user_id=user_two_id, target_date=today.isoformat())
+
+    @pytest.mark.asyncio
+    async def test_legacy_cron_path_keeps_python_backup_creation(self):
+        from app.services.backup import backup_cron_task
+
+        worker_user = MagicMock(id=USER_ID, status="active")
+        initial_session = AsyncMock()
+        initial_result = MagicMock()
+        initial_result.scalars.return_value.all.return_value = [worker_user]
+        initial_session.execute = AsyncMock(return_value=initial_result)
+        worker_session = AsyncMock()
+        async_session_factory = MagicMock(
+            side_effect=[
+                _AsyncSessionContext(initial_session),
+                _AsyncSessionContext(worker_session),
+            ]
+        )
+
+        today = date(2026, 4, 19)
+
+        archive_path = MagicMock()
+        archive_path.stat.return_value.st_size = 4096
+
+        with (
+            patch("app.services.backup.async_session", async_session_factory),
+            patch("app.services.backup.rust_candidate_write_enabled", return_value=False),
+            patch(
+                "app.services.backup.create_backup",
+                new_callable=AsyncMock,
+                return_value=archive_path,
+            ) as mock_create_backup,
+            patch(
+                "app.services.backup.cleanup_old_backups_if_enabled",
+                return_value=3,
+            ) as mock_cleanup,
+            patch("app.services.backup.date") as mock_date,
+        ):
+            mock_date.today.return_value = today
+            result = await backup_cron_task()
+
+        assert result == {
+            "total": 1,
+            "results": [
+                {
+                    "user_id": str(USER_ID),
+                    "status": "ok",
+                    "size_bytes": 4096,
+                    "old_backups_cleaned": 3,
+                }
+            ],
+        }
+        mock_create_backup.assert_awaited_once_with(worker_session, USER_ID, today)
+        mock_cleanup.assert_called_once_with(USER_ID)
 
 
 # ---------------------------------------------------------------------------

@@ -380,6 +380,24 @@ def test_phase5_blocker_missing_export_contract_stopline_fails_audit():
     assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
 
 
+def test_phase5_blocker_missing_top_level_export_ingress_stopline_fails_audit():
+    module = _load_module()
+    blockers = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=blockers.replace(
+            "Rust public API now exposes the trigger contract, and exact-match shipped\n  trigger + download ingress can now land on Rust while storage/artifact\n  ownership still remains Python.",
+            "Rust public API exposes some export contract changes.",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["storage_artifact_blocker_truth_ready"] is False
+
+
 def test_readme_missing_storage_blocker_truth_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
@@ -485,7 +503,7 @@ def test_verification_missing_export_contract_stopline_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "so the shipped public owner flip is still missing.",
+            "so the shipped storage/artifact handoff is still incomplete.",
             "repo-side contract alone settles shipped ownership.",
             1,
         ),

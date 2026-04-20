@@ -41,10 +41,10 @@ def test_runtime_domain_ownership_contract_marks_backup_artifact_as_internal_run
         for item in OWNERSHIP_FIXTURE["ownership_surfaces"]
         if item["domain"] == "backup_artifact"
     )
-    assert runtime_row["surface"] == "job_runtime"
+    assert runtime_row["surface"] == "split_public_trigger_plus_internal_runtime"
     assert runtime_row["owner"] == "rust"
-    assert "internal backup start + worker execution primitive" in runtime_row["notes"]
-    assert "broad storage/artifact owner flip remain Python-owned" in runtime_row["notes"]
+    assert "split public POST /api/v1/data/backup trigger plus internal backup start + worker execution primitives" in runtime_row["notes"]
+    assert "broad storage/artifact owner flip remains Python-owned" in runtime_row["notes"]
 
 
 def test_runtime_domain_ownership_contract_marks_memory_rebuild_runtime_rust_owned_for_vectors_lane():

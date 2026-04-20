@@ -26,6 +26,8 @@ RUST_BACKUP_JOB_STATUS_LOOKUP = (
 RUST_STORAGE_PROBE = (
     REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
 )
+BACKUP_SERVICE_TEST = REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+BACKUP_ROUTER_TEST = REPO_ROOT / "backend/tests/api/test_backup_router.py"
 PHASE5_BLOCKERS = (
     REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
 )
@@ -307,6 +309,43 @@ def audit_probe_only(content: str) -> dict[str, bool]:
     }
 
 
+def audit_repo_local_export_archive_parity(
+    backup_service_test: str,
+    backup_router_test: str,
+    rust_storage_probe: str,
+) -> dict[str, bool]:
+    normalized_service_test = _normalize(backup_service_test)
+    normalized_router_test = _normalize(backup_router_test)
+    normalized_probe = _normalize(rust_storage_probe)
+    return {
+        "probe_generated_export_archive_is_python_list_visible": _has_all(
+            normalized_service_test,
+            "async def test_probe_generated_export_archive_is_list_visible_and_download_ready",
+            '"storage_mixed_artifact_probe"',
+            '"write-compatible-artifacts"',
+            'str(RUST_PROBE_EXPORT_JOB_ID)',
+            'created["export_path"]',
+            "records = await list_export_records(mock_db, USER_ID)",
+            "record.download_ready is True",
+        )
+        and _has_all(
+            normalized_probe,
+            "storage_mixed_artifact_probe write-compatible-artifacts",
+            "create_archive(&export_path",
+            '"export-exists" => export_exists(&args[2..])',
+        ),
+        "public_export_history_and_download_accept_compatible_archive_under_normal_root": _has_all(
+            normalized_router_test,
+            "async def test_get_export_history_reads_rust_compatible_archive_from_normal_export_root",
+            'await client.get("/api/v1/data/exports")',
+            '"download_ready": True',
+            "async def test_download_export_reads_rust_compatible_archive_from_normal_export_root",
+            'await client.get(f"/api/v1/data/export/{rust_job_id}/download")',
+            'assert resp.content == b"rust-compatible export archive"',
+        ),
+    }
+
+
 def audit_phase5_blockers(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     truthful_statement = _normalize(_section(content, "## Truthful current statement"))
@@ -362,6 +401,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "real internal Rust export runtime primitive",
             "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python",
             "`trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
+            "repo-local Rust-produced export archive/list/download parity now exists through compatibility-only tooling under the normal export root",
             "export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
         )
         and _has_ordered_substrings(
@@ -403,8 +443,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "public Rust `POST /api/v1/data/export`",
             "`GET /api/v1/data/export/{job_id}/download`",
             "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path",
-            "still no Rust replacement for Python `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir` on the shipped public path",
-            "Python still owns rollback/direct-route download/file-serving semantics while storage/artifact ownership remains Python",
+            "Rust public trigger/download ingress and internal export runtime are landed",
+            "Python still owns archive discoverability/storage owner chain and rollback target semantics beneath the same shipped-path split",
+            "repo-local Rust-produced export archive/list/download parity now also exists for the still-Python-owned visibility surface",
             "candidate_write_mode_executes_export_runtime_via_repo",
             "read_only_parity_blocks_export_runtime_execution",
             "write_export_archive_packs_data_json_and_upload_files",
@@ -447,6 +488,8 @@ def build_summary(
     rust_export_history_lookup: str,
     rust_backup_job_status_lookup: str,
     rust_storage_probe: str,
+    backup_service_test: str,
+    backup_router_test: str,
     phase5_blockers: str,
     backend_rust_readme: str,
     verification_evidence: str,
@@ -468,6 +511,11 @@ def build_summary(
         rust_backup_job_status_lookup,
     )
     probe_only = audit_probe_only(rust_storage_probe)
+    repo_local_export_archive_parity = audit_repo_local_export_archive_parity(
+        backup_service_test,
+        backup_router_test,
+        rust_storage_probe,
+    )
     phase5 = audit_phase5_blockers(phase5_blockers)
     readme = audit_readme(backend_rust_readme)
     verification = audit_verification_evidence(verification_evidence)
@@ -478,6 +526,7 @@ def build_summary(
         "rust_route_surfaces_ready": all(route_surfaces.values()),
         "rust_lookup_ports_ready": all(lookup_ports.values()),
         "compatibility_probe_boundary_ready": all(probe_only.values()),
+        "repo_local_export_archive_parity_ready": all(repo_local_export_archive_parity.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
         "verification_evidence_ready": all(verification.values()),
@@ -495,14 +544,18 @@ def build_summary(
         conclusion = (
             "Batch A export-first live writer feasibility is now explicit and executable "
             "across the current Python export owner chain, Rust candidate-domain catalog, "
-            "Rust public/internal backup-export surfaces, top-level Phase 5 blocker wording, "
-            "README index, and verification map. Exports may be the first truthful Batch A "
-            "live owner-flip candidate, and the repo now has a real internal Rust export "
-            "runtime primitive. The repo now also has public Rust trigger/download surfaces, "
-            "but the shipped public owner flip is still missing: gateway/default traffic for "
-            "trigger + download still lands on Python, there is no complete Rust replacement "
-            "for the Python export writer chain on the shipped public path, and there is no post-handoff "
-            "rollback discoverability proof after a real export owner flip."
+            "Rust public/internal backup-export surfaces, repo-local Rust-produced export "
+            "archive/list/download parity, top-level Phase 5 blocker wording, README index, "
+            "and verification map. Exports may be the first truthful Batch A live owner-flip "
+            "candidate, and the repo now has a real internal Rust export runtime primitive. "
+            "The repo now also has public Rust trigger/download surfaces, and the shipped "
+            "public ingress split is already recorded: gateway exact-match public trigger + "
+            "download traffic can now land on Rust while storage/artifact ownership remains "
+            "Python. Repo-local Rust-produced export archive/list/download parity now exists "
+            "through compatibility-only tooling under the normal export root, but there is "
+            "still no complete Rust replacement for the Python export writer chain on the "
+            "shipped public path, and there is no post-handoff rollback discoverability proof "
+            "after a real export owner flip."
         )
     else:
         conclusion = (
@@ -524,6 +577,8 @@ def build_summary(
             "rust_export_history_lookup": display_path(RUST_EXPORT_HISTORY_LOOKUP),
             "rust_backup_job_status_lookup": display_path(RUST_BACKUP_JOB_STATUS_LOOKUP),
             "rust_storage_probe": display_path(RUST_STORAGE_PROBE),
+            "backup_service_test": display_path(BACKUP_SERVICE_TEST),
+            "backup_router_test": display_path(BACKUP_ROUTER_TEST),
             "phase5_blockers": display_path(PHASE5_BLOCKERS),
             "backend_rust_readme": display_path(BACKEND_RUST_README),
             "verification_evidence": display_path(VERIFICATION_EVIDENCE),
@@ -543,6 +598,7 @@ def build_summary(
             "rust_route_surfaces": route_surfaces,
             "rust_lookup_ports": lookup_ports,
             "compatibility_probe_boundary": probe_only,
+            "repo_local_export_archive_parity": repo_local_export_archive_parity,
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
             "verification_evidence": verification,
@@ -585,6 +641,8 @@ def main() -> int:
         rust_export_history_lookup=_read(RUST_EXPORT_HISTORY_LOOKUP),
         rust_backup_job_status_lookup=_read(RUST_BACKUP_JOB_STATUS_LOOKUP),
         rust_storage_probe=_read(RUST_STORAGE_PROBE),
+        backup_service_test=_read(BACKUP_SERVICE_TEST),
+        backup_router_test=_read(BACKUP_ROUTER_TEST),
         phase5_blockers=_read(PHASE5_BLOCKERS),
         backend_rust_readme=_read(BACKEND_RUST_README),
         verification_evidence=_read(VERIFICATION_EVIDENCE),

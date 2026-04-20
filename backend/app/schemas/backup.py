@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 from datetime import datetime
 
 from pydantic import BaseModel
@@ -17,6 +18,17 @@ class BackupListResponse(BaseModel):
 
 class RestoreRequest(BaseModel):
     filename: str
+
+
+class BackupCreateRequest(BaseModel):
+    target_date: date
+
+
+class BackupCreateResponse(BaseModel):
+    job_id: uuid.UUID
+    status: str
+    message: str
+    target_date: str
 
 
 class RestoreResponse(BaseModel):

@@ -57,12 +57,12 @@ pub fn hybrid_candidate_domain_owner_chain_contracts() -> HybridCandidateDomainO
             },
             HybridCandidateDomainOwnerChainRow {
                 domain: "backup_artifact".to_string(),
-                traffic_owner: "python".to_string(),
+                traffic_owner: "hybrid_exact_backup_trigger".to_string(),
                 db_write_owner: "rust".to_string(),
                 job_emitter_owner: "rust".to_string(),
                 scheduler_owner: "rust".to_string(),
                 rollback_target: "python".to_string(),
-                notes: "no shipped public backup-create route exists yet; Python still owns manual + cron backup archive production while Rust owns the internal backup start + worker execution primitive beneath /_internal/candidate-write/backup/start; broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
+                notes: "gateway exact-match public POST /api/v1/data/backup can land on Rust, and Rust now owns backup start + worker execution primitives that create compatible backup archives and close async_jobs; Rust now owns both manual and cron backup producer entrypoints, while broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
             },
         ],
     }

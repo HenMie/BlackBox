@@ -47,7 +47,13 @@ def _summary(module, **overrides):
         "rust_public_api_backup": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
         ).read_text(),
+        "rust_storage_probe": (
+            REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
+        ).read_text(),
         "rust_main": (REPO_ROOT / "rust/crates/api-shell/src/main.rs").read_text(),
+        "backup_service_test": (
+            REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+        ).read_text(),
         "phase_e_execution_board": (
             REPO_ROOT
             / "docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md"
@@ -73,18 +79,18 @@ def test_repo_backup_writer_feasibility_audit_is_ready():
     assert summary["feasibility"] == {
         "lane": "E2 backup writer",
         "selected_candidate": "backups",
-        "status": "blocked",
+        "status": "partial",
         "missing_primitives": [
-            "manual + cron Python emitters still both call create_backup(...) plus cleanup_old_backups_if_enabled(...)",
-            "no shipped public backup-create POST route or JobType.BACKUP contract exists today",
-            "no public/manual/cron caller has been transferred onto the landed Rust internal backup primitive",
-            "no Python stop-writing proof or rollback discoverability after a real handoff exists for backups",
+            "live shipped-worker Rust-produced backup archive handoff proof is still unproven",
+            "Python stop-writing proof for backup archive/storage ownership is still missing",
+            "no rollback discoverability after a real handoff exists for backups",
         ],
-        "recommended_next_slice": "land an internal backup artifact primitive first, then revisit public/manual/cron owner transfer with separate stop-writing and rollback proof",
+        "recommended_next_slice": "treat manual + cron backup producer transfer and repo-local Rust-produced archive/list parity as landed, keep docs/audits/tests synchronized with that narrower truth, then move to shipped-worker handoff proof, Python stop-writing proof, and rollback discoverability",
     }
     assert summary["stop_line"] == {
         "python_backup_owner_chain_ready": True,
         "rust_backup_writer_gap_ready": True,
+        "repo_local_backup_archive_parity_ready": True,
         "phase_e_execution_board_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
@@ -94,16 +100,19 @@ def test_repo_backup_writer_feasibility_audit_is_ready():
     assert "backup-writer feasibility is now explicit and executable" in summary[
         "conclusion"
     ].lower()
+    assert "public/manual + cron producer transfer" in summary["conclusion"]
+    assert "repo-local Rust-produced archive visibility parity" in summary["conclusion"]
+    assert "backup artifact owner flip" in summary["conclusion"]
 
 
-def test_constants_with_backup_job_type_fails_audit():
+def test_constants_missing_backup_job_type_fails_audit():
     module = _load_module()
     constants = (REPO_ROOT / "backend/app/constants.py").read_text()
     summary = _summary(
         module,
         constants=constants.replace(
-            '    MEMORY_REBUILD = "memory_rebuild"\n',
-            '    MEMORY_REBUILD = "memory_rebuild"\n    BACKUP = "backup"\n',
+            '    BACKUP = "backup"\n',
+            '',
             1,
         ),
     )
@@ -112,14 +121,14 @@ def test_constants_with_backup_job_type_fails_audit():
     assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
 
 
-def test_router_with_backup_create_public_route_fails_audit():
+def test_router_missing_rust_materialization_call_fails_audit():
     module = _load_module()
     backup_router = (REPO_ROOT / "backend/app/routers/backup.py").read_text()
     summary = _summary(
         module,
         backup_router=backup_router.replace(
-            '@router.post("/export", response_model=ExportResponse)\nasync def trigger_export(',
-            '@router.post("/backup", response_model=ExportResponse)\nasync def trigger_backup(\n    user: User = Depends(get_current_user),\n    db: AsyncSession = Depends(get_db),\n):\n    return {"job_id": "00000000-0000-0000-0000-000000000001", "status": "pending", "message": "Backup job started."}\n\n\n@router.post("/export", response_model=ExportResponse)\nasync def trigger_export(',
+            "return await _materialize_backup_start_public_response(",
+            "return rust_payload",
             1,
         ),
     )
@@ -137,7 +146,7 @@ def test_phase_e_execution_board_missing_backup_writer_stop_line_fails_audit():
     summary = _summary(
         module,
         phase_e_execution_board=board.replace(
-            "因此 E2 当前只证明 internal backup runtime primitive 已落地，不是 public/manual/cron owner transfer，也不是 live owner flip",
+            "因此 E2 当前已从 manual-only 推进到 **manual + cron backup producer transferred + repo-local Rust archive/list parity landed**，但仍不是 storage/artifact handoff、也不是 Phase 5 proof",
             "因此 E2 可以直接进入 owner flip。",
             1,
         ),
@@ -171,8 +180,8 @@ def test_readme_missing_backup_writer_nonclaim_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "The Batch A backup-writer feasibility audit is **not** backup runtime migration to Rust",
-            "The Batch A backup-writer feasibility audit is **not** backup runtime review",
+            "**not** scheduler owner transfer",
+            "**not** owner transfer",
             1,
         ),
     )

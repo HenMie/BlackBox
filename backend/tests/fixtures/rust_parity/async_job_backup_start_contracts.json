@@ -1,0 +1,8 @@
+{
+  "response_contract": {
+    "job_id": "00000000-0000-0000-0000-000000000070",
+    "status": "pending",
+    "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+    "target_date": "2026-04-15"
+  }
+}

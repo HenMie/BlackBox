@@ -59,6 +59,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "phase_e_batch_b_prep_truth_ready": True,
     }
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
+    assert "repo-local restore ingress compatibility" in summary["conclusion"]
 
 
 def test_restore_router_missing_taskiq_enqueue_fails_audit():

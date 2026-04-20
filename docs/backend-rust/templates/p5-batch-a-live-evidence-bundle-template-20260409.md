@@ -85,7 +85,7 @@ evidence, cleanup-handoff completion, or ownership handoff.
   "attempt_id": "p5-batch-a-exports-backups-first-live-evidence-<timestamp>",
   "timestamp_utc": "YYYY-MM-DDTHH:MM:SSZ",
   "artifact_classes": ["exports", "backups"],
-  "current_owner_truth": "split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; export archive discoverability/storage/cleanup + backup archive production/cleanup = python",
+  "current_owner_truth": "split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; backup exact-match public POST /api/v1/data/backup plus candidate_write cron producer delegation can land on Rust; export archive discoverability/storage/cleanup + backup archive discoverability/storage/cleanup remain python",
   "target_owner_truth": "rust",
   "rollback_target_truth": "python",
   "scope_note": "First Batch A live evidence attempt for exports and backups",

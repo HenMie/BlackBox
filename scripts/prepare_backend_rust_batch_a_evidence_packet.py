@@ -5,6 +5,7 @@ import argparse
 import json
 import shlex
 import subprocess
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -86,14 +87,18 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
     },
     "backups": {
         "pre_switch_python_producer": (
-            "# Pre-switch Python producer\n\n"
-            "- Python producer path: `app.services.backup.backup_user_task` / "
-            "`app.services.backup.backup_cron_task` -> "
-            "`app.services.backup_catalog.create_backup` -> `_write_archive`\n"
-            "- Why it is currently authoritative: backup archive creation and retention cleanup "
-            "still run through Python, `create_backup(...)` still writes under "
-            "`storage/backups/<user_id>/...`, and the narrow hybrid backup public-read GET "
-            "family does not transfer backup archive write ownership.\n"
+            "# Pre-switch owner baseline\n\n"
+            "- Current split producer boundary: exact-match public `POST /api/v1/data/backup` "
+            "can now land on Rust, and `app.services.backup.backup_cron_task` now delegates "
+            "to `create_candidate_backup_start(...)` in `candidate_write` mode.\n"
+            "- Python archive/storage owner path still remains: "
+            "`app.services.backup.backup_user_task` / legacy `app.services.backup.backup_cron_task` -> "
+            "`app.services.backup_catalog.create_backup` -> `_write_archive` -> "
+            "`cleanup_old_backups_if_enabled(...)`.\n"
+            "- Why Python still remains authoritative for the claimed owner chain: backup archive "
+            "creation, shipped-path discoverability semantics, rollback target, and retention cleanup "
+            "still run through Python storage helpers; the narrow hybrid backup public-read GET family "
+            "and shipped exact-match trigger transfer do not by themselves prove backup artifact ownership handoff.\n"
             "- Baseline observation captured at: {timestamp_utc}\n\n"
             "If any item is unknown, write `unknown` rather than implying success.\n"
         ),
@@ -106,8 +111,9 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "before claiming rollback success.\n"
         ),
         "summary_note": (
-            "current repo baseline still shows Python owning backup archive creation, "
-            "cron/manual backup emission, and backup cleanup"
+            "current repo baseline keeps backup producer ownership split: exact-match public backup trigger "
+            "and candidate_write cron producer delegation can land on Rust while Python still owns "
+            "backup archive creation, discoverability, rollback target, and backup cleanup"
         ),
     },
 }
@@ -250,6 +256,28 @@ def _write_text(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
+def _write_grounded_text(
+    *,
+    packet_root: Path,
+    target_path: Path,
+    text: str,
+    grounded_files: list[str],
+) -> None:
+    _write_text(target_path, text)
+    grounded_files.append(target_path.relative_to(packet_root).as_posix())
+
+
+def _write_grounded_json(
+    *,
+    packet_root: Path,
+    target_path: Path,
+    payload: dict[str, Any],
+    grounded_files: list[str],
+) -> None:
+    _write_json(target_path, payload)
+    grounded_files.append(target_path.relative_to(packet_root).as_posix())
+
+
 def _run_command(command: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
@@ -270,6 +298,14 @@ def _probe_backup_filename(timestamp_utc: str, override: str | None) -> str:
     if override:
         return override
     return f"rust-mixed-{timestamp_utc[:10]}.tar.gz"
+
+
+def _validate_uuid_like(value: str, *, flag_name: str) -> str:
+    try:
+        parsed = uuid.UUID(value)
+    except ValueError as exc:
+        raise ValueError(f"{flag_name} must be a UUID; got: {value}") from exc
+    return str(parsed)
 
 
 def _probe_label(attempt_token: str, override: str | None) -> str:
@@ -377,9 +413,12 @@ def _shared_pre_switch_owner_state(timestamp_utc: str) -> str:
     blockers = "\n".join(f"  - `{blocker}`" for blocker in CURRENT_BATCH_A_BLOCKERS)
     return (
         "# Pre-switch owner state\n\n"
-        "- Current write owner truth: Python still owns Batch A export/backup writes through "
-        "`backend/app/routers/backup.py`, `app.services.backup`, and "
-        "`app.services.backup_catalog`.\n"
+        "- Current write owner truth: Batch A export/backup boundaries remain split. "
+        "Exports already have exact-match public trigger/download ingress on Rust while archive "
+        "write, discoverability, rollback target, and cleanup remain Python-owned; backups now have "
+        "exact-match public trigger plus candidate_write cron producer delegation available on Rust "
+        "while backup archive creation, discoverability, rollback target, and cleanup remain "
+        "Python-owned.\n"
         "- Current repo-side Rust export trigger/download contract truth: "
         "`rust/crates/api-shell/src/public_api/mod.rs` exposes exact-match public "
         "`POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` surfaces.\n"
@@ -415,6 +454,127 @@ def _shared_post_switch_owner_state(timestamp_utc: str) -> str:
         "handoff, Phase 5 decommission, and Python retirement.\n"
         f"- Baseline observation captured at: {timestamp_utc}\n\n"
         "If any item is unknown, write `unknown` rather than implying success.\n"
+    )
+
+
+def _ground_compatibility_followup_shape(
+    *,
+    packet_root: Path,
+    artifact_class: str,
+    artifact_path: str,
+    timestamp_utc: str,
+    probe_storage_root: Path,
+    visibility_summary: str,
+    grounded_files: list[str],
+) -> None:
+    artifact_root = packet_root / artifact_class
+    artifact_label = "export artifact" if artifact_class == "exports" else "backup artifact"
+    python_chain = (
+        "`backend/app/routers/backup.py::trigger_export -> app.services.backup.export_user_task`"
+        if artifact_class == "exports"
+        else "`app.services.backup.backup_user_task` / `app.services.backup.backup_cron_task`"
+    )
+
+    post_switch_origin = (
+        artifact_root / "python-stop-writing-proof" / "post-switch-artifact-origin.md"
+    )
+    _write_grounded_text(
+        packet_root=packet_root,
+        target_path=post_switch_origin,
+        text=(
+            "# Post-switch artifact origin\n\n"
+            f"- Observed artifact: `{artifact_path}`\n"
+            "- Observed producer: `cargo run -p blackbox-api-shell --bin storage_mixed_artifact_probe -- write-compatible-artifacts`\n"
+            f"- Why this suggests Rust-side or Python-side origin: the compatibility probe wrote the observed {artifact_label} under the isolated probe root `{probe_storage_root}` without routing through the shipped Python owner chain {python_chain}, so this file records Rust-shaped compatibility evidence only.\n"
+            "- Remaining ambiguity: no shipped-path owner flip or rollback was executed, so this packet still lacks live Rust write proof, Python stop-writing proof, and rollback discoverability after a real handoff.\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
+        grounded_files=grounded_files,
+    )
+
+    python_non_emission = (
+        artifact_root / "python-stop-writing-proof" / "python-non-emission-check.md"
+    )
+    _write_grounded_text(
+        packet_root=packet_root,
+        target_path=python_non_emission,
+        text=(
+            "# Python non-emission check\n\n"
+            "- Was a new artifact emitted by Python after switch: uncertain\n"
+            f"- Exact supporting observation: no owner switch was executed; the only write observed by this helper was the Rust compatibility probe under `{probe_storage_root}`, so shipped-path Python non-emission was not exercised.\n"
+            f"- If uncertain, write uncertain and explain why: uncertain because the helper does not disable or replay the Python owner chain {python_chain}.\n"
+        ),
+        grounded_files=grounded_files,
+    )
+
+    pre_rollback_metadata = (
+        artifact_root / "rollback-discoverability" / "pre-rollback-metadata.json"
+    )
+    _write_grounded_json(
+        packet_root=packet_root,
+        target_path=pre_rollback_metadata,
+        payload={
+            "artifact_path": artifact_path,
+            "metadata_snapshot": visibility_summary,
+            "captured_at": timestamp_utc,
+            "rollback_attempted": False,
+            "notes": (
+                "Compatibility-only pre-rollback snapshot captured beneath an isolated probe root; "
+                "no shipped-path owner flip or rollback was executed."
+            ),
+        },
+        grounded_files=grounded_files,
+    )
+
+    post_rollback_list = (
+        artifact_root / "rollback-discoverability" / "post-rollback-list.json"
+    )
+    _write_grounded_json(
+        packet_root=packet_root,
+        target_path=post_rollback_list,
+        payload={
+            "rollback_target": "python",
+            "artifact_path": artifact_path,
+            "list_status": "not_attempted",
+            "visible_after_rollback": False,
+            "rollback_attempted": False,
+            "notes": (
+                "No real handoff or rollback was executed; compatibility-probe grounding only "
+                "records the pre-rollback observation shape and keeps rollback discoverability "
+                "explicitly unproven."
+            ),
+        },
+        grounded_files=grounded_files,
+    )
+
+    post_rollback_read = artifact_root / "rollback-discoverability" / "post-rollback-read.md"
+    _write_grounded_text(
+        packet_root=packet_root,
+        target_path=post_rollback_read,
+        text=(
+            "# Post-rollback read result\n\n"
+            "- Read/list result: not attempted\n"
+            "- Exact target used: planned Python rollback target only; no rollback command was executed during compatibility grounding\n"
+            f"- Notes: pre-rollback shape was grounded from `{artifact_path}`. Observation summary: {visibility_summary}. Post-handoff rollback discoverability remains unproven.\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
+        grounded_files=grounded_files,
+    )
+
+    duplicate_or_orphan = (
+        artifact_root / "rollback-discoverability" / "duplicate-or-orphan-check.md"
+    )
+    _write_grounded_text(
+        packet_root=packet_root,
+        target_path=duplicate_or_orphan,
+        text=(
+            "# Duplicate or orphan check\n\n"
+            "- Duplicate deletion observed: unknown\n"
+            "- Visibility orphan observed: unknown\n"
+            "- Exact supporting observation: no rollback or cleanup pass was executed during compatibility grounding, so duplicate/orphan outcomes remain intentionally unverified.\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
+        grounded_files=grounded_files,
     )
 
 
@@ -499,8 +659,14 @@ def populate_compatibility_probe_baseline(
 ) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
     artifact_classes = MODE_CONFIGS[mode].artifact_classes
     resolved_storage_root = _probe_storage_root(attempt_token, storage_root)
-    resolved_user_id = user_id or DEFAULT_PROBE_USER_ID
-    resolved_export_job_id = export_job_id or DEFAULT_PROBE_EXPORT_JOB_ID
+    resolved_user_id = _validate_uuid_like(
+        user_id or DEFAULT_PROBE_USER_ID,
+        flag_name="probe user id",
+    )
+    resolved_export_job_id = _validate_uuid_like(
+        export_job_id or DEFAULT_PROBE_EXPORT_JOB_ID,
+        flag_name="probe export job id",
+    )
     resolved_backup_filename = _probe_backup_filename(timestamp_utc, backup_filename)
     resolved_label = _probe_label(attempt_token, label)
 
@@ -596,13 +762,14 @@ def populate_compatibility_probe_baseline(
         grounded_files.append(export_producer.relative_to(packet_root).as_posix())
 
         export_visibility = export_root / "list-visibility-after-write.json"
+        export_exists_after_write = bool(export_exists_payload.get("exists"))
         _write_json(
             export_visibility,
             {
                 "probe_storage_root": str(resolved_storage_root),
                 "visibility_check": "export-exists",
                 "job_id": resolved_export_job_id,
-                "exists_after_write": bool(export_exists_payload.get("exists")),
+                "exists_after_write": export_exists_after_write,
                 "notes": (
                     "Compatibility probe confirms the export archive exists under the probe root; "
                     "export history/list visibility remains unproven for live owner transfer."
@@ -610,6 +777,19 @@ def populate_compatibility_probe_baseline(
             },
         )
         grounded_files.append(export_visibility.relative_to(packet_root).as_posix())
+        _ground_compatibility_followup_shape(
+            packet_root=packet_root,
+            artifact_class="exports",
+            artifact_path=write_payload["export_path"],
+            timestamp_utc=timestamp_utc,
+            probe_storage_root=resolved_storage_root,
+            visibility_summary=(
+                f"export-exists returned exists_after_write={export_exists_after_write} "
+                f"for job_id `{resolved_export_job_id}` under probe root "
+                f"`{resolved_storage_root}`"
+            ),
+            grounded_files=grounded_files,
+        )
 
     if "backups" in artifact_classes:
         backup_root = packet_root / "backups" / "rust-write-proof"
@@ -646,17 +826,18 @@ def populate_compatibility_probe_baseline(
         grounded_files.append(backup_producer.relative_to(packet_root).as_posix())
 
         backup_visibility = backup_root / "list-visibility-after-write.json"
+        backup_visible_after_write = any(
+            item.get("filename") == resolved_backup_filename
+            for item in list_backups_payload
+            if isinstance(item, dict)
+        )
         _write_json(
             backup_visibility,
             {
                 "probe_storage_root": str(resolved_storage_root),
                 "list_backups": list_backups_payload,
                 "expected_filename": resolved_backup_filename,
-                "visible_after_write": any(
-                    item.get("filename") == resolved_backup_filename
-                    for item in list_backups_payload
-                    if isinstance(item, dict)
-                ),
+                "visible_after_write": backup_visible_after_write,
                 "notes": (
                     "Compatibility probe confirms Rust-compatible backup archives are listable "
                     "under the probe root only; live owner transfer remains unproven."
@@ -664,11 +845,24 @@ def populate_compatibility_probe_baseline(
             },
         )
         grounded_files.append(backup_visibility.relative_to(packet_root).as_posix())
+        _ground_compatibility_followup_shape(
+            packet_root=packet_root,
+            artifact_class="backups",
+            artifact_path=write_payload["backup_path"],
+            timestamp_utc=timestamp_utc,
+            probe_storage_root=resolved_storage_root,
+            visibility_summary=(
+                f"list-backups returned visible_after_write={backup_visible_after_write} "
+                f"for filename `{resolved_backup_filename}` under probe root "
+                f"`{resolved_storage_root}`"
+            ),
+            grounded_files=grounded_files,
+        )
 
     compatibility_note = (
-        "Rust compatibility probe captured artifact paths and probe-root visibility only; "
-        "readiness flags stay false until real live write, Python stop-writing, and "
-        "post-handoff rollback evidence exist"
+        "Rust compatibility probe captured artifact paths, probe-root visibility, and "
+        "explicit not-attempted follow-up proof-shape files only; readiness flags stay false "
+        "until real live write, Python stop-writing, and post-handoff rollback evidence exist"
     )
     if "artifact_class" in packet_summary:
         packet_summary["notes"] = [*packet_summary.get("notes", []), compatibility_note]
@@ -824,7 +1018,7 @@ def build_summary(
             "Batch A packet scaffold prepared from repo template roots only; "
             "no live evidence or ownership-handoff claim was created."
             if not grounded_files
-            else "Batch A packet scaffold plus current Python owner baseline grounded "
+            else "Batch A packet scaffold plus current repo owner baseline grounded "
             "from repo truth only; no live Rust write proof or ownership-handoff claim "
             "was created."
         ),
@@ -879,6 +1073,15 @@ def prepare_batch_a_evidence_packet(
     if packet_root.exists() and any(packet_root.iterdir()):
         raise FileExistsError(
             f"Refusing to overwrite existing Batch A packet scaffold: {packet_root}"
+        )
+    if populate_compatibility_probe:
+        _validate_uuid_like(
+            probe_user_id or DEFAULT_PROBE_USER_ID,
+            flag_name="probe user id",
+        )
+        _validate_uuid_like(
+            probe_export_job_id or DEFAULT_PROBE_EXPORT_JOB_ID,
+            flag_name="probe export job id",
         )
     packet_root.mkdir(parents=True, exist_ok=True)
 
@@ -974,7 +1177,7 @@ def main() -> int:
         "--populate-current-owner-baseline",
         action="store_true",
         help=(
-            "After materializing the scaffold, populate the current Python owner baseline "
+            "After materializing the scaffold, populate the current repo owner baseline "
             "for exports/backups into the generated pre-switch and rollback-grounding files "
             "without claiming any live Rust write proof, owner flip, or handoff."
         ),
@@ -999,14 +1202,14 @@ def main() -> int:
     parser.add_argument(
         "--probe-user-id",
         help=(
-            "Optional user id for the compatibility probe. "
+            "Optional user id for the compatibility probe. Must be a UUID. "
             f"Defaults to {DEFAULT_PROBE_USER_ID}."
         ),
     )
     parser.add_argument(
         "--probe-export-job-id",
         help=(
-            "Optional export job id for the compatibility probe. "
+            "Optional export job id for the compatibility probe. Must be a UUID. "
             f"Defaults to {DEFAULT_PROBE_EXPORT_JOB_ID}."
         ),
     )

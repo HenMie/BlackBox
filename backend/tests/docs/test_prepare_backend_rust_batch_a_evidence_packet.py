@@ -62,7 +62,7 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
         "attempt_id": "p5-batch-a-exports-backups-first-live-evidence-attempt-123",
         "timestamp_utc": "2026-04-09T06:00:00Z",
         "artifact_classes": ["exports", "backups"],
-        "current_owner_truth": "split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; export archive discoverability/storage/cleanup + backup archive production/cleanup = python",
+        "current_owner_truth": "split: exact-match public POST /api/v1/data/export + GET /api/v1/data/export/{job_id}/download ingress = rust; backup exact-match public POST /api/v1/data/backup plus candidate_write cron producer delegation can land on Rust; export archive discoverability/storage/cleanup + backup archive discoverability/storage/cleanup remain python",
         "target_owner_truth": "rust",
         "rollback_target_truth": "python",
         "scope_note": "First Batch A live evidence attempt for exports and backups",
@@ -181,6 +181,128 @@ def test_prepare_batch_a_packet_export_only_mode_materializes_single_class_scaff
     }
 
 
+def test_prepare_batch_a_packet_export_only_can_ground_compatibility_probe(tmp_path):
+    module = _load_module()
+
+    class _Result:
+        def __init__(self, stdout: str):
+            self.stdout = stdout
+
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str]):
+        calls.append(command)
+        if "write-compatible-artifacts" in command:
+            return _Result(
+                json.dumps(
+                    {
+                        "backup_path": "/tmp/export-only-probe-root/backups/00000000-0000-0000-0000-000000000222/rust-mixed-2026-04-11.tar.gz",
+                        "export_path": "/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz",
+                    }
+                )
+            )
+        if "list-backups" in command:
+            return _Result(
+                json.dumps(
+                    [
+                        {
+                            "filename": "rust-mixed-2026-04-11.tar.gz",
+                            "size_bytes": 321,
+                        }
+                    ]
+                )
+            )
+        if "export-exists" in command:
+            return _Result(
+                json.dumps(
+                    {
+                        "job_id": "00000000-0000-0000-0000-000000000333",
+                        "exists": True,
+                    }
+                )
+            )
+        raise AssertionError(f"unexpected command: {command}")
+
+    artifact_dir = tmp_path / "artifacts"
+    summary = module.prepare_batch_a_evidence_packet(
+        mode="export-only",
+        artifact_dir=artifact_dir,
+        attempt_token="export-only-compat-123",
+        timestamp_utc="2026-04-11T05:00:00Z",
+        populate_current_truth=True,
+        populate_compatibility_probe=True,
+        probe_storage_root=Path("/tmp/export-only-probe-root"),
+        probe_user_id="00000000-0000-0000-0000-000000000222",
+        probe_export_job_id="00000000-0000-0000-0000-000000000333",
+        probe_backup_filename="rust-mixed-2026-04-11.tar.gz",
+        probe_label="export-only-compat-label",
+        run_command=fake_run,
+    )
+
+    packet_root = (
+        artifact_dir / "p5-batch-a-export-first-live-evidence-export-only-compat-123"
+    )
+    packet_summary = json.loads((packet_root / "summary.json").read_text())
+    export_command = (
+        packet_root / "exports/rust-write-proof/command.txt"
+    ).read_text()
+    export_artifact = (
+        packet_root / "exports/rust-write-proof/artifact-path.txt"
+    ).read_text()
+    export_visibility = json.loads(
+        (packet_root / "exports/rust-write-proof/list-visibility-after-write.json").read_text()
+    )
+    export_post_switch_origin = (
+        packet_root / "exports/python-stop-writing-proof/post-switch-artifact-origin.md"
+    ).read_text()
+    export_non_emission = (
+        packet_root / "exports/python-stop-writing-proof/python-non-emission-check.md"
+    ).read_text()
+    export_pre_rollback = json.loads(
+        (packet_root / "exports/rollback-discoverability/pre-rollback-metadata.json").read_text()
+    )
+    export_post_rollback_list = json.loads(
+        (packet_root / "exports/rollback-discoverability/post-rollback-list.json").read_text()
+    )
+    export_post_rollback_read = (
+        packet_root / "exports/rollback-discoverability/post-rollback-read.md"
+    ).read_text()
+    export_duplicate_check = (
+        packet_root / "exports/rollback-discoverability/duplicate-or-orphan-check.md"
+    ).read_text()
+
+    assert len(calls) == 3
+    assert not (packet_root / "backups").exists()
+    assert "write-compatible-artifacts" in export_command
+    assert "/tmp/export-only-probe-root" in export_command
+    assert export_artifact == "/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz\n"
+    assert export_visibility["exists_after_write"] is True
+    assert "Observed artifact: `/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz`" in export_post_switch_origin
+    assert "Was a new artifact emitted by Python after switch: uncertain" in export_non_emission
+    assert export_pre_rollback["artifact_path"] == "/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz"
+    assert export_pre_rollback["rollback_attempted"] is False
+    assert export_post_rollback_list["list_status"] == "not_attempted"
+    assert export_post_rollback_list["rollback_attempted"] is False
+    assert "Read/list result: not attempted" in export_post_rollback_read
+    assert "Observation summary:" in export_post_rollback_read
+    assert "Duplicate deletion observed: unknown" in export_duplicate_check
+
+    assert packet_summary["artifact_class"] == "exports"
+    assert packet_summary["candidate_ready"] is False
+    assert packet_summary["ownership_handoff_claimable"] is False
+    assert "explicit not-attempted follow-up proof-shape files only" in packet_summary["notes"][-1]
+
+    assert summary["artifact_classes"] == ["exports"]
+    assert summary["compatibility_probe_grounded"] is True
+    assert summary["current_owner_baseline_grounded"] is True
+    assert summary["compatibility_probe"]["storage_root"] == "/tmp/export-only-probe-root"
+    assert summary["compatibility_probe"]["export_job_id"] == "00000000-0000-0000-0000-000000000333"
+    assert summary["grounded_file_count"] == 13
+    assert summary["stop_line"]["compatibility_probe_grounded"] is True
+    assert summary["packet_candidate_ready"] is False
+    assert summary["packet_ownership_handoff_claimable"] is False
+
+
 def test_prepare_batch_a_packet_backup_only_mode_materializes_single_class_scaffold(tmp_path):
     module = _load_module()
 
@@ -229,6 +351,68 @@ def test_prepare_batch_a_packet_backup_only_mode_materializes_single_class_scaff
             "external_signoff_ready": False,
         }
     }
+
+
+@pytest.mark.parametrize(
+    ("mode", "attempt_token", "kwargs", "expected_message"),
+    [
+        (
+            "export-only",
+            "bad-user-id",
+            {"probe_user_id": "user-export-only"},
+            "probe user id must be a UUID",
+        ),
+        (
+            "export-only",
+            "bad-job-id",
+            {"probe_export_job_id": "export-only-proof-job"},
+            "probe export job id must be a UUID",
+        ),
+        (
+            "combined",
+            "bad-combined-user-id",
+            {"probe_user_id": "user-combined"},
+            "probe user id must be a UUID",
+        ),
+        (
+            "combined",
+            "bad-combined-job-id",
+            {"probe_export_job_id": "combined-proof-job"},
+            "probe export job id must be a UUID",
+        ),
+    ],
+)
+def test_prepare_batch_a_packet_rejects_non_uuid_probe_identifiers_before_subprocess(
+    tmp_path,
+    mode,
+    attempt_token,
+    kwargs,
+    expected_message,
+):
+    module = _load_module()
+
+    calls: list[list[str]] = []
+
+    def fake_run(command: list[str]):
+        calls.append(command)
+        raise AssertionError("run_command should not be called when UUID validation fails")
+
+    artifact_dir = tmp_path / "artifacts"
+    packet_root = artifact_dir / f"{module.MODE_CONFIGS[mode].packet_root_prefix}-{attempt_token}"
+    with pytest.raises(ValueError, match=expected_message):
+        module.prepare_batch_a_evidence_packet(
+            mode=mode,
+            artifact_dir=artifact_dir,
+            attempt_token=attempt_token,
+            timestamp_utc="2026-04-11T06:00:00Z",
+            populate_current_truth=(mode == "combined"),
+            populate_compatibility_probe=True,
+            run_command=fake_run,
+            **kwargs,
+        )
+
+    assert calls == []
+    assert not packet_root.exists()
 
 
 def test_prepare_batch_a_packet_refuses_to_overwrite_nonempty_packet_root(tmp_path):
@@ -281,7 +465,7 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
         packet_root / "backups/rollback-discoverability/rollback-command.txt"
     ).read_text()
 
-    assert "Current write owner truth: Python still owns Batch A export/backup writes" in pre_switch
+    assert "Current write owner truth: Batch A export/backup boundaries remain split" in pre_switch
     assert "`backend/app/routers/backup.py`" in pre_switch
     assert "`rust/crates/api-shell/src/public_api/mod.rs`" in pre_switch
     assert "Current repo-side Rust export trigger/download contract truth" in pre_switch
@@ -298,8 +482,10 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_rollback
     assert "`GET /api/v1/data/exports`" in export_rollback
 
+    assert "`POST /api/v1/data/backup`" in backup_pre_switch
+    assert "`create_candidate_backup_start(...)`" in backup_pre_switch
     assert "`app.services.backup.backup_user_task`" in backup_pre_switch
-    assert "`storage/backups/<user_id>/...`" in backup_pre_switch
+    assert "`cleanup_old_backups_if_enabled(...)`" in backup_pre_switch
     assert "`app.services.backup.backup_user_task`" in backup_rollback
     assert "`GET /api/v1/data/backups`" in backup_rollback
 
@@ -310,7 +496,7 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
     assert packet_summary["backups"]["notes"] == [
-        "current repo baseline still shows Python owning backup archive creation, cron/manual backup emission, and backup cleanup",
+        "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
 
@@ -318,7 +504,7 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert summary["grounded_file_count"] == 6
     assert summary["packet_candidate_ready"] is False
     assert summary["packet_ownership_handoff_claimable"] is False
-    assert "current Python owner baseline grounded from repo truth only" in summary["conclusion"]
+    assert "current repo owner baseline grounded from repo truth only" in summary["conclusion"]
     assert summary["stop_line"]["current_owner_baseline_grounded"] is True
 
 
@@ -337,8 +523,8 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
             return _Result(
                 json.dumps(
                     {
-                        "backup_path": "/tmp/probe-root/backups/user-1/rust-mixed-2026-04-10.tar.gz",
-                        "export_path": "/tmp/probe-root/exports/user-1/export-job.tar.gz",
+                        "backup_path": "/tmp/probe-root/backups/00000000-0000-0000-0000-000000000111/rust-mixed-2026-04-10.tar.gz",
+                        "export_path": "/tmp/probe-root/exports/00000000-0000-0000-0000-000000000111/00000000-0000-0000-0000-000000000444.tar.gz",
                     }
                 )
             )
@@ -357,7 +543,7 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
             return _Result(
                 json.dumps(
                     {
-                        "job_id": "export-job",
+                        "job_id": "00000000-0000-0000-0000-000000000444",
                         "exists": True,
                     }
                 )
@@ -373,8 +559,8 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
         populate_current_truth=True,
         populate_compatibility_probe=True,
         probe_storage_root=Path("/tmp/probe-root"),
-        probe_user_id="user-1",
-        probe_export_job_id="export-job",
+        probe_user_id="00000000-0000-0000-0000-000000000111",
+        probe_export_job_id="00000000-0000-0000-0000-000000000444",
         probe_backup_filename="rust-mixed-2026-04-10.tar.gz",
         probe_label="compat-label",
         run_command=fake_run,
@@ -396,6 +582,24 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     export_visibility = json.loads(
         (packet_root / "exports/rust-write-proof/list-visibility-after-write.json").read_text()
     )
+    export_post_switch_origin = (
+        packet_root / "exports/python-stop-writing-proof/post-switch-artifact-origin.md"
+    ).read_text()
+    export_non_emission = (
+        packet_root / "exports/python-stop-writing-proof/python-non-emission-check.md"
+    ).read_text()
+    export_pre_rollback = json.loads(
+        (packet_root / "exports/rollback-discoverability/pre-rollback-metadata.json").read_text()
+    )
+    export_post_rollback_list = json.loads(
+        (packet_root / "exports/rollback-discoverability/post-rollback-list.json").read_text()
+    )
+    export_post_rollback_read = (
+        packet_root / "exports/rollback-discoverability/post-rollback-read.md"
+    ).read_text()
+    export_duplicate_check = (
+        packet_root / "exports/rollback-discoverability/duplicate-or-orphan-check.md"
+    ).read_text()
     backup_command = (
         packet_root / "backups/rust-write-proof/command.txt"
     ).read_text()
@@ -405,29 +609,67 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     backup_visibility = json.loads(
         (packet_root / "backups/rust-write-proof/list-visibility-after-write.json").read_text()
     )
+    backup_post_switch_origin = (
+        packet_root / "backups/python-stop-writing-proof/post-switch-artifact-origin.md"
+    ).read_text()
+    backup_non_emission = (
+        packet_root / "backups/python-stop-writing-proof/python-non-emission-check.md"
+    ).read_text()
+    backup_pre_rollback = json.loads(
+        (packet_root / "backups/rollback-discoverability/pre-rollback-metadata.json").read_text()
+    )
+    backup_post_rollback_list = json.loads(
+        (packet_root / "backups/rollback-discoverability/post-rollback-list.json").read_text()
+    )
+    backup_post_rollback_read = (
+        packet_root / "backups/rollback-discoverability/post-rollback-read.md"
+    ).read_text()
+    backup_duplicate_check = (
+        packet_root / "backups/rollback-discoverability/duplicate-or-orphan-check.md"
+    ).read_text()
 
     assert len(calls) == 3
     assert "write-compatible-artifacts" in export_command
     assert "/tmp/probe-root" in export_command
-    assert export_artifact == "/tmp/probe-root/exports/user-1/export-job.tar.gz\n"
+    assert export_artifact == "/tmp/probe-root/exports/00000000-0000-0000-0000-000000000111/00000000-0000-0000-0000-000000000444.tar.gz\n"
     assert "export-exists" in export_stdout
     assert export_visibility["exists_after_write"] is True
+    assert "Observed artifact: `/tmp/probe-root/exports/00000000-0000-0000-0000-000000000111/00000000-0000-0000-0000-000000000444.tar.gz`" in export_post_switch_origin
+    assert "Was a new artifact emitted by Python after switch: uncertain" in export_non_emission
+    assert export_pre_rollback["artifact_path"] == "/tmp/probe-root/exports/00000000-0000-0000-0000-000000000111/00000000-0000-0000-0000-000000000444.tar.gz"
+    assert export_pre_rollback["rollback_attempted"] is False
+    assert export_post_rollback_list["list_status"] == "not_attempted"
+    assert export_post_rollback_list["rollback_attempted"] is False
+    assert "Read/list result: not attempted" in export_post_rollback_read
+    assert "Observation summary:" in export_post_rollback_read
+    assert "Duplicate deletion observed: unknown" in export_duplicate_check
 
     assert "write-compatible-artifacts" in backup_command
-    assert backup_artifact == "/tmp/probe-root/backups/user-1/rust-mixed-2026-04-10.tar.gz\n"
+    assert backup_artifact == "/tmp/probe-root/backups/00000000-0000-0000-0000-000000000111/rust-mixed-2026-04-10.tar.gz\n"
     assert backup_visibility["visible_after_write"] is True
     assert backup_visibility["expected_filename"] == "rust-mixed-2026-04-10.tar.gz"
+    assert "Observed artifact: `/tmp/probe-root/backups/00000000-0000-0000-0000-000000000111/rust-mixed-2026-04-10.tar.gz`" in backup_post_switch_origin
+    assert "Was a new artifact emitted by Python after switch: uncertain" in backup_non_emission
+    assert backup_pre_rollback["artifact_path"] == "/tmp/probe-root/backups/00000000-0000-0000-0000-000000000111/rust-mixed-2026-04-10.tar.gz"
+    assert backup_pre_rollback["rollback_attempted"] is False
+    assert backup_post_rollback_list["list_status"] == "not_attempted"
+    assert backup_post_rollback_list["rollback_attempted"] is False
+    assert "Read/list result: not attempted" in backup_post_rollback_read
+    assert "Observation summary:" in backup_post_rollback_read
+    assert "Duplicate deletion observed: unknown" in backup_duplicate_check
 
     assert packet_summary["exports"]["candidate_ready"] is False
     assert packet_summary["backups"]["candidate_ready"] is False
-    assert "Rust compatibility probe captured artifact paths and probe-root visibility only" in packet_summary["exports"]["notes"][-1]
-    assert "Rust compatibility probe captured artifact paths and probe-root visibility only" in packet_summary["backups"]["notes"][-1]
+    assert "explicit not-attempted follow-up proof-shape files only" in packet_summary["exports"]["notes"][-1]
+    assert "explicit not-attempted follow-up proof-shape files only" in packet_summary["backups"]["notes"][-1]
 
     assert summary["compatibility_probe_grounded"] is True
     assert summary["current_owner_baseline_grounded"] is True
     assert summary["compatibility_probe"]["storage_root"] == "/tmp/probe-root"
+    assert summary["compatibility_probe"]["user_id"] == "00000000-0000-0000-0000-000000000111"
+    assert summary["compatibility_probe"]["export_job_id"] == "00000000-0000-0000-0000-000000000444"
     assert summary["compatibility_probe"]["backup_filename"] == "rust-mixed-2026-04-10.tar.gz"
-    assert summary["grounded_file_count"] == 16
+    assert summary["grounded_file_count"] == 28
     assert summary["stop_line"]["compatibility_probe_grounded"] is True
     assert "Rust-compatible artifact probe evidence" in summary["conclusion"]
 
@@ -441,8 +683,10 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "`prepare_backend_rust_batch_a_evidence_packet.py` now materializes" in readme
     assert "combined/export-only/backup-only Batch A packet scaffold" in normalized_readme
     assert "template/stub tree" in normalized_readme
-    assert "current Python owner baseline" in normalized_readme
+    assert "current repo owner baseline" in normalized_readme
     assert "Rust-compatible export/backup artifact captures" in normalized_readme
+    assert "generated combined/export-only packet" in normalized_readme
+    assert "explicit not-attempted proof-shape placeholders" in normalized_readme
     assert "**not** live Batch A evidence" in readme
     assert "**not** storage/artifact ownership handoff" in readme
     assert "**not** Phase 5 decommission" in readme
@@ -456,6 +700,9 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "--mode backup-only" in normalized_verification
     assert "--populate-current-owner-baseline" in normalized_verification
     assert "--populate-compatibility-probe" in normalized_verification
+    assert "--mode export-only --populate-current-owner-baseline --populate-compatibility-probe" in normalized_verification
+    assert "must be UUIDs" in verification
+    assert "explicit not-attempted proof-shape placeholders" in normalized_verification
     assert "does **not** prove live Batch A evidence" in verification
     assert "does **not** prove live Rust write proof" in verification
     assert "does **not** prove Python stop-writing proof" in verification

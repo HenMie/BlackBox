@@ -61,13 +61,16 @@ Grounding:
 
 Current repo truth:
 
-- write owner: Python
-- archive/list owner: Python
+- exact-match public `POST /api/v1/data/backup` ingress: Rust
+- public/manual + cron producer entrypoints on the active shipped path: Rust
+- archive/list/discoverability owner: Python
 - cleanup owner: Python
 - rollback target: Python backup router + Python archive helpers
 
 Grounding:
 
+- `docs/backend-rust/route-owner-manifest-v0.md`
+- `docs/backend-rust/phase-e-storage-artifact-handoff-execution-board-20260411.md`
 - `backend/app/routers/backup.py`
 - `backend/app/services/backup.py`
 - `backend/app/services/backup_catalog.py`
@@ -95,11 +98,20 @@ Grounding:
    - proves the repo now has public Rust trigger/download surfaces plus repo-side export runtime/helper proof
    - does **not** prove Python stop-writing proof, full storage/artifact handoff, or rollback discoverability after a real handoff
 
+5. backup repo-local Rust archive/list parity regression
+   - proves `storage_mixed_artifact_probe` reuses Rust `write_storage_archive(...)`
+     to produce a compatible backup archive under the normal shipped backup root
+   - proves Python `list_backups(...)` and `GET /api/v1/data/backups` can surface
+     that compatible archive shape
+   - does **not** prove Rust is the live shipped-worker write owner
+   - does **not** prove Python stop-writing proof, full storage/artifact handoff,
+     or rollback discoverability after a real handoff
+
 ## Required proof mapping
 
 | Requirement | Exports | Backups | What is not enough |
 | --- | --- | --- | --- |
-| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence | real Rust-produced backup archive under normal backup root with repo-visible evidence | compatibility-shaped tarball only; gateway read-only probes only; repo-side trigger/download contract presence only |
+| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence | repo-local Rust-produced backup archive/list parity is present; final proof still requires live shipped-worker backup archive evidence under normal backup root | gateway read-only probes only; repo-side trigger/download contract presence only; repo-local probe alone without shipped-worker handoff proof |
 | Python stop-writing proof | proof Python no longer creates new export artifacts for the selected class | proof Python no longer creates new backup archives for the selected class | docs intent, TODO notes, or target-owner wording only |
 | rollback target explicit | Python rollback target still documented and runnable | Python rollback target still documented and runnable | vague "can roll back later" wording |
 | rollback discoverability proof | post-handoff Python can still list / read export metadata correctly | post-handoff Python can still list backup archives correctly | same-stack operational context only; public-read rollback drill alone |
@@ -148,7 +160,7 @@ They are execution targets, not completion claims.
 
 Batch A must still stop if any of these are true:
 
-- Rust can only emit compatibility-shaped archives, but not live production artifacts
+- Rust proof remains repo-local probe parity only and does not include live shipped-worker production artifacts
 - Python still creates new export/backup artifacts after the supposed handoff
 - rollback proof covers only gateway read routing, not post-handoff artifact discoverability
 - external storage verdict is still pending

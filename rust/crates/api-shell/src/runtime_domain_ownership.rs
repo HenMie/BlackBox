@@ -42,9 +42,9 @@ pub fn runtime_domain_ownership_contracts() -> RuntimeDomainOwnershipContracts {
             },
             RuntimeDomainOwnershipSurface {
                 domain: "backup_artifact".to_string(),
-                surface: "job_runtime".to_string(),
+                surface: "split_public_trigger_plus_internal_runtime".to_string(),
                 owner: "rust".to_string(),
-                notes: "Rust owns the internal backup start + worker execution primitive that can create compatible backup archives and async_jobs closeout; Python manual + cron backup archive production, shipped backup-create ingress, and broad storage/artifact owner flip remain Python-owned until a later handoff.".to_string(),
+                notes: "Rust now owns a split public POST /api/v1/data/backup trigger plus internal backup start + worker execution primitives that can create compatible backup archives and async_jobs closeout; Rust now owns both manual and cron backup producer entrypoints, while broad storage/artifact owner flip remains Python-owned until a later handoff.".to_string(),
             },
             RuntimeDomainOwnershipSurface {
                 domain: "memory_rebuild_control_plane".to_string(),

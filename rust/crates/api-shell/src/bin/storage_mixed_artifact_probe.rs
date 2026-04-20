@@ -1,10 +1,11 @@
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
-use blackbox_api_shell::{BackupListLookupRequest, build_backup_list_lookup_service};
+use blackbox_api_shell::{
+    BackupListLookupRequest, build_backup_list_lookup_service, write_storage_archive,
+};
 use serde_json::json;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
@@ -14,6 +15,7 @@ type DynError = Box<dyn std::error::Error + Send + Sync + 'static>;
 fn usage() -> &'static str {
     "usage:
   storage_mixed_artifact_probe write-compatible-artifacts --storage-root <path> --user-id <uuid> --backup-filename <name.tar.gz> --export-job-id <uuid> --label <label>
+  storage_mixed_artifact_probe write-backup-archive --storage-root <path> --user-id <uuid> --backup-filename <name.tar.gz> --label <label>
   storage_mixed_artifact_probe list-backups --storage-root <path> --user-id <uuid>
   storage_mixed_artifact_probe export-exists --storage-root <path> --user-id <uuid> --job-id <uuid>"
 }
@@ -48,29 +50,11 @@ fn create_archive(archive_path: &Path, label: &str) -> Result<(), DynError> {
         "messages": []
     });
     fs::write(
-        stage_dir.join("data.json"),
-        serde_json::to_vec_pretty(&payload)?,
-    )?;
-    fs::write(
         uploads_dir.join(format!("{label}-upload.txt")),
         format!("upload payload from {label}\n"),
     )?;
 
-    let status = Command::new("tar")
-        .arg("-czf")
-        .arg(archive_path)
-        .arg("-C")
-        .arg(&stage_dir)
-        .arg("data.json")
-        .arg("uploads")
-        .status()?;
-    if !status.success() {
-        return Err(format!(
-            "tar command failed while creating {}",
-            archive_path.display()
-        )
-        .into());
-    }
+    write_storage_archive(archive_path, &payload, &uploads_dir)?;
 
     fs::remove_dir_all(stage_dir)?;
     Ok(())
@@ -100,6 +84,28 @@ fn write_compatible_artifacts(args: &[String]) -> Result<(), DynError> {
         serde_json::to_string_pretty(&json!({
             "backup_path": backup_path,
             "export_path": export_path,
+        }))?
+    );
+    Ok(())
+}
+
+fn write_backup_archive(args: &[String]) -> Result<(), DynError> {
+    let storage_root = PathBuf::from(required_flag(args, "--storage-root")?);
+    let user_id = Uuid::parse_str(&required_flag(args, "--user-id")?)?;
+    let backup_filename = required_flag(args, "--backup-filename")?;
+    let label = required_flag(args, "--label")?;
+
+    let backup_path = storage_root
+        .join("backups")
+        .join(user_id.to_string())
+        .join(&backup_filename);
+
+    create_archive(&backup_path, &label)?;
+
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&json!({
+            "backup_path": backup_path,
         }))?
     );
     Ok(())
@@ -146,8 +152,74 @@ fn main() -> Result<(), DynError> {
 
     match command {
         "write-compatible-artifacts" => write_compatible_artifacts(&args[2..]),
+        "write-backup-archive" => write_backup_archive(&args[2..]),
         "list-backups" => list_backups(&args[2..]),
         "export-exists" => export_exists(&args[2..]),
         _ => Err(usage().into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, io::Read, path::PathBuf};
+
+    use blackbox_api_shell::BackupListLookupRequest;
+    use uuid::Uuid;
+
+    use super::{build_backup_list_lookup_service, create_archive};
+
+    #[tokio::test]
+    async fn create_archive_output_is_backup_list_visible() {
+        let storage_root =
+            env::temp_dir().join(format!("blackbox-storage-probe-test-{}", Uuid::new_v4()));
+        let user_id = Uuid::new_v4();
+        let backup_path = storage_root
+            .join("backups")
+            .join(user_id.to_string())
+            .join("2026-04-20.tar.gz");
+
+        create_archive(&backup_path, "rust-backup-proof").expect("archive should be written");
+
+        let service = build_backup_list_lookup_service(
+            storage_root
+                .to_str()
+                .expect("temp storage root should be unicode"),
+        );
+        let backups = service
+            .load_backup_list(&BackupListLookupRequest { user_id })
+            .await
+            .expect("backup list should read probe archive");
+        assert_eq!(backups.len(), 1);
+        assert_eq!(backups[0].filename, "2026-04-20.tar.gz");
+        assert!(backups[0].size_bytes > 0);
+
+        let file = fs::File::open(&backup_path).expect("archive should exist");
+        let decoder = flate2::read::GzDecoder::new(file);
+        let mut archive = tar::Archive::new(decoder);
+        let mut names = Vec::new();
+        let mut upload_body = None;
+        for entry in archive.entries().expect("entries should read") {
+            let mut entry = entry.expect("entry should read");
+            let path = entry
+                .path()
+                .expect("entry path")
+                .to_string_lossy()
+                .to_string();
+            if path == "uploads/rust-backup-proof-upload.txt" {
+                let mut body = String::new();
+                entry
+                    .read_to_string(&mut body)
+                    .expect("upload entry should read");
+                upload_body = Some(body);
+            }
+            names.push(path);
+        }
+        assert!(names.iter().any(|name| name == "data.json"));
+        assert_eq!(
+            upload_body.as_deref(),
+            Some("upload payload from rust-backup-proof\n")
+        );
+
+        let _ = fs::remove_dir_all(PathBuf::from(storage_root));
     }
 }

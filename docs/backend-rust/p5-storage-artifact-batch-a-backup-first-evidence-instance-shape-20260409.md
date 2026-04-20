@@ -64,7 +64,7 @@ The first backup evidence attempt should include at least:
   "attempt_id": "batch-a-backup-first-live-evidence-<timestamp>",
   "timestamp_utc": "YYYY-MM-DDTHH:MM:SSZ",
   "artifact_classes": ["backups"],
-  "current_owner_truth": "python",
+  "current_owner_truth": "split: exact-match public POST /api/v1/data/backup plus candidate_write cron producer delegation can land on Rust; backup archive discoverability/storage/cleanup remain python",
   "target_owner_truth": "rust",
   "rollback_target_truth": "python",
   "scope_note": "First backup-only live evidence attempt for Batch A",

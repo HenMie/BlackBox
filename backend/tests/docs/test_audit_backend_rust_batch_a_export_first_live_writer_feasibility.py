@@ -53,6 +53,12 @@ def _summary(module, **overrides):
         "rust_storage_probe": (
             REPO_ROOT / "rust/crates/api-shell/src/bin/storage_mixed_artifact_probe.rs"
         ).read_text(),
+        "backup_service_test": (
+            REPO_ROOT / "backend/tests/unit/services/test_backup_service.py"
+        ).read_text(),
+        "backup_router_test": (
+            REPO_ROOT / "backend/tests/api/test_backup_router.py"
+        ).read_text(),
         "phase5_blockers": (
             REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
         ).read_text(),
@@ -84,6 +90,7 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "rust_route_surfaces_ready": True,
         "rust_lookup_ports_ready": True,
         "compatibility_probe_boundary_ready": True,
+        "repo_local_export_archive_parity_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
         "verification_evidence_ready": True,
@@ -92,6 +99,15 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
     assert "export-first live writer feasibility is now explicit and executable" in (
         summary["conclusion"].lower()
     )
+    assert "gateway/default traffic for trigger + download still lands on python" not in (
+        summary["conclusion"].lower()
+    )
+    assert (
+        "gateway exact-match public trigger + download traffic can now land on rust while storage/artifact ownership remains python"
+        in summary["conclusion"].lower()
+    )
+    assert "repo-local rust-produced export archive/list/download parity" in summary["conclusion"].lower()
+    assert "still no rust replacement for python `trigger_export" not in summary["conclusion"].lower()
 
 
 def test_candidate_write_domain_catalog_without_export_lane_fails_audit():

@@ -7,6 +7,7 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::Response,
 };
+use serde::Deserialize;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 use uuid::Uuid;
@@ -108,6 +109,30 @@ pub async fn trigger_export(
         .await
         .map_err(map_candidate_write_error)?;
     Ok(Json(materialize_export_start_response(&response.job_id)))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct BackupStartPublicRequest {
+    pub target_date: String,
+}
+
+pub async fn trigger_backup(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<BackupStartPublicRequest>,
+) -> Result<Json<crate::BackupStartResponseContract>, ApiError> {
+    let service = candidate_write_service(&state)?;
+    let response = service
+        .start_backup_runtime(&crate::CandidateBackupStartRequest {
+            user_id: user.id,
+            target_date: body.target_date,
+        })
+        .await
+        .map_err(map_candidate_write_error)?;
+    Ok(Json(crate::materialize_backup_start_response(
+        &response.job_id,
+        &response.target_date,
+    )))
 }
 
 fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::path::PathBuf {
@@ -253,7 +278,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        download_export, get_backup_list, get_export_history, get_job_status, trigger_export,
+        BackupStartPublicRequest, download_export, get_backup_list, get_export_history,
+        get_job_status, trigger_backup, trigger_export,
     };
     use crate::app::AppState;
     use crate::public_api::middleware::AuthUser;
@@ -528,9 +554,13 @@ mod tests {
 
         async fn start_backup_runtime(
             &self,
-            _request: &CandidateBackupStartRequest,
+            request: &CandidateBackupStartRequest,
         ) -> Result<CandidateBackupStartResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
+            Ok(CandidateBackupStartResponse {
+                job_id: "00000000-0000-0000-0000-000000000322".to_string(),
+                status: "pending".to_string(),
+                target_date: request.target_date.clone(),
+            })
         }
 
         async fn start_export_runtime(
@@ -559,6 +589,12 @@ mod tests {
     }
 
     fn state_with_export_start_port() -> AppState {
+        let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
+        state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        state
+    }
+
+    fn state_with_backup_start_port() -> AppState {
         let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
         state.candidate_write = Some(Arc::new(StubCandidateWritePort));
         state
@@ -702,6 +738,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn public_backup_trigger_handler_materializes_public_contract() {
+        let Json(body) = trigger_backup(
+            State(state_with_backup_start_port()),
+            sample_user(),
+            Json(BackupStartPublicRequest {
+                target_date: "2026-04-15".to_string(),
+            }),
+        )
+        .await
+        .expect("backup trigger should start");
+
+        assert_eq!(
+            serde_json::to_value(body).expect("body should serialize"),
+            json!({
+                "job_id": "00000000-0000-0000-0000-000000000322",
+                "status": "pending",
+                "message": "Backup job started. Check status with GET /api/v1/data/jobs/{job_id}.",
+                "target_date": "2026-04-15",
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn public_export_download_handler_serves_export_archive() {
         let temp_dir = std::env::temp_dir().join(format!("blackbox-export-{}", Uuid::new_v4()));
         let user = sample_user();
@@ -784,6 +843,22 @@ mod tests {
         let err = trigger_export(
             State(AppState::test_stub(RuntimeMode::CandidateWrite)),
             sample_user(),
+        )
+        .await
+        .expect_err("missing service should fail");
+
+        assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(err.detail, "candidate write service is not configured");
+    }
+
+    #[tokio::test]
+    async fn public_backup_trigger_handler_requires_candidate_write_service() {
+        let err = trigger_backup(
+            State(AppState::test_stub(RuntimeMode::CandidateWrite)),
+            sample_user(),
+            Json(BackupStartPublicRequest {
+                target_date: "2026-04-15".to_string(),
+            }),
         )
         .await
         .expect_err("missing service should fail");
