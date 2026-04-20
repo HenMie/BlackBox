@@ -170,9 +170,12 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         ),
         "keeps_storage_write_surfaces_python_owned": _has_all(
             normalized,
-            "`/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`)",
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             "`/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`)",
+            "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "`/api/v1/data` backup trigger (`POST /backup`)",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger handler; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "`/api/v1/data` restore/import writes (`POST /restore`, `POST /import`)",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             "Storage / artifact owner | Rollback target",
         ),
         "keeps_media_pipeline_python_owned": _has_all(

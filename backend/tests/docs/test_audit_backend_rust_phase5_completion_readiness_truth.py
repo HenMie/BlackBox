@@ -111,6 +111,22 @@ def test_route_owner_manifest_missing_media_python_owner_fails_audit():
     assert summary["stop_line"]["phase5_completion_truth_ready"] is False
 
 
+def test_route_owner_manifest_missing_split_backup_trigger_row_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+    summary = _summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "| `/api/v1/data` backup trigger (`POST /backup`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger handler; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
+            "| `/api/v1/data` backup trigger (`POST /backup`) | Python | production | Python | Python | Python | Python | Python |",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["phase5_completion_truth_ready"] is False
+
+
 def test_phase_e_g_gap_audit_missing_python_retirement_proof_phrase_fails_audit():
     module = _load_module()
     phase_e_g = (REPO_ROOT / "scripts/audit_backend_rust_phase_e_g_gap_truth.py").read_text()
