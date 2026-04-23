@@ -48,12 +48,14 @@ Use these sources as the canonical inputs:
 ### 3. Export leaf stubs
 
 - `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/published-baseline-status.template.md`
 - `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/python-stop-writing-proof/`
 - `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rollback-discoverability/`
 
 ### 4. Backup leaf stubs
 
 - `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/published-baseline-status.template.md`
 - `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/python-stop-writing-proof/`
 - `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rollback-discoverability/`
 
@@ -126,6 +128,7 @@ Across every instantiated file:
 - if a result is uncertain, write `uncertain` and explain why
 - do not convert placeholders into success claims without evidence
 - do not flip `candidate_ready` to `true` until the required live evidence exists
+- do not flip `published_baseline_ready` to `true` until the selected artifact worker has a truthful published baseline/rollback pair
 - do not flip `ownership_handoff_claimable` to `true` until the handoff is truthfully claimable
 - do not treat repo-side public export trigger/download contract presence by itself as live owner-flip proof
 
@@ -147,6 +150,7 @@ Must include:
 - export leaf captures
 - export-only `run-metadata.json`
 - export-only `summary.json`
+- export `rust-write-proof/published-baseline-status.md`
 
 ### Backup-only packet
 
@@ -155,6 +159,7 @@ Must include:
 - backup leaf captures
 - backup-only `run-metadata.json`
 - backup-only `summary.json`
+- backup `rust-write-proof/published-baseline-status.md`
 
 ## What must not be inferred from an assembled packet
 
@@ -171,7 +176,7 @@ Even after the files are copied into a destination directory, that still does
 - Python retirement happened
 
 Copying files is preparation only; only filled files backed by exact runtime
-observations can later become evidence.
+observations can later become evidence. That includes `published-baseline-status.md`: auth-lane-only published rollback pairs remain insufficient until the selected artifact worker has its own truthful released pair / manifest-backed rollback target.
 
 ## Non-claims
 

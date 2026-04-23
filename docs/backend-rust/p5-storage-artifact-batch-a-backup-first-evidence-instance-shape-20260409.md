@@ -26,6 +26,7 @@ It does **not** cover:
 - `backups/rust-write-proof/stdout.txt`
 - `backups/rust-write-proof/artifact-path.txt`
 - `backups/rust-write-proof/producer-identity.md`
+- `backups/rust-write-proof/published-baseline-status.md`
 - `backups/rust-write-proof/list-visibility-after-write.json`
 - `backups/python-stop-writing-proof/pre-switch-python-producer.md`
 - `backups/python-stop-writing-proof/post-switch-artifact-origin.md`
@@ -116,6 +117,15 @@ Recommended headings:
 - What this does not prove yet:
 ```
 
+## `published-baseline-status.md` instance requirements
+
+This file should minimally capture:
+
+- selected artifact worker identity (`blackbox-rust-backup-worker`)
+- whether a truthful released pair / manifest-backed rollback target exists
+- why any current published pair is sufficient or insufficient
+- what still remains unproven even if repo-local live proof exists
+
 ## `post-rollback-list.json` instance requirements
 
 This file should minimally capture:
@@ -146,6 +156,7 @@ For a backup-only attempt, the minimum shape should be:
   "attempt_scope": "batch-a-backup-first-live-evidence",
   "artifact_class": "backups",
   "rust_write_proof_ready": false,
+  "published_baseline_ready": false,
   "python_stop_writing_ready": false,
   "rollback_target_explicit": true,
   "rollback_discoverability_ready": false,
@@ -154,6 +165,7 @@ For a backup-only attempt, the minimum shape should be:
   "ownership_handoff_claimable": false,
   "shared_blockers_remaining": [
     "new_owner_writes_every_artifact_class",
+    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict"
@@ -176,6 +188,7 @@ This backup instance must keep `candidate_ready = false` and `ownership_handoff_
 
 - `artifact-path.txt` points to a real Rust-produced backup archive
 - `producer-identity.md` supports Rust-side write attribution
+- `published-baseline-status.md` shows a truthful published baseline/rollback pair for `blackbox-rust-backup-worker`
 - Python non-emission is captured
 - rollback list/read evidence succeeds after a real handoff
 - external sign-off no longer blocks the claimed transfer

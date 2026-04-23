@@ -53,6 +53,14 @@ RUST_CLEANUP_OWNER_CANDIDATE_SERVICES = (
     "blackbox-rust-memory-writeback-worker",
     "blackbox-rust-memory-rebuild-worker",
 )
+RUST_ARTIFACT_WORKER_SERVICES = (
+    "blackbox-rust-export-worker",
+    "blackbox-rust-backup-worker",
+)
+RUST_ARTIFACT_STORAGE_SERVICES = (
+    "blackbox-rust-api",
+    *RUST_ARTIFACT_WORKER_SERVICES,
+)
 
 
 def now_utc_compact() -> str:
@@ -79,6 +87,7 @@ def build_tmp_drill_override_content(
     tmp_root: Path,
     *,
     include_rust_cleanup_owner_candidate_mounts: bool = False,
+    include_rust_artifact_worker_mounts: bool = False,
 ) -> str:
     root = tmp_root.as_posix()
     lines = [
@@ -90,7 +99,17 @@ def build_tmp_drill_override_content(
         "    volumes:",
         f"      - {root}/redis:/data",
     ]
-    for service in STORAGE_MOUNT_SERVICES:
+    storage_mount_services = list(STORAGE_MOUNT_SERVICES)
+    if include_rust_cleanup_owner_candidate_mounts:
+        storage_mount_services.extend(RUST_CLEANUP_OWNER_CANDIDATE_SERVICES)
+    if include_rust_artifact_worker_mounts:
+        storage_mount_services.extend(RUST_ARTIFACT_STORAGE_SERVICES)
+
+    emitted_services: set[str] = set()
+    for service in storage_mount_services:
+        if service in emitted_services:
+            continue
+        emitted_services.add(service)
         lines.extend(
             [
                 f"  {service}:",
@@ -98,15 +117,6 @@ def build_tmp_drill_override_content(
                 f"      - {root}/storage:/app/backend/storage",
             ]
         )
-    if include_rust_cleanup_owner_candidate_mounts:
-        for service in RUST_CLEANUP_OWNER_CANDIDATE_SERVICES:
-            lines.extend(
-                [
-                    f"  {service}:",
-                    "    volumes:",
-                    f"      - {root}/storage:/app/backend/storage",
-                ]
-            )
     return "\n".join(lines) + "\n"
 
 
@@ -115,11 +125,13 @@ def write_tmp_drill_override(
     *,
     tmp_root: Path,
     include_rust_cleanup_owner_candidate_mounts: bool = False,
+    include_rust_artifact_worker_mounts: bool = False,
 ) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     content = build_tmp_drill_override_content(
         tmp_root,
         include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
+        include_rust_artifact_worker_mounts=include_rust_artifact_worker_mounts,
     )
     path.write_text(content, encoding="utf-8")
     return content
@@ -183,6 +195,16 @@ def build_resolved_compose_storage_visibility(*, env_path: Path, override_path: 
             for service in RUST_CLEANUP_OWNER_CANDIDATE_SERVICES
             if _mounts(service)
         ],
+        "rust_artifact_worker_storage_mount_services": [
+            service
+            for service in RUST_ARTIFACT_WORKER_SERVICES
+            if _mounts(service)
+        ],
+        "rust_artifact_storage_mount_services": [
+            service
+            for service in RUST_ARTIFACT_STORAGE_SERVICES
+            if _mounts(service)
+        ],
         "storage_mount_target": "/app/backend/storage",
         "config_command": cmd,
     }
@@ -218,6 +240,7 @@ def build_summary(
     start_command: list[str],
     artifact_dir: Path,
     include_rust_cleanup_owner_candidate_mounts: bool,
+    include_rust_artifact_worker_mounts: bool,
     resolved_compose_storage_visibility: dict[str, Any] | None,
 ) -> dict[str, Any]:
     return {
@@ -236,6 +259,8 @@ def build_summary(
             "rust_cleanup_owner_candidate_services": list(
                 RUST_CLEANUP_OWNER_CANDIDATE_SERVICES
             ),
+            "rust_artifact_worker_services": list(RUST_ARTIFACT_WORKER_SERVICES),
+            "rust_artifact_storage_services": list(RUST_ARTIFACT_STORAGE_SERVICES),
         },
         "rust_cleanup_owner_candidate_scaffold": {
             "enabled": include_rust_cleanup_owner_candidate_mounts,
@@ -246,6 +271,22 @@ def build_summary(
                 " current tmp stack express a candidate Rust cleanup owner mount for future"
                 " drills without claiming any owner switch, disablement proof, rollback proof,"
                 " storage/artifact handoff, Phase 5 decommission, or Python retirement."
+            ),
+            "resolved_compose_storage_visibility": resolved_compose_storage_visibility,
+        },
+        "rust_artifact_worker_storage_scaffold": {
+            "enabled": include_rust_artifact_worker_mounts,
+            "candidate_services": list(RUST_ARTIFACT_STORAGE_SERVICES),
+            "artifact_worker_services": list(RUST_ARTIFACT_WORKER_SERVICES),
+            "storage_mount_path": "/app/backend/storage",
+            "meaning": (
+                "Repo-side tmp drill scaffold only: this optional override shape lets"
+                " isolated Rust export/backup artifact drills share one tmp storage"
+                " root across Rust public artifact serving, Rust artifact workers, and"
+                " Python rollback/discoverability services. It does not claim a live"
+                " shipped-worker artifact proof, Python stop-writing proof, rollback"
+                " discoverability after a real handoff, storage/artifact handoff,"
+                " Phase 5 decommission, or Python retirement."
             ),
             "resolved_compose_storage_visibility": resolved_compose_storage_visibility,
         },
@@ -272,6 +313,7 @@ def prepare_tmp_drill_stack(
     env_output_path: Path,
     override_output_path: Path,
     include_rust_cleanup_owner_candidate_mounts: bool,
+    include_rust_artifact_worker_mounts: bool,
     emit_resolved_compose_storage_visibility: bool,
 ) -> dict[str, Any]:
     created_dirs = ensure_tmp_drill_dirs(tmp_root)
@@ -290,6 +332,7 @@ def prepare_tmp_drill_stack(
         override_output_path,
         tmp_root=tmp_root,
         include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
+        include_rust_artifact_worker_mounts=include_rust_artifact_worker_mounts,
     )
     start_command = build_start_command(
         project_name=project_name,
@@ -313,6 +356,7 @@ def prepare_tmp_drill_stack(
         start_command=start_command,
         artifact_dir=artifact_dir,
         include_rust_cleanup_owner_candidate_mounts=include_rust_cleanup_owner_candidate_mounts,
+        include_rust_artifact_worker_mounts=include_rust_artifact_worker_mounts,
         resolved_compose_storage_visibility=resolved_compose_storage_visibility,
     )
 
@@ -342,6 +386,16 @@ def main() -> int:
             "Extend the repo-side tmp drill override with storage mounts for the current"
             " Rust service set as a candidate cleanup-owner scaffold only; this does not"
             " claim a live owner switch or any handoff proof."
+        ),
+    )
+    parser.add_argument(
+        "--include-rust-artifact-worker-mounts",
+        action="store_true",
+        help=(
+            "Extend the repo-side tmp drill override with storage mounts for the"
+            " Rust export/backup artifact workers so future isolated live-write drills"
+            " can share the same tmp storage root as Python rollback/discoverability"
+            " services; this does not claim shipped-worker proof or handoff completion."
         ),
     )
     parser.add_argument(
@@ -381,6 +435,7 @@ def main() -> int:
         include_rust_cleanup_owner_candidate_mounts=(
             args.include_rust_cleanup_owner_candidate_mounts
         ),
+        include_rust_artifact_worker_mounts=args.include_rust_artifact_worker_mounts,
         emit_resolved_compose_storage_visibility=(
             args.emit_resolved_compose_storage_visibility
         ),

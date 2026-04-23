@@ -1711,19 +1711,19 @@ fn export_table_names() -> &'static [&'static str] {
         "media_assets",
         "sticker_packs",
         "stickers",
-        "memory_world_anchors",
-        "memory_mental_states",
+        "memory_world_anchor",
+        "memory_mental_state",
         "memory_characters",
         "memory_tasks",
         "memory_chat_summaries",
         "memory_events",
-        "memory_visibility_configs",
-        "memory_audit_logs",
+        "memory_visibility_config",
+        "memory_audit_log",
         "ai_diary_entries",
         "ai_moments",
         "ai_moment_media",
         "ai_moment_interactions",
-        "festival_preferences",
+        "calendar_festival_preferences",
         "token_usage_ledger",
         "token_usage_daily",
         "user_provider_credentials",
@@ -4561,8 +4561,8 @@ mod tests {
             storage_path: &str,
         ) -> Result<CandidateExportExecuteResponse, CandidateWriteError> {
             self.records.lock().unwrap().push(format!(
-                "export_execute:{}:{}",
-                request.job_id, storage_path
+                "export_execute:{}:{}:{}",
+                request.user_id, request.job_id, storage_path
             ));
             Ok(CandidateExportExecuteResponse {
                 job_id: request.job_id.to_string(),
@@ -4591,7 +4591,7 @@ mod tests {
     struct StubQueue {
         entries: Arc<Mutex<Vec<MemoryWritebackCommand>>>,
         memory_rebuild_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
-        export_entries: Arc<Mutex<Vec<Uuid>>>,
+        export_entries: Arc<Mutex<Vec<CandidateExportExecuteRequest>>>,
         backup_entries: Arc<Mutex<Vec<(Uuid, String)>>>,
         progress_entries: Arc<Mutex<Vec<String>>>,
     }
@@ -4633,7 +4633,7 @@ mod tests {
             &self,
             request: &CandidateExportExecuteRequest,
         ) -> Result<(), CandidateWriteError> {
-            self.export_entries.lock().unwrap().push(request.job_id);
+            self.export_entries.lock().unwrap().push(request.clone());
             Ok(())
         }
 
@@ -4954,7 +4954,54 @@ mod tests {
         assert_eq!(response.message, EXPORT_START_MESSAGE);
         let queued = queue.export_entries.lock().unwrap();
         assert_eq!(queued.len(), 1);
-        assert_eq!(queued[0].to_string(), response.job_id);
+        assert_eq!(queued[0].user_id, user_id);
+        assert_eq!(queued[0].job_id.to_string(), response.job_id);
+    }
+
+    #[tokio::test]
+    async fn export_runtime_traces_start_queue_and_execute_for_same_artifact() {
+        let repo = StubRepository::default();
+        let queue = StubQueue::default();
+        let service =
+            CandidateWriteService::new(RuntimeMode::CandidateWrite, repo.clone(), queue.clone());
+        let user_id = Uuid::new_v4();
+
+        let start_response = service
+            .start_export_runtime(&CandidateExportStartRequest { user_id })
+            .await
+            .expect("export start should succeed");
+        let queued_request = {
+            let queued = queue.export_entries.lock().unwrap();
+            assert_eq!(queued.len(), 1);
+            queued[0].clone()
+        };
+
+        assert_eq!(queued_request.user_id, user_id);
+        assert_eq!(queued_request.job_id.to_string(), start_response.job_id);
+
+        let execute_response = service
+            .execute_export_runtime(&queued_request, "/tmp/blackbox-export-storage")
+            .await
+            .expect("export execute should succeed");
+
+        assert_eq!(execute_response.job_id, start_response.job_id);
+        assert_eq!(
+            execute_response.filename,
+            Some(format!("{}.tar.gz", start_response.job_id))
+        );
+        let records = repo.records.lock().unwrap().clone();
+        assert!(
+            records
+                .iter()
+                .any(|entry| entry == &format!("export_start:{user_id}"))
+        );
+        assert!(records.iter().any(|entry| {
+            entry
+                == &format!(
+                    "export_execute:{}:{}:/tmp/blackbox-export-storage",
+                    queued_request.user_id, queued_request.job_id
+                )
+        }));
     }
 
     #[tokio::test]
@@ -5066,8 +5113,8 @@ mod tests {
         assert!(repo.records.lock().unwrap().iter().any(|entry| {
             entry
                 == &format!(
-                    "export_execute:{}:/tmp/blackbox-export-storage",
-                    request.job_id
+                    "export_execute:{}:{}:/tmp/blackbox-export-storage",
+                    request.user_id, request.job_id
                 )
         }));
     }
@@ -5194,6 +5241,50 @@ mod tests {
         assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
         assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
         assert_eq!(payload["kwargs"]["target_date"], request.target_date);
+    }
+
+    #[test]
+    fn export_execute_payload_uses_rust_worker_task_name() {
+        let request = CandidateExportExecuteRequest {
+            user_id: Uuid::new_v4(),
+            job_id: Uuid::new_v4(),
+        };
+
+        let payload = build_export_execute_payload(&request);
+
+        assert_eq!(payload["task_name"], EXPORT_EXECUTE_TASK_NAME);
+        assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string());
+        assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string());
+    }
+
+    #[test]
+    fn export_table_names_use_current_python_schema_table_names() {
+        let table_names = export_table_names();
+
+        for expected in [
+            "memory_world_anchor",
+            "memory_mental_state",
+            "memory_visibility_config",
+            "memory_audit_log",
+            "calendar_festival_preferences",
+        ] {
+            assert!(
+                table_names.contains(&expected),
+                "export table list should include current schema table {expected}"
+            );
+        }
+        for stale in [
+            "memory_world_anchors",
+            "memory_mental_states",
+            "memory_visibility_configs",
+            "memory_audit_logs",
+            "festival_preferences",
+        ] {
+            assert!(
+                !table_names.contains(&stale),
+                "export table list should not include stale table {stale}"
+            );
+        }
     }
 
     #[test]

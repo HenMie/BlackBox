@@ -81,11 +81,11 @@ def test_repo_backup_writer_feasibility_audit_is_ready():
         "selected_candidate": "backups",
         "status": "partial",
         "missing_primitives": [
-            "live shipped-worker Rust-produced backup archive handoff proof is still unproven",
+            "no truthful published baseline/rollback pair exists yet for blackbox-rust-backup-worker on the shipped exact-match backup path",
             "Python stop-writing proof for backup archive/storage ownership is still missing",
             "no rollback discoverability after a real handoff exists for backups",
         ],
-        "recommended_next_slice": "treat manual + cron backup producer transfer and repo-local Rust-produced archive/list parity as landed, keep docs/audits/tests synchronized with that narrower truth, then move to shipped-worker handoff proof, Python stop-writing proof, and rollback discoverability",
+        "recommended_next_slice": "treat manual + cron backup producer transfer and repo-local Rust-produced archive/list parity as landed, keep docs/audits/tests synchronized with that narrower truth, then move to artifact-worker published baseline/rollback proof, Python stop-writing proof, and rollback discoverability",
     }
     assert summary["stop_line"] == {
         "python_backup_owner_chain_ready": True,
@@ -190,6 +190,22 @@ def test_readme_missing_backup_writer_nonclaim_fails_audit():
     assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
 
 
+def test_readme_missing_backup_worker_published_pair_stopline_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "`blackbox-rust-backup-worker`: those historical `release.yml` revisions\n   predate `rust-backup-worker-runtime`, so that artifact worker still has\n   no truthful released pair or manifest-backed rollback target.",
+            "no publish-ready proof language",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
 def test_verification_missing_backup_writer_nonclaim_fails_audit():
     module = _load_module()
     verification = (
@@ -205,6 +221,31 @@ def test_verification_missing_backup_writer_nonclaim_fails_audit():
             + section.replace(
                 "does **not** prove rollback discoverability after a real handoff",
                 "does **not** prove backup review progress",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["batch_a_backup_writer_feasibility_ready"] is False
+
+
+def test_verification_missing_backup_worker_published_pair_stopline_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    section_start = verification.index("## Batch A backup-writer feasibility audit")
+    section_end = verification.index("## Storage/artifact blocker truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "`blackbox-rust-backup-worker`: those historical `release.yml` revisions predate `rust-backup-worker-runtime`, so that artifact worker still has no truthful released pair or manifest-backed rollback target.",
+                "no publish-ready proof language",
                 1,
             )
             + verification[section_end:]

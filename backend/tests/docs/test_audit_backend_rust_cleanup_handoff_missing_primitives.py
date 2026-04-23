@@ -205,7 +205,7 @@ def test_readme_missing_resolved_compose_visibility_context_fails_audit():
     summary = _summary(
         module,
         backend_rust_readme=readme.replace(
-            "optional Rust cleanup-owner\n   candidate mount scaffold and optional resolved compose storage visibility",
+            "optional Rust cleanup-owner\n   candidate mount scaffold, optional Rust artifact-worker storage scaffold,\n   and optional resolved compose storage visibility",
             "candidate mount scaffold with optional compose visibility",
             1,
         ),
@@ -223,7 +223,7 @@ def test_verification_missing_resolved_compose_visibility_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "optional resolved compose storage visibility as preparation\ncontext rather than live docker inspect evidence or owner-switch proof",
+            "optional Rust cleanup-owner candidate\nmount scaffold, optional Rust artifact-worker storage scaffold, and optional\nresolved compose storage visibility as preparation context rather than live\ndocker inspect evidence or owner-switch proof",
             "optional compose visibility exists",
             1,
         ),
@@ -238,11 +238,16 @@ def test_missing_primitives_keep_candidate_scaffold_as_nonproof_context():
     summary = _summary(module)
 
     first = summary["missing_primitives"][0]["current_repo_truth"]
-    assert "candidate storage-mount scaffold" in first
+    assert "Rust cleanup-owner and Rust artifact-worker storage-mount scaffolds" in first
     assert "scaffold-only compose shape" in first
-    assert "no live docker inspect evidence or owner-switch proof exists yet" in first
+    assert "no live docker inspect evidence" in first
+    assert "shipped-worker artifact proof" in first
+    assert "Python stop-writing proof" in first
+    assert "owner-switch proof exists yet" in first
     assert summary["ready_now_next_steps"][0].startswith(
         "Keep the current `blackbox-rust-drill` tmp stack framed as operational context only"
     )
     assert "only as preparation context" in summary["ready_now_next_steps"][1]
+    assert "Rust artifact-worker storage scaffold" in summary["ready_now_next_steps"][1]
     assert "resolved compose storage visibility" in summary["ready_now_next_steps"][1]
+    assert "shipped-worker artifact proof" in summary["ready_now_next_steps"][1]

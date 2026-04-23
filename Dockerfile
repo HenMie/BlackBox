@@ -110,6 +110,10 @@ FROM runtime-base AS rust-export-worker-runtime
 LABEL io.blackbox.runtime-unit="rust-export-worker"
 ENV BLACKBOX_RUNTIME_ROLE=rust-export-worker
 
+FROM runtime-base AS rust-backup-worker-runtime
+LABEL io.blackbox.runtime-unit="rust-backup-worker"
+ENV BLACKBOX_RUNTIME_ROLE=rust-backup-worker
+
 FROM runtime-base AS all-in-one-runtime
 LABEL io.blackbox.runtime-unit="all"
 ENV BLACKBOX_RUNTIME_ROLE=all

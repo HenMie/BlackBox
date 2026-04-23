@@ -77,7 +77,9 @@ Expected captures:
    - final produced path under `storage/exports/<user_id>/...`
 4. `producer-identity.md`
    - codepath / service / owner identity used to produce the export
-5. `list-visibility-after-write.json`
+5. `published-baseline-status.md`
+   - truthful released pair / manifest-backed rollback target status for `blackbox-rust-export-worker`
+6. `list-visibility-after-write.json`
    - post-write discoverability snapshot
 
 ### `exports/python-stop-writing-proof/`
@@ -118,7 +120,8 @@ Expected captures:
 3. `artifact-path.txt`
    - final produced path under `storage/backups/<user_id>/...`
 4. `producer-identity.md`
-5. `list-visibility-after-write.json`
+5. `published-baseline-status.md`
+6. `list-visibility-after-write.json`
 
 ### `backups/python-stop-writing-proof/`
 
@@ -154,6 +157,7 @@ The key question this folder must answer:
 Must include, per artifact class:
 
 - `rust_write_proof_ready`
+- `published_baseline_ready`
 - `python_stop_writing_ready`
 - `rollback_target_explicit`
 - `rollback_discoverability_ready`
@@ -176,6 +180,7 @@ This first live evidence shape should be considered sufficient only if:
 - both exports and backups have all required folders populated
 - the populated captures answer the key ownership questions
 - `summary.json` still reports blocker truth honestly
+- `published_baseline_ready = false` until the selected artifact worker has a truthful published baseline/rollback pair
 - `ownership_handoff_claimable = false` until the handoff is truthfully claimable
 - any missing field results in `candidate_ready = false`
 

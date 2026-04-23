@@ -220,7 +220,7 @@ Base path: `/api/v1/`. Auth header:
 | Diary | `/social` | available as an in-page social tab for list, date query, and generate |
 | Moments | `/social` | available as an in-page social tab for feed, generate, like, and comment |
 | Token Usage | `/usage/tokens` | history and summary |
-| Backup | `/data` | import, export, job status, download |
+| Backup | `/data` | import; hybrid export/status/download; owner stays Python |
 
 ## Project Structure
 

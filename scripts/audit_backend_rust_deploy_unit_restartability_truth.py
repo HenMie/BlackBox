@@ -26,6 +26,18 @@ EXPECTED_RUNTIME_SERVICES = [
     "blackbox-rust-api",
     "blackbox-rust-memory-writeback-worker",
     "blackbox-rust-memory-rebuild-worker",
+    "blackbox-rust-export-worker",
+    "blackbox-rust-backup-worker",
+    "blackbox-gateway",
+]
+RECORDED_PRE_ARTIFACT_DRILL_RUNTIME_SERVICES = [
+    "blackbox-api",
+    "blackbox-worker",
+    "blackbox-scheduler",
+    "blackbox-frontend",
+    "blackbox-rust-api",
+    "blackbox-rust-memory-writeback-worker",
+    "blackbox-rust-memory-rebuild-worker",
     "blackbox-gateway",
 ]
 
@@ -113,12 +125,12 @@ def audit_restart_drill(content: str) -> dict[str, bool]:
             "Gate B.5 now has repo-backed live evidence for **service-scoped runtime-unit restartability** across the current split topology.",
             "image-tag rollback across two distinct published versions is still unproven",
         ),
-        "records_all_runtime_units_as_independent_restarts": all(
+        "records_recorded_pre_artifact_runtime_units_as_independent_restarts": all(
             row_map.get(service, {}).get("Changed runtime container ids")
             == f"`{service}` only"
             and row_map.get(service, {}).get("Dependency container ids changed?")
             == "no"
-            for service in EXPECTED_RUNTIME_SERVICES
+            for service in RECORDED_PRE_ARTIFACT_DRILL_RUNTIME_SERVICES
         ),
         "keeps_local_distinct_image_boundary_truthful": _has_all(
             normalized,
@@ -139,6 +151,8 @@ def audit_inventory(content: str) -> dict[str, bool]:
             normalized,
             "service-scoped runtime-unit restartability",
             "`blackbox-rust-memory-rebuild-worker` can be restarted independently",
+            "stop line: this drill predates `blackbox-rust-export-worker` and",
+            "`blackbox-rust-backup-worker`; artifact-worker no-deps restart evidence remains pending",
             "dependency services `postgres` and `redis` kept the same container ids across every runtime-only restart step",
         ),
         "keeps_inventory_nonclaims_explicit": _has_all(
@@ -157,7 +171,7 @@ def audit_deploy_split_review(content: str) -> dict[str, bool]:
     return {
         "tracks_restartability_and_local_image_followup": _has_all(
             normalized,
-            "service-scoped `docker compose ... up -d --no-deps --force-recreate <service>` works for every runtime unit",
+            "service-scoped `docker compose ... up -d --no-deps --force-recreate <service>` works for every pre-artifact-worker runtime unit",
             "executed local distinct-image",
             "image_tag_rollback_proof",
             "published-release-image-audit-20260401.md",
@@ -209,6 +223,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`deploy-unit-inventory.md`",
             "`deploy-split-review.md`",
             "service-scoped restartability beneath the executable storage/artifact blocker decomposition",
+            "`blackbox-rust-backup-worker` runtime target/service/release path",
         ),
         "keeps_restartability_nonclaims_explicit": _has_all(
             normalized,
@@ -232,6 +247,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "deploy-unit-inventory.md",
             "deploy-split-review.md",
             "service-scoped runtime-unit restartability",
+            "blackbox-rust-backup-worker",
             "local distinct-image",
             "executable storage/artifact blocker decomposition",
         ),

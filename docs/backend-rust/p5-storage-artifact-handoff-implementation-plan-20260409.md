@@ -29,6 +29,8 @@ These gates stay grounded in:
 - `scripts/audit_backend_rust_storage_artifact_blocker_truth.py`
 - `scripts/audit_backend_rust_phase_e_g_gap_truth.py`
 
+For Batch A specifically, isolated local repo-head export/backup worker-backed live proofs now exist, but the auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`: those historical `release.yml` revisions predate `rust-export-worker-runtime` / `rust-backup-worker-runtime`, so truthful artifact-worker published baseline/rollback targets are still missing for shipped-path handoff claims.
+
 ## Scope
 
 This plan covers Phase E only:
@@ -91,6 +93,7 @@ Required evidence per class:
 - owner-chain statement
 - read / list / download / restore behavior where applicable
 - rollback target still explicit
+- for export/backup shipped-path handoff claims, truthful artifact-worker published baseline/rollback target where applicable
 
 Done when:
 

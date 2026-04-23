@@ -6,6 +6,7 @@ import json
 import os
 import shlex
 import subprocess
+import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +29,16 @@ ALL_RUNTIME_SERVICES = [
     "blackbox-rust-api",
     "blackbox-rust-memory-writeback-worker",
     "blackbox-rust-memory-rebuild-worker",
+    "blackbox-rust-export-worker",
+    "blackbox-rust-backup-worker",
 ]
+TRANSIENT_MANIFEST_ERROR_FRAGMENTS = (
+    "error pinging v2 registry",
+    "EOF",
+    "TLS handshake timeout",
+    "i/o timeout",
+    "connection reset by peer",
+)
 
 
 @dataclass
@@ -58,6 +68,7 @@ class PublicationPlan:
     compatible_with_requested_runtime_services: bool
     compatibility_reason: str | None
     image_targets: dict[str, str]
+    missing_requested_runtime_services: list[str]
 
 
 def now_utc_compact() -> str:
@@ -217,16 +228,38 @@ def build_publication_plan(
 ) -> PublicationPlan:
     mode = detect_publication_mode(workflow_text)
     requested_services_text = ", ".join(requested_runtime_services)
+    missing_requested_runtime_services: list[str] = []
     if mode == "per_runtime_split":
+        workflow_targets = build_runtime_images(
+            requested_runtime_services,
+            image_namespace=image_namespace,
+        )
+        missing_requested_runtime_services = [
+            service
+            for service in requested_runtime_services
+            if runtime_target_for_service(service) not in (workflow_text or "")
+        ]
+        if missing_requested_runtime_services:
+            missing_services_text = ", ".join(missing_requested_runtime_services)
+            return PublicationPlan(
+                tag=tag,
+                publication_mode=mode,
+                compatible_with_requested_runtime_services=False,
+                compatibility_reason=(
+                    f"tag {tag} uses the split-runtime workflow shape, but that historical "
+                    f"workflow revision does not publish the requested runtime service(s): "
+                    f"{missing_services_text}"
+                ),
+                image_targets=workflow_targets,
+                missing_requested_runtime_services=missing_requested_runtime_services,
+            )
         return PublicationPlan(
             tag=tag,
             publication_mode=mode,
             compatible_with_requested_runtime_services=True,
             compatibility_reason=None,
-            image_targets=build_runtime_images(
-                requested_runtime_services,
-                image_namespace=image_namespace,
-            ),
+            image_targets=workflow_targets,
+            missing_requested_runtime_services=[],
         )
     if mode == "monolith_blackbox":
         return PublicationPlan(
@@ -241,6 +274,7 @@ def build_publication_plan(
             image_targets={
                 "blackbox": f"{image_namespace}/blackbox",
             },
+            missing_requested_runtime_services=list(requested_runtime_services),
         )
     if mode == "backend_frontend_split":
         return PublicationPlan(
@@ -255,6 +289,7 @@ def build_publication_plan(
                 "blackbox-backend": f"{image_namespace}/blackbox-backend",
                 "blackbox-frontend": f"{image_namespace}/blackbox-frontend",
             },
+            missing_requested_runtime_services=list(requested_runtime_services),
         )
     return PublicationPlan(
         tag=tag,
@@ -265,19 +300,32 @@ def build_publication_plan(
             f"publication compatibility for {requested_services_text}"
         ),
         image_targets={},
+        missing_requested_runtime_services=list(requested_runtime_services),
     )
 
 
 def check_manifest(image_ref: str, *, log_path: Path) -> tuple[bool, str | None]:
-    completed = run_command(
-        ["docker", "manifest", "inspect", image_ref],
-        log_path=log_path,
-        check=False,
-    )
-    if completed.returncode == 0:
-        return True, None
-    error = (completed.stderr or completed.stdout or "").strip()
-    return False, error or f"exit {completed.returncode}"
+    last_error: str | None = None
+    for attempt in range(1, 4):
+        completed = run_command(
+            ["docker", "manifest", "inspect", image_ref],
+            log_path=log_path,
+            check=False,
+        )
+        if completed.returncode == 0:
+            return True, None
+        error = (completed.stderr or completed.stdout or "").strip()
+        last_error = error or f"exit {completed.returncode}"
+        if not any(fragment in last_error for fragment in TRANSIENT_MANIFEST_ERROR_FRAGMENTS):
+            return False, last_error
+        append_log(
+            log_path,
+            "manifest-retry",
+            f"transient manifest inspect error on attempt {attempt} for {image_ref}: {last_error}\n",
+        )
+        if attempt < 3:
+            time.sleep(1)
+    return False, last_error
 
 
 def version_from_tag(tag: str) -> str:
@@ -320,6 +368,12 @@ def build_runtime_images(
         service: f"{image_namespace}/{service}"
         for service in services
     }
+
+
+def runtime_target_for_service(service: str) -> str:
+    if not service.startswith("blackbox-"):
+        raise ValueError(f"unexpected runtime service name: {service}")
+    return f"{service.removeprefix('blackbox-')}-runtime"
 
 
 def build_summary(
@@ -371,9 +425,8 @@ def build_summary(
         conclusion = (
             "Published GitHub release/tag evidence exists for every audited tag, "
             "and the historical published image manifests are inspectable, but "
-            "the audited tags predate split-runtime publication for the requested "
-            "services; published-tag rollback remains unproven for the current "
-            "deploy-split auth lane. "
+            "the audited tags do not publish a truthful released baseline for the requested "
+            "runtime services; published-tag rollback remains unproven. "
             + " ".join(reasons)
             + f" Audited incompatible tags: {', '.join(incompatible_tags)}."
         )
@@ -464,7 +517,7 @@ def main() -> int:
         dest="release_tags",
         help=(
             "Git release tag to audit (can be passed multiple times). "
-            "Defaults to v0.2.7 and v0.2.8."
+            "Defaults to v0.2.9 and v0.2.11."
         ),
     )
     parser.add_argument(

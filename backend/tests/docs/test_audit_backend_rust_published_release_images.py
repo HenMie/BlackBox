@@ -50,6 +50,7 @@ def test_parse_runtime_services_accepts_csv_and_defaults_to_auth_lane():
         "blackbox-rust-api",
         "blackbox-gateway",
     ]
+    assert "blackbox-rust-backup-worker" in module.ALL_RUNTIME_SERVICES
     assert module.parse_runtime_services(raw_csv="blackbox-api,blackbox-gateway") == [
         "blackbox-api",
         "blackbox-gateway",
@@ -68,6 +69,88 @@ def test_build_runtime_images_uses_requested_namespace():
         "blackbox-api": "demo/blackbox-api",
         "blackbox-worker": "demo/blackbox-worker",
     }
+
+
+def test_check_manifest_retries_transient_registry_error_then_succeeds(tmp_path, monkeypatch):
+    module = _load_module()
+    log_path = tmp_path / "commands.log"
+    calls = {"count": 0}
+
+    class Completed:
+        def __init__(self, returncode, stdout="", stderr="", args=None):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+            self.args = args or []
+
+    def fake_run_command(cmd, *, log_path, check=True):  # type: ignore[override]
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return Completed(
+                1,
+                stdout="",
+                stderr='failed to configure transport: error pinging v2 registry: Get "https://registry-1.docker.io/v2/": EOF',
+                args=cmd,
+            )
+        return Completed(0, stdout='{"schemaVersion":2}', stderr="", args=cmd)
+
+    monkeypatch.setattr(module, "run_command", fake_run_command)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    present, error = module.check_manifest("chouann/blackbox-api:0.2.11", log_path=log_path)
+
+    assert present is True
+    assert error is None
+    assert calls["count"] == 2
+
+
+def test_check_manifest_does_not_retry_missing_manifest(tmp_path, monkeypatch):
+    module = _load_module()
+    log_path = tmp_path / "commands.log"
+    calls = {"count": 0}
+
+    class Completed:
+        def __init__(self, returncode, stdout="", stderr="", args=None):
+            self.returncode = returncode
+            self.stdout = stdout
+            self.stderr = stderr
+            self.args = args or []
+
+    def fake_run_command(cmd, *, log_path, check=True):  # type: ignore[override]
+        calls["count"] += 1
+        return Completed(
+            1,
+            stdout="",
+            stderr="no such manifest: docker.io/chouann/blackbox-rust-export-worker:0.2.11",
+            args=cmd,
+        )
+
+    monkeypatch.setattr(module, "run_command", fake_run_command)
+    monkeypatch.setattr(module.time, "sleep", lambda _: None)
+
+    present, error = module.check_manifest(
+        "chouann/blackbox-rust-export-worker:0.2.11",
+        log_path=log_path,
+    )
+
+    assert present is False
+    assert error == "no such manifest: docker.io/chouann/blackbox-rust-export-worker:0.2.11"
+    assert calls["count"] == 1
+
+
+def test_runtime_target_for_service_matches_release_workflow_target_names():
+    module = _load_module()
+
+    assert module.runtime_target_for_service("blackbox-api") == "api-runtime"
+    assert module.runtime_target_for_service("blackbox-rust-api") == "rust-api-runtime"
+    assert (
+        module.runtime_target_for_service("blackbox-rust-export-worker")
+        == "rust-export-worker-runtime"
+    )
+    assert (
+        module.runtime_target_for_service("blackbox-rust-backup-worker")
+        == "rust-backup-worker-runtime"
+    )
 
 
 def test_ensure_artifact_dir_resolves_repo_relative_path(tmp_path):
@@ -133,6 +216,50 @@ def test_build_publication_plan_marks_historical_monolith_tags_incompatible():
     assert plan.compatible_with_requested_runtime_services is False
     assert "published only the historical monolith image" in plan.compatibility_reason
     assert plan.image_targets == {"blackbox": "chouann/blackbox"}
+    assert plan.missing_requested_runtime_services == [
+        "blackbox-api",
+        "blackbox-rust-api",
+        "blackbox-gateway",
+    ]
+
+
+def test_build_publication_plan_marks_split_runtime_workflow_without_artifact_worker_targets_incompatible():
+    module = _load_module()
+
+    workflow_text = """
+images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}
+- runtime_target: api-runtime
+  image_suffix: api
+- runtime_target: rust-api-runtime
+  image_suffix: rust-api
+- runtime_target: gateway-runtime
+  image_suffix: gateway
+"""
+    plan = module.build_publication_plan(
+        "v0.2.11",
+        workflow_text=workflow_text,
+        requested_runtime_services=[
+            "blackbox-rust-export-worker",
+            "blackbox-rust-backup-worker",
+        ],
+        image_namespace="chouann",
+    )
+
+    assert plan.publication_mode == "per_runtime_split"
+    assert plan.compatible_with_requested_runtime_services is False
+    assert (
+        "does not publish the requested runtime service(s): "
+        "blackbox-rust-export-worker, blackbox-rust-backup-worker"
+        in plan.compatibility_reason
+    )
+    assert plan.image_targets == {
+        "blackbox-rust-export-worker": "chouann/blackbox-rust-export-worker",
+        "blackbox-rust-backup-worker": "chouann/blackbox-rust-backup-worker",
+    }
+    assert plan.missing_requested_runtime_services == [
+        "blackbox-rust-export-worker",
+        "blackbox-rust-backup-worker",
+    ]
 
 
 def test_list_local_tags_returns_ordered_tag_list_from_git_output(tmp_path):
@@ -191,6 +318,11 @@ def test_build_summary_marks_monolith_release_tags_incompatible_with_requested_r
                 "images for blackbox-api, blackbox-rust-api, blackbox-gateway"
             ),
             image_targets={"blackbox": "chouann/blackbox"},
+            missing_requested_runtime_services=[
+                "blackbox-api",
+                "blackbox-rust-api",
+                "blackbox-gateway",
+            ],
         ),
         module.PublicationPlan(
             tag="v0.2.8",
@@ -202,6 +334,11 @@ def test_build_summary_marks_monolith_release_tags_incompatible_with_requested_r
                 "images for blackbox-api, blackbox-rust-api, blackbox-gateway"
             ),
             image_targets={"blackbox": "chouann/blackbox"},
+            missing_requested_runtime_services=[
+                "blackbox-api",
+                "blackbox-rust-api",
+                "blackbox-gateway",
+            ],
         ),
     ]
     manifest_checks = [
@@ -239,7 +376,7 @@ def test_build_summary_marks_monolith_release_tags_incompatible_with_requested_r
         "published_tag_rollback_ready": False,
     }
     assert "historical published image manifests are inspectable" in summary["conclusion"]
-    assert "predate split-runtime publication" in summary["conclusion"]
+    assert "do not publish a truthful released baseline for the requested runtime services" in summary["conclusion"]
     assert "No local tags currently point at a split-runtime publication workflow" in summary["conclusion"]
     assert "published-tag rollback remains unproven" in summary["conclusion"]
     assert summary["manifest_checks"]["v0.2.7"]["all_present"] is True
@@ -280,6 +417,7 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
                 "blackbox-rust-api": "chouann/blackbox-rust-api",
                 "blackbox-gateway": "chouann/blackbox-gateway",
             },
+            missing_requested_runtime_services=[],
         ),
         module.PublicationPlan(
             tag="v0.2.11",
@@ -291,6 +429,7 @@ def test_build_summary_marks_ready_only_when_audited_pair_is_distinct_and_compat
                 "blackbox-rust-api": "chouann/blackbox-rust-api",
                 "blackbox-gateway": "chouann/blackbox-gateway",
             },
+            missing_requested_runtime_services=[],
         ),
     ]
     manifest_checks = [
@@ -396,6 +535,7 @@ def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_on
                 "blackbox-rust-api": "chouann/blackbox-rust-api",
                 "blackbox-gateway": "chouann/blackbox-gateway",
             },
+            missing_requested_runtime_services=[],
         ),
         module.PublicationPlan(
             tag="0.2.10",
@@ -407,6 +547,7 @@ def test_build_summary_keeps_published_tag_rollback_unready_when_audit_covers_on
                 "blackbox-rust-api": "chouann/blackbox-rust-api",
                 "blackbox-gateway": "chouann/blackbox-gateway",
             },
+            missing_requested_runtime_services=[],
         ),
     ]
     manifest_checks = [
@@ -503,6 +644,7 @@ def test_build_summary_keeps_published_tag_rollback_unready_without_split_runtim
                 "blackbox-rust-api": "chouann/blackbox-rust-api",
                 "blackbox-gateway": "chouann/blackbox-gateway",
             },
+            missing_requested_runtime_services=[],
         )
     ]
     manifest_checks = [
@@ -575,7 +717,12 @@ def test_main_deduplicates_compatible_local_tag_aliases_by_release_version(tmp_p
     monkeypatch.setattr(
         module,
         "workflow_file_for_tag",
-        lambda tag, *, log_path: "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}",
+        lambda tag, *, log_path: (
+            "images: ${{ env.IMAGE }}-${{ matrix.image_suffix }}\n"
+            "- runtime_target: api-runtime\n"
+            "- runtime_target: rust-api-runtime\n"
+            "- runtime_target: gateway-runtime\n"
+        ),
     )
     monkeypatch.setattr(
         module,

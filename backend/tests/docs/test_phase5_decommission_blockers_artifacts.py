@@ -92,7 +92,7 @@ def test_phase5_blocker_matrix_names_published_release_image_gap_explicitly():
     assert "truthful split-runtime pair `v0.2.9` and `v0.2.11` exists for the auth-lane trio" in content
     assert "recorded published-image rollback artifact proves that pair can be exercised" in content
     assert "published auth-lane rollback proof is now closed for the reviewed trio" in content
-    assert "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, and approval/review gates remain open" in content
+    assert "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, artifact-worker published baseline/rollback proof, and approval/review gates remain open" in content
 
 
 def test_backend_rust_readme_links_exact_phase5_blocker_matrix():

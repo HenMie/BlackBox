@@ -33,6 +33,8 @@ def test_runtime_services_match_current_split_runtime_units():
         "blackbox-rust-api",
         "blackbox-rust-memory-writeback-worker",
         "blackbox-rust-memory-rebuild-worker",
+        "blackbox-rust-export-worker",
+        "blackbox-rust-backup-worker",
         "blackbox-gateway",
     ]
     assert module.DEPENDENCY_SERVICES == ["postgres", "redis"]

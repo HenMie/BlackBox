@@ -15,8 +15,9 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `worker-runtime`, `scheduler-runtime`, `frontend-runtime`,
     `gateway-runtime`, `rust-api-runtime`,
     `rust-memory-writeback-worker-runtime`,
-    `rust-memory-rebuild-worker-runtime`, and
-    `rust-export-worker-runtime`
+    `rust-memory-rebuild-worker-runtime`,
+    `rust-export-worker-runtime`, and
+    `rust-backup-worker-runtime`
   - each runtime target stamps an `io.blackbox.runtime-unit` label and defaults
     `BLACKBOX_RUNTIME_ROLE` to the matching unit, so the build graph can emit
     independently taggable artifacts without changing the shared filesystem
@@ -25,7 +26,8 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
   - one shared entrypoint script still ships with the image, but it now exposes
     explicit role-specific launch paths for `api`, `worker`, `scheduler`,
     `frontend`, `gateway`, `rust-api`, `rust-memory-writeback-worker`,
-    `rust-memory-rebuild-worker`, `rust-export-worker`, and `all`
+    `rust-memory-rebuild-worker`, `rust-export-worker`,
+    `rust-backup-worker`, and `all`
 - `nginx.conf:5-225`
   - env-driven upstream selection now exists for the current narrow
     candidate-write internals (`CHAT_API_UPSTREAM`,
@@ -44,8 +46,9 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
     `blackbox-worker`, `blackbox-scheduler`, `blackbox-frontend`,
     `blackbox-gateway`, `blackbox-rust-api`,
     `blackbox-rust-memory-writeback-worker`,
-    `blackbox-rust-memory-rebuild-worker`, and
-    `blackbox-rust-export-worker`
+    `blackbox-rust-memory-rebuild-worker`,
+    `blackbox-rust-export-worker`, and
+    `blackbox-rust-backup-worker`
   - each runtime service now points at its own Docker build target
     (`BLACKBOX_*_BUILD_TARGET`) and its own default image ref
     (`BLACKBOX_*_IMAGE`) instead of relying on one shared runtime tag
@@ -58,18 +61,20 @@ Related plan: `docs/backend-rust/phase3-prereq-execution-plan.md`
   - release now publishes per-unit tags (`blackbox-api`, `blackbox-worker`,
     `blackbox-scheduler`, `blackbox-frontend`, `blackbox-gateway`,
     `blackbox-rust-api`, `blackbox-rust-memory-writeback-worker`,
-    `blackbox-rust-memory-rebuild-worker`, and
-    `blackbox-rust-export-worker`) from the matching runtime targets
+    `blackbox-rust-memory-rebuild-worker`,
+    `blackbox-rust-export-worker`, and
+    `blackbox-rust-backup-worker`) from the matching runtime targets
   - stop line: this is image-versioning infrastructure only; it does **not** by
     itself claim storage handoff, broad public `/api` ownership transfer, or
     Python retirement
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
-  - repo-backed summary of one live drill proving the pre-export-worker
+  - repo-backed summary of one live drill proving the pre-artifact-worker
     runtime services can be force-recreated with `docker compose --env-file
     <effective-env> up -d --no-deps --force-recreate <service>` while the other
     runtime services and dependency services keep their container ids
-  - stop line: that 2026-03-31 drill predates `blackbox-rust-export-worker`,
-    so the export worker lane still needs its own no-deps restart evidence
+  - stop line: that 2026-03-31 drill predates `blackbox-rust-export-worker` and
+    `blackbox-rust-backup-worker`, so both artifact worker lanes still need
+    their own no-deps restart evidence
     before claiming restart coverage for every current runtime unit
   - the linked `.omx/artifacts/.../compose-effective.env` captures the
     compose-safe env rewrite needed because `.env.dev` is host-oriented
@@ -112,6 +117,7 @@ path:
 7. `blackbox-rust-memory-writeback-worker`
 8. `blackbox-rust-memory-rebuild-worker`
 9. `blackbox-rust-export-worker`
+10. `blackbox-rust-backup-worker`
 
 Current remaining limitations:
 
@@ -123,7 +129,7 @@ Current remaining limitations:
   intentionally Python-owned
 - storage/artifact ownership is still intentionally Python-owned
 - recorded rollback evidence beyond gateway-only narrow drills is still missing
-- `blackbox-rust-export-worker` no-deps restart evidence is still missing from
+- `blackbox-rust-export-worker` and `blackbox-rust-backup-worker` no-deps restart evidence are still missing from
   the older 2026-03-31 drill
 - the new restart drill proves **service-scoped force-recreate / no-deps
   restartability**, but it does **not** yet prove image-tag rollback across
@@ -295,8 +301,8 @@ The repo now carries one repo-backed live summary under:
 - `docs/backend-rust/deploy-unit-restart-drill-20260331.md`
 
 This adds repo-backed evidence for **service-scoped runtime-unit
-restartability** across the pre-export-worker split topology.
-`blackbox-rust-export-worker` is now a current runtime unit, but this older
+restartability** across the pre-artifact-worker split topology.
+`blackbox-rust-export-worker` and `blackbox-rust-backup-worker` are now current runtime units, but this older
 drill does not include that lane.
 
 What this drill did:
@@ -329,8 +335,8 @@ What it proved:
   without changing the Python runtime services or gateway
 - `blackbox-gateway` can be restarted independently without changing any API or
   worker lane
-- stop line: this drill predates `blackbox-rust-export-worker`; export-worker
-  no-deps restart evidence remains pending
+- stop line: this drill predates `blackbox-rust-export-worker` and
+  `blackbox-rust-backup-worker`; artifact-worker no-deps restart evidence remains pending
 - dependency services `postgres` and `redis` kept the same container ids across
   every runtime-only restart step
 

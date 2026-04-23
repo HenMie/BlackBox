@@ -13,6 +13,7 @@ BACKUP_ROUTER = REPO_ROOT / "backend/app/routers/backup.py"
 BACKUP_SERVICE = REPO_ROOT / "backend/app/services/backup.py"
 BACKUP_CATALOG = REPO_ROOT / "backend/app/services/backup_catalog.py"
 RUST_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/runtime-kernel/src/candidate_write.rs"
+RUST_API_CANDIDATE_WRITE = REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
 RUST_APP = REPO_ROOT / "rust/crates/api-shell/src/app.rs"
 RUST_PUBLIC_API_MOD = REPO_ROOT / "rust/crates/api-shell/src/public_api/mod.rs"
 RUST_PUBLIC_API_BACKUP = REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
@@ -93,6 +94,18 @@ def _section(markdown: str, heading: str) -> str:
             end = idx
             break
     return "\n".join(lines[start:end])
+
+
+def _slice_between(content: str, start_marker: str, end_marker: str) -> str:
+    try:
+        start = content.index(start_marker)
+    except ValueError:
+        return ""
+    try:
+        end = content.index(end_marker, start)
+    except ValueError:
+        end = len(content)
+    return content[start:end]
 
 
 def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
@@ -274,9 +287,10 @@ def audit_rust_lookup_ports(
         )
         and _has_all(
             normalized_status,
+            'const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 4] = ["backup", "export", "restore", "import"]',
             "async fn load_backup_job_status(",
             "FROM async_jobs",
-            'bind(vec!["export", "restore", "import"])',
+            ".bind(SUPPORTED_PUBLIC_JOB_TYPES.to_vec())",
             'export_file_exists: job_type == "export"',
             'self.export_file_path(user_id, job_id).exists()',
         ),
@@ -306,6 +320,50 @@ def audit_probe_only(content: str) -> dict[str, bool]:
             "build_backup_list_lookup_service(&storage_root)",
         )
         and '"/api/v1/data/export"' not in content,
+    }
+
+
+def audit_rust_runtime_attribution(content: str) -> dict[str, bool]:
+    normalized = _normalize(content)
+    return {
+        "rust_export_start_queue_preserves_user_and_job_attribution": _has_all(
+            normalized,
+            "async fn start_export_runtime_enqueues_export_job()",
+            "export_entries: Arc<Mutex<Vec<CandidateExportExecuteRequest>>>",
+            "self.export_entries.lock().unwrap().push(request.clone())",
+            "assert_eq!(queued[0].user_id, user_id)",
+            "assert_eq!(queued[0].job_id.to_string(), response.job_id)",
+        ),
+        "rust_export_runtime_traces_same_artifact_from_start_queue_to_execute": _has_all(
+            normalized,
+            "async fn export_runtime_traces_start_queue_and_execute_for_same_artifact()",
+            "let start_response = service",
+            "let queued_request = {",
+            "assert_eq!(queued_request.user_id, user_id)",
+            "assert_eq!(queued_request.job_id.to_string(), start_response.job_id)",
+            "let execute_response = service",
+            "assert_eq!(execute_response.job_id, start_response.job_id)",
+            'Some(format!("{}.tar.gz", start_response.job_id))',
+            'entry == &format!("export_start:{user_id}")',
+            '"export_execute:{}:{}:/tmp/blackbox-export-storage"',
+            "queued_request.user_id, queued_request.job_id",
+        ),
+        "rust_export_execute_repo_record_preserves_user_job_and_storage_attribution": _has_all(
+            normalized,
+            '"export_execute:{}:{}:{}"',
+            "request.user_id, request.job_id, storage_path",
+            "async fn candidate_write_mode_executes_export_runtime_via_repo()",
+            '"export_execute:{}:{}:/tmp/blackbox-export-storage"',
+            "request.user_id, request.job_id",
+        ),
+        "rust_export_worker_payload_uses_dedicated_export_task_name": _has_all(
+            normalized,
+            "fn export_execute_payload_uses_rust_worker_task_name()",
+            "let payload = build_export_execute_payload(&request)",
+            'assert_eq!(payload["task_name"], EXPORT_EXECUTE_TASK_NAME)',
+            'assert_eq!(payload["kwargs"]["user_id"], request.user_id.to_string())',
+            'assert_eq!(payload["kwargs"]["job_id"], request.job_id.to_string())',
+        ),
     }
 
 
@@ -343,6 +401,15 @@ def audit_repo_local_export_archive_parity(
             'await client.get(f"/api/v1/data/export/{rust_job_id}/download")',
             'assert resp.content == b"rust-compatible export archive"',
         ),
+        "candidate_write_export_trigger_does_not_enqueue_python_export_task": _has_all(
+            normalized_router_test,
+            "async def test_trigger_export",
+            '"app.routers.backup.create_candidate_export_start"',
+            '"app.routers.backup.rust_candidate_write_enabled"',
+            '"app.routers.backup.export_user_task"',
+            "mock_export_task.kiq = AsyncMock()",
+            "mock_export_task.kiq.assert_not_awaited()",
+        ),
     }
 
 
@@ -365,8 +432,16 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         "`POST /api/v1/data/export` plus",
         "`GET /api/v1/data/export/{job_id}/download`",
         "export download/file-serving can now land on Rust on the exact-match route, but storage/artifact owner flip remains Python-owned",
+        "Isolated local repo-head Rust export live proof now exists",
+        ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+        "local Rust API/export-worker/gateway images complete a gateway exact-match export",
+        "completed` / `download_ready=true`",
+        "the auth-lane published rollback pair `v0.2.9` / `v0.2.11` still does not extend to `blackbox-rust-export-worker`",
+        "historical `release.yml` revisions predate `rust-export-worker-runtime`",
+        "no truthful released pair or manifest-backed rollback target",
+        "still not published/shipped release-path artifact-worker proof",
         "Python still owns `backend/app/routers/backup.py::trigger_export` -> `backend/app/services/backup.py::export_user_task` -> `backend/app/services/backup_catalog.py::_export_user_data` / `_write_archive` / `_uploads_dir`",
-        "export-first therefore remains missing-primitives / feasibility truth only, not public owner-flip or handoff proof.",
+        "rollback/current owner path.",
     )
     return {
         "phase5_storage_blocker_indexes_export_first_feasibility_audit": _has_all(
@@ -394,18 +469,31 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 def audit_readme(content: str) -> dict[str, bool]:
     normalized = _normalize(content)
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    export_item = _normalize(
+        _slice_between(
+            content,
+            "37s4. `audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
+            "37s5. `audit_backend_rust_batch_a_backup_writer_feasibility.py`",
+        )
+    )
     return {
         "indexes_export_first_live_writer_feasibility_audit": _has_all(
-            execution_addendum,
+            export_item,
             "`audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`",
             "real internal Rust export runtime primitive",
             "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python",
             "`trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`",
-            "repo-local Rust-produced export archive/list/download parity now exists through compatibility-only tooling under the normal export root",
+            "Isolated local repo-head Rust export live proof now exists",
+            ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+            "`blackbox-rust-export-worker`",
+            "Repo-local Rust-produced export archive/list/download parity also still exists through compatibility-only tooling under the normal export root",
+            "the auth-lane published rollback pair `v0.2.9` → `v0.2.11` does **not** extend to `blackbox-rust-export-worker`",
+            "historical `release.yml` revisions predate `rust-export-worker-runtime`",
+            "no truthful released pair or manifest-backed rollback target",
             "export-first live writer feasibility audit is **not** public Rust export route ownership handoff",
         )
         and _has_ordered_substrings(
-            execution_addendum,
+            export_item,
             "public Rust `POST /api/v1/data/export`",
             "`GET /api/v1/data/export/{job_id}/download`",
         )
@@ -445,7 +533,14 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "gateway exact-match public trigger + download traffic can now land on Rust while storage/artifact ownership remains Python for the shipped export path",
             "Rust public trigger/download ingress and internal export runtime are landed",
             "Python still owns archive discoverability/storage owner chain and rollback target semantics beneath the same shipped-path split",
-            "repo-local Rust-produced export archive/list/download parity now also exists for the still-Python-owned visibility surface",
+            "Focused repo-local Rust-produced export archive/list/download parity also still exists for the still-Python-owned visibility surface",
+            "Isolated local repo-head Rust export live proof now also exists",
+            ".omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json",
+            "`blackbox-rust-export-worker`",
+            "`GET /api/v1/data/jobs/{job_id}`, `GET /api/v1/data/exports`, and `GET /api/v1/data/export/{job_id}/download` observe that Rust-produced archive as `completed` / `download_ready=true`",
+            "the auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-export-worker`",
+            "historical `release.yml` revisions predate `rust-export-worker-runtime`",
+            "no truthful released pair or manifest-backed rollback target",
             "candidate_write_mode_executes_export_runtime_via_repo",
             "read_only_parity_blocks_export_runtime_execution",
             "write_export_archive_packs_data_json_and_upload_files",
@@ -484,6 +579,7 @@ def build_summary(
     rust_app: str,
     rust_public_api_mod: str,
     rust_public_api_backup: str,
+    rust_api_candidate_write: str,
     rust_export_history: str,
     rust_export_history_lookup: str,
     rust_backup_job_status_lookup: str,
@@ -511,6 +607,7 @@ def build_summary(
         rust_backup_job_status_lookup,
     )
     probe_only = audit_probe_only(rust_storage_probe)
+    runtime_attribution = audit_rust_runtime_attribution(rust_api_candidate_write)
     repo_local_export_archive_parity = audit_repo_local_export_archive_parity(
         backup_service_test,
         backup_router_test,
@@ -526,6 +623,7 @@ def build_summary(
         "rust_route_surfaces_ready": all(route_surfaces.values()),
         "rust_lookup_ports_ready": all(lookup_ports.values()),
         "compatibility_probe_boundary_ready": all(probe_only.values()),
+        "rust_runtime_attribution_ready": all(runtime_attribution.values()),
         "repo_local_export_archive_parity_ready": all(repo_local_export_archive_parity.values()),
         "phase5_blockers_ready": all(phase5.values()),
         "readme_ready": all(readme.values()),
@@ -545,17 +643,20 @@ def build_summary(
             "Batch A export-first live writer feasibility is now explicit and executable "
             "across the current Python export owner chain, Rust candidate-domain catalog, "
             "Rust public/internal backup-export surfaces, repo-local Rust-produced export "
-            "archive/list/download parity, top-level Phase 5 blocker wording, README index, "
+            "archive/list/download parity, Rust runtime attribution checks, top-level Phase 5 blocker wording, README index, "
             "and verification map. Exports may be the first truthful Batch A live owner-flip "
             "candidate, and the repo now has a real internal Rust export runtime primitive. "
             "The repo now also has public Rust trigger/download surfaces, and the shipped "
             "public ingress split is already recorded: gateway exact-match public trigger + "
             "download traffic can now land on Rust while storage/artifact ownership remains "
-            "Python. Repo-local Rust-produced export archive/list/download parity now exists "
-            "through compatibility-only tooling under the normal export root, but there is "
-            "still no complete Rust replacement for the Python export writer chain on the "
-            "shipped public path, and there is no post-handoff rollback discoverability proof "
-            "after a real export owner flip."
+            "Python. Isolated local repo-head Rust export live proof now exists: local "
+            "Rust API/export-worker/gateway images can complete a gateway exact-match "
+            "export, write the archive under the shared normal export root, and make "
+            "job/list/download observe it as completed/download_ready. Repo-local "
+            "Rust-produced export archive/list/download parity also still exists through "
+            "compatibility-only tooling under the normal export root, but published/shipped "
+            "release-path artifact-worker proof, Python stop-writing proof, and post-handoff "
+            "rollback discoverability after a real export owner flip remain missing."
         )
     else:
         conclusion = (
@@ -573,6 +674,7 @@ def build_summary(
             "rust_app": display_path(RUST_APP),
             "rust_public_api_mod": display_path(RUST_PUBLIC_API_MOD),
             "rust_public_api_backup": display_path(RUST_PUBLIC_API_BACKUP),
+            "rust_api_candidate_write": display_path(RUST_API_CANDIDATE_WRITE),
             "rust_export_history": display_path(RUST_EXPORT_HISTORY),
             "rust_export_history_lookup": display_path(RUST_EXPORT_HISTORY_LOOKUP),
             "rust_backup_job_status_lookup": display_path(RUST_BACKUP_JOB_STATUS_LOOKUP),
@@ -587,8 +689,8 @@ def build_summary(
             "selected_candidate": "exports",
             "status": "blocked",
             "missing_primitives": [
-                "no live rollback-discoverability proof for Rust-served GET /api/v1/data/export/{job_id}/download on the shipped public path",
-                "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
+                "no truthful published baseline/rollback pair exists yet for blackbox-rust-export-worker on the same gateway exact-match export path",
+                "no Python stop-writing proof after a controlled export owner flip",
                 "no post-handoff rollback discoverability proof after a real export owner flip",
             ],
         },
@@ -598,6 +700,7 @@ def build_summary(
             "rust_route_surfaces": route_surfaces,
             "rust_lookup_ports": lookup_ports,
             "compatibility_probe_boundary": probe_only,
+            "rust_runtime_attribution": runtime_attribution,
             "repo_local_export_archive_parity": repo_local_export_archive_parity,
             "phase5_blockers": phase5,
             "backend_rust_readme": readme,
@@ -634,6 +737,7 @@ def main() -> int:
         backup_service=_read(BACKUP_SERVICE),
         backup_catalog=_read(BACKUP_CATALOG),
         rust_candidate_write=_read(RUST_CANDIDATE_WRITE),
+        rust_api_candidate_write=_read(RUST_API_CANDIDATE_WRITE),
         rust_app=_read(RUST_APP),
         rust_public_api_mod=_read(RUST_PUBLIC_API_MOD),
         rust_public_api_backup=_read(RUST_PUBLIC_API_BACKUP),

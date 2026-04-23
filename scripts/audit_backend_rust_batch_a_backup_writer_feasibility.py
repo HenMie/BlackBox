@@ -79,6 +79,18 @@ def _section(markdown: str, heading: str) -> str:
     return "\n".join(lines[start:end])
 
 
+def _slice_between(content: str, start_marker: str, end_marker: str) -> str:
+    try:
+        start = content.index(start_marker)
+    except ValueError:
+        return ""
+    try:
+        end = content.index(end_marker, start)
+    except ValueError:
+        end = len(content)
+    return content[start:end]
+
+
 def _table_rows(markdown: str, heading: str) -> list[dict[str, str]]:
     lines = markdown.splitlines()
     start = lines.index(heading)
@@ -263,12 +275,16 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
     return {
         "phase_e_execution_board_keeps_backup_writer_stop_line_explicit": _has_all(
             normalized,
+            "scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py",
             "| Backup write (create/archive) | hybrid (Rust producer + repo-local Rust archive writer parity, Python storage/artifact owner) | **已有 internal backup runtime primitive，manual + cron producer 已转 Rust，且 repo-local Rust archive writer 可产出 Python list/read 可见的 backup archive；storage-artifact handoff 仍未发生** |",
             "#### E2: Backup writer Rust 实现",
             "Python `backup_cron_task` 在 `candidate_write` 模式下已改为调用 `create_candidate_backup_start(...)`，不再直接调用 `create_backup(...)` + `cleanup_old_backups_if_enabled(...)`",
             "当前 shipped public `/api/v1/data/backup` exact-match route 已落到 Rust，`backend/app/constants.py` 已有 `JobType.BACKUP`",
             "Rust 已有 backup public trigger + internal backup artifact primitive：public `trigger_backup`、`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`",
             "repo-local shipped backup root 现在已有一条更窄的 Rust archive writer + list-visibility parity regression：`storage_mixed_artifact_probe` 复用 Rust `write_storage_archive(...)` 在正常 backup root 下产出 Rust-compatible archive，随后 Python `list_backups(...)` 与 `GET /api/v1/data/backups` 都能列出该 archive shape",
+            "`v0.2.9` -> `v0.2.11` auth-lane published rollback pair 仍不覆盖 `blackbox-rust-backup-worker`",
+            "`rust-backup-worker-runtime`",
+            "truthful released pair / manifest-backed rollback target",
             "backup public trigger owner 与 cron producer 都已转到 Rust，但 storage/artifact owner chain、rollback discoverability、以及完整 handoff proof 仍未完成",
             "因此 E2 当前已从 manual-only 推进到 **manual + cron backup producer transferred + repo-local Rust archive/list parity landed**，但仍不是 storage/artifact handoff、也不是 Phase 5 proof",
         ),
@@ -302,6 +318,9 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Python `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode rather than calling `create_backup(...)` plus `cleanup_old_backups_if_enabled(...)` directly",
             "manual + cron backup producer transfer",
             "public/manual backup trigger can land on Rust",
+            "the auth-lane published rollback pair `v0.2.9` / `v0.2.11` still does not extend to `blackbox-rust-backup-worker`",
+            "historical `release.yml` revisions predate `rust-backup-worker-runtime`",
+            "no truthful released pair or manifest-backed rollback target",
             "storage/artifact handoff, rollback discoverability after a real handoff, and full handoff proof are still missing",
             "not storage/artifact handoff and not Phase 5 proof",
         )
@@ -315,9 +334,16 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
 
 def audit_readme(content: str) -> dict[str, bool]:
     execution_addendum = _normalize(_section(content, "## Current execution addendum"))
+    backup_item = _normalize(
+        _slice_between(
+            content,
+            "37s5. `audit_backend_rust_batch_a_backup_writer_feasibility.py`",
+            "37s6. `audit_backend_rust_phase_e_batch_b_prep_truth.py`",
+        )
+    )
     return {
         "readme_indexes_backup_writer_feasibility_audit": _has_all(
-            execution_addendum,
+            backup_item,
             "`audit_backend_rust_batch_a_backup_writer_feasibility.py`",
             "backups remain the second Batch A class",
             "public `POST /api/v1/data/backup` exact-match trigger can land on Rust",
@@ -326,9 +352,12 @@ def audit_readme(content: str) -> dict[str, bool]:
             "Rust now has a",
             "`backup_artifact` candidate domain plus internal backup start/execute",
             "queue/worker plumbing beneath `/_internal/candidate-write/backup/start`",
+            "the auth-lane published rollback pair `v0.2.9` → `v0.2.11` does **not** extend to `blackbox-rust-backup-worker`",
+            "historical `release.yml` revisions predate `rust-backup-worker-runtime`",
+            "no truthful released pair or manifest-backed rollback target",
         ),
         "readme_keeps_backup_writer_feasibility_nonclaims_explicit": _has_all(
-            execution_addendum,
+            backup_item,
             "The Batch A backup-writer feasibility audit is **not** backup runtime migration to Rust,",
             "**not** backup artifact ownership handoff",
             "**not** scheduler owner transfer",
@@ -352,6 +381,9 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "Rust now has public/internal backup start materialization plus a `backup_artifact` candidate domain",
             "internal `backup_artifact` candidate domain plus backup start/execute queue and",
             "worker plumbing beneath `/_internal/candidate-write/backup/start`",
+            "the auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-backup-worker`",
+            "historical `release.yml` revisions predate `rust-backup-worker-runtime`",
+            "no truthful released pair or manifest-backed rollback target",
             "remaining stop-line is storage/artifact proof plus rollback discoverability rather than missing producer transfer",
         ),
         "verification_keeps_backup_writer_feasibility_nonclaims_explicit": _has_all(
@@ -471,11 +503,11 @@ def build_summary(
             "selected_candidate": "backups",
             "status": "partial",
             "missing_primitives": [
-                "live shipped-worker Rust-produced backup archive handoff proof is still unproven",
+                "no truthful published baseline/rollback pair exists yet for blackbox-rust-backup-worker on the shipped exact-match backup path",
                 "Python stop-writing proof for backup archive/storage ownership is still missing",
                 "no rollback discoverability after a real handoff exists for backups",
             ],
-            "recommended_next_slice": "treat manual + cron backup producer transfer and repo-local Rust-produced archive/list parity as landed, keep docs/audits/tests synchronized with that narrower truth, then move to shipped-worker handoff proof, Python stop-writing proof, and rollback discoverability",
+            "recommended_next_slice": "treat manual + cron backup producer transfer and repo-local Rust-produced archive/list parity as landed, keep docs/audits/tests synchronized with that narrower truth, then move to artifact-worker published baseline/rollback proof, Python stop-writing proof, and rollback discoverability",
         },
         "checks": {
             "python_backup_owner_chain": python_owner_chain,

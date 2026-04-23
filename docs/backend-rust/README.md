@@ -697,13 +697,28 @@ work:
    compose-safe env output, bind-mount override, and the exact `docker compose`
    start command for repo-local recovery setup attempts, an optional
    `--include-rust-cleanup-owner-candidate-mounts` scaffold for a candidate
-   Rust cleanup owner mount shape only, and optional
+   Rust cleanup owner mount shape only, optional
+   `--include-rust-artifact-worker-mounts` scaffold so the Rust export/backup
+   artifact workers share the tmp storage root with Rust public artifact
+   serving and Python rollback/discoverability services during a future
+   isolated Rust export/backup artifact drill, and optional
    `--emit-resolved-compose-storage-visibility` output for resolved docker
    compose storage-mount visibility as scaffold-only compose shape. Those
    options are not a live owner switch, not live docker inspect evidence, not
    same-stack postgres/bootstrap recovery, not same-stack API recovery, not
-   cleanup-handoff proof, not storage/artifact handoff, not Phase 5
-   decommission, and not Python retirement.
+   cleanup-handoff proof, not live shipped-worker artifact proof, not
+   storage/artifact handoff, not Phase 5 decommission, and not Python
+   retirement.
+   `audit_backend_rust_cleanup_handoff_missing_primitives.py` keeps the
+   cleanup-handoff proof runner blocked while the optional Rust cleanup-owner
+   candidate mount scaffold, optional Rust artifact-worker storage scaffold,
+   and optional resolved compose storage visibility remain preparation-only
+   context and scaffold-only compose shape rather than live owner-switch or
+   docker inspect proof.
+   For artifact drills specifically, the scaffold means Rust public artifact
+   serving, Rust artifact workers, and Python rollback/discoverability services
+   share one generated tmp storage root; it is still not live shipped-worker
+   artifact proof.
 31. `audit_backend_rust_narrow_rollback_truth.py` now audits
    `route-owner-switch-live-exercise-20260328.md`,
    `chat-message-stream-rollback-drill-20260328.md`,
@@ -839,9 +854,14 @@ work:
    planning / evidence-prep truth only: per-artifact owner freeze first,
    exports + backups first batch, the already-landed exact-match public Rust
    export trigger/download ingress split below archive/storage handoff claims,
-   then real Rust write proof, Python stop-writing proof, rollback
-   discoverability after real handoff, and external storage sign-off, rather
-   than drifting into completed archive/storage handoff claims.
+   and the sharper current blocker that the auth-lane-only `v0.2.9` /
+   `v0.2.11` published rollback pair still does not extend to
+   `blackbox-rust-export-worker` / `blackbox-rust-backup-worker` because those
+   historical `release.yml` revisions predate `rust-export-worker-runtime` /
+   `rust-backup-worker-runtime`, then real Rust write proof, Python
+   stop-writing proof, rollback discoverability after real handoff, and
+   external storage sign-off, rather than drifting into completed
+   archive/storage handoff claims.
 37f. `docs/backend-rust/p5-storage-artifact-batch-a-first-live-evidence-shape-20260409.md`
    now freezes the first real Batch A evidence-bundle shape for exports +
    backups: exact folder layout, required captures, per-class key questions,
@@ -922,12 +942,15 @@ work:
 37s1. The same Batch A packet helper can now also populate the current repo
    owner baseline into the generated combined/export-only/backup-only packet:
    shared pre-switch owner truth, per-class pre-switch Python producer paths,
-   and rollback-grounding step files are filled from current repo truth only,
+   per-class `rust-write-proof/published-baseline-status.md`, and
+   rollback-grounding step files are filled from current repo truth only,
    while packet summary readiness flags stay false. That baseline now also keeps
    the newer export truth explicit: repo-side Rust public trigger/download
    contracts exist, and exact-match shipped trigger + download ingress is now
-   Rust while storage/artifact ownership still remains Python. This grounding
-   pass is **not** live Rust write proof,
+   Rust while storage/artifact ownership still remains Python, and it keeps the
+   current auth-lane-only `v0.2.9` / `v0.2.11` published rollback pair
+   insufficiency explicit for `blackbox-rust-export-worker` /
+   `blackbox-rust-backup-worker`. This grounding pass is **not** live Rust write proof,
    **not** Python stop-writing proof, **not** rollback discoverability after a
    real handoff, **not** storage/artifact ownership handoff, **not** Phase 5
    decommission, and **not** Python retirement.
@@ -978,17 +1001,39 @@ work:
   `_write_archive` / `_uploads_dir` on the shipped public path; there is still
   no complete Rust replacement for the Python
   `trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir`
-  chain. repo-local Rust-produced export archive/list/download parity now exists through
+  chain. Isolated local repo-head Rust export live proof now exists in
+  `.omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json`:
+  local `blackbox-rust-api`, `blackbox-rust-export-worker`, and
+  `blackbox-gateway` images can complete a gateway exact-match export, write
+  the archive under the shared normal export root, and make
+  `GET /api/v1/data/jobs/{job_id}`, `GET /api/v1/data/exports`, and
+  `GET /api/v1/data/export/{job_id}/download` observe it as
+  `completed` / `download_ready=true`. Local repo-head export rollback
+  discoverability proof now also exists in
+  `.omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json`:
+  after recreating only `blackbox-gateway` with rollback env pointing the
+  exact-match Rust upstreams back to Python, the same Rust-produced export job
+  returned 200 for job status, export list, and download; after restoring the
+  gateway baseline, the same three checks still returned 200. This closes a
+  **local repo-head rollback discoverability** slice for export only, not a
+  published/shipped release-path proof or handoff claim. Repo-local Rust-produced
+  export archive/list/download parity also still exists through
   compatibility-only tooling under the normal export root:
   `storage_mixed_artifact_probe` can write a Rust-compatible export archive,
   `list_export_records(...)` / `GET /api/v1/data/exports` can surface
   `download_ready=true`, and `GET /api/v1/data/export/{job_id}/download` can
-  still serve the compatible archive through the Python rollback target. That
-  The export-first live writer feasibility audit is **not** public Rust export route ownership handoff; that
-  repo-local parity is still **not** live Rust write proof, **not** Python stop-writing proof, **not** a
-  live owner flip, **not** full storage/artifact handoff, **not** rollback
-  discoverability after a real handoff, **not** storage/artifact ownership
-  handoff, **not** Phase 5 decommission, and **not** Python retirement.
+  still serve the compatible archive through the Python rollback target. the
+  auth-lane published rollback pair `v0.2.9` → `v0.2.11` does **not** extend
+  to `blackbox-rust-export-worker`: those historical `release.yml` revisions
+  predate `rust-export-worker-runtime`, so that artifact worker still has
+  no truthful released pair or manifest-backed rollback target. The
+  export-first live writer feasibility audit is **not** public Rust export route
+  ownership handoff; those local proofs are still **not** published/shipped
+  release-path artifact-worker proof, **not** Python stop-writing proof,
+  **not** a live owner flip, **not** full storage/artifact handoff, **not**
+  completion-grade published/shipped rollback proof, **not** storage/artifact
+  ownership handoff, **not** Phase 5 decommission, and **not** Python
+  retirement.
 37s5. `audit_backend_rust_batch_a_backup_writer_feasibility.py` now turns the
    next truthful E2 stop-line into executable repo truth: backups remain the
    second Batch A class, but the repo now has a narrow manual backup producer
@@ -1004,6 +1049,33 @@ work:
    remaining stop-line is live shipped-worker handoff proof plus
    storage/artifact proof and rollback discoverability rather than missing
    producer transfer or missing repo-local archive/list parity.
+   Isolated local repo-head backup live proof now also exists in
+   `.omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422/summary.json`:
+   local `blackbox-rust-api`, `blackbox-rust-backup-worker`, and
+   `blackbox-gateway` images can complete a gateway exact-match backup trigger,
+   write `2026-04-22.tar.gz` under the shared normal backup root, and make
+   `GET /api/v1/data/jobs/{job_id}` plus `GET /api/v1/data/backups` observe
+   that Rust-produced archive as `completed` / listed. That same local drill
+   also exposed and then required a narrow repo fix in
+   `rust/crates/api-shell/src/async_job_backup_job_status_lookup.rs`: real
+   backup jobs were being filtered out of the Rust public job-status lookup and
+   falsely surfaced as `Async Job not found`. Local repo-head backup rollback
+   discoverability proof now also exists in
+   `.omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json`:
+   after recreating only `blackbox-gateway` with rollback env pointing the
+   exact-match Rust upstreams back to Python, the same Rust-produced backup job
+   returned 200 for job status, backup list, and restore trigger; after
+   restoring the gateway baseline, job status and backup list still returned
+   200. This closes a **local repo-head rollback discoverability** slice for
+   backup only, not a published/shipped release-path proof or handoff claim. the
+   auth-lane published rollback pair `v0.2.9` → `v0.2.11` does **not** extend
+   to `blackbox-rust-backup-worker`: those historical `release.yml` revisions
+   predate `rust-backup-worker-runtime`, so that artifact worker still has
+   no truthful released pair or manifest-backed rollback target. This local proof is still **not**
+   published/shipped release-path artifact-worker proof, **not** Python
+   stop-writing proof, **not** a live owner flip, **not** storage/artifact
+   ownership handoff, **not** completion-grade published/shipped rollback proof,
+   **not** Phase 5 decommission, and **not** Python retirement.
    The Batch A backup-writer feasibility audit is **not** backup runtime migration to Rust, **not**
    backup artifact ownership handoff, **not** scheduler owner transfer, **not**
    Python stop-writing proof, **not** rollback discoverability after a real
@@ -1087,6 +1159,13 @@ work:
   `blackbox-rust-api`, and `blackbox-gateway`; this closes the Gate B.5
   deploy-split rollback / release proof lane without upgrading broader route
   ownership claims.
+- That published release pair is still **auth-lane only**. Phase E artifact
+  workers remain outside that published baseline: the historical
+  `v0.2.9` / `v0.2.11` `release.yml` revisions predate
+  `rust-export-worker-runtime` and `rust-backup-worker-runtime`, so those tags
+  do not truthfully publish `blackbox-rust-export-worker` or
+  `blackbox-rust-backup-worker`, and Docker Hub still returns `no such
+  manifest` for those artifact-worker image refs.
 - This Gate B.5 release-proof audit is **not** a published-tag rollback
   rehearsal, **not** broad public `/api` cutover, and **not** Python
   retirement.
@@ -1390,8 +1469,8 @@ work:
   completion, **not** media/image runtime or storage ownership handoff, **not**
   backup/export/restore runtime or archive/storage ownership handoff, **not**
   Phase 5 decommission, and **not** Python retirement.
-- The export-first live writer feasibility audit is **not** live Rust export
-  write proof, **not** public Rust export route ownership handoff, **not** Python stop-writing proof, **not** a live owner flip,
+- The export-first live writer feasibility audit is **not** published/shipped
+  release-path artifact-worker proof, **not** public Rust export route ownership handoff, **not** Python stop-writing proof, **not** a live owner flip,
   **not** full storage/artifact handoff, **not** rollback discoverability
   after a real handoff, **not** storage/artifact ownership handoff, **not**
   Phase 5 decommission, and **not** Python retirement.

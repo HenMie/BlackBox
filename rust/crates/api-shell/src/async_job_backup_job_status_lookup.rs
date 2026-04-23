@@ -10,6 +10,8 @@ use uuid::Uuid;
 
 use crate::AsyncJobBackupStatusJobContract;
 
+const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 4] = ["backup", "export", "restore", "import"];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AsyncJobBackupStatusMaterializeRequest {
     pub job: AsyncJobBackupStatusJobContract,
@@ -100,7 +102,7 @@ impl AsyncJobBackupStatusLookupPort for SqlxAsyncJobBackupStatusLookupService {
         )
         .bind(request.job_id)
         .bind(request.user_id)
-        .bind(vec!["export", "restore", "import"])
+        .bind(SUPPORTED_PUBLIC_JOB_TYPES.to_vec())
         .fetch_optional(&self.pool)
         .await?
         .ok_or(AsyncJobBackupStatusLookupError::NotFound)?;
@@ -118,4 +120,17 @@ pub fn build_async_job_backup_status_lookup_service(
         pool,
         PathBuf::from(storage_path),
     )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SUPPORTED_PUBLIC_JOB_TYPES;
+
+    #[test]
+    fn supported_public_job_types_include_backup() {
+        assert_eq!(
+            SUPPORTED_PUBLIC_JOB_TYPES,
+            ["backup", "export", "restore", "import"]
+        );
+    }
 }

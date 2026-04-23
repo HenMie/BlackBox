@@ -41,6 +41,9 @@ def _summary(module, **overrides):
         "rust_public_api_backup": (
             REPO_ROOT / "rust/crates/api-shell/src/public_api/backup.rs"
         ).read_text(),
+        "rust_api_candidate_write": (
+            REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+        ).read_text(),
         "rust_export_history": (
             REPO_ROOT / "rust/crates/api-shell/src/async_job_export_history.rs"
         ).read_text(),
@@ -79,8 +82,8 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "selected_candidate": "exports",
         "status": "blocked",
         "missing_primitives": [
-            "no live rollback-discoverability proof for Rust-served GET /api/v1/data/export/{job_id}/download on the shipped public path",
-            "no complete Rust replacement for trigger_export -> export_user_task -> _export_user_data/_write_archive/_uploads_dir on the shipped public path",
+            "no truthful published baseline/rollback pair exists yet for blackbox-rust-export-worker on the same gateway exact-match export path",
+            "no Python stop-writing proof after a controlled export owner flip",
             "no post-handoff rollback discoverability proof after a real export owner flip",
         ],
     }
@@ -90,6 +93,7 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "rust_route_surfaces_ready": True,
         "rust_lookup_ports_ready": True,
         "compatibility_probe_boundary_ready": True,
+        "rust_runtime_attribution_ready": True,
         "repo_local_export_archive_parity_ready": True,
         "phase5_blockers_ready": True,
         "readme_ready": True,
@@ -106,7 +110,9 @@ def test_repo_export_first_live_writer_feasibility_audit_is_ready():
         "gateway exact-match public trigger + download traffic can now land on rust while storage/artifact ownership remains python"
         in summary["conclusion"].lower()
     )
+    assert "isolated local repo-head rust export live proof now exists" in summary["conclusion"].lower()
     assert "repo-local rust-produced export archive/list/download parity" in summary["conclusion"].lower()
+    assert "published/shipped release-path artifact-worker proof" in summary["conclusion"].lower()
     assert "still no rust replacement for python `trigger_export" not in summary["conclusion"].lower()
 
 
@@ -245,6 +251,49 @@ def test_verification_missing_export_first_nonclaim_fails_audit():
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
 
 
+def test_readme_missing_export_worker_published_pair_stopline_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "no truthful released pair or manifest-backed rollback target",
+            "no publish-ready proof language",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_verification_missing_export_worker_published_pair_stopline_fails_audit():
+    module = _load_module()
+    verification = (
+        REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+    ).read_text()
+    section_start = verification.index(
+        "## Batch A export-first live writer feasibility audit"
+    )
+    section_end = verification.index("## Batch A backup-writer feasibility audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "no truthful released pair or manifest-backed rollback target",
+                "no publish-ready proof language",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
 def test_export_history_contract_without_completed_download_ready_fails_audit():
     module = _load_module()
     export_history = (
@@ -255,6 +304,24 @@ def test_export_history_contract_without_completed_download_ready_fails_audit():
         rust_export_history=export_history.replace(
             'name: "completed_export_history_exposes_download_ready".to_string(),',
             'name: "completed_export_history_no_longer_exposes_download_ready".to_string(),',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_lookup_ports_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_public_job_status_lookup_without_backup_type_fails_audit():
+    module = _load_module()
+    job_status_lookup = (
+        REPO_ROOT / "rust/crates/api-shell/src/async_job_backup_job_status_lookup.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_backup_job_status_lookup=job_status_lookup.replace(
+            'const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 4] = ["backup", "export", "restore", "import"];',
+            'const SUPPORTED_PUBLIC_JOB_TYPES: [&str; 3] = ["export", "restore", "import"];',
             1,
         ),
     )
@@ -278,4 +345,56 @@ def test_public_backup_handler_without_failed_export_sanitized_shape_fails_audit
     )
 
     assert summary["stop_line"]["rust_route_surfaces_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_rust_export_runtime_without_worker_payload_attribution_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_api_candidate_write=candidate_write.replace(
+            "    fn export_execute_payload_uses_rust_worker_task_name() {\n",
+            "    fn export_execute_payload_lost_dedicated_worker_task_name() {\n",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_runtime_attribution_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_rust_export_runtime_without_same_artifact_trace_fails_audit():
+    module = _load_module()
+    candidate_write = (
+        REPO_ROOT / "rust/crates/api-shell/src/candidate_write.rs"
+    ).read_text()
+    summary = _summary(
+        module,
+        rust_api_candidate_write=candidate_write.replace(
+            "    async fn export_runtime_traces_start_queue_and_execute_for_same_artifact() {\n",
+            "    async fn export_runtime_trace_no_longer_couples_same_artifact() {\n",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["rust_runtime_attribution_ready"] is False
+    assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False
+
+
+def test_python_export_trigger_without_no_python_task_assertion_fails_audit():
+    module = _load_module()
+    router_test = (REPO_ROOT / "backend/tests/api/test_backup_router.py").read_text()
+    summary = _summary(
+        module,
+        backup_router_test=router_test.replace(
+            "    mock_export_task.kiq.assert_not_awaited()\n",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["repo_local_export_archive_parity_ready"] is False
     assert summary["stop_line"]["batch_a_export_first_live_writer_feasibility_ready"] is False

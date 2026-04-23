@@ -107,6 +107,7 @@ Across all three packet shapes:
 - fill with exact observations only
 - use `unknown` if a fact is not yet established
 - never mark `candidate_ready = true` without real evidence
+- never mark `published_baseline_ready = true` while the selected artifact worker still lacks a truthful published baseline/rollback pair
 - never mark `ownership_handoff_claimable = true` without truthful handoff proof
 - never treat repo-side public export trigger/download contract presence alone as shipped owner-flip proof
 
@@ -118,6 +119,7 @@ These examples are:
 - not Rust write proof
 - not Python stop-writing proof
 - not rollback discoverability proof
+- not artifact-worker published baseline/rollback proof
 - not storage/artifact ownership handoff
 - not cleanup-handoff completion
 - not Phase 5 decommission

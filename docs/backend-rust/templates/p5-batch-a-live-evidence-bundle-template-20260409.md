@@ -35,6 +35,7 @@ p5-batch-a-exports-backups-first-live-evidence-<timestamp>/
 │   │   ├── stdout.txt
 │   │   ├── artifact-path.txt
 │   │   ├── producer-identity.md
+│   │   ├── published-baseline-status.md
 │   │   └── list-visibility-after-write.json
 │   ├── python-stop-writing-proof/
 │   │   ├── pre-switch-python-producer.md
@@ -52,6 +53,7 @@ p5-batch-a-exports-backups-first-live-evidence-<timestamp>/
 │   │   ├── stdout.txt
 │   │   ├── artifact-path.txt
 │   │   ├── producer-identity.md
+│   │   ├── published-baseline-status.md
 │   │   └── list-visibility-after-write.json
 │   ├── python-stop-writing-proof/
 │   │   ├── pre-switch-python-producer.md
@@ -173,6 +175,17 @@ storage/<exports-or-backups>/<user_id>/<artifact-name>.tar.gz
 - What this does not prove yet:
 ```
 
+### `published-baseline-status.md`
+
+```markdown
+# Published baseline / rollback target status
+
+- Target artifact worker:
+- Current truthful published baseline/rollback pair:
+- Why current published state is or is not sufficient:
+- What this does not prove yet:
+```
+
 ### `list-visibility-after-write.json`
 
 ```json
@@ -269,6 +282,7 @@ storage/<exports-or-backups>/<user_id>/<artifact-name>.tar.gz
   "attempt_scope": "p5-batch-a-exports-backups-first-live-evidence",
   "exports": {
     "rust_write_proof_ready": false,
+    "published_baseline_ready": false,
     "python_stop_writing_ready": false,
     "rollback_target_explicit": true,
     "rollback_discoverability_ready": false,
@@ -279,6 +293,7 @@ storage/<exports-or-backups>/<user_id>/<artifact-name>.tar.gz
   },
   "backups": {
     "rust_write_proof_ready": false,
+    "published_baseline_ready": false,
     "python_stop_writing_ready": false,
     "rollback_target_explicit": true,
     "rollback_discoverability_ready": false,
@@ -289,6 +304,7 @@ storage/<exports-or-backups>/<user_id>/<artifact-name>.tar.gz
   },
   "shared_blockers_remaining": [
     "new_owner_writes_every_artifact_class",
+    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict"
@@ -313,6 +329,7 @@ This template does **not** allow the following to be narrated as completion:
 - any cleanup-handoff narration derived from this template alone
 - artifact existence without producer attribution
 - rollback list success without prior Rust write proof
+- any handoff claim while `published_baseline_ready = false` for the selected artifact worker
 - any handoff claim while `ownership_handoff_claimable = false`
 
 ## Completion note

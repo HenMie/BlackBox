@@ -344,7 +344,9 @@ def audit_template_tree_index(content: str) -> dict[str, bool]:
             "p5-batch-a-live-evidence-bundle-template-20260409.md",
             "p5-batch-a-live-evidence-bundle-stubs-20260409/shared/run-metadata.template.json",
             "p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/",
+            "p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/published-baseline-status.template.md",
             "p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/",
+            "p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/published-baseline-status.template.md",
             "p5-batch-a-export-instance-stubs-20260409/run-metadata.template.json",
             "p5-batch-a-backup-instance-stubs-20260409/run-metadata.template.json",
         ),
@@ -399,6 +401,7 @@ def audit_template_usage_guide(content: str) -> dict[str, bool]:
             "copy the relevant per-class metadata stubs if the packet is per-class",
             "write exact observations only",
             "do not flip `candidate_ready` to `true` until the required live evidence exists",
+            "do not flip `published_baseline_ready` to `true` until the selected artifact worker has a truthful published baseline/rollback pair",
             "do not flip `ownership_handoff_claimable` to `true` until the handoff is truthfully claimable",
         ),
         "keeps_usage_nonclaims_explicit": _has_all(
@@ -406,6 +409,7 @@ def audit_template_usage_guide(content: str) -> dict[str, bool]:
             "It does **not** claim that any live Batch A evidence exists yet.",
             "Copying files is preparation only",
             "repo-side Rust public export trigger/download contracts may already exist",
+            "published-baseline-status.md",
             "shipped exact-match export trigger + download ownership is now Rust while storage/artifact ownership still remains Python",
             "do not treat repo-side public export trigger/download contract presence by itself as live owner-flip proof",
         )
@@ -445,6 +449,7 @@ def audit_packet_examples(content: str) -> dict[str, bool]:
             "copy templates first",
             "fill with exact observations only",
             "never mark `candidate_ready = true` without real evidence",
+            "never mark `published_baseline_ready = true` while the selected artifact worker still lacks a truthful published baseline/rollback pair",
             "never mark `ownership_handoff_claimable = true` without truthful handoff proof",
         ),
         "keeps_packet_example_nonclaims_explicit": _has_all(
@@ -454,6 +459,7 @@ def audit_packet_examples(content: str) -> dict[str, bool]:
             "not runtime evidence",
             "not storage/artifact ownership handoff",
             "not cleanup-handoff completion",
+            "not artifact-worker published baseline/rollback proof",
             "never treat repo-side public export trigger/download contract presence alone as shipped owner-flip proof",
         )
         and _has_all(
@@ -482,6 +488,7 @@ def audit_batch_a_packet_helper(content: str) -> dict[str, bool]:
             'p5-batch-a-backup-leaf-stubs-20260409',
             'p5-batch-a-export-instance-stubs-20260409',
             'p5-batch-a-backup-instance-stubs-20260409',
+            'published-baseline-status.md',
             'repo_side_batch_a_packet_scaffold_materialized',
         ),
         "keeps_helper_nonclaim_stop_lines_explicit": _has_all(
@@ -489,6 +496,7 @@ def audit_batch_a_packet_helper(content: str) -> dict[str, bool]:
             'no live evidence or ownership-handoff claim was created',
             '"live_batch_a_evidence": False',
             '"rust_write_proof": False',
+            '"published_baseline_rollback_target": False',
             '"python_stop_writing_proof": False',
             '"rollback_discoverability_after_real_handoff": False',
             '"storage_artifact_handoff": False',

@@ -1,4 +1,4 @@
-.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-rust-api dev-frontend dev-worker dev-scheduler dev-setup dev-migrate test test-backend test-frontend test-e2e
+.PHONY: help dev dev-infra dev-infra-down dev-infra-reset dev-backend dev-rust-api dev-rust-memory-writeback-worker dev-rust-export-worker dev-rust-backup-worker dev-frontend dev-worker dev-scheduler dev-setup dev-migrate test test-backend test-frontend test-e2e
 
 # ─── OS Detection ───
 ifeq ($(OS),Windows_NT)
@@ -24,6 +24,7 @@ help: ## Show this help
 	@echo "  make dev-infra-reset Stop Docker infra and delete data volumes"
 	@echo "  make dev-backend     Start backend with hot-reload"
 	@echo "  make dev-rust-api    Start Rust API lane"
+	@echo "  make dev-rust-backup-worker Start Rust backup artifact worker"
 	@echo "  make dev-frontend    Start frontend with hot-reload"
 	@echo "  make dev-worker      Start TaskIQ worker for async tasks"
 	@echo "  make dev-scheduler   Start TaskIQ scheduler for cron tasks"
@@ -108,6 +109,13 @@ dev-rust-export-worker: ## Start Rust export worker
 	BLACKBOX_RUST_ROLE="export-worker" \
 	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell
 
+dev-rust-backup-worker: ## Start Rust backup worker
+	@set -a; \
+	. ./.env.dev; \
+	set +a; \
+	BLACKBOX_RUST_ROLE="backup-worker" \
+	cargo run --manifest-path rust/Cargo.toml -p blackbox-api-shell
+
 dev-frontend: ## Start frontend with hot-reload
 	cd frontend && npm run dev
 
@@ -142,7 +150,7 @@ dev: dev-infra ## Start full dev stack
 	@trap 'kill 0' INT TERM; \
 		$(MAKE) dev-backend & \
 		RUST_MODE=$$(awk -F= '/^RUST_RUNTIME_MODE=/{print $$2}' .env.dev | tail -n 1); \
-		if [ "$$RUST_MODE" = "candidate_write" ]; then $(MAKE) dev-rust-api & $(MAKE) dev-rust-memory-writeback-worker & $(MAKE) dev-rust-export-worker & fi; \
+		if [ "$$RUST_MODE" = "candidate_write" ]; then $(MAKE) dev-rust-api & $(MAKE) dev-rust-memory-writeback-worker & $(MAKE) dev-rust-export-worker & $(MAKE) dev-rust-backup-worker & fi; \
 		$(MAKE) dev-worker & \
 		$(MAKE) dev-scheduler & \
 		$(MAKE) dev-frontend & \

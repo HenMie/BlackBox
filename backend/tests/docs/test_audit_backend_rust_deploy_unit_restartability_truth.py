@@ -98,6 +98,23 @@ def test_inventory_missing_rust_memory_rebuild_restart_line_fails_audit():
     assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
 
 
+
+
+def test_inventory_missing_artifact_worker_stop_line_fails_audit():
+    module = _load_module()
+    inventory = (REPO_ROOT / "docs/backend-rust/deploy-unit-inventory.md").read_text()
+    summary = _summary(
+        module,
+        deploy_unit_inventory=inventory.replace(
+            "- stop line: this drill predates `blackbox-rust-export-worker` and\n"
+            "  `blackbox-rust-backup-worker`; artifact-worker no-deps restart evidence remains pending\n",
+            "",
+        ),
+    )
+
+    assert summary["stop_line"]["deploy_unit_inventory_ready"] is False
+    assert summary["stop_line"]["deploy_unit_restartability_truth_ready"] is False
+
 def test_deploy_review_missing_published_tag_stop_line_fails_audit():
     module = _load_module()
     review = (REPO_ROOT / "docs/backend-rust/deploy-split-review.md").read_text()

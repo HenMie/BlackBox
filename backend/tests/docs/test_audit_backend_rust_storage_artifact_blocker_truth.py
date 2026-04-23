@@ -730,7 +730,7 @@ def test_verification_missing_cleanup_missing_primitives_context_fails_audit():
     summary = _summary(
         module,
         verification_evidence=verification.replace(
-            "Rust cleanup-owner candidate mount scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
+            "optional Rust cleanup-owner candidate mount scaffold and optional Rust artifact-worker storage scaffold as preparation-only context rather than live docker inspect evidence or owner-switch proof",
             "optional Rust cleanup-owner candidate mount scaffold",
             1,
         ),

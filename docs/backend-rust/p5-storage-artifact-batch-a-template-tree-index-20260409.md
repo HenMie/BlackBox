@@ -42,6 +42,7 @@ Use these files for:
 ### Export leaf stubs
 
 - `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/published-baseline-status.template.md`
 - `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/python-stop-writing-proof/`
 - `docs/backend-rust/templates/p5-batch-a-export-leaf-stubs-20260409/exports/rollback-discoverability/`
 
@@ -52,6 +53,7 @@ Use these files for:
 ### Backup leaf stubs
 
 - `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/`
+- `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rust-write-proof/published-baseline-status.template.md`
 - `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/python-stop-writing-proof/`
 - `docs/backend-rust/templates/p5-batch-a-backup-leaf-stubs-20260409/backups/rollback-discoverability/`
 
@@ -98,6 +100,7 @@ Across every template/stub in this tree:
 - write exact observations, not projected success
 - if a fact is unknown, write `unknown`
 - keep `candidate_ready = false` until live evidence proves otherwise
+- keep `published_baseline_ready = false` until the selected artifact worker has a truthful published baseline/rollback pair
 - keep `ownership_handoff_claimable = false` until the handoff is truthfully claimable
 - keep `non_claims` explicit and mechanically stable
 - keep repo-side public export trigger/download contract presence below shipped owner-flip claims

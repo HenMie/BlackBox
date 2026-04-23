@@ -2,6 +2,7 @@
   "attempt_scope": "p5-batch-a-exports-backups-first-live-evidence",
   "exports": {
     "rust_write_proof_ready": false,
+    "published_baseline_ready": false,
     "python_stop_writing_ready": false,
     "rollback_target_explicit": true,
     "rollback_discoverability_ready": false,
@@ -14,6 +15,7 @@
   },
   "backups": {
     "rust_write_proof_ready": false,
+    "published_baseline_ready": false,
     "python_stop_writing_ready": false,
     "rollback_target_explicit": true,
     "rollback_discoverability_ready": false,
@@ -26,6 +28,7 @@
   },
   "shared_blockers_remaining": [
     "new_owner_writes_every_artifact_class",
+    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict"

@@ -177,6 +177,84 @@ def test_batch_a_appendix_missing_public_trigger_download_nonclaim_fails_audit()
     assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
 
 
+def test_batch_a_appendix_missing_artifact_worker_published_pair_stopline_fails_audit():
+    module = _load_module()
+    appendix = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-exports-backups-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_appendix=appendix.replace(
+            "truthful published baseline/rollback pair for `blackbox-rust-export-worker`",
+            "published pair claim removed",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_appendix_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+
+def test_command_board_missing_artifact_worker_published_pair_requirement_fails_audit():
+    module = _load_module()
+    board = (
+        REPO_ROOT / "docs/backend-rust/p5-storage-artifact-batch-a-evidence-command-board-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_command_board=board.replace(
+            "artifact_worker_published_baseline_rollback_target",
+            "later_release_followup",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_command_board_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+
+def test_readme_missing_phase_e_batch_a_published_pair_stopline_fails_audit():
+    module = _load_module()
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    summary = _summary(
+        module,
+        backend_rust_readme=readme.replace(
+            "published rollback pair still does not extend to",
+            "published pair language removed from",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["readme_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
+
+def test_verification_missing_phase_e_batch_a_published_pair_stopline_fails_audit():
+    module = _load_module()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    section_start = verification.index("## Phase E / Batch A plan truth audit")
+    section_end = verification.index("## Prompt/model/provider internal-helper truth audit")
+    section = verification[section_start:section_end]
+    summary = _summary(
+        module,
+        verification_evidence=(
+            verification[:section_start]
+            + section.replace(
+                "published rollback pair still does not extend to `blackbox-rust-export-worker`",
+                "published pair language removed",
+                1,
+            )
+            + verification[section_end:]
+        ),
+    )
+
+    assert summary["stop_line"]["verification_evidence_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_a_plan_truth_ready"] is False
+
+
 def test_readme_missing_phase_e_batch_a_audit_index_fails_audit():
     module = _load_module()
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()

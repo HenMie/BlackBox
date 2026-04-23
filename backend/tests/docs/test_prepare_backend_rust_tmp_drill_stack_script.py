@@ -57,6 +57,7 @@ def test_prepare_tmp_drill_stack_materializes_compose_safe_env_and_override(tmp_
             env_output_path=env_output_path,
             override_output_path=override_output_path,
             include_rust_cleanup_owner_candidate_mounts=False,
+            include_rust_artifact_worker_mounts=False,
             emit_resolved_compose_storage_visibility=False,
         )
     finally:
@@ -136,6 +137,7 @@ def test_build_summary_keeps_tmp_drill_entrypoint_scope_narrow():
         ],
         artifact_dir=Path("/tmp/artifacts"),
         include_rust_cleanup_owner_candidate_mounts=False,
+        include_rust_artifact_worker_mounts=False,
         resolved_compose_storage_visibility=None,
     )
 
@@ -153,6 +155,25 @@ def test_build_summary_keeps_tmp_drill_entrypoint_scope_narrow():
     }
 
 
+def test_tmp_drill_helper_can_materialize_rust_artifact_worker_scaffold(tmp_path):
+    module = _load_module()
+
+    override_output_path = tmp_path / "out" / "blackbox-rust-drill.override.yml"
+    content = module.write_tmp_drill_override(
+        override_output_path,
+        tmp_root=tmp_path / "tmp" / "blackbox-rust-drill",
+        include_rust_artifact_worker_mounts=True,
+    )
+
+    for service in module.RUST_ARTIFACT_WORKER_SERVICES:
+        assert f"  {service}:" in content
+    assert "  blackbox-rust-api:" in content
+    assert content.count("/app/backend/storage") == (
+        len(module.STORAGE_MOUNT_SERVICES)
+        + len(module.RUST_ARTIFACT_STORAGE_SERVICES)
+    )
+
+
 def test_readme_and_verification_keep_tmp_drill_helper_nonclaim_boundary():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -161,9 +182,12 @@ def test_readme_and_verification_keep_tmp_drill_helper_nonclaim_boundary():
 
     assert "`prepare_backend_rust_tmp_drill_stack.py` now materializes" in readme
     assert "repo-side tmp drill env/override entrypoint only" in normalized_readme
+    assert "--include-rust-artifact-worker-mounts" in normalized_readme
+    assert "Rust export/backup artifact workers share the tmp storage root" in normalized_readme
     assert "not same-stack postgres/bootstrap recovery" in normalized_readme
     assert "not same-stack API recovery" in normalized_readme
     assert "not cleanup-handoff proof" in normalized_readme
+    assert "not live shipped-worker artifact proof" in normalized_readme
     assert "not Phase 5 decommission" in normalized_readme
     assert "not Python retirement" in normalized_readme
     assert (
@@ -180,6 +204,9 @@ def test_readme_and_verification_keep_tmp_drill_helper_nonclaim_boundary():
         "does **not** prove cleanup-handoff / old-cleaner-disablement proof completion"
         in normalized_verification
     )
+    assert "--include-rust-artifact-worker-mounts" in normalized_verification
+    assert "optional Rust export/backup artifact worker storage scaffold" in normalized_verification
+    assert "does **not** prove live shipped-worker artifact proof" in normalized_verification
 
 
 def test_tmp_drill_helper_can_materialize_rust_cleanup_owner_candidate_scaffold(tmp_path):
@@ -235,6 +262,7 @@ def test_build_summary_records_rust_cleanup_owner_candidate_scaffold_as_nonclaim
         ],
         artifact_dir=Path("/tmp/artifacts"),
         include_rust_cleanup_owner_candidate_mounts=True,
+        include_rust_artifact_worker_mounts=False,
         resolved_compose_storage_visibility=None,
     )
 
@@ -253,6 +281,51 @@ def test_build_summary_records_rust_cleanup_owner_candidate_scaffold_as_nonclaim
     assert summary["stop_line"]["cleanup_handoff_proof"] is False
 
 
+def test_build_summary_records_rust_artifact_worker_scaffold_as_nonclaim():
+    module = _load_module()
+
+    summary = module.build_summary(
+        source_env_file=".env.dev",
+        tmp_root=Path("/tmp/blackbox-rust-drill"),
+        env_path=Path("/tmp/blackbox-rust-drill.env"),
+        override_path=Path("/tmp/blackbox-rust-drill.override.yml"),
+        effective_env_rewrites={"DATABASE_URL": "postgres://postgres"},
+        effective_env_overrides={
+            "BLACKBOX_ENV_FILE": "/tmp/blackbox-rust-drill.env",
+            "COMPOSE_PROJECT_NAME": "blackbox-rust-drill",
+            "FRONTEND_PORT": "3300",
+        },
+        created_dirs=[
+            "/tmp/blackbox-rust-drill/postgres",
+            "/tmp/blackbox-rust-drill/redis",
+            "/tmp/blackbox-rust-drill/storage",
+        ],
+        start_command=["docker", "compose"],
+        artifact_dir=Path("/tmp/artifacts"),
+        include_rust_cleanup_owner_candidate_mounts=False,
+        include_rust_artifact_worker_mounts=True,
+        resolved_compose_storage_visibility=None,
+    )
+
+    assert summary["rust_artifact_worker_storage_scaffold"] == {
+        "enabled": True,
+        "candidate_services": list(module.RUST_ARTIFACT_STORAGE_SERVICES),
+        "artifact_worker_services": list(module.RUST_ARTIFACT_WORKER_SERVICES),
+        "storage_mount_path": "/app/backend/storage",
+        "meaning": (
+            "Repo-side tmp drill scaffold only: this optional override shape lets"
+            " isolated Rust export/backup artifact drills share one tmp storage"
+            " root across Rust public artifact serving, Rust artifact workers, and"
+            " Python rollback/discoverability services. It does not claim a live"
+            " shipped-worker artifact proof, Python stop-writing proof, rollback"
+            " discoverability after a real handoff, storage/artifact handoff,"
+            " Phase 5 decommission, or Python retirement."
+        ),
+        "resolved_compose_storage_visibility": None,
+    }
+    assert summary["stop_line"]["storage_artifact_handoff"] is False
+
+
 def test_readme_and_verification_index_rust_cleanup_owner_candidate_scaffold_nonclaim():
     readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
     verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
@@ -266,6 +339,21 @@ def test_readme_and_verification_index_rust_cleanup_owner_candidate_scaffold_non
     assert "--include-rust-cleanup-owner-candidate-mounts" in normalized_verification
     assert "optional Rust cleanup owner candidate mount scaffold only" in normalized_verification
     assert "does **not** prove a live Rust cleanup owner switch" in verification
+
+
+def test_readme_and_verification_index_rust_artifact_worker_scaffold_nonclaim():
+    readme = (REPO_ROOT / "docs/backend-rust/README.md").read_text()
+    verification = (REPO_ROOT / "docs/backend-rust/verification-evidence.md").read_text()
+    normalized_readme = _normalize_whitespace(readme)
+    normalized_verification = _normalize_whitespace(verification)
+
+    assert "--include-rust-artifact-worker-mounts" in normalized_readme
+    assert "Rust export/backup artifact workers share the tmp storage root" in normalized_readme
+    assert "Rust public artifact serving, Rust artifact workers, and Python rollback/discoverability services share one generated tmp storage root" in normalized_readme
+    assert "not live shipped-worker artifact proof" in normalized_readme
+    assert "--include-rust-artifact-worker-mounts" in normalized_verification
+    assert "optional Rust export/backup artifact worker storage scaffold" in normalized_verification
+    assert "does **not** prove live shipped-worker artifact proof" in normalized_verification
 
 
 def test_build_resolved_compose_storage_visibility_reads_candidate_mount_shape(tmp_path):
@@ -311,6 +399,24 @@ def test_build_resolved_compose_storage_visibility_reads_candidate_mount_shape(t
                         }
                     ]
                 },
+                "blackbox-rust-export-worker": {
+                    "volumes": [
+                        {
+                            "type": "bind",
+                            "source": "/tmp/storage",
+                            "target": "/app/backend/storage",
+                        }
+                    ]
+                },
+                "blackbox-rust-backup-worker": {
+                    "volumes": [
+                        {
+                            "type": "bind",
+                            "source": "/tmp/storage",
+                            "target": "/app/backend/storage",
+                        }
+                    ]
+                },
             }
         }
 
@@ -328,6 +434,12 @@ def test_build_resolved_compose_storage_visibility_reads_candidate_mount_shape(t
     assert result['docker_compose_config_supported'] is True
     assert result['python_storage_mount_services'] == ['blackbox-api']
     assert result['rust_storage_mount_services'] == list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES)
+    assert result['rust_artifact_worker_storage_mount_services'] == list(
+        module.RUST_ARTIFACT_WORKER_SERVICES
+    )
+    assert result['rust_artifact_storage_mount_services'] == list(
+        module.RUST_ARTIFACT_STORAGE_SERVICES
+    )
     assert result['storage_mount_target'] == '/app/backend/storage'
     assert result['config_command'][-2:] == ['--format', 'json']
 
@@ -354,10 +466,17 @@ def test_build_summary_can_index_resolved_compose_storage_visibility_as_nonclaim
         start_command=['docker', 'compose'],
         artifact_dir=Path('/tmp/artifacts'),
         include_rust_cleanup_owner_candidate_mounts=True,
+        include_rust_artifact_worker_mounts=True,
         resolved_compose_storage_visibility={
             'docker_compose_config_supported': True,
             'python_storage_mount_services': ['blackbox-api', 'blackbox-worker'],
             'rust_storage_mount_services': list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+            'rust_artifact_worker_storage_mount_services': list(
+                module.RUST_ARTIFACT_WORKER_SERVICES
+            ),
+            'rust_artifact_storage_mount_services': list(
+                module.RUST_ARTIFACT_STORAGE_SERVICES
+            ),
             'storage_mount_target': '/app/backend/storage',
             'config_command': ['docker', 'compose', 'config', '--format', 'json'],
         },
@@ -367,6 +486,12 @@ def test_build_summary_can_index_resolved_compose_storage_visibility_as_nonclaim
         'docker_compose_config_supported': True,
         'python_storage_mount_services': ['blackbox-api', 'blackbox-worker'],
         'rust_storage_mount_services': list(module.RUST_CLEANUP_OWNER_CANDIDATE_SERVICES),
+        'rust_artifact_worker_storage_mount_services': list(
+            module.RUST_ARTIFACT_WORKER_SERVICES
+        ),
+        'rust_artifact_storage_mount_services': list(
+            module.RUST_ARTIFACT_STORAGE_SERVICES
+        ),
         'storage_mount_target': '/app/backend/storage',
         'config_command': ['docker', 'compose', 'config', '--format', 'json'],
     }
@@ -386,3 +511,5 @@ def test_readme_and_verification_index_resolved_compose_visibility_nonclaim():
     assert '--emit-resolved-compose-storage-visibility' in normalized_verification
     assert 'docker compose config --format json' in normalized_verification
     assert 'does **not** prove live docker inspect evidence' in verification
+    assert 'rust_artifact_worker_storage_mount_services' in normalized_verification
+    assert 'rust_artifact_storage_mount_services' in normalized_verification

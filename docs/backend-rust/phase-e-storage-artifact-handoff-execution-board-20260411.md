@@ -63,12 +63,20 @@ export write path，无 cron/manual 多生产者问题。
 2. Rust public `POST /api/v1/data/export` + `GET /api/v1/data/export/{job_id}/download` contract 已落地
 3. export list / job-status / download-ready public-read shape 已有 repo-side parity proof
 4. focused repo-side execute gating / archive packing / retention cleanup / export-history discoverability tests 已存在
+5. isolated local repo-head Rust export live proof 已记录：`.omx/artifacts/phase-e-local-artifact-worker-live-export-20260422/summary.json` 证明本地 `blackbox-rust-api` + `blackbox-rust-export-worker` + `blackbox-gateway` 可完成 gateway exact-match export 并让 job/list/download 可见
+6. isolated local repo-head export rollback discoverability proof 已记录：`.omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json` 证明同一 repo-head drill 中切回 Python rollback target 后，Rust-produced export 的 job/list/download 均返回 200；但这仍不是 published/shipped release-path proof、Python stop-writing proof、external sign-off、或 full storage/artifact handoff
+7. `v0.2.9` -> `v0.2.11` auth-lane published rollback pair **仍不覆盖**
+   `blackbox-rust-export-worker`：对应历史 `release.yml` revision 早于
+   `rust-export-worker-runtime` target，因此 export artifact-worker 仍无
+   truthful released pair / manifest-backed rollback target
 
 **仍必须完成**：
 1. gateway exact-match public `POST /api/v1/data/export` traffic owner flip（shipped path）已记录，仍需保持 rollback target explicit
 2. `GET /api/v1/data/export/{job_id}/download` owner-flip 已记录；继续把 storage/artifact handoff、Python stop-writing proof、rollback discoverability 保持为显式 non-claim stop-line
+3. current local repo-head rollback discoverability evidence 只能作为补充：published/shipped release-path rollback target 仍需单独保持 explicit
 3. complete Rust replacement for `trigger_export -> export_user_task -> _export_user_data -> _write_archive -> _uploads_dir` on the shipped public path
 4. export list visibility / discoverability 在 real Rust write 后与 Python 语义一致
+5. truthful published baseline / rollback pair for `blackbox-rust-export-worker`，因为当前 repo-head local rollback discoverability proof 不能替代 release manifest-backed rollback target
 
 **Rust write proof 要求**：
 - Rust 独立触发 export -> 产出 archive file -> Python 可发现/列举/下载
@@ -89,7 +97,11 @@ export write path，无 cron/manual 多生产者问题。
 - 当前 shipped public `/api/v1/data/backup` exact-match route 已落到 Rust，`backend/app/constants.py` 已有 `JobType.BACKUP`
 - Rust 已有 backup public trigger + internal backup artifact primitive：public `trigger_backup`、`backup_artifact` candidate domain、backup start/execute request、queue/worker lane、以及 `/_internal/candidate-write/backup/start`
 - repo-local shipped backup root 现在已有一条更窄的 Rust archive writer + list-visibility parity regression：`storage_mixed_artifact_probe` 复用 Rust `write_storage_archive(...)` 在正常 backup root 下产出 Rust-compatible archive，随后 Python `list_backups(...)` 与 `GET /api/v1/data/backups` 都能列出该 archive shape
+- isolated local repo-head backup live proof 已记录：`.omx/artifacts/phase-e-local-artifact-worker-live-backup-20260422/summary.json` 证明本地 `blackbox-rust-api` + `blackbox-rust-backup-worker` + `blackbox-gateway` 可完成 gateway exact-match backup 并让 job/list 可见
+- isolated local repo-head backup rollback discoverability proof 已记录：`.omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json` 证明同一 repo-head drill 中切回 Python rollback target 后，Rust-produced backup 的 job/list/restore trigger 均返回 200；但这仍不是 published/shipped release-path proof、Python stop-writing proof、external sign-off、或 full storage/artifact handoff
+- `v0.2.9` -> `v0.2.11` auth-lane published rollback pair 仍不覆盖 `blackbox-rust-backup-worker`：对应历史 `release.yml` revision 早于 `rust-backup-worker-runtime` target，因此 backup artifact-worker 仍无 truthful released pair / manifest-backed rollback target
 - backup public trigger owner 与 cron producer 都已转到 Rust，但 storage/artifact owner chain、rollback discoverability、以及完整 handoff proof 仍未完成
+- current local repo-head backup rollback discoverability evidence 只能作为补充：published/shipped release-path rollback target、Python stop-writing proof、和 external sign-off 仍未完成
 - 因此 E2 当前已从 manual-only 推进到 **manual + cron backup producer transferred + repo-local Rust archive/list parity landed**，但仍不是 storage/artifact handoff、也不是 Phase 5 proof
 
 ### Batch B: Restore + Upload/Media
@@ -201,4 +213,5 @@ export write path，无 cron/manual 多生产者问题。
 - `scripts/audit_backend_rust_phase_e_batch_a_plan_truth.py`
 - `scripts/audit_backend_rust_batch_a_live_candidate_selection.py`
 - `scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py`
+- `scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py`
 - `scripts/audit_backend_rust_storage_artifact_blocker_truth.py`

@@ -239,7 +239,7 @@ python -c "import base64,os; print(base64.b64encode(os.urandom(32)).decode())"
 | Diary | `/social` | 以社交页内标签形式提供日记列表、按日查询与生成 |
 | Moments | `/social` | 以社交页内标签形式提供动态流、生成、点赞与评论 |
 | Token Usage | `/usage/tokens` | 用量历史与汇总 |
-| Backup | `/data` | 导入、导出、任务状态、下载 |
+| Backup | `/data` | 导入；导出/状态/下载为 hybrid，owner 仍在 Python |
 
 ## 项目结构
 

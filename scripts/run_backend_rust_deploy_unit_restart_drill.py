@@ -26,6 +26,8 @@ RUNTIME_SERVICES = [
     "blackbox-rust-api",
     "blackbox-rust-memory-writeback-worker",
     "blackbox-rust-memory-rebuild-worker",
+    "blackbox-rust-export-worker",
+    "blackbox-rust-backup-worker",
     "blackbox-gateway",
 ]
 ALL_SERVICES = DEPENDENCY_SERVICES + RUNTIME_SERVICES
@@ -37,6 +39,8 @@ SERVICE_IMAGE_ENV = {
     "blackbox-rust-api": "BLACKBOX_RUST_API_IMAGE",
     "blackbox-rust-memory-writeback-worker": "BLACKBOX_RUST_MEMORY_WRITEBACK_WORKER_IMAGE",
     "blackbox-rust-memory-rebuild-worker": "BLACKBOX_RUST_MEMORY_REBUILD_WORKER_IMAGE",
+    "blackbox-rust-export-worker": "BLACKBOX_RUST_EXPORT_WORKER_IMAGE",
+    "blackbox-rust-backup-worker": "BLACKBOX_RUST_BACKUP_WORKER_IMAGE",
     "blackbox-gateway": "BLACKBOX_GATEWAY_IMAGE",
 }
 UPSTREAM_REWRITE_KEYS = [

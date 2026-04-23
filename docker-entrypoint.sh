@@ -120,6 +120,13 @@ run_rust_export_worker() {
   exec blackbox-rust-api
 }
 
+run_rust_backup_worker() {
+  export BLACKBOX_RUST_ROLE="backup-worker"
+  export STORAGE_PATH="${STORAGE_PATH:-/app/backend/storage}"
+  export RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}"
+  exec blackbox-rust-api
+}
+
 run_all() {
   export PYTHON_API_HOST="127.0.0.1"
   export FRONTEND_HOST="127.0.0.1"
@@ -173,16 +180,24 @@ run_all() {
       RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
       blackbox-rust-api &
       RUST_EXPORT_WORKER_PID=$!
+
+      echo "Starting Rust backup worker..."
+      BLACKBOX_RUST_ROLE="backup-worker" \
+      RUST_RUNTIME_MODE="${RUST_RUNTIME_MODE:-candidate_write}" \
+      blackbox-rust-api &
+      RUST_BACKUP_WORKER_PID=$!
     else
       RUST_WRITEBACK_WORKER_PID=""
       RUST_MEMORY_REBUILD_WORKER_PID=""
       RUST_EXPORT_WORKER_PID=""
+      RUST_BACKUP_WORKER_PID=""
     fi
   else
     RUST_API_PID=""
     RUST_WRITEBACK_WORKER_PID=""
     RUST_MEMORY_REBUILD_WORKER_PID=""
     RUST_EXPORT_WORKER_PID=""
+    RUST_BACKUP_WORKER_PID=""
   fi
 
   echo "Starting gateway..."
@@ -190,12 +205,12 @@ run_all() {
   nginx -g 'daemon off;' &
   NGINX_PID=$!
 
-  trap 'echo "Shutting down..."; kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} 2>/dev/null || true; wait || true; exit 0' SIGTERM SIGINT
+  trap 'echo "Shutting down..."; kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} ${RUST_BACKUP_WORKER_PID:-} 2>/dev/null || true; wait || true; exit 0' SIGTERM SIGINT
 
-  wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} 2>/dev/null || true
+  wait -n $NGINX_PID $BACKEND_PID $WORKER_PID $SCHEDULER_PID $FRONTEND_PID ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} ${RUST_BACKUP_WORKER_PID:-} 2>/dev/null || true
   EXIT_CODE=$?
 
-  kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} 2>/dev/null || true
+  kill ${NGINX_PID:-} ${BACKEND_PID:-} ${WORKER_PID:-} ${SCHEDULER_PID:-} ${FRONTEND_PID:-} ${RUST_API_PID:-} ${RUST_WRITEBACK_WORKER_PID:-} ${RUST_MEMORY_REBUILD_WORKER_PID:-} ${RUST_EXPORT_WORKER_PID:-} ${RUST_BACKUP_WORKER_PID:-} 2>/dev/null || true
   wait || true
   exit $EXIT_CODE
 }
@@ -227,6 +242,9 @@ case "$ROLE" in
     ;;
   rust-export-worker)
     run_rust_export_worker
+    ;;
+  rust-backup-worker)
+    run_rust_backup_worker
     ;;
   all)
     run_all

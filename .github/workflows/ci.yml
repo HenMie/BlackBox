@@ -99,6 +99,7 @@ jobs:
           - rust-memory-writeback-worker-runtime
           - rust-memory-rebuild-worker-runtime
           - rust-export-worker-runtime
+          - rust-backup-worker-runtime
     steps:
       - uses: actions/checkout@v5
 

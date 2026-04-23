@@ -937,7 +937,8 @@ async def test_trigger_export(client, mock_db, backup_materialize_mocks):
     ) as mock_export_start, patch(
         "app.routers.backup.rust_candidate_write_enabled",
         return_value=True,
-    ):
+    ), patch("app.routers.backup.export_user_task") as mock_export_task:
+        mock_export_task.kiq = AsyncMock()
         resp = await client.post("/api/v1/data/export")
 
     assert resp.status_code == 200
@@ -946,6 +947,7 @@ async def test_trigger_export(client, mock_db, backup_materialize_mocks):
     assert "job_id" in data
     backup_materialize_mocks["export_start"].assert_awaited_once_with(job_id=str(JOB_ID))
     mock_export_start.assert_awaited_once_with(user_id=USER_ID)
+    mock_export_task.kiq.assert_not_awaited()
 
 
 @pytest.mark.asyncio

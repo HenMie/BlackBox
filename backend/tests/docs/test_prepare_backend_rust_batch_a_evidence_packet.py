@@ -50,6 +50,7 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
     assert (packet_root / "shared/pre-switch-owner-state.md").is_file()
     assert (packet_root / "shared/post-switch-owner-state.md").is_file()
     assert (packet_root / "exports/rust-write-proof/command.txt").is_file()
+    assert (packet_root / "exports/rust-write-proof/published-baseline-status.md").is_file()
     assert (
         packet_root / "exports/python-stop-writing-proof/python-non-emission-check.md"
     ).is_file()
@@ -84,11 +85,13 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
     assert summary["packet_root"] == packet_root.as_posix()
     assert summary["packet_run_metadata_path"] == (packet_root / "shared/run-metadata.json").as_posix()
     assert summary["packet_summary_path"] == (packet_root / "summary.json").as_posix()
-    assert summary["materialized_file_count"] == 30
+    assert summary["materialized_file_count"] == 32
     assert summary["packet_candidate_ready"] is False
+    assert summary["packet_published_baseline_ready"] is False
     assert summary["packet_ownership_handoff_claimable"] is False
     assert summary["packet_rollback_target_explicit"] is True
     assert summary["packet_rust_write_proof_ready"] is False
+    assert summary["packet_published_baseline_ready"] is False
     assert summary["packet_python_stop_writing_ready"] is False
     assert summary["packet_rollback_discoverability_ready"] is False
     assert summary["packet_external_signoff_ready"] is False
@@ -98,6 +101,7 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
             "ownership_handoff_claimable": False,
             "rollback_target_explicit": True,
             "rust_write_proof_ready": False,
+            "published_baseline_ready": False,
             "python_stop_writing_ready": False,
             "rollback_discoverability_ready": False,
             "external_signoff_ready": False,
@@ -107,6 +111,7 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
             "ownership_handoff_claimable": False,
             "rollback_target_explicit": True,
             "rust_write_proof_ready": False,
+            "published_baseline_ready": False,
             "python_stop_writing_ready": False,
             "rollback_discoverability_ready": False,
             "external_signoff_ready": False,
@@ -122,6 +127,7 @@ def test_prepare_batch_a_packet_combined_mode_materializes_full_scaffold(tmp_pat
         "repo_side_batch_a_packet_scaffold_materialized": True,
         "live_batch_a_evidence": False,
         "rust_write_proof": False,
+        "published_baseline_rollback_target": False,
         "python_stop_writing_proof": False,
         "rollback_discoverability_after_real_handoff": False,
         "storage_artifact_handoff": False,
@@ -149,6 +155,7 @@ def test_prepare_batch_a_packet_export_only_mode_materializes_single_class_scaff
     assert packet_root.is_dir()
     assert not (packet_root / "shared").exists()
     assert (packet_root / "exports/rust-write-proof/command.txt").is_file()
+    assert (packet_root / "exports/rust-write-proof/published-baseline-status.md").is_file()
     assert (packet_root / "run-metadata.json").is_file()
     assert (packet_root / "summary.json").is_file()
     assert not (packet_root / "backups").exists()
@@ -162,7 +169,7 @@ def test_prepare_batch_a_packet_export_only_mode_materializes_single_class_scaff
 
     assert summary["mode"] == "export-only"
     assert summary["artifact_classes"] == ["exports"]
-    assert summary["materialized_file_count"] == 15
+    assert summary["materialized_file_count"] == 16
     assert summary["packet_root"] == packet_root.as_posix()
     assert summary["packet_run_metadata_path"] == (packet_root / "run-metadata.json").as_posix()
     assert summary["packet_summary_path"] == (packet_root / "summary.json").as_posix()
@@ -174,6 +181,7 @@ def test_prepare_batch_a_packet_export_only_mode_materializes_single_class_scaff
             "ownership_handoff_claimable": False,
             "rollback_target_explicit": True,
             "rust_write_proof_ready": False,
+            "published_baseline_ready": False,
             "python_stop_writing_ready": False,
             "rollback_discoverability_ready": False,
             "external_signoff_ready": False,
@@ -246,6 +254,9 @@ def test_prepare_batch_a_packet_export_only_can_ground_compatibility_probe(tmp_p
     export_command = (
         packet_root / "exports/rust-write-proof/command.txt"
     ).read_text()
+    export_baseline = (
+        packet_root / "exports/rust-write-proof/published-baseline-status.md"
+    ).read_text()
     export_artifact = (
         packet_root / "exports/rust-write-proof/artifact-path.txt"
     ).read_text()
@@ -275,6 +286,8 @@ def test_prepare_batch_a_packet_export_only_can_ground_compatibility_probe(tmp_p
     assert not (packet_root / "backups").exists()
     assert "write-compatible-artifacts" in export_command
     assert "/tmp/export-only-probe-root" in export_command
+    assert "Target artifact worker: `blackbox-rust-export-worker`" in export_baseline
+    assert "Current truthful published baseline/rollback pair: missing" in export_baseline
     assert export_artifact == "/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz\n"
     assert export_visibility["exists_after_write"] is True
     assert "Observed artifact: `/tmp/export-only-probe-root/exports/00000000-0000-0000-0000-000000000222/00000000-0000-0000-0000-000000000333.tar.gz`" in export_post_switch_origin
@@ -297,7 +310,7 @@ def test_prepare_batch_a_packet_export_only_can_ground_compatibility_probe(tmp_p
     assert summary["current_owner_baseline_grounded"] is True
     assert summary["compatibility_probe"]["storage_root"] == "/tmp/export-only-probe-root"
     assert summary["compatibility_probe"]["export_job_id"] == "00000000-0000-0000-0000-000000000333"
-    assert summary["grounded_file_count"] == 13
+    assert summary["grounded_file_count"] == 14
     assert summary["stop_line"]["compatibility_probe_grounded"] is True
     assert summary["packet_candidate_ready"] is False
     assert summary["packet_ownership_handoff_claimable"] is False
@@ -321,6 +334,7 @@ def test_prepare_batch_a_packet_backup_only_mode_materializes_single_class_scaff
     assert packet_root.is_dir()
     assert not (packet_root / "shared").exists()
     assert (packet_root / "backups/rust-write-proof/command.txt").is_file()
+    assert (packet_root / "backups/rust-write-proof/published-baseline-status.md").is_file()
     assert (packet_root / "run-metadata.json").is_file()
     assert (packet_root / "summary.json").is_file()
     assert not (packet_root / "exports").exists()
@@ -334,7 +348,7 @@ def test_prepare_batch_a_packet_backup_only_mode_materializes_single_class_scaff
 
     assert summary["mode"] == "backup-only"
     assert summary["artifact_classes"] == ["backups"]
-    assert summary["materialized_file_count"] == 15
+    assert summary["materialized_file_count"] == 16
     assert summary["packet_root"] == packet_root.as_posix()
     assert summary["packet_run_metadata_path"] == (packet_root / "run-metadata.json").as_posix()
     assert summary["packet_summary_path"] == (packet_root / "summary.json").as_posix()
@@ -346,6 +360,7 @@ def test_prepare_batch_a_packet_backup_only_mode_materializes_single_class_scaff
             "ownership_handoff_claimable": False,
             "rollback_target_explicit": True,
             "rust_write_proof_ready": False,
+            "published_baseline_ready": False,
             "python_stop_writing_ready": False,
             "rollback_discoverability_ready": False,
             "external_signoff_ready": False,
@@ -454,12 +469,18 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
         packet_root
         / "exports/python-stop-writing-proof/pre-switch-python-producer.md"
     ).read_text()
+    export_baseline = (
+        packet_root / "exports/rust-write-proof/published-baseline-status.md"
+    ).read_text()
     export_rollback = (
         packet_root / "exports/rollback-discoverability/rollback-command.txt"
     ).read_text()
     backup_pre_switch = (
         packet_root
         / "backups/python-stop-writing-proof/pre-switch-python-producer.md"
+    ).read_text()
+    backup_baseline = (
+        packet_root / "backups/rust-write-proof/published-baseline-status.md"
     ).read_text()
     backup_rollback = (
         packet_root / "backups/rollback-discoverability/rollback-command.txt"
@@ -478,6 +499,8 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "`POST /api/v1/data/export`" in export_pre_switch
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_pre_switch
     assert "`GET /api/v1/data/exports` family does not transfer export archive write ownership" in export_pre_switch
+    assert "Target artifact worker: `blackbox-rust-export-worker`" in export_baseline
+    assert "Current truthful published baseline/rollback pair: missing" in export_baseline
     assert "`backend/app/routers/backup.py::trigger_export`" in export_rollback
     assert "`GET /api/v1/data/export/{job_id}/download`" in export_rollback
     assert "`GET /api/v1/data/exports`" in export_rollback
@@ -486,23 +509,26 @@ def test_prepare_batch_a_packet_can_ground_current_owner_baseline(tmp_path):
     assert "`create_candidate_backup_start(...)`" in backup_pre_switch
     assert "`app.services.backup.backup_user_task`" in backup_pre_switch
     assert "`cleanup_old_backups_if_enabled(...)`" in backup_pre_switch
+    assert "Target artifact worker: `blackbox-rust-backup-worker`" in backup_baseline
+    assert "Current truthful published baseline/rollback pair: missing" in backup_baseline
     assert "`app.services.backup.backup_user_task`" in backup_rollback
     assert "`GET /api/v1/data/backups`" in backup_rollback
 
     assert packet_summary["exports"]["candidate_ready"] is False
     assert packet_summary["backups"]["candidate_ready"] is False
     assert packet_summary["exports"]["notes"] == [
-        "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup",
+        "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup, and `blackbox-rust-export-worker` still lacks a truthful published baseline/rollback pair",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
     assert packet_summary["backups"]["notes"] == [
-        "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup",
+        "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup, and `blackbox-rust-backup-worker` still lacks a truthful published baseline/rollback pair",
         "current-owner baseline grounded from repo truth only; no Rust write attempt was executed",
     ]
 
     assert summary["current_owner_baseline_grounded"] is True
-    assert summary["grounded_file_count"] == 6
+    assert summary["grounded_file_count"] == 8
     assert summary["packet_candidate_ready"] is False
+    assert summary["packet_published_baseline_ready"] is False
     assert summary["packet_ownership_handoff_claimable"] is False
     assert "current repo owner baseline grounded from repo truth only" in summary["conclusion"]
     assert summary["stop_line"]["current_owner_baseline_grounded"] is True
@@ -579,6 +605,9 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     export_stdout = (
         packet_root / "exports/rust-write-proof/stdout.txt"
     ).read_text()
+    export_baseline = (
+        packet_root / "exports/rust-write-proof/published-baseline-status.md"
+    ).read_text()
     export_visibility = json.loads(
         (packet_root / "exports/rust-write-proof/list-visibility-after-write.json").read_text()
     )
@@ -602,6 +631,9 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     ).read_text()
     backup_command = (
         packet_root / "backups/rust-write-proof/command.txt"
+    ).read_text()
+    backup_baseline = (
+        packet_root / "backups/rust-write-proof/published-baseline-status.md"
     ).read_text()
     backup_artifact = (
         packet_root / "backups/rust-write-proof/artifact-path.txt"
@@ -631,6 +663,7 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     assert len(calls) == 3
     assert "write-compatible-artifacts" in export_command
     assert "/tmp/probe-root" in export_command
+    assert "Target artifact worker: `blackbox-rust-export-worker`" in export_baseline
     assert export_artifact == "/tmp/probe-root/exports/00000000-0000-0000-0000-000000000111/00000000-0000-0000-0000-000000000444.tar.gz\n"
     assert "export-exists" in export_stdout
     assert export_visibility["exists_after_write"] is True
@@ -645,6 +678,7 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     assert "Duplicate deletion observed: unknown" in export_duplicate_check
 
     assert "write-compatible-artifacts" in backup_command
+    assert "Target artifact worker: `blackbox-rust-backup-worker`" in backup_baseline
     assert backup_artifact == "/tmp/probe-root/backups/00000000-0000-0000-0000-000000000111/rust-mixed-2026-04-10.tar.gz\n"
     assert backup_visibility["visible_after_write"] is True
     assert backup_visibility["expected_filename"] == "rust-mixed-2026-04-10.tar.gz"
@@ -669,8 +703,9 @@ def test_prepare_batch_a_packet_can_ground_compatibility_probe(tmp_path):
     assert summary["compatibility_probe"]["user_id"] == "00000000-0000-0000-0000-000000000111"
     assert summary["compatibility_probe"]["export_job_id"] == "00000000-0000-0000-0000-000000000444"
     assert summary["compatibility_probe"]["backup_filename"] == "rust-mixed-2026-04-10.tar.gz"
-    assert summary["grounded_file_count"] == 28
+    assert summary["grounded_file_count"] == 30
     assert summary["stop_line"]["compatibility_probe_grounded"] is True
+    assert summary["packet_published_baseline_ready"] is False
     assert "Rust-compatible artifact probe evidence" in summary["conclusion"]
 
 
@@ -684,9 +719,12 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "combined/export-only/backup-only Batch A packet scaffold" in normalized_readme
     assert "template/stub tree" in normalized_readme
     assert "current repo owner baseline" in normalized_readme
+    assert "published-baseline-status.md" in normalized_readme
     assert "Rust-compatible export/backup artifact captures" in normalized_readme
     assert "generated combined/export-only packet" in normalized_readme
     assert "explicit not-attempted proof-shape placeholders" in normalized_readme
+    assert "blackbox-rust-export-worker" in normalized_readme
+    assert "blackbox-rust-backup-worker" in normalized_readme
     assert "**not** live Batch A evidence" in readme
     assert "**not** storage/artifact ownership handoff" in readme
     assert "**not** Phase 5 decommission" in readme
@@ -699,9 +737,12 @@ def test_readme_and_verification_index_batch_a_packet_helper_nonclaim_boundary()
     assert "--mode export-only" in normalized_verification
     assert "--mode backup-only" in normalized_verification
     assert "--populate-current-owner-baseline" in normalized_verification
+    assert "published-baseline-status.md" in normalized_verification
     assert "--populate-compatibility-probe" in normalized_verification
     assert "--mode export-only --populate-current-owner-baseline --populate-compatibility-probe" in normalized_verification
     assert "must be UUIDs" in verification
+    assert "blackbox-rust-export-worker" in normalized_verification
+    assert "blackbox-rust-backup-worker" in normalized_verification
     assert "explicit not-attempted proof-shape placeholders" in normalized_verification
     assert "does **not** prove live Batch A evidence" in verification
     assert "does **not** prove live Rust write proof" in verification
@@ -721,12 +762,18 @@ def test_batch_a_first_live_evidence_shape_keeps_export_contract_nonclaim_bounda
         REPO_ROOT
         / "docs/backend-rust/p5-storage-artifact-batch-a-export-first-evidence-instance-shape-20260409.md"
     ).read_text()
+    backup_shape = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-backup-first-evidence-instance-shape-20260409.md"
+    ).read_text()
     bundle_template = (
         REPO_ROOT
         / "docs/backend-rust/templates/p5-batch-a-live-evidence-bundle-template-20260409.md"
     ).read_text()
 
     assert "current repo-side Rust export trigger/download contract truth" in batch_shape
+    assert "published-baseline-status.md" in batch_shape
+    assert "published_baseline_ready" in batch_shape
     assert "current shipped split export trigger/download owner truth" in batch_shape
     assert "repo-side public Rust export trigger/download contract presence alone" in batch_shape
 
@@ -735,7 +782,14 @@ def test_batch_a_first_live_evidence_shape_keeps_export_contract_nonclaim_bounda
     assert "exact-match trigger + download ingress can now land on Rust" in export_shape
     assert "archive write/discoverability/storage/cleanup still remain Python" in export_shape
     assert "repo-side public trigger/download contract presence only" in export_shape
+    assert "published-baseline-status.md" in export_shape
+    assert "published_baseline_ready" in export_shape
+
+    assert "published-baseline-status.md" in backup_shape
+    assert "published_baseline_ready" in backup_shape
 
     assert "Current repo-side Rust export trigger/download contract truth:" in bundle_template
     assert "Current shipped split export trigger/download owner truth:" in bundle_template
     assert "repo-side public Rust export trigger/download contract presence alone" in bundle_template
+    assert "published-baseline-status.md" in bundle_template
+    assert "published_baseline_ready" in bundle_template

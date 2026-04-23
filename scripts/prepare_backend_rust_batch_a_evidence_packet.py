@@ -36,6 +36,7 @@ DEFAULT_PROBE_EXPORT_JOB_ID = "00000000-0000-0000-0000-000000000456"
 
 CURRENT_BATCH_A_BLOCKERS = (
     "new_owner_writes_every_artifact_class",
+    "artifact_worker_published_baseline_rollback_target",
     "old_owner_stops_creating_new_artifacts",
     "rollback_discoverability_after_real_handoff",
     "external_storage_signoff_verdict",
@@ -81,8 +82,17 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "4. Re-check Python-owned export visibility through `GET /api/v1/data/exports` "
             "and `GET /api/v1/data/jobs/{{job_id}}` before claiming rollback success.\n"
         ),
+        "published_baseline_status": (
+            "# Published baseline / rollback target status\n\n"
+            "- Target artifact worker: `blackbox-rust-export-worker`\n"
+            "- Current truthful published baseline/rollback pair: missing\n"
+            "- Why current published state is or is not sufficient: the auth-lane published rollback pair `v0.2.9` / `v0.2.11` only covers `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`; the historical `release.yml` revisions behind that pair predate `rust-export-worker-runtime`, so `blackbox-rust-export-worker` still has no truthful released pair or manifest-backed rollback target.\n"
+            "- Baseline observation captured at: {timestamp_utc}\n"
+            "- What this does not prove yet: published/shipped artifact-worker proof, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
         "summary_note": (
-            "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup"
+            "current repo baseline still shows Rust owning exact-match public export trigger/download ingress while Python still owns archive write, discoverability, rollback target, and export cleanup, and `blackbox-rust-export-worker` still lacks a truthful published baseline/rollback pair"
         ),
     },
     "backups": {
@@ -110,10 +120,17 @@ CLASS_BASELINES: dict[str, dict[str, str]] = {
             "3. Re-check Python-owned archive visibility through `GET /api/v1/data/backups` "
             "before claiming rollback success.\n"
         ),
+        "published_baseline_status": (
+            "# Published baseline / rollback target status\n\n"
+            "- Target artifact worker: `blackbox-rust-backup-worker`\n"
+            "- Current truthful published baseline/rollback pair: missing\n"
+            "- Why current published state is or is not sufficient: the auth-lane published rollback pair `v0.2.9` / `v0.2.11` only covers `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway`; the historical `release.yml` revisions behind that pair predate `rust-backup-worker-runtime`, so `blackbox-rust-backup-worker` still has no truthful released pair or manifest-backed rollback target.\n"
+            "- Baseline observation captured at: {timestamp_utc}\n"
+            "- What this does not prove yet: published/shipped artifact-worker proof, Python stop-writing proof, rollback discoverability after a real handoff, storage/artifact ownership handoff, Phase 5 decommission, or Python retirement.\n\n"
+            "If any item is unknown, write `unknown` rather than implying success.\n"
+        ),
         "summary_note": (
-            "current repo baseline keeps backup producer ownership split: exact-match public backup trigger "
-            "and candidate_write cron producer delegation can land on Rust while Python still owns "
-            "backup archive creation, discoverability, rollback target, and backup cleanup"
+            "current repo baseline keeps backup producer ownership split: exact-match public backup trigger and candidate_write cron producer delegation can land on Rust while Python still owns backup archive creation, discoverability, rollback target, and backup cleanup, and `blackbox-rust-backup-worker` still lacks a truthful published baseline/rollback pair"
         ),
     },
 }
@@ -612,6 +629,18 @@ def populate_current_owner_baseline(
         )
         grounded_files.append(pre_switch.relative_to(packet_root).as_posix())
 
+        published_baseline = (
+            packet_root
+            / artifact_class
+            / "rust-write-proof"
+            / "published-baseline-status.md"
+        )
+        _write_text(
+            published_baseline,
+            baseline["published_baseline_status"].format(timestamp_utc=timestamp_utc),
+        )
+        grounded_files.append(published_baseline.relative_to(packet_root).as_posix())
+
         rollback_command = (
             packet_root
             / artifact_class
@@ -892,6 +921,7 @@ def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
             ),
             "rollback_target_explicit": bool(packet_summary["rollback_target_explicit"]),
             "rust_write_proof_ready": bool(packet_summary["rust_write_proof_ready"]),
+            "published_baseline_ready": bool(packet_summary["published_baseline_ready"]),
             "python_stop_writing_ready": bool(
                 packet_summary["python_stop_writing_ready"]
             ),
@@ -909,6 +939,7 @@ def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
                         packet_summary["rollback_target_explicit"]
                     ),
                     "rust_write_proof_ready": bool(packet_summary["rust_write_proof_ready"]),
+                    "published_baseline_ready": bool(packet_summary["published_baseline_ready"]),
                     "python_stop_writing_ready": bool(
                         packet_summary["python_stop_writing_ready"]
                     ),
@@ -929,6 +960,7 @@ def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
             ),
             "rollback_target_explicit": bool(packet_summary[key]["rollback_target_explicit"]),
             "rust_write_proof_ready": bool(packet_summary[key]["rust_write_proof_ready"]),
+            "published_baseline_ready": bool(packet_summary[key]["published_baseline_ready"]),
             "python_stop_writing_ready": bool(packet_summary[key]["python_stop_writing_ready"]),
             "rollback_discoverability_ready": bool(
                 packet_summary[key]["rollback_discoverability_ready"]
@@ -950,6 +982,9 @@ def _packet_flags(packet_summary: dict[str, Any]) -> dict[str, Any]:
         ),
         "rust_write_proof_ready": all(
             status["rust_write_proof_ready"] for status in per_class_status.values()
+        ),
+        "published_baseline_ready": all(
+            status["published_baseline_ready"] for status in per_class_status.values()
         ),
         "python_stop_writing_ready": all(
             status["python_stop_writing_ready"] for status in per_class_status.values()
@@ -1007,6 +1042,7 @@ def build_summary(
         ],
         "packet_rollback_target_explicit": flags["rollback_target_explicit"],
         "packet_rust_write_proof_ready": flags["rust_write_proof_ready"],
+        "packet_published_baseline_ready": flags["published_baseline_ready"],
         "packet_python_stop_writing_ready": flags["python_stop_writing_ready"],
         "packet_rollback_discoverability_ready": flags[
             "rollback_discoverability_ready"
@@ -1026,6 +1062,7 @@ def build_summary(
             "repo_side_batch_a_packet_scaffold_materialized": True,
             "live_batch_a_evidence": False,
             "rust_write_proof": False,
+            "published_baseline_rollback_target": False,
             "python_stop_writing_proof": False,
             "rollback_discoverability_after_real_handoff": False,
             "storage_artifact_handoff": False,

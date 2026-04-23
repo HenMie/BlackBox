@@ -175,7 +175,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "split-runtime restart confidence plus narrow internal-lane rollback confidence",
             "still not broad public cutover or Python shutdown proof",
             "published auth-lane rollback proof is now closed for the reviewed trio",
-            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, and approval/review gates remain open",
+            "broader expansion remains unapproved because broad public route families, runtime/scheduler ownership, storage/artifact ownership, artifact-worker published baseline/rollback proof, and approval/review gates remain open",
         ),
     }
 

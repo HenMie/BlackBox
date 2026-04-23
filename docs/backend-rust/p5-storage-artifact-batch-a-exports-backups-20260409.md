@@ -49,6 +49,7 @@ Current repo truth:
 - narrow public-read GET route family (`/api/v1/data/exports`, `/api/v1/data/jobs/{job_id}`): hybrid gateway default → Rust
 - repo-side public Rust trigger + download contract exists for `POST /api/v1/data/export` and `GET /api/v1/data/export/{job_id}/download`, and shipped exact-match trigger + download ownership is now Rust while storage/artifact ownership still remains Python
 - rollback target: Python backup/export router + Python storage helpers
+- auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-export-worker`: those historical `release.yml` revisions predate `rust-export-worker-runtime`, so a truthful published baseline/rollback target is still missing for shipped-path export handoff claims
 
 Grounding:
 
@@ -66,6 +67,7 @@ Current repo truth:
 - archive/list/discoverability owner: Python
 - cleanup owner: Python
 - rollback target: Python backup router + Python archive helpers
+- auth-lane published rollback pair `v0.2.9` / `v0.2.11` does **not** extend to `blackbox-rust-backup-worker`: those historical `release.yml` revisions predate `rust-backup-worker-runtime`, so a truthful published baseline/rollback target is still missing for shipped-path backup handoff claims
 
 Grounding:
 
@@ -107,14 +109,34 @@ Grounding:
    - does **not** prove Python stop-writing proof, full storage/artifact handoff,
      or rollback discoverability after a real handoff
 
+6. local repo-head export rollback discoverability proof
+   - `.omx/artifacts/phase-e-local-rollback-discoverability-export-20260422/summary-live.json`
+     records 200 responses for Rust-produced export job/list/download after
+     switching the gateway to the Python rollback target and again after
+     restoring the baseline
+   - proves local repo-head rollback discoverability for export only
+   - does **not** prove published/shipped release-path artifact-worker proof,
+     Python stop-writing proof, full storage/artifact handoff, or external
+     sign-off
+
+7. local repo-head backup rollback discoverability proof
+   - `.omx/artifacts/phase-e-local-rollback-discoverability-backup-20260422/summary-live.json`
+     records 200 responses for Rust-produced backup job/list/restore trigger
+     after switching the gateway to the Python rollback target, plus restored
+     job/list visibility after returning to baseline
+   - proves local repo-head rollback discoverability for backup only
+   - does **not** prove published/shipped release-path artifact-worker proof,
+     Python stop-writing proof, full storage/artifact handoff, cleanup-coupling,
+     or external sign-off
+
 ## Required proof mapping
 
 | Requirement | Exports | Backups | What is not enough |
 | --- | --- | --- | --- |
-| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence | repo-local Rust-produced backup archive/list parity is present; final proof still requires live shipped-worker backup archive evidence under normal backup root | gateway read-only probes only; repo-side trigger/download contract presence only; repo-local probe alone without shipped-worker handoff proof |
+| Rust write proof | real Rust-produced export artifact under normal export root with repo-visible evidence; shipped-path claims also require a truthful published baseline/rollback pair for `blackbox-rust-export-worker` | repo-local Rust-produced backup archive/list parity is present; final proof still requires live shipped-worker backup archive evidence under normal backup root plus a truthful published baseline/rollback pair for `blackbox-rust-backup-worker` | gateway read-only probes only; repo-side trigger/download contract presence only; repo-local probe alone without shipped-worker handoff proof; auth-lane-only `v0.2.9` / `v0.2.11` release pair whose historical `release.yml` revisions predate `rust-export-worker-runtime` / `rust-backup-worker-runtime` |
 | Python stop-writing proof | proof Python no longer creates new export artifacts for the selected class | proof Python no longer creates new backup archives for the selected class | docs intent, TODO notes, or target-owner wording only |
 | rollback target explicit | Python rollback target still documented and runnable | Python rollback target still documented and runnable | vague "can roll back later" wording |
-| rollback discoverability proof | post-handoff Python can still list / read export metadata correctly | post-handoff Python can still list backup archives correctly | same-stack operational context only; public-read rollback drill alone |
+| rollback discoverability proof | local repo-head proof now shows Python rollback target can still list/read/download one Rust-produced export; completion-grade proof still needs published/shipped baseline coverage and stop-writing/sign-off context | local repo-head proof now shows Python rollback target can still list/read/restore-trigger one Rust-produced backup; completion-grade proof still needs published/shipped baseline coverage, stop-writing, cleanup-coupling, and sign-off context | same-stack operational context only; public-read rollback drill alone; local repo-head proof presented as published/shipped completion proof |
 | external sign-off | storage-facing verdict accepts export owner transfer | storage-facing verdict accepts backup owner transfer | approval-ready only / approver pending |
 
 ## Candidate evidence commands
@@ -161,8 +183,9 @@ They are execution targets, not completion claims.
 Batch A must still stop if any of these are true:
 
 - Rust proof remains repo-local probe parity only and does not include live shipped-worker production artifacts
+- artifact-worker published baseline/rollback pair remains auth-lane only and does not yet cover `blackbox-rust-export-worker` / `blackbox-rust-backup-worker`
 - Python still creates new export/backup artifacts after the supposed handoff
-- rollback proof covers only gateway read routing, not post-handoff artifact discoverability
+- rollback proof is presented as completion-grade published/shipped handoff proof when it is only local repo-head artifact discoverability
 - external storage verdict is still pending
 - cleanup authority would need to move early to make Batch A look complete
 
@@ -173,7 +196,7 @@ Batch A is candidate-ready only when:
 1. exports have real Rust write proof
 2. backups have real Rust write proof
 3. Python stop-writing proof exists for both classes
-4. Python rollback can still discover both classes after real handoff
+4. Python rollback can still discover both classes at completion-grade published/shipped scope, not only local repo-head scope
 5. external storage verdict does not leave the transfer pending
 
 Until then, Batch A remains planning + evidence-prep truth only.

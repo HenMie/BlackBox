@@ -46,6 +46,20 @@ Recommended subpaths:
 
 ## Command board
 
+### 0. Published baseline / rollback target proof — export/backups
+
+Required command categories:
+
+1. verify whether a truthful published baseline/rollback pair exists for `blackbox-rust-export-worker`
+2. verify whether a truthful published baseline/rollback pair exists for `blackbox-rust-backup-worker`
+3. capture manifest-backed rollback target status for each
+4. record when auth-lane-only `v0.2.9` / `v0.2.11` is insufficient because those historical `release.yml` revisions predate `rust-export-worker-runtime` / `rust-backup-worker-runtime`
+
+Not enough:
+
+- auth-lane published pair for `blackbox-api`, `blackbox-rust-api`, and `blackbox-gateway` only
+- repo-head local live proof without released artifact-worker rollback target
+
 ### 1. Rust write proof — exports
 
 Required command categories:
@@ -161,9 +175,11 @@ Batch A evidence collection is only candidate-ready when all checks below are
 true for both exports and backups:
 
 - [ ] Rust write proof exists
+- [ ] export/backup shipped-path claim is backed by a truthful artifact-worker published baseline/rollback pair
 - [ ] Python stop-writing proof exists
 - [ ] rollback target is explicit and operator-runnable
 - [ ] rollback discoverability proof exists after real handoff
+- [ ] local repo-head export/backup rollback discoverability, if present, is not overclaimed as completion-grade published/shipped proof
 - [ ] evidence is stored under a dedicated Batch A artifact directory
 - [ ] external storage sign-off does not remain pending for the claimed transfer
 
@@ -172,8 +188,10 @@ true for both exports and backups:
 At the time this board is written:
 
 - `new_owner_writes_every_artifact_class` = missing
+- `artifact_worker_published_baseline_rollback_target` = missing for export/backup shipped-path claims
 - `old_owner_stops_creating_new_artifacts` = missing
 - `rollback_discoverability_after_real_handoff` = missing
+- local repo-head export/backup rollback discoverability evidence is present but does not satisfy the completion-grade gate by itself
 - `external_storage_signoff_verdict` = missing
 
 And cleanup-specific gates still remain outside Batch A closeout:
@@ -197,6 +215,7 @@ This board is:
 - **not** Rust write proof itself
 - **not** Python stop-writing proof itself
 - **not** rollback discoverability proof itself
+- **not** completion-grade published/shipped rollback proof itself
 - **not** storage/artifact ownership handoff
 - **not** Phase 5 decommission
 - **not** Python retirement

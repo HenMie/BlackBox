@@ -358,6 +358,24 @@ def test_readme_missing_storage_blocker_nonclaim_fails_remaining_flow_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
+def test_template_tree_missing_published_baseline_stub_index_fails_audit():
+    module = _load_module()
+    template_tree = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-tree-index-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_tree_index=template_tree.replace(
+            "p5-batch-a-export-leaf-stubs-20260409/exports/rust-write-proof/published-baseline-status.template.md",
+            "removed-published-baseline-status.template.md",
+        ),
+    )
+
+    assert summary["stop_line"]["template_tree_index_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_template_tree_missing_backup_instance_stub_index_fails_audit():
     module = _load_module()
     template_tree = (
@@ -392,6 +410,25 @@ def test_template_tree_missing_nonclaim_fails_audit():
     )
 
     assert summary["stop_line"]["template_tree_index_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_template_usage_missing_published_baseline_rule_fails_audit():
+    module = _load_module()
+    usage = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-template-usage-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        template_usage_guide=usage.replace(
+            "do not flip `published_baseline_ready` to `true` until the selected artifact worker has a truthful published baseline/rollback pair",
+            "published baseline handled elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["template_usage_guide_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
@@ -450,6 +487,25 @@ def test_template_usage_missing_nonclaim_fails_audit():
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
+def test_packet_examples_missing_published_baseline_rule_fails_audit():
+    module = _load_module()
+    packet_examples = (
+        REPO_ROOT
+        / "docs/backend-rust/p5-storage-artifact-batch-a-packet-examples-20260409.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        packet_examples=packet_examples.replace(
+            "never mark `published_baseline_ready = true` while the selected artifact worker still lacks a truthful published baseline/rollback pair",
+            "published baseline handled elsewhere",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["packet_examples_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
 def test_packet_examples_missing_backup_packet_shape_fails_audit():
     module = _load_module()
     packet_examples = (
@@ -501,6 +557,24 @@ def test_packet_examples_missing_export_contract_stopline_fails_audit():
     )
 
     assert summary["stop_line"]["packet_examples_ready"] is False
+    assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
+
+
+def test_batch_a_packet_helper_missing_published_baseline_stopline_fails_audit():
+    module = _load_module()
+    helper = (
+        REPO_ROOT / "scripts" / "prepare_backend_rust_batch_a_evidence_packet.py"
+    ).read_text()
+    summary = _summary(
+        module,
+        batch_a_packet_helper_script=helper.replace(
+            '"published_baseline_rollback_target": False',
+            '"published_baseline_rollback_target": True',
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["batch_a_packet_helper_ready"] is False
     assert summary["stop_line"]["remaining_flow_plan_truth_ready"] is False
 
 
