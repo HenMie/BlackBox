@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "backup_same_artifact_python_rollback_summary": module._read_json(
             module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
         ),
+        "backup_cleanup_disabled_window_summary": module._read_json(
+            module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
+        ),
         "backup_plan": module.BACKUP_PLAN.read_text(),
         "completion_plan": module.COMPLETION_PLAN.read_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
@@ -57,6 +60,7 @@ def test_backup_cleanup_coupled_handoff_acceptance_audit_defines_missing_proof_s
         "rollback_discoverability_job_id": "ffa2a505-060b-494a-8b37-a236a1b44f49",
         "same_artifact_python_rollback_job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
         "same_artifact_python_rollback_summary": ".omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json",
+        "cleanup_disabled_window_summary": ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json",
         "filename": "2026-04-27.tar.gz",
         "size_bytes": 747,
         "release_tag": "v0.2.13",
@@ -64,6 +68,8 @@ def test_backup_cleanup_coupled_handoff_acceptance_audit_defines_missing_proof_s
     assert summary["stop_line"] == {
         "existing_backup_stop_writing_baseline_ready": True,
         "same_accepted_backup_artifact_rollback_ready": True,
+        "old_cleanup_disabled_after_backup_owner_transfer_ready": True,
+        "cleanup_window_duplicate_or_orphan_safety_ready": True,
         "cleanup_handoff_prerequisite_docs_ready": True,
         "docs_index_ready": True,
         "remaining_proof_shape_truth_ready": True,
@@ -71,9 +77,9 @@ def test_backup_cleanup_coupled_handoff_acceptance_audit_defines_missing_proof_s
         "backup_cleanup_coupled_handoff_acceptance_shape_ready": True,
     }
     assert [(item["id"], item["status"]) for item in summary["required_proof_shape"]] == [
-        ("old_cleanup_disabled_after_backup_owner_transfer", "missing"),
+        ("old_cleanup_disabled_after_backup_owner_transfer", "ready"),
         ("real_backup_handoff_rollback_discoverability", "ready"),
-        ("no_duplicate_deletion_or_orphaned_metadata", "missing"),
+        ("no_duplicate_deletion_or_orphaned_metadata", "ready"),
         ("external_storage_signoff_for_backup_transfer", "missing"),
     ]
     assert "not backup cleanup-coupled handoff acceptance" in summary["non_claims"]
@@ -104,6 +110,20 @@ def test_backup_cleanup_coupled_handoff_requires_same_artifact_python_rollback_p
 
     assert summary["checks"]["existing_backup_stop_writing_baseline"][
         "same_accepted_backup_artifact_python_rollback_is_green"
+    ] is False
+    assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
+
+
+def test_backup_cleanup_coupled_handoff_requires_disabled_cleanup_window_probe():
+    module = _load_module()
+    cleanup_window = module._read_json(module.BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT)
+    cleanup_window["stop_line"][
+        "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
+    ] = False
+    summary = _summary(module, backup_cleanup_disabled_window_summary=cleanup_window)
+
+    assert summary["checks"]["existing_backup_stop_writing_baseline"][
+        "disabled_cleanup_window_preserves_same_backup_artifact"
     ] is False
     assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
 

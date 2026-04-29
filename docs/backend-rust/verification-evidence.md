@@ -1753,13 +1753,13 @@ both use the date-based `2026-04-27.tar.gz` filename.
 This verification records that the same accepted backup artifact is now
 Python-rollback discoverable via
 `.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`,
-but backup cleanup-coupled handoff acceptance remains blocked by old-cleaner
-disablement, cleanup-window safety, and external sign-off. The remaining proof
-still requires old cleanup disabled after backup owner transfer, no duplicate
-deletion or orphaned metadata across the cleanup window, and external storage
-sign-off still pending unless actually received.
+old cleanup disabled after backup owner transfer is now proved via
+`.omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json`,
+and no duplicate deletion or orphaned metadata across the cleanup window is now
+proved. backup cleanup-coupled handoff acceptance remains blocked by external
+sign-off; external storage sign-off still pending unless actually received.
 
-This verification maps remaining acceptance gates only:
+This verification maps remaining acceptance gate only:
 
 - it does **not** prove backup cleanup-coupled handoff acceptance
 - it does **not** prove full Phase E storage/artifact handoff

@@ -20,6 +20,10 @@ BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json"
 )
+BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json"
+)
 BACKUP_PLAN = REPO_ROOT / ".omx/plans/phase-e-backup-post-producer-transfer-plan-20260419.md"
 COMPLETION_PLAN = (
     REPO_ROOT / ".omx/plans/phase-e-storage-artifact-handoff-completion-plan-20260421.md"
@@ -82,6 +86,7 @@ def audit_existing_stop_writing_baseline(
     acceptance_gap_summary: dict[str, Any],
     backup_stop_writing_summary: dict[str, Any],
     backup_same_artifact_python_rollback_summary: dict[str, Any],
+    backup_cleanup_disabled_window_summary: dict[str, Any],
 ) -> tuple[dict[str, bool], dict[str, Any]]:
     accepted_scope = backup_stop_writing_summary.get("accepted_scope", {})
     gaps = acceptance_gap_summary.get("evidence_layers", {}).get("acceptance_gaps", {})
@@ -95,6 +100,12 @@ def audit_existing_stop_writing_baseline(
         "accepted_backup_artifact", {}
     )
     same_artifact_stop_line = backup_same_artifact_python_rollback_summary.get(
+        "stop_line", {}
+    )
+    cleanup_window = backup_cleanup_disabled_window_summary.get(
+        "accepted_backup_artifact", {}
+    )
+    cleanup_window_stop_line = backup_cleanup_disabled_window_summary.get(
         "stop_line", {}
     )
 
@@ -132,6 +143,20 @@ def audit_existing_stop_writing_baseline(
         and same_artifact_stop_line.get("external_storage_signoff_for_backup_transfer")
         is False
         and same_artifact_stop_line.get("phase_e_complete") is False,
+        "disabled_cleanup_window_preserves_same_backup_artifact": cleanup_window_stop_line.get(
+            "old_cleanup_disabled_after_backup_owner_transfer"
+        )
+        is True
+        and cleanup_window_stop_line.get(
+            "no_duplicate_deletion_or_orphaned_metadata_after_cleanup_window"
+        )
+        is True
+        and cleanup_window.get("job_id") == accepted_scope.get("job_id")
+        and cleanup_window.get("filename") == accepted_scope.get("filename")
+        and cleanup_window.get("expected_size_bytes") == accepted_scope.get("size_bytes")
+        and cleanup_window_stop_line.get("external_storage_signoff_for_backup_transfer")
+        is False
+        and cleanup_window_stop_line.get("phase_e_complete") is False,
         "phase_e_completion_stays_missing": gaps.get("phase_e_completion") == "missing"
         and acceptance_gap_summary.get("phase_e_complete") is False,
     }
@@ -142,6 +167,9 @@ def audit_existing_stop_writing_baseline(
         "same_artifact_python_rollback_job_id": same_artifact.get("job_id"),
         "same_artifact_python_rollback_summary": display_path(
             BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        ),
+        "cleanup_disabled_window_summary": display_path(
+            BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
         ),
         "filename": accepted_scope.get("filename"),
         "size_bytes": accepted_scope.get("size_bytes"),
@@ -196,15 +224,17 @@ def audit_docs_index(
 ) -> dict[str, bool]:
     command = "audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py"
     pending_phrase = (
-        "backup cleanup-coupled handoff acceptance remains blocked by old-cleaner "
-        "disablement, cleanup-window safety, and external sign-off"
+        "backup cleanup-coupled handoff acceptance remains blocked by external sign-off"
     )
-    proof_shape_phrase = "old cleanup disabled after backup owner transfer"
+    proof_shape_phrase = (
+        "old cleanup disabled after backup owner transfer is now proved via "
+        "`.omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json`"
+    )
     rollback_phrase = (
         "same accepted backup artifact is now Python-rollback discoverable via "
         "`.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`"
     )
-    duplicate_phrase = "no duplicate deletion or orphaned metadata"
+    duplicate_phrase = "no duplicate deletion or orphaned metadata across the cleanup window is now proved"
     signoff_phrase = "external storage sign-off still pending unless actually received"
     non_claim_phrase = "not backup cleanup-coupled handoff acceptance"
     verification_non_claim_phrase = (
@@ -254,8 +284,8 @@ def build_required_proof_shape() -> list[dict[str, str]]:
     return [
         {
             "id": "old_cleanup_disabled_after_backup_owner_transfer",
-            "status": "missing",
-            "required_evidence": "live proof that the Python backup cleanup path is disabled after the claimed backup artifact owner transfer, not just the default-enabled PYTHON_STORAGE_CLEANUP_ENABLED scaffold",
+            "status": "ready",
+            "evidence": ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json proves PYTHON_STORAGE_CLEANUP_ENABLED=false skips backup cleanup with keep=0 and preserves the same accepted artifact",
         },
         {
             "id": "real_backup_handoff_rollback_discoverability",
@@ -264,8 +294,8 @@ def build_required_proof_shape() -> list[dict[str, str]]:
         },
         {
             "id": "no_duplicate_deletion_or_orphaned_metadata",
-            "status": "missing",
-            "required_evidence": "cleanup-coupled probe showing no double cleanup, duplicate deletion, orphaned metadata, or disappearing backup list entry across the handoff and rollback windows",
+            "status": "ready",
+            "evidence": ".omx/artifacts/phase-e-backup-cleanup-disabled-window-v0213-20260430/summary.json preserves the accepted backup file and list entry across the disabled cleanup window",
         },
         {
             "id": "external_storage_signoff_for_backup_transfer",
@@ -280,6 +310,7 @@ def build_summary(
     acceptance_gap_summary: dict[str, Any],
     backup_stop_writing_summary: dict[str, Any],
     backup_same_artifact_python_rollback_summary: dict[str, Any],
+    backup_cleanup_disabled_window_summary: dict[str, Any],
     backup_plan: str,
     completion_plan: str,
     backend_rust_readme: str,
@@ -292,6 +323,7 @@ def build_summary(
         acceptance_gap_summary=acceptance_gap_summary,
         backup_stop_writing_summary=backup_stop_writing_summary,
         backup_same_artifact_python_rollback_summary=backup_same_artifact_python_rollback_summary,
+        backup_cleanup_disabled_window_summary=backup_cleanup_disabled_window_summary,
     )
     prerequisite_docs = audit_prerequisite_docs(
         storage_migration_adr=storage_migration_adr,
@@ -306,15 +338,18 @@ def build_summary(
     )
 
     required_proof_shape = build_required_proof_shape()
-    rollback_discoverability_ready = any(
-        item["id"] == "real_backup_handoff_rollback_discoverability"
-        and item["status"] == "ready"
-        for item in required_proof_shape
-    )
-    remaining_proof_shape_truth_ready = rollback_discoverability_ready and all(
-        item["status"] == "missing"
-        for item in required_proof_shape
-        if item["id"] != "real_backup_handoff_rollback_discoverability"
+    ready_proof_ids = {
+        item["id"] for item in required_proof_shape if item["status"] == "ready"
+    }
+    expected_ready_proof_ids = {
+        "old_cleanup_disabled_after_backup_owner_transfer",
+        "real_backup_handoff_rollback_discoverability",
+        "no_duplicate_deletion_or_orphaned_metadata",
+    }
+    remaining_proof_shape_truth_ready = (
+        ready_proof_ids == expected_ready_proof_ids
+        and required_proof_shape[-1]["id"] == "external_storage_signoff_for_backup_transfer"
+        and required_proof_shape[-1]["status"] == "missing"
     )
     backup_cleanup_coupled_handoff_acceptance_ready = False
     acceptance_shape_truth_ready = (
@@ -327,7 +362,12 @@ def build_summary(
 
     stop_line = {
         "existing_backup_stop_writing_baseline_ready": all(baseline_checks.values()),
-        "same_accepted_backup_artifact_rollback_ready": rollback_discoverability_ready,
+        "same_accepted_backup_artifact_rollback_ready": "real_backup_handoff_rollback_discoverability"
+        in ready_proof_ids,
+        "old_cleanup_disabled_after_backup_owner_transfer_ready": "old_cleanup_disabled_after_backup_owner_transfer"
+        in ready_proof_ids,
+        "cleanup_window_duplicate_or_orphan_safety_ready": "no_duplicate_deletion_or_orphaned_metadata"
+        in ready_proof_ids,
         "cleanup_handoff_prerequisite_docs_ready": all(prerequisite_docs.values()),
         "docs_index_ready": all(docs_index.values()),
         "remaining_proof_shape_truth_ready": remaining_proof_shape_truth_ready,
@@ -343,6 +383,9 @@ def build_summary(
             ),
             "backup_same_artifact_python_rollback_audit": display_path(
                 BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+            ),
+            "backup_cleanup_disabled_window_audit": display_path(
+                BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
             ),
             "backup_plan": display_path(BACKUP_PLAN),
             "completion_plan": display_path(COMPLETION_PLAN),
@@ -384,10 +427,10 @@ def build_summary(
         "conclusion": (
             "Phase E backup cleanup-coupled handoff acceptance is still not closed. "
             "The same accepted rust-only backup artifact is now directly discoverable "
-            "and restorable through the Python API rollback target, but the cleanup-coupled "
-            "proof shape still requires old cleanup disabled after backup owner transfer, "
-            "no duplicate deletion or orphaned metadata across the cleanup window, and "
-            "external storage sign-off still pending unless actually received."
+            "and restorable through the Python API rollback target, and the disabled "
+            "Python cleanup window preserves that same artifact plus list entry. The "
+            "remaining gate is external storage sign-off still pending unless actually "
+            "received."
         ),
     }
 
@@ -412,6 +455,9 @@ def main() -> int:
         backup_stop_writing_summary=_read_json(BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT),
         backup_same_artifact_python_rollback_summary=_read_json(
             BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        ),
+        backup_cleanup_disabled_window_summary=_read_json(
+            BACKUP_CLEANUP_DISABLED_WINDOW_AUDIT
         ),
         backup_plan=_read(BACKUP_PLAN),
         completion_plan=_read(COMPLETION_PLAN),
