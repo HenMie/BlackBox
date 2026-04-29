@@ -9,6 +9,43 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tar::Archive;
 use thiserror::Error;
+use uuid::Uuid;
+
+const RESTORE_IMPORT_TABLES: &[&str] = &[
+    "user_profiles",
+    "prompt_templates",
+    "prompt_schemes",
+    "table_schemes",
+    "table_fill_schemes",
+    "ai_characters",
+    "conversations",
+    "media_assets",
+    "sticker_packs",
+    "ai_moments",
+    "auto_fill_configs",
+    "calendar_festival_preferences",
+    "messages",
+    "message_media",
+    "stickers",
+    "prompt_blocks",
+    "table_fill_scheme_blocks",
+    "ai_moment_media",
+    "ai_moment_interactions",
+    "memory_world_anchor",
+    "memory_mental_state",
+    "memory_characters",
+    "memory_tasks",
+    "memory_chat_summaries",
+    "memory_events",
+    "memory_visibility_config",
+    "memory_audit_logs",
+    "ai_diary_entries",
+    "token_usage_ledger",
+    "token_usage_daily",
+    "user_provider_credentials",
+    "user_model_profiles",
+    "external_data_sources",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RestoreArchiveInspection {
@@ -20,6 +57,20 @@ pub struct RestoreArchiveInspection {
 pub struct RestoreUploadStageResult {
     pub staged_files: Vec<String>,
     pub replaced_existing_uploads: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreImportTableRows {
+    pub table_name: String,
+    pub row_count: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreImportPlan {
+    pub table_rows: Vec<RestoreImportTableRows>,
+    pub rebuild_character_ids: Vec<Uuid>,
+    pub has_user_metadata: bool,
+    pub has_user_profiles: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -34,6 +85,8 @@ pub enum RestoreArchiveInspectionError {
     DataJsonNotObject,
     #[error("unsafe restore upload archive path: {0}")]
     UnsafeUploadPath(String),
+    #[error("restore archive table {0} must be a JSON array")]
+    InvalidDataTableRows(String),
 }
 
 fn normalize_archive_path(path: &Path) -> String {
@@ -63,6 +116,39 @@ fn open_restore_archive(
     let file = File::open(archive_path)
         .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
     Ok(Archive::new(GzDecoder::new(file)))
+}
+
+fn parse_data_json_object(
+    data_json: Value,
+) -> Result<serde_json::Map<String, Value>, RestoreArchiveInspectionError> {
+    match data_json {
+        Value::Object(data_json) => Ok(data_json),
+        _ => Err(RestoreArchiveInspectionError::DataJsonNotObject),
+    }
+}
+
+fn read_restore_data_json(archive_path: &Path) -> Result<Value, RestoreArchiveInspectionError> {
+    let mut archive = open_restore_archive(archive_path)?;
+    let entries = archive
+        .entries()
+        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    for entry in entries {
+        let mut entry = entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        let entry_path: PathBuf = entry
+            .path()
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
+            .into_owned();
+        if normalize_archive_path(&entry_path) != "data.json" {
+            continue;
+        }
+        let mut contents = String::new();
+        entry
+            .read_to_string(&mut contents)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        return serde_json::from_str(&contents)
+            .map_err(|err| RestoreArchiveInspectionError::Json(err.to_string()));
+    }
+    Err(RestoreArchiveInspectionError::MissingDataJson)
 }
 
 pub fn inspect_restore_archive(
@@ -101,10 +187,8 @@ pub fn inspect_restore_archive(
         }
     }
 
-    let data_json = data_json.ok_or(RestoreArchiveInspectionError::MissingDataJson)?;
-    let object = data_json
-        .as_object()
-        .ok_or(RestoreArchiveInspectionError::DataJsonNotObject)?;
+    let object =
+        parse_data_json_object(data_json.ok_or(RestoreArchiveInspectionError::MissingDataJson)?)?;
     let mut data_json_tables = object.keys().cloned().collect::<Vec<_>>();
     data_json_tables.sort();
     upload_file_entries.sort();
@@ -112,6 +196,56 @@ pub fn inspect_restore_archive(
     Ok(RestoreArchiveInspection {
         data_json_tables,
         upload_file_entries,
+    })
+}
+
+pub fn plan_restore_import_from_archive(
+    archive_path: impl AsRef<Path>,
+) -> Result<RestoreImportPlan, RestoreArchiveInspectionError> {
+    let data_json = parse_data_json_object(read_restore_data_json(archive_path.as_ref())?)?;
+    let mut table_rows = Vec::new();
+    for table_name in RESTORE_IMPORT_TABLES {
+        let Some(value) = data_json.get(*table_name) else {
+            continue;
+        };
+        let Some(rows) = value.as_array() else {
+            if value.is_null() {
+                continue;
+            }
+            return Err(RestoreArchiveInspectionError::InvalidDataTableRows(
+                (*table_name).to_string(),
+            ));
+        };
+        if rows.is_empty() {
+            continue;
+        }
+        table_rows.push(RestoreImportTableRows {
+            table_name: (*table_name).to_string(),
+            row_count: rows.len(),
+        });
+    }
+
+    let rebuild_character_ids = data_json
+        .get("ai_characters")
+        .and_then(Value::as_array)
+        .map(|rows| {
+            rows.iter()
+                .filter_map(Value::as_object)
+                .filter_map(|row| row.get("id").and_then(Value::as_str))
+                .filter_map(|raw_id| Uuid::parse_str(raw_id).ok())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let has_user_profiles = data_json
+        .get("user_profiles")
+        .and_then(Value::as_array)
+        .is_some_and(|rows| !rows.is_empty());
+
+    Ok(RestoreImportPlan {
+        table_rows,
+        rebuild_character_ids,
+        has_user_metadata: data_json.get("user").is_some_and(Value::is_object),
+        has_user_profiles,
     })
 }
 
@@ -239,8 +373,9 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreUploadStageResult,
-        inspect_restore_archive, stage_restore_upload_files,
+        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreImportPlan,
+        RestoreImportTableRows, RestoreUploadStageResult, inspect_restore_archive,
+        plan_restore_import_from_archive, stage_restore_upload_files,
     };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
@@ -336,6 +471,74 @@ mod tests {
         assert_eq!(
             err,
             RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+        );
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_from_archive_counts_tables_and_rebuild_ids() {
+        let path = temp_archive_path("import-plan.tar.gz");
+        let character_id = Uuid::new_v4();
+        let data = serde_json::json!({
+            "user": {"display_name": "Ada"},
+            "user_profiles": [{"id": Uuid::new_v4().to_string()}],
+            "messages": [{"id": Uuid::new_v4().to_string()}, {"id": Uuid::new_v4().to_string()}],
+            "ai_characters": [
+                {"id": character_id.to_string()},
+                {"id": "not-a-uuid"},
+                {"name": "missing id"},
+                "not an object"
+            ],
+        });
+        write_archive(&path, &[("data.json", serde_json::to_vec(&data).unwrap())]);
+
+        let plan = plan_restore_import_from_archive(&path).expect("import plan should parse");
+
+        assert_eq!(
+            plan,
+            RestoreImportPlan {
+                table_rows: vec![
+                    RestoreImportTableRows {
+                        table_name: "user_profiles".to_string(),
+                        row_count: 1,
+                    },
+                    RestoreImportTableRows {
+                        table_name: "ai_characters".to_string(),
+                        row_count: 4,
+                    },
+                    RestoreImportTableRows {
+                        table_name: "messages".to_string(),
+                        row_count: 2,
+                    },
+                ],
+                rebuild_character_ids: vec![character_id],
+                has_user_metadata: true,
+                has_user_profiles: true,
+            }
+        );
+        let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn plan_restore_import_from_archive_rejects_non_array_import_table() {
+        let path = temp_archive_path("import-plan-bad-table.tar.gz");
+        write_archive(
+            &path,
+            &[(
+                "data.json",
+                serde_json::to_vec(&serde_json::json!({
+                    "messages": {"id": Uuid::new_v4().to_string()}
+                }))
+                .unwrap(),
+            )],
+        );
+
+        let err = plan_restore_import_from_archive(&path)
+            .expect_err("non-array import table should fail");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::InvalidDataTableRows("messages".to_string())
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
     }
