@@ -45,6 +45,13 @@ Source of truth: `.omx/plans/phase-e-storage-artifact-handoff-20260411.md`, `doc
   rust-only exact-match backup artifact (`c6c83981-d287-4f81-a9f9-2467fbe7297a`
   / `2026-04-27.tar.gz`, 747 bytes)，同时明确 backup cleanup-coupled handoff
   acceptance remains pending
+- 2026-04-30 backup cleanup-coupled acceptance shape 已定义但未闭合：
+  `scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+  明确 backup cleanup-coupled handoff acceptance remains explicitly missing，
+  直到出现 old cleanup disabled after backup owner transfer、
+  rollback/discoverability after the real backup handoff、no duplicate deletion
+  or orphaned metadata、以及 external storage sign-off still pending unless
+  actually received 的证据链
 
 ## Non-claims
 
@@ -131,6 +138,7 @@ Need a real rollback drill proving Python can still:
 - focused backup contract tests
 - `python3 scripts/audit_backend_rust_batch_a_backup_writer_feasibility.py --artifacts-dir <dir>`
 - `python3 scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py --artifacts-dir <dir>`
+- `python3 scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py --artifacts-dir <dir>` (expected green for the missing-proof-shape audit while `phase_e_backup_cleanup_coupled_handoff_acceptance_ready` remains false)
 - `python3 scripts/audit_backend_rust_backup_creation_cron_owner_truth.py --artifacts-dir <dir>`
 - `python3 scripts/audit_backend_rust_storage_artifact_blocker_truth.py --artifacts-dir <dir>`
 - `git diff --check`

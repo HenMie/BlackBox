@@ -1,0 +1,390 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+ACCEPTANCE_GAP_AUDIT = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-published-artifact-worker-smoke-audit-20260429-acceptance-gap/summary.json"
+)
+BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT = (
+    REPO_ROOT / ".omx/artifacts/phase-e-backup-stop-writing-acceptance-audit/summary.json"
+)
+BACKUP_PLAN = REPO_ROOT / ".omx/plans/phase-e-backup-post-producer-transfer-plan-20260419.md"
+COMPLETION_PLAN = (
+    REPO_ROOT / ".omx/plans/phase-e-storage-artifact-handoff-completion-plan-20260421.md"
+)
+BACKEND_RUST_README = REPO_ROOT / "docs/backend-rust/README.md"
+VERIFICATION_EVIDENCE = REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+CLEANUP_MISSING_PRIMITIVES_AUDIT = REPO_ROOT / "scripts/audit_backend_rust_cleanup_handoff_missing_primitives.py"
+STORAGE_MIGRATION_ADR = REPO_ROOT / "docs/backend-rust/storage-migration-adr-template.md"
+ROUTE_OWNER_APPROVAL_PACKET = (
+    REPO_ROOT / "docs/backend-rust/route-owner-approval-packet-20260328.md"
+)
+
+
+def now_utc_compact() -> str:
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def ensure_artifact_dir(path: Path | None) -> Path:
+    if path is not None:
+        artifact_dir = path if path.is_absolute() else (REPO_ROOT / path)
+        artifact_dir = artifact_dir.resolve()
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        return artifact_dir
+
+    artifact_dir = (
+        REPO_ROOT
+        / ".omx"
+        / "artifacts"
+        / f"phase-e-backup-cleanup-coupled-handoff-acceptance-audit-{now_utc_compact()}"
+    )
+    artifact_dir.mkdir(parents=True, exist_ok=True)
+    return artifact_dir
+
+
+def display_path(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
+
+
+def _read(path: Path) -> str:
+    return path.read_text()
+
+
+def _read_json(path: Path) -> Any:
+    return json.loads(path.read_text())
+
+
+def _normalize(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _has_all(text: str, *needles: str) -> bool:
+    return all(needle in text for needle in needles)
+
+
+def audit_existing_stop_writing_baseline(
+    *,
+    acceptance_gap_summary: dict[str, Any],
+    backup_stop_writing_summary: dict[str, Any],
+) -> tuple[dict[str, bool], dict[str, Any]]:
+    accepted_scope = backup_stop_writing_summary.get("accepted_scope", {})
+    gaps = acceptance_gap_summary.get("evidence_layers", {}).get("acceptance_gaps", {})
+    attribution = acceptance_gap_summary.get("evidence_layers", {}).get(
+        "rust_only_writer_attribution", {}
+    )
+    rollback = acceptance_gap_summary.get("evidence_layers", {}).get(
+        "published_rollback_discoverability", {}
+    )
+
+    checks = {
+        "backup_stop_writing_acceptance_is_ready": backup_stop_writing_summary.get(
+            "stop_line", {}
+        ).get("phase_e_backup_stop_writing_acceptance_ready")
+        is True,
+        "accepted_backup_scope_matches_rust_only_attribution_job": accepted_scope.get(
+            "job_id"
+        )
+        == attribution.get("backup_job_id"),
+        "same_filename_rollback_layer_stays_distinct_from_writer_attribution": rollback.get(
+            "backup_filename"
+        )
+        == attribution.get("backup_filename")
+        and rollback.get("backup_job_id") != attribution.get("backup_job_id"),
+        "cleanup_coupled_gap_is_still_marked_missing": gaps.get(
+            "cleanup_coupled_backup_handoff_acceptance"
+        )
+        == "missing",
+        "phase_e_completion_stays_missing": gaps.get("phase_e_completion") == "missing"
+        and acceptance_gap_summary.get("phase_e_complete") is False,
+    }
+    baseline = {
+        "accepted_boundary": accepted_scope.get("accepted_boundary"),
+        "writer_attribution_job_id": attribution.get("backup_job_id"),
+        "rollback_discoverability_job_id": rollback.get("backup_job_id"),
+        "filename": accepted_scope.get("filename"),
+        "size_bytes": accepted_scope.get("size_bytes"),
+        "release_tag": accepted_scope.get("release_tag"),
+    }
+    return checks, baseline
+
+
+def audit_prerequisite_docs(
+    *,
+    storage_migration_adr: str,
+    cleanup_missing_primitives_script: str,
+    route_owner_approval_packet: str,
+) -> dict[str, bool]:
+    adr = _normalize(storage_migration_adr)
+    cleanup_script = _normalize(cleanup_missing_primitives_script)
+    approval_packet = _normalize(route_owner_approval_packet)
+
+    return {
+        "storage_adr_lists_cleanup_coupled_handoff_primitives": _has_all(
+            adr,
+            "the new owner is writing every artifact in that class",
+            "the old owner no longer creates new files in that class",
+            "the old cleanup path is disabled",
+            "a rollback drill proves Python can resume listing and serving remaining files without duplicate deletion",
+            "keep cleanup authority excluded from any current sign-off until old-cleaner disablement and rollback discoverability proof are both recorded",
+        ),
+        "cleanup_missing_primitives_script_keeps_disablement_and_rollback_required": _has_all(
+            cleanup_script,
+            "old_cleanup_path_disabled",
+            "rollback_discoverability_after_real_handoff",
+            "external_storage_signoff_verdict",
+            "Record live old-cleaner disablement proof for the target class",
+            "without duplicate deletion or orphaned visibility metadata",
+        ),
+        "route_owner_packet_keeps_external_storage_signoff_pending": _has_all(
+            approval_packet,
+            "cleaner-handoff proof and final external verdict still pending",
+            "remaining cleanup-handoff preconditions",
+            "cleanup-authority stop-line confirmation",
+            "keeps the ADR pending until cleaner-handoff proof exists",
+        ),
+    }
+
+
+def audit_docs_index(
+    *,
+    backup_plan: str,
+    completion_plan: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+) -> dict[str, bool]:
+    command = "audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py"
+    pending_phrase = "backup cleanup-coupled handoff acceptance remains explicitly missing"
+    proof_shape_phrase = "old cleanup disabled after backup owner transfer"
+    rollback_phrase = "rollback/discoverability after the real backup handoff"
+    duplicate_phrase = "no duplicate deletion or orphaned metadata"
+    signoff_phrase = "external storage sign-off still pending unless actually received"
+    non_claim_phrase = "not backup cleanup-coupled handoff acceptance"
+    verification_non_claim_phrase = (
+        "does **not** prove backup cleanup-coupled handoff acceptance"
+    )
+
+    backup_plan_text = _normalize(backup_plan)
+    completion_plan_text = _normalize(completion_plan)
+    readme_text = _normalize(backend_rust_readme)
+    verification_text = _normalize(verification_evidence)
+
+    return {
+        "backup_plan_defines_cleanup_coupled_proof_shape": _has_all(
+            backup_plan_text,
+            command,
+            pending_phrase,
+            proof_shape_phrase,
+            rollback_phrase,
+            duplicate_phrase,
+            signoff_phrase,
+        ),
+        "completion_plan_names_cleanup_coupled_acceptance_audit_as_missing_gate": _has_all(
+            completion_plan_text,
+            command,
+            pending_phrase,
+            proof_shape_phrase,
+            rollback_phrase,
+            duplicate_phrase,
+            signoff_phrase,
+        ),
+        "readme_indexes_cleanup_coupled_acceptance_audit_as_nonclaim": _has_all(
+            readme_text,
+            command,
+            pending_phrase,
+            non_claim_phrase,
+        ),
+        "verification_evidence_indexes_cleanup_coupled_acceptance_audit_as_nonclaim": _has_all(
+            verification_text,
+            command,
+            pending_phrase,
+            verification_non_claim_phrase,
+        ),
+    }
+
+
+def build_required_proof_shape() -> list[dict[str, str]]:
+    return [
+        {
+            "id": "old_cleanup_disabled_after_backup_owner_transfer",
+            "status": "missing",
+            "required_evidence": "live proof that the Python backup cleanup path is disabled after the claimed backup artifact owner transfer, not just the default-enabled PYTHON_STORAGE_CLEANUP_ENABLED scaffold",
+        },
+        {
+            "id": "real_backup_handoff_rollback_discoverability",
+            "status": "missing",
+            "required_evidence": "post-handoff rollback/discoverability drill proving Python can list, validate, download/restore, and serve Rust-produced backup archives after the real backup owner flip",
+        },
+        {
+            "id": "no_duplicate_deletion_or_orphaned_metadata",
+            "status": "missing",
+            "required_evidence": "cleanup-coupled probe showing no double cleanup, duplicate deletion, orphaned metadata, or disappearing backup list entry across the handoff and rollback windows",
+        },
+        {
+            "id": "external_storage_signoff_for_backup_transfer",
+            "status": "missing",
+            "required_evidence": "external storage sign-off naming the backup artifact transfer boundary and any cleanup/rollback preconditions",
+        },
+    ]
+
+
+def build_summary(
+    *,
+    acceptance_gap_summary: dict[str, Any],
+    backup_stop_writing_summary: dict[str, Any],
+    backup_plan: str,
+    completion_plan: str,
+    backend_rust_readme: str,
+    verification_evidence: str,
+    cleanup_missing_primitives_script: str,
+    storage_migration_adr: str,
+    route_owner_approval_packet: str,
+) -> dict[str, Any]:
+    baseline_checks, accepted_backup_baseline = audit_existing_stop_writing_baseline(
+        acceptance_gap_summary=acceptance_gap_summary,
+        backup_stop_writing_summary=backup_stop_writing_summary,
+    )
+    prerequisite_docs = audit_prerequisite_docs(
+        storage_migration_adr=storage_migration_adr,
+        cleanup_missing_primitives_script=cleanup_missing_primitives_script,
+        route_owner_approval_packet=route_owner_approval_packet,
+    )
+    docs_index = audit_docs_index(
+        backup_plan=backup_plan,
+        completion_plan=completion_plan,
+        backend_rust_readme=backend_rust_readme,
+        verification_evidence=verification_evidence,
+    )
+
+    required_proof_shape = build_required_proof_shape()
+    required_proof_shape_all_missing = all(
+        item["status"] == "missing" for item in required_proof_shape
+    )
+    backup_cleanup_coupled_handoff_acceptance_ready = False
+    acceptance_shape_truth_ready = (
+        all(baseline_checks.values())
+        and all(prerequisite_docs.values())
+        and all(docs_index.values())
+        and required_proof_shape_all_missing
+        and not backup_cleanup_coupled_handoff_acceptance_ready
+    )
+
+    stop_line = {
+        "existing_backup_stop_writing_baseline_ready": all(baseline_checks.values()),
+        "cleanup_handoff_prerequisite_docs_ready": all(prerequisite_docs.values()),
+        "docs_index_ready": all(docs_index.values()),
+        "required_proof_shape_all_missing": required_proof_shape_all_missing,
+        "phase_e_backup_cleanup_coupled_handoff_acceptance_ready": backup_cleanup_coupled_handoff_acceptance_ready,
+        "backup_cleanup_coupled_handoff_acceptance_shape_ready": acceptance_shape_truth_ready,
+    }
+
+    return {
+        "files": {
+            "acceptance_gap_audit": display_path(ACCEPTANCE_GAP_AUDIT),
+            "backup_stop_writing_acceptance_audit": display_path(
+                BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT
+            ),
+            "backup_plan": display_path(BACKUP_PLAN),
+            "completion_plan": display_path(COMPLETION_PLAN),
+            "backend_rust_readme": display_path(BACKEND_RUST_README),
+            "verification_evidence": display_path(VERIFICATION_EVIDENCE),
+            "cleanup_missing_primitives_audit": display_path(CLEANUP_MISSING_PRIMITIVES_AUDIT),
+            "storage_migration_adr": display_path(STORAGE_MIGRATION_ADR),
+            "route_owner_approval_packet": display_path(ROUTE_OWNER_APPROVAL_PACKET),
+        },
+        "accepted_backup_baseline": accepted_backup_baseline,
+        "checks": {
+            "existing_backup_stop_writing_baseline": baseline_checks,
+            "cleanup_handoff_prerequisite_docs": prerequisite_docs,
+            "docs_index": docs_index,
+        },
+        "required_proof_shape": required_proof_shape,
+        "stop_line": stop_line,
+        "phase_e_complete": False,
+        "still_missing": [item["id"] for item in required_proof_shape]
+        + [
+            "Phase E-wide stop-writing acceptance beyond narrow export/backup artifact acceptances",
+            "restore/upload/media ownership handoff",
+            "cleanup-handoff proof beyond backup-specific proof shape",
+            "route-owner manifest storage/artifact owner flip",
+            "Phase E completion",
+            "Python retirement",
+        ],
+        "non_claims": [
+            "not backup cleanup-coupled handoff acceptance",
+            "not full Phase E storage/artifact handoff",
+            "not completion-grade rollback/discoverability acceptance after real handoff",
+            "not cleanup-handoff proof",
+            "not external storage sign-off",
+            "not Phase E completion",
+            "not Python retirement",
+        ],
+        "conclusion": (
+            "Phase E backup cleanup-coupled handoff acceptance is defined but not closed. "
+            "The existing backup stop-writing baseline remains limited to the published "
+            "rust-only exact-match backup artifact; the cleanup-coupled acceptance proof "
+            "shape still requires old cleanup disabled after backup owner transfer, "
+            "rollback/discoverability after the real backup handoff, no duplicate deletion "
+            "or orphaned metadata, and external storage sign-off still pending unless "
+            "actually received."
+        ),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Define and audit the still-missing Phase E backup cleanup-coupled "
+            "handoff acceptance proof shape without claiming it complete."
+        )
+    )
+    parser.add_argument(
+        "--artifacts-dir",
+        type=Path,
+        help="Optional artifact directory path.",
+    )
+    args = parser.parse_args()
+
+    artifact_dir = ensure_artifact_dir(args.artifacts_dir)
+    summary = build_summary(
+        acceptance_gap_summary=_read_json(ACCEPTANCE_GAP_AUDIT),
+        backup_stop_writing_summary=_read_json(BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT),
+        backup_plan=_read(BACKUP_PLAN),
+        completion_plan=_read(COMPLETION_PLAN),
+        backend_rust_readme=_read(BACKEND_RUST_README),
+        verification_evidence=_read(VERIFICATION_EVIDENCE),
+        cleanup_missing_primitives_script=_read(CLEANUP_MISSING_PRIMITIVES_AUDIT),
+        storage_migration_adr=_read(STORAGE_MIGRATION_ADR),
+        route_owner_approval_packet=_read(ROUTE_OWNER_APPROVAL_PACKET),
+    )
+    summary_path = artifact_dir / "summary.json"
+    summary_path.write_text(json.dumps(summary, indent=2) + "\n")
+
+    print(
+        "[phase-e-backup-cleanup-coupled-handoff-acceptance] wrote "
+        f"{display_path(summary_path)}"
+    )
+    print(json.dumps(summary["stop_line"], indent=2))
+    print(json.dumps(summary["required_proof_shape"], indent=2))
+    print(summary["conclusion"])
+    return (
+        0
+        if summary["stop_line"][
+            "backup_cleanup_coupled_handoff_acceptance_shape_ready"
+        ]
+        else 1
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

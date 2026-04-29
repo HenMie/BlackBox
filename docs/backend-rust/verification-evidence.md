@@ -1705,6 +1705,37 @@ This verification maps Phase E backup stop-writing acceptance only:
 - it does **not** prove Phase E completion
 - it does **not** prove Python retirement
 
+## Phase E backup cleanup-coupled handoff acceptance audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py --artifacts-dir .omx/artifacts/phase-e-backup-cleanup-coupled-handoff-acceptance-audit`
+to confirm the next proof shape is explicit while still missing. This audit is
+expected to pass when the missing proof shape is indexed, but its summary must
+keep `phase_e_backup_cleanup_coupled_handoff_acceptance_ready=false` until real
+handoff evidence exists. It keeps the accepted backup baseline scoped to the
+published rust-only exact-match backup job
+`c6c83981-d287-4f81-a9f9-2467fbe7297a` and keeps the published rollback job
+`ffa2a505-060b-494a-8b37-a236a1b44f49` as a distinct evidence layer even though
+both use the date-based `2026-04-27.tar.gz` filename.
+
+This verification defines, but does not close, the missing proof shape:
+backup cleanup-coupled handoff acceptance remains explicitly missing until old
+cleanup disabled after backup owner transfer, rollback/discoverability after
+the real backup handoff, no duplicate deletion or orphaned metadata, and
+external storage sign-off still pending unless actually received are all
+recorded as evidence.
+
+This verification maps missing acceptance shape only:
+
+- it does **not** prove backup cleanup-coupled handoff acceptance
+- it does **not** prove full Phase E storage/artifact handoff
+- it does **not** prove completion-grade rollback/discoverability acceptance
+  after real handoff
+- it does **not** prove cleanup-handoff proof or old-cleaner disablement
+- it does **not** prove external storage sign-off
+- it does **not** prove Phase E completion
+- it does **not** prove Python retirement
+
 ## Storage/artifact blocker truth audit
 
 Run

@@ -101,6 +101,17 @@ completion-grade rollback/discoverability acceptance after real handoff,
 restore/upload/media, cleanup single-owner proof, external storage sign-off,
 and the route-owner manifest storage/artifact flip.
 
+The follow-on
+`scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+defines the next backup cleanup-coupled acceptance shape without closing it:
+backup cleanup-coupled handoff acceptance remains explicitly missing until there
+is proof of old cleanup disabled after backup owner transfer,
+rollback/discoverability after the real backup handoff, no duplicate deletion or
+orphaned metadata, and external storage sign-off still pending unless actually
+received. This keeps the accepted backup stop-writing artifact scoped to the
+published rust-only exact-match job and prevents same-date filename evidence
+from being collapsed into cleanup-coupled handoff acceptance.
+
 ## What remains to finish Phase E truthfully
 
 ### R1. Export shipped-path writer-chain replacement
@@ -254,9 +265,12 @@ If continuing immediately, the smallest truthful next slice is:
 1. freeze the already-landed export/backup narrow stop-writing acceptance facts
    as artifact-scoped only, not Phase E-wide ownership transfer
 2. define and audit the backup cleanup-coupled handoff acceptance proof shape:
-   old cleanup disabled after owner transfer, rollback/discoverability after the
-   real handoff, no duplicate deletion/orphaned metadata, and external storage
-   sign-off still pending unless actually received
+   `scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
+   keeps backup cleanup-coupled handoff acceptance remains explicitly missing
+   until old cleanup disabled after backup owner transfer,
+   rollback/discoverability after the real backup handoff, no duplicate deletion
+   or orphaned metadata, and external storage sign-off still pending unless
+   actually received
 3. then decide whether the next executable lane is completion-grade
    rollback/discoverability acceptance for the current published exact-match
    export/backup evidence or restore/upload/media ownership primitives
