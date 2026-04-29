@@ -448,7 +448,7 @@ def test_phase5_blocker_missing_mixed_old_new_qualifier_fails_audit():
             REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
         ).read_text(),
         phase5_blockers=blockers.replace(
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
             "Uploads, backups, exports, restore side effects, and cleanup authority are still Python-owned",
             1,
         ),
@@ -520,8 +520,8 @@ def test_media_router_missing_python_truth_regressions_fails_audit():
         image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
         media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
         media_router_tests=router_tests.replace(
-            "test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches",
-            "test_removed_candidate_write_python_truth_regression",
+            "test_serve_media_candidate_write_uses_rust_lookup_metadata_without_python_db_read",
+            "test_removed_candidate_write_lookup_gate_regression",
             1,
         ),
         media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),

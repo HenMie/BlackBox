@@ -146,7 +146,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     backup_restore_import_row = next(
         row
         for row in domain_rows
-        if "backup/restore/import writes" in row["Route prefix / domain"]
+        if "restore/import writes" in row["Route prefix / domain"]
     )
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
     return {
@@ -173,7 +173,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
         "manifest_keeps_followup_out_of_public_handoff": _has_all(
             normalized,
             "| `/api/v1/data` export trigger + download (`POST /export`, `GET /export/{job_id}/download`) | hybrid (gateway exact-match → Rust) | production | hybrid (Rust public trigger/download handlers; Python router still mounted for rollback) | Rust | Rust | Python | Python |",
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
             "| backup/export/restore | storage/artifact ownership remains Python until storage ADR approval |",
         ),
     }

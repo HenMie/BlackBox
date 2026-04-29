@@ -201,7 +201,7 @@ Still missing:
 2. byte-level MIME / dangerous extension parity beyond Python-detected MIME metadata guard
 3. route-family-complete file save/delete + `MediaAsset` / `MessageMedia` DB-write ownership beyond the current user-upload candidate_write composite create/delete/list/lookup prep branch
 4. generated-image storage migration proof
-5. public list/serve owner flip and rollback/visibility proof; the current Rust `MediaAsset` list/lookup prep remains below public route-family ownership
+5. route-family-complete public list/upload/delete owner flip and rollback/visibility proof; the current Rust `MediaAsset` list plus Rust lookup-gated serve/delete slice remains below full public route-family ownership
 
 ### R5. Cleanup single-owner handoff
 

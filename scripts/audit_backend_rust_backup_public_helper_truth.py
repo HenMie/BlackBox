@@ -274,7 +274,7 @@ def audit_route_owner_manifest(content: str) -> dict[str, bool]:
     restore_import_row = next(
         row
         for row in domain_rows
-        if "backup/restore/import writes" in row["Route prefix / domain"]
+        if "restore/import writes" in row["Route prefix / domain"]
     )
     return {
         "route_owner_manifest_keeps_backup_owner_split_truthful": (

@@ -181,8 +181,8 @@ def test_media_router_missing_python_truth_regressions_fails_audit():
     summary = _summary(
         module,
         media_router_tests=router_tests.replace(
-            "test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches",
-            "test_removed_candidate_write_python_truth_regression",
+            "test_serve_media_candidate_write_uses_rust_lookup_metadata_without_python_db_read",
+            "test_removed_candidate_write_lookup_gate_regression",
             1,
         ),
     )

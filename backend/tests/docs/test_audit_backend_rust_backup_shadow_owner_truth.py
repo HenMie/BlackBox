@@ -64,8 +64,8 @@ def test_manifest_missing_backup_python_owner_truth_fails_audit():
 
     summary = module.build_summary(
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
-            "| `/api/v1/data` backup/restore/import writes (`POST /restore`, `POST /import`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Python | production | Python | Python | Python | Python | Python |",
+            "| `/api/v1/data` restore/import writes (`POST /restore`, `POST /import`) | Rust | production | Rust | Rust | Rust | Rust | Rust |",
         ),
         deploy_split_review=(
             REPO_ROOT / "docs/backend-rust/deploy-split-review.md"

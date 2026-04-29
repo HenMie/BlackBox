@@ -30,6 +30,24 @@ def _make_media_asset(**overrides) -> MediaAsset:
     return asset
 
 
+def _make_rust_media_asset(asset: MediaAsset | None = None, **overrides) -> dict[str, object]:
+    source = asset or _make_media_asset()
+    payload: dict[str, object] = {
+        "id": str(source.id),
+        "user_id": str(source.user_id),
+        "filename": source.filename,
+        "storage_path": source.storage_path,
+        "mime_type": source.mime_type,
+        "file_size": source.file_size,
+        "checksum": source.checksum,
+        "width": source.width,
+        "height": source.height,
+        "created_at": source.created_at.isoformat().replace("+00:00", "Z"),
+    }
+    payload.update(overrides)
+    return payload
+
+
 @pytest.mark.asyncio
 async def test_list_media(client, mock_db):
     """GET /api/v1/media returns a list of media assets."""
@@ -56,21 +74,7 @@ async def test_list_media_candidate_write_shadow_compare_returns_python_truth_wh
     result = MagicMock()
     result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=assets)))
     mock_db.execute = AsyncMock(return_value=result)
-    rust_assets = [
-        {
-            "id": str(asset.id),
-            "user_id": str(asset.user_id),
-            "filename": asset.filename,
-            "storage_path": asset.storage_path,
-            "mime_type": asset.mime_type,
-            "file_size": asset.file_size,
-            "checksum": asset.checksum,
-            "width": asset.width,
-            "height": asset.height,
-            "created_at": asset.created_at.isoformat().replace("+00:00", "Z"),
-        }
-        for asset in assets
-    ]
+    rust_assets = [_make_rust_media_asset(asset) for asset in assets]
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
          patch(
@@ -115,18 +119,7 @@ async def test_list_media_candidate_write_shadow_compare_surfaces_mismatch(
     result = MagicMock()
     result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[asset])))
     mock_db.execute = AsyncMock(return_value=result)
-    rust_asset = {
-        "id": str(asset.id),
-        "user_id": str(asset.user_id),
-        "filename": "different.png",
-        "storage_path": asset.storage_path,
-        "mime_type": asset.mime_type,
-        "file_size": asset.file_size,
-        "checksum": asset.checksum,
-        "width": asset.width,
-        "height": asset.height,
-        "created_at": asset.created_at.isoformat().replace("+00:00", "Z"),
-    }
+    rust_asset = _make_rust_media_asset(asset, filename="different.png")
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
          patch("app.routers.media.logger.warning") as mock_warning, \
@@ -277,30 +270,16 @@ async def test_upload_candidate_write_keeps_python_mime_validation_before_rust_c
 
 
 @pytest.mark.asyncio
-async def test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches(
+async def test_serve_media_candidate_write_uses_rust_lookup_metadata_without_python_db_read(
     client,
     mock_db,
     tmp_path,
 ):
-    """Candidate write shadows Rust lookup while serving the Python DB asset file."""
-    asset = _make_media_asset(storage_path="uploads/python-truth/test.png")
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
+    """Candidate write serves from Rust MediaAsset lookup metadata before route-family cutover."""
+    asset = _make_media_asset(storage_path="uploads/rust-truth/test.png")
     file_path = tmp_path / "test.png"
-    file_path.write_bytes(b"python-file")
-    rust_asset = {
-        "id": str(asset.id),
-        "user_id": str(asset.user_id),
-        "filename": asset.filename,
-        "storage_path": asset.storage_path,
-        "mime_type": asset.mime_type,
-        "file_size": asset.file_size,
-        "checksum": asset.checksum,
-        "width": asset.width,
-        "height": asset.height,
-        "created_at": asset.created_at.isoformat().replace("+00:00", "Z"),
-    }
+    file_path.write_bytes(b"rust-file")
+    rust_asset = _make_rust_media_asset(asset)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
          patch(
@@ -312,9 +291,10 @@ async def test_serve_media_candidate_write_shadow_compare_returns_python_file_wh
         resp = await client.get(f"/api/v1/media/{asset.id}")
 
     assert resp.status_code == 200
-    assert resp.content == b"python-file"
+    assert resp.content == b"rust-file"
     mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
-    mock_resolve.assert_called_once_with("uploads/python-truth/test.png")
+    mock_resolve.assert_called_once_with("uploads/rust-truth/test.png")
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -341,11 +321,13 @@ async def test_delete_media_candidate_write_uses_rust_upload_delete_composite_wi
     mock_db,
 ):
     asset = _make_media_asset(storage_path="uploads/rust/test.png")
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ) as mock_rust_lookup, \
          patch(
              "app.routers.media.delete_media_upload_for_candidate_runtime",
              new_callable=AsyncMock,
@@ -355,12 +337,14 @@ async def test_delete_media_candidate_write_uses_rust_upload_delete_composite_wi
         resp = await client.delete(f"/api/v1/media/{asset.id}")
 
     assert resp.status_code == 204
+    mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
     mock_rust_delete.assert_awaited_once_with(
         user_id=USER_ID,
         asset_id=asset.id,
         storage_path="uploads/rust/test.png",
     )
     mock_delete.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
     mock_db.delete.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 
@@ -373,11 +357,13 @@ async def test_delete_media_candidate_write_error_returns_502_without_db_delete(
     from app.services.rust_candidate_write import CandidateWriteClientError
 
     asset = _make_media_asset(storage_path="uploads/rust/test.png")
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ), \
          patch(
              "app.routers.media.delete_media_upload_for_candidate_runtime",
              new_callable=AsyncMock,
@@ -393,6 +379,7 @@ async def test_delete_media_candidate_write_error_returns_502_without_db_delete(
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust media upload delete response validation failed"
     mock_delete.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
     mock_db.delete.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 
@@ -403,11 +390,13 @@ async def test_delete_media_candidate_write_missing_rust_asset_delete_returns_50
     mock_db,
 ):
     asset = _make_media_asset(storage_path="uploads/rust/test.png")
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ), \
          patch(
              "app.routers.media.delete_media_upload_for_candidate_runtime",
              new_callable=AsyncMock,
@@ -419,29 +408,72 @@ async def test_delete_media_candidate_write_missing_rust_asset_delete_returns_50
     assert resp.status_code == 502
     assert resp.json()["detail"] == "Rust media upload delete did not delete visible asset"
     mock_delete.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
     mock_db.delete.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_delete_media_candidate_write_not_found_stops_before_rust_delete(client, mock_db):
-    """Candidate write delete still starts from Python's DB ownership gate."""
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=None)
-    mock_db.execute = AsyncMock(return_value=result)
+async def test_delete_media_candidate_write_missing_rust_lookup_stops_before_rust_delete(
+    client,
+    mock_db,
+):
+    """Candidate write delete uses Rust lookup as the ownership gate."""
+    media_id = uuid.uuid4()
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=None,
+         ) as mock_rust_lookup, \
          patch(
              "app.routers.media.delete_media_upload_for_candidate_runtime",
              new_callable=AsyncMock,
          ) as mock_rust_delete, \
          patch("app.routers.media.delete_file", new_callable=AsyncMock) as mock_delete:
-        resp = await client.delete(f"/api/v1/media/{uuid.uuid4()}")
+        resp = await client.delete(f"/api/v1/media/{media_id}")
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Media Asset not found"
+    mock_rust_lookup.assert_awaited_once_with(asset_id=media_id)
     mock_rust_delete.assert_not_awaited()
     mock_delete.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
+    mock_db.delete.assert_not_awaited()
+    mock_db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_media_candidate_write_user_mismatch_stops_before_rust_delete(
+    client,
+    mock_db,
+):
+    """Rust lookup must still enforce owner isolation before composite delete."""
+    asset = _make_media_asset(
+        user_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+        storage_path="uploads/rust/other-user.png",
+    )
+
+    with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ) as mock_rust_lookup, \
+         patch(
+             "app.routers.media.delete_media_upload_for_candidate_runtime",
+             new_callable=AsyncMock,
+         ) as mock_rust_delete, \
+         patch("app.routers.media.delete_file", new_callable=AsyncMock) as mock_delete:
+        resp = await client.delete(f"/api/v1/media/{asset.id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Media Asset not found"
+    mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
+    mock_rust_delete.assert_not_awaited()
+    mock_delete.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
     mock_db.delete.assert_not_awaited()
     mock_db.commit.assert_not_awaited()
 
@@ -693,74 +725,11 @@ async def test_upload_file_candidate_write_path_error_returns_502_without_python
     mock_db.commit.assert_not_awaited()
 
 @pytest.mark.asyncio
-async def test_serve_media_candidate_write_shadow_compare_mismatch_returns_502_before_file_lookup(
+async def test_serve_media_candidate_write_missing_rust_lookup_returns_404_before_file_lookup(
     client,
     mock_db,
 ):
     asset = _make_media_asset()
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
-    rust_asset = {
-        "id": str(asset.id),
-        "user_id": str(asset.user_id),
-        "filename": asset.filename,
-        "storage_path": asset.storage_path,
-        "mime_type": "image/jpeg",
-        "file_size": asset.file_size,
-        "checksum": asset.checksum,
-        "width": asset.width,
-        "height": asset.height,
-        "created_at": asset.created_at.isoformat().replace("+00:00", "Z"),
-    }
-
-    with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
-         patch("app.routers.media.logger.warning") as mock_warning, \
-         patch(
-             "app.routers.media.lookup_media_asset_for_candidate_runtime",
-             new_callable=AsyncMock,
-             return_value=rust_asset,
-         ) as mock_rust_lookup, \
-         patch("app.routers.media.resolve_storage_path") as mock_resolve:
-        resp = await client.get(f"/api/v1/media/{asset.id}")
-
-    assert resp.status_code == 502
-    public_detail = resp.json()["detail"]
-    assert public_detail == {
-        "message": "Rust media lookup shadow mismatch",
-        "reason_code": "rust_shadow_mismatch",
-        "mismatch_count": 1,
-        "mismatched_fields_truncated": False,
-    }
-    mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
-    mock_resolve.assert_not_called()
-    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
-    assert shadow_event["event_name"] == "media_lookup_shadow_compare_failed"
-    assert shadow_event["public_detail"] == public_detail
-    assert shadow_event["internal_detail"] == {
-        "message": "Rust media lookup shadow mismatch",
-        "reason_code": "rust_shadow_mismatch",
-        "mismatch_count": 1,
-        "mismatched_fields_truncated": False,
-        "mismatched_fields": [
-            {
-                "path": "mime_type",
-                "python": "image/png",
-                "rust": "image/jpeg",
-            }
-        ],
-    }
-
-
-@pytest.mark.asyncio
-async def test_serve_media_candidate_write_shadow_compare_accepts_null_not_found_as_mismatch(
-    client,
-    mock_db,
-):
-    asset = _make_media_asset()
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
          patch(
@@ -771,31 +740,44 @@ async def test_serve_media_candidate_write_shadow_compare_accepts_null_not_found
          patch("app.routers.media.resolve_storage_path") as mock_resolve:
         resp = await client.get(f"/api/v1/media/{asset.id}")
 
-    assert resp.status_code == 502
-    assert resp.json()["detail"] == {
-        "message": "Rust media lookup shadow mismatch",
-        "reason_code": "rust_shadow_mismatch",
-        "mismatch_count": 1,
-        "mismatched_fields_truncated": False,
-    }
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Media asset not found"
     mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
     mock_resolve.assert_not_called()
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_serve_media_candidate_write_shadow_compare_transport_error_returns_502(
+async def test_serve_media_candidate_write_rejects_rust_storage_path_escape(
+    client,
+    mock_db,
+):
+    asset = _make_media_asset(storage_path="../outside.txt")
+
+    with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
+         patch(
+             "app.routers.media.lookup_media_asset_for_candidate_runtime",
+             new_callable=AsyncMock,
+             return_value=_make_rust_media_asset(asset),
+         ) as mock_rust_lookup:
+        resp = await client.get(f"/api/v1/media/{asset.id}")
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "File not found on disk"
+    mock_rust_lookup.assert_awaited_once_with(asset_id=asset.id)
+    mock_db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_serve_media_candidate_write_transport_error_returns_502_without_python_db_read(
     client,
     mock_db,
 ):
     from app.services.rust_candidate_write import CandidateWriteClientError
 
     asset = _make_media_asset()
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
-         patch("app.routers.media.logger.warning") as mock_warning, \
          patch(
              "app.routers.media.lookup_media_asset_for_candidate_runtime",
              new_callable=AsyncMock,
@@ -809,17 +791,6 @@ async def test_serve_media_candidate_write_shadow_compare_transport_error_return
         resp = await client.get(f"/api/v1/media/{asset.id}")
 
     assert resp.status_code == 502
-    public_detail = resp.json()["detail"]
-    assert public_detail == {
-        "message": "Rust media lookup shadow read failed",
-        "reason_code": "rust_shadow_read_error",
-    }
+    assert resp.json()["detail"] == "Rust media asset lookup failed"
     mock_resolve.assert_not_called()
-    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
-    assert shadow_event["public_detail"] == public_detail
-    assert shadow_event["internal_detail"] == {
-        "message": "Rust media lookup shadow read failed",
-        "reason_code": "rust_shadow_read_error",
-        "rust_status_code": 502,
-        "rust_error": "Rust media asset lookup failed",
-    }
+    mock_db.execute.assert_not_awaited()

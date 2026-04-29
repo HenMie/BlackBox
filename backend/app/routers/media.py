@@ -33,7 +33,6 @@ router = APIRouter(prefix="/api/v1/media", tags=["media"])
 logger = logging.getLogger(__name__)
 
 _MEDIA_LIST_SHADOW_EVENT_NAME = "media_list_shadow_compare_failed"
-_MEDIA_LOOKUP_SHADOW_EVENT_NAME = "media_lookup_shadow_compare_failed"
 _MEDIA_SHADOW_EVENT_SCHEMA_VERSION = 1
 _MAX_MEDIA_SHADOW_VALUE_CHARS = 200
 _MAX_MEDIA_SHADOW_MISMATCH_FIELDS = 10
@@ -319,56 +318,6 @@ async def _assert_media_list_shadow_matches(
         )
 
 
-async def _assert_media_lookup_shadow_matches(
-    *,
-    media_id: uuid.UUID,
-    expected_asset: MediaAsset | None,
-) -> None:
-    shadow_context = {"media_id": str(media_id)}
-    try:
-        rust_asset = await lookup_media_asset_for_candidate_runtime(asset_id=media_id)
-    except CandidateWriteClientError as err:
-        _raise_media_shadow_failure(
-            event_name=_MEDIA_LOOKUP_SHADOW_EVENT_NAME,
-            shadow_context=shadow_context,
-            reason_code="rust_shadow_read_error",
-            message="Rust media lookup shadow read failed",
-            internal_evidence=_media_shadow_read_error_evidence(err),
-            cause=err,
-        )
-
-    try:
-        expected_payload = (
-            _media_asset_shadow_payload(expected_asset) if expected_asset is not None else None
-        )
-        rust_payload = _media_asset_shadow_payload(rust_asset) if rust_asset is not None else None
-    except ValidationError as exc:
-        internal_evidence = _build_media_shadow_validation_evidence(exc)
-        _raise_media_shadow_failure(
-            event_name=_MEDIA_LOOKUP_SHADOW_EVENT_NAME,
-            shadow_context=shadow_context,
-            reason_code="rust_shadow_validation_error",
-            message="Rust media lookup shadow response validation failed",
-            public_evidence=_public_media_shadow_validation_evidence(internal_evidence),
-            internal_evidence=internal_evidence,
-            cause=exc,
-        )
-
-    if rust_payload != expected_payload:
-        internal_evidence = _build_media_shadow_mismatch_evidence(
-            expected_payload,
-            rust_payload,
-        )
-        _raise_media_shadow_failure(
-            event_name=_MEDIA_LOOKUP_SHADOW_EVENT_NAME,
-            shadow_context=shadow_context,
-            reason_code="rust_shadow_mismatch",
-            message="Rust media lookup shadow mismatch",
-            public_evidence=_public_media_shadow_mismatch_evidence(internal_evidence),
-            internal_evidence=internal_evidence,
-        )
-
-
 @router.post("/upload", response_model=MediaAssetResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     file: UploadFile,
@@ -477,16 +426,33 @@ async def serve_media(
     this endpoint must be reachable from ``<img src>`` / ``<audio src>``
     tags which cannot attach Bearer tokens.
     """
-    result = await db.execute(select(MediaAsset).where(MediaAsset.id == media_id))
-    asset = result.scalar_one_or_none()
-    if not asset:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Media asset not found")
-
     if rust_candidate_write_enabled():
-        await _assert_media_lookup_shadow_matches(media_id=media_id, expected_asset=asset)
+        try:
+            asset = await lookup_media_asset_for_candidate_runtime(asset_id=media_id)
+        except CandidateWriteClientError as err:
+            _raise_media_control_plane_error(err)
+        if not asset:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Media asset not found",
+            )
+        storage_path = str(asset["storage_path"])
+        mime_type = str(asset["mime_type"])
+        filename = str(asset["filename"])
+    else:
+        result = await db.execute(select(MediaAsset).where(MediaAsset.id == media_id))
+        asset = result.scalar_one_or_none()
+        if not asset:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Media asset not found",
+            )
+        storage_path = asset.storage_path
+        mime_type = asset.mime_type
+        filename = asset.filename
 
     try:
-        file_path = resolve_storage_path(asset.storage_path)
+        file_path = resolve_storage_path(storage_path)
     except ValueError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
 
@@ -495,8 +461,8 @@ async def serve_media(
 
     return FileResponse(
         path=str(file_path),
-        media_type=asset.mime_type,
-        filename=asset.filename,
+        media_type=mime_type,
+        filename=filename,
     )
 
 
@@ -506,13 +472,21 @@ async def delete_media(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    asset = await get_or_404(db, MediaAsset, id=media_id, user_id=user.id)
     if rust_candidate_write_enabled():
+        try:
+            asset = await lookup_media_asset_for_candidate_runtime(asset_id=media_id)
+        except CandidateWriteClientError as err:
+            _raise_media_control_plane_error(err)
+        if not asset or uuid.UUID(str(asset["user_id"])) != user.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Media Asset not found",
+            )
         try:
             asset_deleted = await delete_media_upload_for_candidate_runtime(
                 user_id=user.id,
-                asset_id=asset.id,
-                storage_path=asset.storage_path,
+                asset_id=media_id,
+                storage_path=str(asset["storage_path"]),
             )
         except CandidateWriteClientError as err:
             _raise_media_control_plane_error(err)
@@ -523,6 +497,7 @@ async def delete_media(
             )
         return
 
+    asset = await get_or_404(db, MediaAsset, id=media_id, user_id=user.id)
     await delete_file(asset.storage_path)
     await db.delete(asset)
     await db.commit()

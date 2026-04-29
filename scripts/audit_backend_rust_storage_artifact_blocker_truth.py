@@ -110,7 +110,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
         ),
         "keeps_storage_blocker_as_python_only_stop_line": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
         )
         and _has_all(
             storage_row["Why Phase 5 is still blocked"],
@@ -177,12 +177,12 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
             "Phase 5 proof.",
             "The Phase E Batch B restore/upload prep truth audit now freezes restore as",
             "Python TaskIQ/runtime plus archive/import closeout, upload/media as Python route/file/DB owner with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust",
-            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public-list/serve shadow compare below public list/serve ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, and the landed",
+            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, and the landed",
             "`backup_restore_vector_rebuild_followup` helper as the only restore-side",
             "internal Rust slice in that family; it is not restore runtime ownership",
             "restore/import status closeout handoff, not upload/media runtime or storage",
-            "ownership handoff, not public-route-wired `MediaAsset` ownership, not `MessageMedia` ownership, and not generated-image storage ownership transfer.",
-            "not restore runtime ownership handoff, not restore/import status closeout handoff, not upload/media runtime or storage ownership handoff, not public-route-wired `MediaAsset` ownership, not `MessageMedia` ownership, and not generated-image storage ownership transfer.",
+            "ownership handoff, not route-family-complete public-route-wired `MediaAsset` ownership, not `MessageMedia` ownership, and not generated-image storage ownership transfer.",
+            "not restore runtime ownership handoff, not restore/import status closeout handoff, not upload/media runtime or storage ownership handoff, not route-family-complete public-route-wired `MediaAsset` ownership, not `MessageMedia` ownership, and not generated-image storage ownership transfer.",
         )
         and _has_all(
             normalized,
@@ -241,7 +241,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "of a public trigger",
             "dedicated post-handoff cleanup rollback drill artifact",
             "restore remains Python TaskIQ/runtime plus archive/import closeout",
-            "upload/media remains Python route-family/list/serve and generated-image owner, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public-list/serve shadow compare below public list/serve ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
+            "upload/media remains Python route-family/list and generated-image owner, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
             "backup_restore_vector_rebuild_followup",
             "Phase E Batch B restore/upload prep truth",
         ),
@@ -269,7 +269,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "The Phase E Batch B restore/upload prep truth audit is **not** restore runtime ownership handoff",
             "**not** restore/import status closeout handoff",
             "**not** upload/media runtime or storage ownership handoff",
-            "**not** public-route-wired `MediaAsset` ownership",
+            "**not** route-family-complete public-route-wired `MediaAsset` ownership",
             "**not** `MessageMedia` ownership",
             "**not** generated-image storage ownership transfer",
             "**not** Rust-side stage-and-swap parity",

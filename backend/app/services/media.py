@@ -494,7 +494,7 @@ async def lookup_media_asset_for_candidate_runtime(
     *,
     asset_id: uuid.UUID,
 ) -> dict[str, object] | None:
-    """Exercise the Rust media asset lookup primitive without flipping media serve ownership."""
+    """Read Rust media asset metadata for candidate-write serve/delete ownership gates."""
     payload = await lookup_candidate_media_asset(asset_id=asset_id)
     return _validate_candidate_media_asset_lookup(payload)
 

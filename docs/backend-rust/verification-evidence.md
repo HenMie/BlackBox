@@ -1034,14 +1034,14 @@ to confirm `backend/app/services/chat.py`,
 `route-owner-manifest-v0.md`, and
 `phase5-decommission-blockers-20260329.md` still keep the media/image pipeline
 grounded as Python-owned runtime + storage truth while treating Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
-candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only rather than drifting into
+candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only rather than drifting into
 owner-transfer claims.
 
 This verification maps media/image owner-boundary truth only:
 
 - it does **not** prove image job runtime ownership handoff
 - it does **not** prove generated-image `MediaAsset` / `MessageMedia` ownership handoff
-- it does **not** prove public-route-wired `MediaAsset` ownership
+- it does **not** prove route-family-complete public-route-wired `MediaAsset` ownership
 - it does **not** prove `MessageMedia` ownership
 - it does **not** prove generated-image storage ownership transfer
 - it does **not** prove public media route cutover
@@ -1586,13 +1586,13 @@ Run
 `python3 scripts/audit_backend_rust_phase_e_batch_b_prep_truth.py --artifacts-dir .omx/artifacts/phase-e-batch-b-prep-truth-audit`
 to confirm restore still stays Python-owned across `POST /api/v1/data/restore`,
 `restore_user_task`, `restore_from_backup(...)`, and request-scoped
-`import_user_data(...)`, while upload/media still keeps route-family/list/serve and generated-image ownership on Python across
+`import_user_data(...)`, while upload/media still keeps route-family/list and generated-image ownership on Python, with candidate_write serve/delete Rust lookup-gated only across
 `/api/v1/media`, `media.py`, and `image_gen.py`; Python byte-level MIME / dangerous-extension validation still gates uploads before Rust candidate_write composites, while Rust applies the metadata guard and
-materializes relative storage paths, exposes internal file write/delete, MediaAsset create/delete/list/lookup prep helpers, MessageMedia link, and upload create/delete composite prep helpers, and candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write branches can exercise Rust upload composite creation, generated-image candidate_write can exercise Rust MessageMedia link prep, and user-upload delete can exercise the Rust file+MediaAsset delete composite prep helper. Focused media-router regressions now also keep the
-public-list/serve shadow boundary grounded: candidate_write public-list/serve
-shadow compare remains below public list/serve ownership, successful serve
-still resolves the Python DB asset file, and missing delete still stops at the
-Python DB gate before Rust delete. The only restore-side Rust slice
+materializes relative storage paths, exposes internal file write/delete, MediaAsset create/delete/list/lookup prep helpers, MessageMedia link, and upload create/delete composite prep helpers, and candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write branches can exercise Rust upload composite creation, generated-image candidate_write can exercise Rust MessageMedia link prep, and user-upload delete can exercise the Rust file+MediaAsset delete composite prep helper. Focused media-router regressions now also keep the
+public list shadow plus Rust lookup-gated serve/delete boundary grounded: candidate_write public list shadow compare plus Rust lookup-gated serve/delete
+remains below route-family ownership, successful candidate_write serve
+resolves the Rust lookup storage path without a Python DB read, and missing/user-mismatched candidate_write delete stops at the
+Rust lookup ownership gate before composite delete. The only restore-side Rust slice
 in this family still remains the internal `backup_restore_vector_rebuild_followup`
 helper beneath Python-owned restore/import and storage semantics.
 
@@ -1610,7 +1610,7 @@ This verification maps Phase E Batch B restore/upload prep truth only:
 - it does **not** prove restore runtime ownership handoff
 - it does **not** prove restore/import status closeout handoff
 - it does **not** prove upload/media runtime or storage ownership handoff
-- it does **not** prove public-route-wired `MediaAsset` ownership
+- it does **not** prove route-family-complete public-route-wired `MediaAsset` ownership
 - it does **not** prove `MessageMedia` ownership
 - it does **not** prove generated-image storage ownership transfer
 - it does **not** prove Rust-side stage-and-swap parity
@@ -1794,8 +1794,8 @@ now also keeps `audit_backend_rust_batch_a_backup_writer_feasibility.py`
 nested as backup-writer feasibility truth only, not live writer or handoff
 proof, and `audit_backend_rust_phase_e_batch_b_prep_truth.py` nested as the
 Batch B restore/upload Python-owner stop-line only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path
-materialization plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch below route-family ownership handoff; not restore runtime, import closeout,
-upload/media route-family ownership, byte-level MIME detection handoff, `MessageMedia` ownership, media list/serve plus route-family-complete delete ownership, or generated-image handoff proof. Repo-side Rust public export trigger/download contracts may now exist,
+materialization plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch below route-family ownership handoff; not restore runtime, import closeout,
+upload/media route-family ownership, byte-level MIME detection handoff, `MessageMedia` ownership, media public list plus route-family-complete upload/delete ownership, or generated-image handoff proof. Repo-side Rust public export trigger/download contracts may now exist,
 but gateway exact-match public trigger + download traffic can now land on Rust
 while storage/artifact ownership remains Python for the shipped export path, so the shipped storage/artifact handoff is still incomplete.
 Backups remain the second Batch A class. public/manual backup trigger transfer is now landed on the shipped exact-match path: shipped `POST /api/v1/data/backup` route plus `JobType.BACKUP` now exist, `backup_cron_task` now delegates to `create_candidate_backup_start(...)` in `candidate_write` mode, `backup_artifact` candidate domain plus backup start/execute queue/worker plumbing are landed beneath `/_internal/candidate-write/backup/start`, repo-local Rust-produced backup archive/list parity exists through the shared Rust archive writer, and branch-level candidate-write guards now skip Python AsyncJob/TaskIQ enqueue/archive/cleanup emission for manual + cron producer paths. final Python stop-writing acceptance, live shipped-worker archive handoff proof, storage/artifact handoff, and rollback discoverability after a real handoff remain missing. This storage/artifact blocker framing still keeps the narrower repo truth that manual + cron backup producer transfer, repo-local archive/list parity, and branch-level non-Python-writer guards are landed beneath `audit_backend_rust_batch_a_backup_writer_feasibility.py`, while the broader blocker remains below handoff proof. It also keeps the current

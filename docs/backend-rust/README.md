@@ -451,7 +451,7 @@ work:
    `route-owner-manifest-v0.md`, and
    `phase5-decommission-blockers-20260329.md` so the media/image pipeline
    stays grounded as Python-owned runtime plus storage truth, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
-   candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch called out as prep only, rather than
+   candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch called out as prep only, rather than
    drifting into image-job runtime handoff, generated-image storage owner
    transfer, public media cutover, or decommission claims.
 28. `audit_backend_rust_export_restore_owner_truth.py` now audits
@@ -1151,27 +1151,27 @@ work:
    truthful Phase E Batch B stop-line in executable form: restore remains
    Python TaskIQ/runtime plus archive/import closeout, repo-local restore
    ingress compatibility now also exists for a Rust-compatible archive filename
-   under the normal shipped backup root, upload/media remains Python route-family/list/serve and generated-image owner, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
-   metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives, candidate_write public-list/serve shadow compare below public list/serve ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only.
+   under the normal shipped backup root, upload/media remains Python route-family/list and generated-image owner, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust
+   metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only.
    Additional focused media-router regressions now pin that same prep-only
-   boundary as: upload/media remains Python route-family/list/serve and
-   generated-image owner, with Python byte-level MIME / dangerous-extension
+   boundary as: upload/media remains Python route-family/list and
+   generated-image owner, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension
    validation still gating uploads before Rust, and Rust metadata guard +
    storage-path materializer plus internal file write/delete, MediaAsset
    create/delete/list/lookup prep primitives, MessageMedia link, upload
-   create/delete composite prep primitives, candidate_write public-list/serve
-   shadow compare below public list/serve ownership, with regression coverage
-   that successful serve still resolves the Python DB asset file and missing
-   delete still stops at the Python DB gate before Rust delete,
+   create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete
+   below route-family ownership, with regression coverage
+   that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched
+   candidate_write delete stops at the Rust lookup ownership gate before composite delete,
    user-upload/generated-image candidate_write upload-composite prep branches,
    user-upload candidate_write delete-composite prep branch, and
-   generated-image candidate_write MessageMedia-link prep branch only. The same Batch B stop-line is also indexed for the top-level storage/artifact blocker as: upload/media remains Python route-family/list/serve and generated-image owner, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public-list/serve shadow compare below public list/serve ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, while the only restore-side Rust slice
+   generated-image candidate_write MessageMedia-link prep branch only. The same Batch B stop-line is also indexed for the top-level storage/artifact blocker as: upload/media remains Python route-family/list and generated-image owner, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, user-upload/generated-image candidate_write upload-composite prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only, while the only restore-side Rust slice
    in this family still remains the internal
    `backup_restore_vector_rebuild_followup` helper.
    The Phase E Batch B restore/upload prep truth audit is **not**
    restore runtime ownership handoff, **not** restore/import status closeout
    handoff, **not** upload/media runtime or storage ownership handoff, **not**
-   public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** Rust-side stage-and-swap
+   route-family-complete public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** Rust-side stage-and-swap
    parity, **not** public `/api/v1/data` or `/api/v1/media` cutover, **not**
    Phase 5 decommission, and **not** Python retirement.
 37t. `audit_backend_rust_phase5_completion_readiness_truth.py` now audits the
@@ -1477,7 +1477,7 @@ work:
   handoff, **not** Phase 5 decommission, and **not** Python retirement.
 - The media/image owner-boundary truth audit is **not** image job runtime
   ownership handoff, **not** generated-image `MediaAsset` / `MessageMedia` ownership handoff, even though candidate_write can exercise the Rust generated-image MessageMedia-link prep helper,
-  **not** public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** public media
+  **not** route-family-complete public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** public media
   route cutover, **not** Phase 5 decommission, and **not** Python retirement.
 - The export/restore owner-boundary truth audit is **not**
   backup/export/restore runtime ownership handoff, **not** archive/storage
@@ -1496,7 +1496,7 @@ work:
 - The Phase E Batch B restore/upload prep truth audit is **not** restore
   runtime ownership handoff, **not** restore/import status closeout handoff,
   **not** upload/media runtime or storage ownership handoff, **not**
-  public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** Rust-side stage-and-swap
+  route-family-complete public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** Rust-side stage-and-swap
   parity, **not** public `/api/v1/data` or `/api/v1/media` cutover, **not**
   Phase 5 decommission, and **not** Python retirement.
 - The backup public-helper truth audit is **not** backup/export/restore write
@@ -1558,7 +1558,7 @@ work:
 - The Phase E Batch B restore/upload prep truth audit is **not** restore
   runtime ownership handoff, **not** restore/import status closeout handoff,
   **not** upload/media runtime or storage ownership handoff, **not**
-  public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** Rust-side stage-and-swap
+  route-family-complete public-route-wired `MediaAsset` ownership, **not** `MessageMedia` ownership, **not** generated-image storage ownership transfer, **not** Rust-side stage-and-swap
   parity, **not** Phase 5 decommission, and **not** Python retirement.
 - The narrow rollback/switch truth audit is **not** broad public `/api`
   cutover, **not** approved route-owner sign-off, **not** storage/artifact

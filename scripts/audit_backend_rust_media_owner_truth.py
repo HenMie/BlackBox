@@ -181,7 +181,12 @@ def audit_media_route_sources(
             "select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.user_id == user.id)",
             "Rust media upload created asset was not visible to Python",
             "await _assert_media_list_shadow_matches(user_id=user.id, expected_assets=assets)",
-            "await _assert_media_lookup_shadow_matches(media_id=media_id, expected_asset=asset)",
+            "asset = await lookup_media_asset_for_candidate_runtime(asset_id=media_id)",
+            'storage_path = str(asset["storage_path"])',
+            'mime_type = str(asset["mime_type"])',
+            'filename = str(asset["filename"])',
+            'uuid.UUID(str(asset["user_id"])) != user.id',
+            'storage_path=str(asset["storage_path"])',
             "return assets",
             "return FileResponse(",
             "await save_file(relative_path, data)",
@@ -192,12 +197,14 @@ def audit_media_route_sources(
         )
         and _has_all(
             normalized_router_tests,
-            "test_serve_media_candidate_write_shadow_compare_returns_python_file_when_parity_matches",
-            "Candidate write shadows Rust lookup while serving the Python DB asset file.",
-            "mock_resolve.assert_called_once_with(\"uploads/python-truth/test.png\")",
-            "test_delete_media_candidate_write_not_found_stops_before_rust_delete",
-            "Candidate write delete still starts from Python's DB ownership gate.",
+            "test_serve_media_candidate_write_uses_rust_lookup_metadata_without_python_db_read",
+            "Candidate write serves from Rust MediaAsset lookup metadata before route-family cutover.",
+            "mock_resolve.assert_called_once_with(\"uploads/rust-truth/test.png\")",
+            "test_delete_media_candidate_write_missing_rust_lookup_stops_before_rust_delete",
+            "Candidate write delete uses Rust lookup as the ownership gate.",
+            "test_delete_media_candidate_write_user_mismatch_stops_before_rust_delete",
             "mock_rust_delete.assert_not_awaited()",
+            "mock_db.execute.assert_not_awaited()",
         )
         and _has_all(
             normalized_service,
@@ -396,7 +403,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_storage_and_cleanup_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
         )
         and _has_all(
             storage_row["Exact repo evidence"],
@@ -436,7 +443,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/services/media.py`",
             "`backend/app/models/media.py`",
             "Rust",
-            "metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
+            "metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
         ),
@@ -444,7 +451,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             normalized,
             "The media/image owner-boundary truth audit is **not** image job runtime ownership handoff",
             "**not** generated-image `MediaAsset` / `MessageMedia` ownership handoff",
-            "**not** public-route-wired `MediaAsset` ownership",
+            "**not** route-family-complete public-route-wired `MediaAsset` ownership",
             "**not** `MessageMedia` ownership",
             "**not** generated-image storage ownership transfer",
             "**not** public media route cutover",
@@ -468,13 +475,13 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/models/media.py",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
-            "candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public-list/serve shadow compare below public list/serve ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only",
+            "candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only",
         ),
         "keeps_media_truth_stop_line": _has_all(
             section,
             "does **not** prove image job runtime ownership handoff",
             "does **not** prove generated-image `MediaAsset` / `MessageMedia` ownership handoff",
-            "does **not** prove public-route-wired `MediaAsset` ownership",
+            "does **not** prove route-family-complete public-route-wired `MediaAsset` ownership",
             "does **not** prove `MessageMedia` ownership",
             "does **not** prove generated-image storage ownership transfer",
             "does **not** prove public media route cutover",
@@ -541,9 +548,9 @@ def build_summary(
             "the Python chat/image runtime path, media route/storage helpers, route-owner "
             "manifest, Phase 5 blocker matrix, README index, and verification map. "
             "The repo keeps image job runtime, generated-image `MediaAsset` / `MessageMedia`, "
-            "media public list/serve and `/api/v1/media` route-family ownership on Python; "
+            "media public list and `/api/v1/media` route-family ownership stay on Python while candidate_write serve/delete are Rust lookup-gated only; "
             "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, "
-            "candidate_write public list/serve can shadow-compare Rust MediaAsset list/lookup below route-family handoff while still returning/serving Python truth, including regression coverage that successful serve still resolves the Python DB asset file and missing delete still stops at the Python DB gate before Rust delete, "
+            "candidate_write public list can shadow-compare Rust MediaAsset list below route-family handoff while serve/delete now use Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
             "file+MediaAsset upload composite helper, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, and the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper, while the Rust metadata guard + storage-path "
             "materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, "
