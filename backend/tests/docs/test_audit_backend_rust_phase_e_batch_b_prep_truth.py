@@ -73,7 +73,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "backup_restore_vector_rebuild_followup + "
         "restore_start_job_emitter_prep + "
         "restore_public_trigger_route_prep + "
-        "restore_archive_readability_prep + "
+        "restore_archive_readability_stage_prep + "
         "media_metadata_guarded_storage_path_materializer + "
         "media_file_write_delete_prep + "
         "media_asset_create_delete_list_lookup_prep + "
@@ -84,7 +84,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
         "restore_runtime_and_import_closeout_remain_python_owned",
         "candidate_write_restore_start_job_emitter_prep_is_rust_internal",
         "rust_public_restore_trigger_handler_is_route_prep_only",
-        "rust_restore_archive_readability_prep_is_internal_only",
+        "rust_restore_archive_readability_stage_prep_is_internal_only",
         "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",
         "rust_media_metadata_guard_path_materializer_file_asset_and_upload_helpers_are_prep_only",
         "landed_restore_slices_remain_internal_prep_only",
@@ -99,7 +99,7 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     assert "phase e batch b restore/upload prep truth is explicit and executable" in summary["conclusion"].lower()
     assert "restore-start job-emitter prep helper" in summary["conclusion"]
     assert "public restore trigger route-prep helper" in summary["conclusion"]
-    assert "restore_archive readability prep" in summary["conclusion"]
+    assert "restore_archive readability/stage prep" in summary["conclusion"]
     assert "repo-local restore ingress compatibility" in summary["conclusion"]
 
 

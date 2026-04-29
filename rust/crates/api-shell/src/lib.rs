@@ -306,7 +306,8 @@ pub use provider_validation::{
     provider_validation_contracts,
 };
 pub use restore_archive::{
-    RestoreArchiveInspection, RestoreArchiveInspectionError, inspect_restore_archive,
+    RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreUploadStageResult,
+    inspect_restore_archive, stage_restore_upload_files,
 };
 pub use runtime_domain_ownership::{
     RuntimeDomainOwnershipContracts, RuntimeDomainOwnershipSurface,

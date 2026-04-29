@@ -1,5 +1,5 @@
 use std::{
-    fs::File,
+    fs::{self, File},
     io::Read,
     path::{Path, PathBuf},
 };
@@ -14,6 +14,12 @@ use thiserror::Error;
 pub struct RestoreArchiveInspection {
     pub data_json_tables: Vec<String>,
     pub upload_file_entries: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RestoreUploadStageResult {
+    pub staged_files: Vec<String>,
+    pub replaced_existing_uploads: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -51,13 +57,18 @@ fn validate_upload_archive_path(path: &str) -> Result<(), RestoreArchiveInspecti
     Ok(())
 }
 
+fn open_restore_archive(
+    archive_path: &Path,
+) -> Result<Archive<GzDecoder<File>>, RestoreArchiveInspectionError> {
+    let file = File::open(archive_path)
+        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    Ok(Archive::new(GzDecoder::new(file)))
+}
+
 pub fn inspect_restore_archive(
     archive_path: impl AsRef<Path>,
 ) -> Result<RestoreArchiveInspection, RestoreArchiveInspectionError> {
-    let file = File::open(archive_path.as_ref())
-        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
-    let decoder = GzDecoder::new(file);
-    let mut archive = Archive::new(decoder);
+    let mut archive = open_restore_archive(archive_path.as_ref())?;
     let mut data_json: Option<Value> = None;
     let mut upload_file_entries = Vec::new();
 
@@ -104,6 +115,117 @@ pub fn inspect_restore_archive(
     })
 }
 
+fn restore_uploads_from_backup(
+    backup_dir: &Path,
+    uploads_dir: &Path,
+) -> Result<(), RestoreArchiveInspectionError> {
+    if backup_dir.exists() && !uploads_dir.exists() {
+        fs::rename(backup_dir, uploads_dir)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    }
+    Ok(())
+}
+
+pub fn stage_restore_upload_files(
+    archive_path: impl AsRef<Path>,
+    uploads_dir: impl AsRef<Path>,
+    stage_dir: impl AsRef<Path>,
+    backup_dir: impl AsRef<Path>,
+) -> Result<RestoreUploadStageResult, RestoreArchiveInspectionError> {
+    let archive_path = archive_path.as_ref();
+    let uploads_dir = uploads_dir.as_ref();
+    let stage_dir = stage_dir.as_ref();
+    let backup_dir = backup_dir.as_ref();
+
+    if stage_dir.exists() {
+        fs::remove_dir_all(stage_dir)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    }
+    if backup_dir.exists() {
+        fs::remove_dir_all(backup_dir)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    }
+    fs::create_dir_all(stage_dir)
+        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    let stage_root = stage_dir
+        .canonicalize()
+        .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+
+    let mut archive = open_restore_archive(archive_path)?;
+    let mut staged_files = Vec::new();
+    let result = (|| {
+        let entries = archive
+            .entries()
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        for entry in entries {
+            let mut entry =
+                entry.map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            let entry_path: PathBuf = entry
+                .path()
+                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?
+                .into_owned();
+            let normalized_path = normalize_archive_path(&entry_path);
+            if !normalized_path.starts_with("uploads/") || !entry.header().entry_type().is_file() {
+                continue;
+            }
+            validate_upload_archive_path(&normalized_path)?;
+            let relative_path = normalized_path.strip_prefix("uploads/").ok_or_else(|| {
+                RestoreArchiveInspectionError::UnsafeUploadPath(normalized_path.clone())
+            })?;
+            let target = stage_root.join(relative_path);
+            if !target.starts_with(&stage_root) {
+                return Err(RestoreArchiveInspectionError::UnsafeUploadPath(
+                    normalized_path,
+                ));
+            }
+            if let Some(parent) = target.parent() {
+                fs::create_dir_all(parent)
+                    .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            }
+            entry
+                .unpack(&target)
+                .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+            staged_files.push(format!("uploads/{relative_path}"));
+        }
+        Ok::<(), RestoreArchiveInspectionError>(())
+    })();
+
+    if let Err(err) = result {
+        let _ = fs::remove_dir_all(stage_dir);
+        let _ = restore_uploads_from_backup(backup_dir, uploads_dir);
+        return Err(err);
+    }
+
+    if staged_files.is_empty() {
+        fs::remove_dir_all(stage_dir)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+        return Ok(RestoreUploadStageResult {
+            staged_files,
+            replaced_existing_uploads: false,
+        });
+    }
+
+    staged_files.sort();
+    let replaced_existing_uploads = uploads_dir.exists();
+    if replaced_existing_uploads {
+        fs::rename(uploads_dir, backup_dir)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    }
+    if let Err(err) = fs::rename(stage_dir, uploads_dir) {
+        let _ = restore_uploads_from_backup(backup_dir, uploads_dir);
+        return Err(RestoreArchiveInspectionError::Io(err.to_string()));
+    }
+    if backup_dir.exists() {
+        fs::remove_dir_all(backup_dir)
+            .map_err(|err| RestoreArchiveInspectionError::Io(err.to_string()))?;
+    }
+
+    Ok(RestoreUploadStageResult {
+        staged_files,
+        replaced_existing_uploads,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -116,7 +238,10 @@ mod tests {
     use tar::{Builder, Header};
     use uuid::Uuid;
 
-    use super::{RestoreArchiveInspection, RestoreArchiveInspectionError, inspect_restore_archive};
+    use super::{
+        RestoreArchiveInspection, RestoreArchiveInspectionError, RestoreUploadStageResult,
+        inspect_restore_archive, stage_restore_upload_files,
+    };
 
     fn temp_archive_path(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("blackbox-restore-archive-{}", Uuid::new_v4()));
@@ -213,5 +338,106 @@ mod tests {
             RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
         );
         let _ = fs::remove_dir_all(path.parent().expect("parent dir"));
+    }
+
+    #[test]
+    fn stage_restore_upload_files_replaces_existing_uploads_via_stage_dir() {
+        let archive_path = temp_archive_path("stage-ok.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads/user/image.png", b"new-image".to_vec()),
+                ("uploads/user/nested/file.txt", b"nested".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let result =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect("uploads should stage");
+
+        assert_eq!(
+            result,
+            RestoreUploadStageResult {
+                staged_files: vec![
+                    "uploads/user/image.png".to_string(),
+                    "uploads/user/nested/file.txt".to_string(),
+                ],
+                replaced_existing_uploads: true,
+            }
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("user/image.png")).expect("new upload should exist"),
+            b"new-image"
+        );
+        assert!(!uploads_dir.join("old.txt").exists());
+        assert!(!stage_dir.exists());
+        assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stage_restore_upload_files_removes_empty_stage_when_no_uploads_exist() {
+        let archive_path = temp_archive_path("stage-empty.tar.gz");
+        write_archive(&archive_path, &[("data.json", b"{}".to_vec())]);
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let result =
+            stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+                .expect("no-upload archive should not replace");
+
+        assert_eq!(
+            result,
+            RestoreUploadStageResult {
+                staged_files: vec![],
+                replaced_existing_uploads: false,
+            }
+        );
+        assert!(!uploads_dir.exists());
+        assert!(!stage_dir.exists());
+        assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn stage_restore_upload_files_rejects_unsafe_upload_before_swap() {
+        let archive_path = temp_archive_path("stage-unsafe.tar.gz");
+        write_archive(
+            &archive_path,
+            &[
+                ("data.json", b"{}".to_vec()),
+                ("uploads\\..\\outside.txt", b"escape".to_vec()),
+            ],
+        );
+        let root = archive_path.parent().expect("parent dir");
+        let uploads_dir = root.join("uploads");
+        fs::create_dir_all(&uploads_dir).expect("uploads dir should exist");
+        fs::write(uploads_dir.join("old.txt"), b"old").expect("old upload should write");
+        let stage_dir = root.join(".restore-stage-test");
+        let backup_dir = root.join(".restore-backup-test");
+
+        let err = stage_restore_upload_files(&archive_path, &uploads_dir, &stage_dir, &backup_dir)
+            .expect_err("unsafe upload should fail");
+
+        assert_eq!(
+            err,
+            RestoreArchiveInspectionError::UnsafeUploadPath("uploads/../outside.txt".to_string())
+        );
+        assert_eq!(
+            fs::read(uploads_dir.join("old.txt")).expect("old upload should survive"),
+            b"old"
+        );
+        assert!(!stage_dir.exists());
+        assert!(!backup_dir.exists());
+        let _ = fs::remove_dir_all(root);
     }
 }
