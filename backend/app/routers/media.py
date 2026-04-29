@@ -351,7 +351,7 @@ async def upload_file(
 
     if rust_candidate_write_enabled():
         try:
-            asset_id = await create_media_upload_for_candidate_runtime(
+            asset = await create_media_upload_for_candidate_runtime(
                 user_id=user.id,
                 filename=file.filename,
                 storage_path=relative_path,
@@ -365,14 +365,10 @@ async def upload_file(
         except CandidateWriteClientError as err:
             _raise_media_control_plane_error(err)
 
-        result = await db.execute(
-            select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.user_id == user.id)
-        )
-        asset = result.scalar_one_or_none()
-        if asset is None:
+        if asset.user_id != user.id:
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Rust media upload created asset was not visible to Python",
+                detail="Rust media upload created asset owner mismatch",
             )
         return asset
 

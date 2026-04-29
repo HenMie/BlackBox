@@ -560,9 +560,6 @@ async def test_upload_file_candidate_write_upload_composite_creates_asset_withou
 ):
     """Candidate write delegates user-upload file + MediaAsset creation to Rust."""
     asset = _make_media_asset(storage_path="uploads/rust/test.png")
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=asset)
-    mock_db.execute = AsyncMock(return_value=result)
 
     with patch("app.routers.media.read_upload", new_callable=AsyncMock) as mock_read, \
          patch("app.routers.media.validate_mime_type", return_value="image/png"), \
@@ -577,7 +574,7 @@ async def test_upload_file_candidate_write_upload_composite_creates_asset_withou
          patch(
              "app.routers.media.create_media_upload_for_candidate_runtime",
              new_callable=AsyncMock,
-             return_value=asset.id,
+             return_value=asset,
          ) as mock_upload, \
          patch("app.routers.media.save_file", new_callable=AsyncMock) as mock_save, \
          patch("app.routers.media.delete_file", new_callable=AsyncMock) as mock_delete:
@@ -609,17 +606,18 @@ async def test_upload_file_candidate_write_upload_composite_creates_asset_withou
     mock_db.add.assert_not_called()
     mock_db.commit.assert_not_awaited()
     mock_db.refresh.assert_not_awaited()
-    mock_db.execute.assert_awaited_once()
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_upload_file_candidate_write_upload_composite_missing_asset_returns_502(
+async def test_upload_file_candidate_write_upload_composite_owner_mismatch_returns_502(
     client,
     mock_db,
 ):
-    result = MagicMock()
-    result.scalar_one_or_none = MagicMock(return_value=None)
-    mock_db.execute = AsyncMock(return_value=result)
+    asset = _make_media_asset(
+        user_id=uuid.UUID("00000000-0000-0000-0000-000000000099"),
+        storage_path="uploads/rust/test.png",
+    )
 
     with patch("app.routers.media.read_upload", new_callable=AsyncMock) as mock_read, \
          patch("app.routers.media.validate_mime_type", return_value="image/png"), \
@@ -634,7 +632,7 @@ async def test_upload_file_candidate_write_upload_composite_missing_asset_return
          patch(
              "app.routers.media.create_media_upload_for_candidate_runtime",
              new_callable=AsyncMock,
-             return_value=uuid.UUID("00000000-0000-0000-0000-000000000077"),
+             return_value=asset,
          ), \
          patch("app.routers.media.save_file", new_callable=AsyncMock) as mock_save:
         mock_read.return_value = b"\x89PNG\r\n\x1a\n" + b"\x00" * 100
@@ -645,8 +643,9 @@ async def test_upload_file_candidate_write_upload_composite_missing_asset_return
         )
 
     assert resp.status_code == 502
-    assert resp.json()["detail"] == "Rust media upload created asset was not visible to Python"
+    assert resp.json()["detail"] == "Rust media upload created asset owner mismatch"
     mock_save.assert_not_awaited()
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio

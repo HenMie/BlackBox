@@ -123,8 +123,8 @@ def audit_chat_and_image_runtime(chat_service: str, image_gen_service: str) -> d
             "Link to message via MessageMedia",
             "storage_path = await build_storage_path_for_runtime(user_id, filename, content_type)",
             "if rust_candidate_write_enabled():",
-            "asset_id = await create_media_upload_for_candidate_runtime(",
-            "Rust generated image upload created asset was not visible to Python",
+            "asset = await create_media_upload_for_candidate_runtime(",
+            "Rust generated image upload created asset owner mismatch",
             "await link_message_media_for_candidate_runtime(",
             "await save_file(storage_path, image_data)",
             "asset = MediaAsset(",
@@ -177,9 +177,9 @@ def audit_media_route_sources(
             normalized_router,
             "if rust_candidate_write_enabled():",
             "mime_type = validate_mime_type(data, file.filename)",
-            "asset_id = await create_media_upload_for_candidate_runtime(",
-            "select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.user_id == user.id)",
-            "Rust media upload created asset was not visible to Python",
+            "asset = await create_media_upload_for_candidate_runtime(",
+            "asset.user_id != user.id",
+            "Rust media upload created asset owner mismatch",
             "await _assert_media_list_shadow_matches(user_id=user.id, expected_assets=assets)",
             "asset = await lookup_media_asset_for_candidate_runtime(asset_id=media_id)",
             'storage_path = str(asset["storage_path"])',
@@ -228,7 +228,7 @@ def audit_media_route_sources(
             "data = await read_upload(file)",
             "mime_type = validate_mime_type(data, file.filename)",
             "relative_path = await build_storage_path_for_runtime(user.id, file.filename, mime_type)",
-            "asset_id = await create_media_upload_for_candidate_runtime(",
+            "asset = await create_media_upload_for_candidate_runtime(",
         )
         and _has_all(
             normalized_service,
@@ -403,7 +403,7 @@ def audit_phase5_blockers(content: str) -> dict[str, bool]:
     return {
         "phase5_keeps_storage_and_cleanup_python_owned": _has_all(
             storage_row["Current ownership truth"],
-            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
+            "Uploads and generated images (except candidate_write-only path materialization plus internal media file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch), backups, exports, restore side effects, and cleanup authority are still Python-owned even though mixed old/new compatibility evidence now exists",
         )
         and _has_all(
             storage_row["Exact repo evidence"],
@@ -443,7 +443,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             "`backend/app/services/media.py`",
             "`backend/app/models/media.py`",
             "Rust",
-            "metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
+            "metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch",
             "`route-owner-manifest-v0.md`",
             "`phase5-decommission-blockers-20260329.md`",
         ),
@@ -475,7 +475,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "backend/app/models/media.py",
             "route-owner-manifest-v0.md",
             "phase5-decommission-blockers-20260329.md",
-            "candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only",
+            "candidate_write metadata guard + storage-path materialization plus internal file write/delete, MediaAsset create/delete/list/lookup prep, MessageMedia link, upload create/delete composite prep, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, the user-upload/generated-image candidate_write upload-composite payload-return prep branches, the user-upload candidate_write delete-composite prep branch, and the generated-image candidate_write MessageMedia-link prep branch as prep only",
         ),
         "keeps_media_truth_stop_line": _has_all(
             section,
@@ -552,7 +552,7 @@ def build_summary(
             "Python byte-level MIME detection and dangerous-extension validation still gate uploads before any Rust upload composite, "
             "candidate_write public list can shadow-compare Rust MediaAsset list below route-family handoff while serve/delete now use Rust MediaAsset lookup as the metadata/ownership gate, including regression coverage that successful serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched delete stops at the Rust lookup ownership gate before composite delete, "
             "while the user-upload and generated-image candidate_write branches can exercise the Rust "
-            "file+MediaAsset upload composite helper, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, and the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper, while the Rust metadata guard + storage-path "
+            "file+MediaAsset upload composite helper and use its returned asset payload without a Python DB visibility read, the user-upload candidate_write delete-composite prep branch can exercise the Rust file+MediaAsset delete composite helper, and the generated-image candidate_write branch can exercise the Rust MessageMedia link prep helper, while the Rust metadata guard + storage-path "
             "materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, "
             "and upload create/delete composite helpers still stay below broader media/image handoff."
         )

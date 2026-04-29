@@ -16,6 +16,7 @@ from fastapi import UploadFile
 from PIL import Image
 
 from app.config import get_settings
+from app.models.media import MediaAsset
 from app.services.rust_candidate_write import (
     CandidateWriteClientError,
     create_candidate_media_asset,
@@ -248,6 +249,7 @@ def _validate_candidate_media_asset_payload(payload: dict[str, object]) -> dict[
     try:
         uuid.UUID(payload["id"])
         uuid.UUID(payload["user_id"])
+        datetime.fromisoformat(payload["created_at"].replace("Z", "+00:00"))
     except ValueError:
         raise CandidateWriteClientError(
             "Rust media asset response validation failed",
@@ -317,7 +319,23 @@ def _validate_candidate_media_asset_lookup(
         ) from exc
 
 
-def _validate_candidate_media_upload_create(payload: dict[str, object]) -> uuid.UUID:
+def _media_asset_from_candidate_payload(payload: dict[str, object]) -> MediaAsset:
+    asset = MediaAsset()
+    asset.id = uuid.UUID(str(payload["id"]))
+    asset.user_id = uuid.UUID(str(payload["user_id"]))
+    asset.filename = str(payload["filename"])
+    asset.storage_path = str(payload["storage_path"])
+    asset.mime_type = str(payload["mime_type"])
+    asset.file_size = int(payload["file_size"])
+    asset.checksum = str(payload["checksum"])
+    asset.width = payload["width"] if payload["width"] is None else int(payload["width"])
+    asset.height = payload["height"] if payload["height"] is None else int(payload["height"])
+    created_at = str(payload["created_at"])
+    asset.created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+    return asset
+
+
+def _validate_candidate_media_upload_create(payload: dict[str, object]) -> dict[str, object]:
     if set(payload.keys()) != {"asset", "bytes_written", "rollback_on_db_failure"}:
         raise CandidateWriteClientError(
             "Rust media upload create response validation failed",
@@ -339,7 +357,7 @@ def _validate_candidate_media_upload_create(payload: dict[str, object]) -> uuid.
             body={"error": "Rust media upload create response validation failed"},
         )
     try:
-        return _validate_candidate_media_asset_create(asset)
+        return _validate_candidate_media_asset_payload(asset)
     except CandidateWriteClientError as exc:
         raise CandidateWriteClientError(
             "Rust media upload create response validation failed",
@@ -510,8 +528,8 @@ async def create_media_upload_for_candidate_runtime(
     data: bytes,
     width: int | None = None,
     height: int | None = None,
-) -> uuid.UUID:
-    """Exercise Rust file+MediaAsset upload prep without changing public media ownership."""
+) -> MediaAsset:
+    """Return Rust-created MediaAsset metadata for candidate-write upload gates."""
     payload = await create_candidate_media_upload(
         user_id=user_id,
         filename=filename,
@@ -523,7 +541,7 @@ async def create_media_upload_for_candidate_runtime(
         height=height,
         content_bytes=list(data),
     )
-    return _validate_candidate_media_upload_create(payload)
+    return _media_asset_from_candidate_payload(_validate_candidate_media_upload_create(payload))
 
 
 

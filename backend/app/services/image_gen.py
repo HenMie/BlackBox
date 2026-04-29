@@ -397,7 +397,7 @@ async def _store_generated_image(
     width, height = get_image_dimensions(image_data, content_type)
 
     if rust_candidate_write_enabled():
-        asset_id = await create_media_upload_for_candidate_runtime(
+        asset = await create_media_upload_for_candidate_runtime(
             user_id=user_id,
             filename=filename,
             storage_path=storage_path,
@@ -408,12 +408,8 @@ async def _store_generated_image(
             height=height,
             data=image_data,
         )
-        result = await db.execute(
-            select(MediaAsset).where(MediaAsset.id == asset_id, MediaAsset.user_id == user_id)
-        )
-        asset = result.scalar_one_or_none()
-        if asset is None:
-            raise RuntimeError("Rust generated image upload created asset was not visible to Python")
+        if asset.user_id != user_id:
+            raise RuntimeError("Rust generated image upload created asset owner mismatch")
         return asset
 
     await save_file(storage_path, image_data)
