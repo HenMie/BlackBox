@@ -189,6 +189,15 @@ Anything weaker remains below full Phase E storage/artifact handoff.
 The current acceptance-gap audit is intentionally weaker: it is a guard against
 evidence-layer collapse, not acceptance of the full handoff.
 
+The follow-up
+`scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
+keeps export rollback/discoverability handoff acceptance remains explicitly
+missing while defining the proof shape for the next real handoff step. The
+published rollback job stays prerequisite-only and distinct from the
+stop-writing artifact; the future proof must use the same accepted export
+artifact after the real export handoff and still require external storage
+sign-off before any route-owner manifest flip.
+
 ## Suggested implementation order
 
 1. Promote the published rust-only export/backup attribution plus export-only

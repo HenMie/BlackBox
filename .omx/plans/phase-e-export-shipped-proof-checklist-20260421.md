@@ -147,9 +147,20 @@ Current status after the 2026-04-29 stop-writing audit:
    storage sign-off remain pending
 3. full Phase E storage/artifact handoff remains blocked
 
+Current proof-shape audit after the 2026-04-30 rollback handoff guard:
+
+`scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
+defines the missing acceptance shape while keeping
+export rollback/discoverability handoff acceptance remains explicitly missing.
+The next accepted proof must show rollback/discoverability against the
+same accepted export artifact after the real export handoff, keep external storage
+sign-off for export transfer remains pending until a real verdict is recorded,
+and update the route-owner manifest only after those gates align.
+
 ## Fresh verification commands
 
 - `python3 scripts/audit_backend_rust_phase_e_export_stop_writing_acceptance.py --artifacts-dir .omx/artifacts/phase-e-export-stop-writing-acceptance-audit`
+- `python3 scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py --artifacts-dir .omx/artifacts/phase-e-export-rollback-handoff-acceptance-audit`
 - `python3 scripts/audit_backend_rust_batch_a_export_first_live_writer_feasibility.py --artifacts-dir .omx/artifacts/batch-a-export-first-live-writer-feasibility-live-20260421`
 - `cd backend && .venv/bin/pytest tests/docs/test_audit_backend_rust_batch_a_export_first_live_writer_feasibility.py -q`
 - `rg -n "trigger_export|export_user_task|_export_user_data|_write_archive|export_file_path|download_export|load_export_history|load_backup_job_status" backend rust`

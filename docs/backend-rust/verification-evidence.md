@@ -1668,6 +1668,35 @@ This verification maps Phase E export stop-writing acceptance only:
 - it does **not** prove Phase E completion
 - it does **not** prove Python retirement
 
+## Phase E export rollback handoff acceptance audit
+
+Run
+`python3 scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py --artifacts-dir .omx/artifacts/phase-e-export-rollback-handoff-acceptance-audit`
+to confirm the next export rollback handoff proof shape is explicit while still
+missing. This audit is expected to pass when the missing proof shape is indexed,
+but its summary must keep
+`phase_e_export_rollback_handoff_acceptance_ready=false` until real handoff
+evidence exists. It keeps the accepted export stop-writing artifact
+`dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz` separate from the published
+rollback prerequisite job `9c21314f-9ada-4b8b-b0f9-fb867118ea04`.
+
+This verification defines, but does not close, the missing proof shape:
+export rollback/discoverability handoff acceptance remains explicitly missing
+until rollback/discoverability is proven against the same accepted export
+artifact after the real export handoff, external storage sign-off for export
+transfer remains pending until a real verdict is recorded, and the route-owner
+manifest can truthfully flip export storage/artifact ownership.
+
+This verification maps missing acceptance shape only:
+
+- it does **not** prove export rollback/discoverability handoff acceptance
+- it does **not** prove full Phase E storage/artifact handoff
+- it does **not** prove backup cleanup-coupled handoff acceptance
+- it does **not** prove cleanup-handoff proof or old-cleaner disablement
+- it does **not** prove external storage sign-off
+- it does **not** prove Phase E completion
+- it does **not** prove Python retirement
+
 ## Phase E backup stop-writing acceptance audit
 
 Run

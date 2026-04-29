@@ -86,6 +86,16 @@ acceptance after real handoff, restore/upload/media, cleanup single-owner proof,
 external storage sign-off, and the route-owner manifest storage/artifact flip
 remain open.
 
+The export rollback follow-up
+`scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
+defines the next export acceptance shape without closing it: export
+rollback/discoverability handoff acceptance remains explicitly missing until
+rollback/discoverability is proven against the same accepted export artifact
+after the real export handoff, external storage sign-off for export transfer
+remains pending until actually received, and the route-owner manifest can
+truthfully flip export storage/artifact ownership. This keeps the published
+rollback job prerequisite-only and separate from the stop-writing artifact.
+
 The companion
 `scripts/audit_backend_rust_phase_e_backup_stop_writing_acceptance.py` now closes
 the same narrow class of acceptance for backup: backup stop-writing acceptance
