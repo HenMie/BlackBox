@@ -20,6 +20,10 @@ PUBLISHED_FULL_ROLLBACK_AUDIT = (
     REPO_ROOT
     / ".omx/artifacts/phase-e-published-full-rollback-discoverability-v0213-20260427/summary.json"
 )
+EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT = (
+    REPO_ROOT
+    / ".omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json"
+)
 COMPLETION_PLAN = (
     REPO_ROOT / ".omx/plans/phase-e-storage-artifact-handoff-completion-plan-20260421.md"
 )
@@ -83,6 +87,7 @@ def audit_existing_export_baseline(
     acceptance_gap_summary: dict[str, Any],
     export_stop_writing_summary: dict[str, Any],
     published_full_rollback_summary: dict[str, Any],
+    export_same_artifact_python_rollback_summary: dict[str, Any],
 ) -> tuple[dict[str, bool], dict[str, Any]]:
     accepted_scope = export_stop_writing_summary.get("accepted_scope", {})
     layers = acceptance_gap_summary.get("evidence_layers", {})
@@ -103,6 +108,12 @@ def audit_existing_export_baseline(
     )
     rollback_job_id = published_full_rollback_summary.get("export_job_id")
     accepted_job_id = accepted_scope.get("job_id")
+    same_artifact = export_same_artifact_python_rollback_summary.get(
+        "accepted_export_artifact", {}
+    )
+    same_artifact_stop_line = export_same_artifact_python_rollback_summary.get(
+        "stop_line", {}
+    )
 
     checks = {
         "export_stop_writing_acceptance_is_ready": export_stop_writing_summary.get(
@@ -117,6 +128,18 @@ def audit_existing_export_baseline(
         )
         and bool(accepted_job_id)
         and rollback_job_id != accepted_job_id,
+        "same_accepted_export_artifact_python_rollback_is_green": same_artifact_stop_line.get(
+            "same_accepted_export_artifact_python_rollback_discoverable"
+        )
+        is True
+        and same_artifact.get("job_id") == accepted_job_id
+        and same_artifact.get("filename") == accepted_scope.get("filename")
+        and same_artifact.get("expected_size_bytes") == accepted_scope.get("size_bytes")
+        and same_artifact_stop_line.get("external_storage_signoff_for_export_transfer")
+        is False
+        and same_artifact_stop_line.get("route_owner_manifest_export_storage_flip")
+        is False
+        and same_artifact_stop_line.get("phase_e_complete") is False,
         "completion_grade_rollback_and_signoff_gaps_stay_missing": gaps.get(
             "external_storage_sign_off"
         )
@@ -131,6 +154,10 @@ def audit_existing_export_baseline(
         "stop_writing_size_bytes": accepted_scope.get("size_bytes"),
         "published_rollback_job_id": rollback_layer.get("export_job_id"),
         "published_full_rollback_job_id": rollback_job_id,
+        "same_artifact_python_rollback_job_id": same_artifact.get("job_id"),
+        "same_artifact_python_rollback_summary": display_path(
+            EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        ),
         "release_tag": accepted_scope.get("release_tag"),
     }
     return checks, baseline
@@ -158,8 +185,14 @@ def audit_docs_index(
     verification_evidence: str,
 ) -> dict[str, bool]:
     command = "audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py"
-    pending_phrase = "export rollback/discoverability handoff acceptance remains explicitly missing"
-    same_artifact_phrase = "same accepted export artifact after the real export handoff"
+    pending_phrase = (
+        "export rollback/discoverability handoff acceptance remains blocked by "
+        "external sign-off and route-owner manifest flip"
+    )
+    same_artifact_phrase = (
+        "same accepted export artifact is now Python-rollback discoverable via "
+        "`.omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json`"
+    )
     signoff_phrase = "external storage sign-off for export transfer remains pending"
     separation_phrase = "published rollback job stays prerequisite-only and distinct from the stop-writing artifact"
     non_claim_phrase = "not export rollback/discoverability handoff acceptance"
@@ -213,8 +246,8 @@ def build_required_proof_shape() -> list[dict[str, str]]:
     return [
         {
             "id": "same_accepted_export_artifact_rollback_after_real_handoff",
-            "status": "missing",
-            "required_evidence": "post-handoff rollback/discoverability proof against the same accepted export artifact after the real export handoff, not only a separate published rollback prerequisite job",
+            "status": "ready",
+            "evidence": ".omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json proves the Python API can read/list/download the same accepted rust-only export artifact",
         },
         {
             "id": "external_storage_signoff_for_export_transfer",
@@ -234,6 +267,7 @@ def build_summary(
     acceptance_gap_summary: dict[str, Any],
     export_stop_writing_summary: dict[str, Any],
     published_full_rollback_summary: dict[str, Any],
+    export_same_artifact_python_rollback_summary: dict[str, Any],
     completion_plan: str,
     export_proof_checklist: str,
     export_proof_harness: str,
@@ -245,6 +279,7 @@ def build_summary(
         acceptance_gap_summary=acceptance_gap_summary,
         export_stop_writing_summary=export_stop_writing_summary,
         published_full_rollback_summary=published_full_rollback_summary,
+        export_same_artifact_python_rollback_summary=export_same_artifact_python_rollback_summary,
     )
     docs_index = audit_docs_index(
         completion_plan=completion_plan,
@@ -258,15 +293,20 @@ def build_summary(
     )
 
     required_proof_shape = build_required_proof_shape()
-    required_proof_shape_all_missing = all(
-        item["status"] == "missing" for item in required_proof_shape
+    same_artifact_rollback_ready = (
+        required_proof_shape[0]["id"]
+        == "same_accepted_export_artifact_rollback_after_real_handoff"
+        and required_proof_shape[0]["status"] == "ready"
+    )
+    remaining_proof_shape_truth_ready = same_artifact_rollback_ready and all(
+        item["status"] == "missing" for item in required_proof_shape[1:]
     )
     export_rollback_handoff_acceptance_ready = False
     acceptance_shape_truth_ready = (
         all(baseline_checks.values())
         and all(docs_index.values())
         and all(external_signoff.values())
-        and required_proof_shape_all_missing
+        and remaining_proof_shape_truth_ready
         and not export_rollback_handoff_acceptance_ready
     )
 
@@ -274,9 +314,10 @@ def build_summary(
         "existing_export_stop_writing_and_rollback_baseline_ready": all(
             baseline_checks.values()
         ),
+        "same_accepted_export_artifact_rollback_ready": same_artifact_rollback_ready,
         "docs_index_ready": all(docs_index.values()),
         "external_signoff_boundary_ready": all(external_signoff.values()),
-        "required_proof_shape_all_missing": required_proof_shape_all_missing,
+        "remaining_proof_shape_truth_ready": remaining_proof_shape_truth_ready,
         "phase_e_export_rollback_handoff_acceptance_ready": export_rollback_handoff_acceptance_ready,
         "export_rollback_handoff_acceptance_shape_ready": acceptance_shape_truth_ready,
     }
@@ -288,6 +329,9 @@ def build_summary(
                 EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT
             ),
             "published_full_rollback_audit": display_path(PUBLISHED_FULL_ROLLBACK_AUDIT),
+            "export_same_artifact_python_rollback_audit": display_path(
+                EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+            ),
             "completion_plan": display_path(COMPLETION_PLAN),
             "export_proof_checklist": display_path(EXPORT_PROOF_CHECKLIST),
             "export_proof_harness": display_path(EXPORT_PROOF_HARNESS),
@@ -304,7 +348,9 @@ def build_summary(
         "required_proof_shape": required_proof_shape,
         "stop_line": stop_line,
         "phase_e_complete": False,
-        "still_missing": [item["id"] for item in required_proof_shape]
+        "still_missing": [
+            item["id"] for item in required_proof_shape if item["status"] == "missing"
+        ]
         + [
             "Phase E-wide stop-writing acceptance beyond narrow export/backup artifact acceptances",
             "backup cleanup-coupled handoff acceptance",
@@ -323,13 +369,12 @@ def build_summary(
             "not Python retirement",
         ],
         "conclusion": (
-            "Phase E export rollback/discoverability handoff acceptance is defined but "
-            "not closed. The published rollback bundle is green prerequisite evidence, "
-            "but its export job remains distinct from the accepted export stop-writing "
-            "artifact. The missing proof shape requires rollback/discoverability against "
-            "the same accepted export artifact after the real export handoff, external "
-            "storage sign-off for export transfer, and a truthful route-owner manifest "
-            "export storage flip."
+            "Phase E export rollback/discoverability handoff acceptance is still not "
+            "closed. The same accepted rust-only export artifact is now directly "
+            "discoverable through the Python API rollback target, while the older "
+            "published rollback job remains prerequisite-only and distinct. The remaining "
+            "gates are external storage sign-off for export transfer and a truthful "
+            "route-owner manifest export storage flip."
         ),
     }
 
@@ -353,6 +398,9 @@ def main() -> int:
         acceptance_gap_summary=_read_json(ACCEPTANCE_GAP_AUDIT),
         export_stop_writing_summary=_read_json(EXPORT_STOP_WRITING_ACCEPTANCE_AUDIT),
         published_full_rollback_summary=_read_json(PUBLISHED_FULL_ROLLBACK_AUDIT),
+        export_same_artifact_python_rollback_summary=_read_json(
+            EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        ),
         completion_plan=_read(COMPLETION_PLAN),
         export_proof_checklist=_read(EXPORT_PROOF_CHECKLIST),
         export_proof_harness=_read(EXPORT_PROOF_HARNESS),

@@ -1061,15 +1061,17 @@ work:
    **not** cleanup-handoff proof, **not** external storage sign-off, and
    **not** Python retirement.
 37s4b. `audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
-   defines the next export rollback handoff proof shape without closing it:
-   export rollback/discoverability handoff acceptance remains explicitly
-   missing until rollback/discoverability is proven against the same accepted
-   export artifact after the real export handoff, external storage sign-off for
+   records the same accepted export artifact rollback probe without closing the
+   handoff acceptance: the same accepted export artifact is now Python-rollback
+   discoverable via `.omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json`,
+   while export rollback/discoverability handoff acceptance remains blocked by
+   external sign-off and route-owner manifest flip. External storage sign-off for
    export transfer remains pending until a real verdict is recorded, and the
-   route-owner manifest can truthfully flip export storage/artifact ownership.
-   This audit keeps the published rollback job prerequisite-only and distinct
-   from the stop-writing artifact. It is **not export rollback/discoverability
-   handoff acceptance**, **not full Phase E storage/artifact handoff**, **not**
+   route-owner manifest can truthfully flip export storage/artifact ownership
+   only after that gate aligns. This audit keeps the published rollback job
+   prerequisite-only and distinct from the stop-writing artifact. It is **not
+   export rollback/discoverability handoff acceptance**, **not full Phase E
+   storage/artifact handoff**, **not**
    external storage sign-off, **not** Phase E completion, and **not** Python
    retirement.
 37s5. `audit_backend_rust_batch_a_backup_writer_feasibility.py` now turns the

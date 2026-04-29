@@ -150,12 +150,12 @@ Current status after the 2026-04-29 stop-writing audit:
 Current proof-shape audit after the 2026-04-30 rollback handoff guard:
 
 `scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
-defines the missing acceptance shape while keeping
-export rollback/discoverability handoff acceptance remains explicitly missing.
-The next accepted proof must show rollback/discoverability against the
-same accepted export artifact after the real export handoff, keep external storage
-sign-off for export transfer remains pending until a real verdict is recorded,
-and update the route-owner manifest only after those gates align.
+records that the same accepted export artifact is now Python-rollback
+discoverable via `.omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json`.
+export rollback/discoverability handoff acceptance remains blocked by external
+sign-off and route-owner manifest flip: external storage sign-off for export
+transfer remains pending until a real verdict is recorded, and the route-owner
+manifest updates only after those gates align.
 
 ## Fresh verification commands
 

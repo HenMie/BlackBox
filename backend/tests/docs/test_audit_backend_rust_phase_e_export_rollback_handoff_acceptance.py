@@ -35,6 +35,9 @@ def _summary(module, **overrides):
         "published_full_rollback_summary": module._read_json(
             module.PUBLISHED_FULL_ROLLBACK_AUDIT
         ),
+        "export_same_artifact_python_rollback_summary": module._read_json(
+            module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        ),
         "completion_plan": module.COMPLETION_PLAN.read_text(),
         "export_proof_checklist": module.EXPORT_PROOF_CHECKLIST.read_text(),
         "export_proof_harness": module.EXPORT_PROOF_HARNESS.read_text(),
@@ -57,20 +60,23 @@ def test_export_rollback_handoff_acceptance_audit_defines_missing_proof_shape():
         "stop_writing_size_bytes": 747,
         "published_rollback_job_id": "9c21314f-9ada-4b8b-b0f9-fb867118ea04",
         "published_full_rollback_job_id": "9c21314f-9ada-4b8b-b0f9-fb867118ea04",
+        "same_artifact_python_rollback_job_id": "dec6b422-735a-4eb3-9287-f7130923f9e9",
+        "same_artifact_python_rollback_summary": ".omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json",
         "release_tag": "v0.2.13",
     }
     assert summary["stop_line"] == {
         "existing_export_stop_writing_and_rollback_baseline_ready": True,
+        "same_accepted_export_artifact_rollback_ready": True,
         "docs_index_ready": True,
         "external_signoff_boundary_ready": True,
-        "required_proof_shape_all_missing": True,
+        "remaining_proof_shape_truth_ready": True,
         "phase_e_export_rollback_handoff_acceptance_ready": False,
         "export_rollback_handoff_acceptance_shape_ready": True,
     }
-    assert [item["id"] for item in summary["required_proof_shape"]] == [
-        "same_accepted_export_artifact_rollback_after_real_handoff",
-        "external_storage_signoff_for_export_transfer",
-        "route_owner_manifest_export_storage_flip",
+    assert [(item["id"], item["status"]) for item in summary["required_proof_shape"]] == [
+        ("same_accepted_export_artifact_rollback_after_real_handoff", "ready"),
+        ("external_storage_signoff_for_export_transfer", "missing"),
+        ("route_owner_manifest_export_storage_flip", "missing"),
     ]
     assert "not export rollback/discoverability handoff acceptance" in summary[
         "non_claims"
@@ -120,11 +126,30 @@ def test_export_rollback_handoff_requires_green_rollback_download_surfaces():
     ] is False
 
 
+def test_export_rollback_handoff_requires_same_artifact_python_rollback_probe():
+    module = _load_module()
+    same_artifact = module._read_json(module.EXPORT_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    same_artifact["stop_line"][
+        "same_accepted_export_artifact_python_rollback_discoverable"
+    ] = False
+    summary = _summary(
+        module, export_same_artifact_python_rollback_summary=same_artifact
+    )
+
+    assert summary["checks"]["existing_export_stop_writing_and_rollback_baseline"][
+        "same_accepted_export_artifact_python_rollback_is_green"
+    ] is False
+    assert summary["stop_line"][
+        "existing_export_stop_writing_and_rollback_baseline_ready"
+    ] is False
+
+
 def test_export_rollback_handoff_requires_docs_to_name_same_artifact_proof_shape():
     module = _load_module()
     checklist = module.EXPORT_PROOF_CHECKLIST.read_text().replace(
-        "same accepted export artifact after the real export handoff",
-        "export rollback checks happen later",
+        "records that the same accepted export artifact is now Python-rollback\n"
+        "discoverable via",
+        "records that export rollback checks happen later",
         1,
     )
     summary = _summary(module, export_proof_checklist=checklist)

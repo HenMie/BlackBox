@@ -1673,21 +1673,23 @@ This verification maps Phase E export stop-writing acceptance only:
 Run
 `python3 scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py --artifacts-dir .omx/artifacts/phase-e-export-rollback-handoff-acceptance-audit`
 to confirm the next export rollback handoff proof shape is explicit while still
-missing. This audit is expected to pass when the missing proof shape is indexed,
-but its summary must keep
-`phase_e_export_rollback_handoff_acceptance_ready=false` until real handoff
-evidence exists. It keeps the accepted export stop-writing artifact
-`dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz` separate from the published
-rollback prerequisite job `9c21314f-9ada-4b8b-b0f9-fb867118ea04`.
+not accepted. This audit is expected to pass when the same-artifact Python
+rollback probe is indexed, but its summary must keep
+`phase_e_export_rollback_handoff_acceptance_ready=false` until external sign-off
+and manifest-flip evidence exist. It keeps the accepted export stop-writing
+artifact `dec6b422-735a-4eb3-9287-f7130923f9e9.tar.gz` separate from the
+published rollback prerequisite job `9c21314f-9ada-4b8b-b0f9-fb867118ea04`.
 
-This verification defines, but does not close, the missing proof shape:
-export rollback/discoverability handoff acceptance remains explicitly missing
-until rollback/discoverability is proven against the same accepted export
-artifact after the real export handoff, external storage sign-off for export
-transfer remains pending until a real verdict is recorded, and the route-owner
-manifest can truthfully flip export storage/artifact ownership.
+This verification records that the same accepted export artifact is now
+Python-rollback discoverable via
+`.omx/artifacts/phase-e-export-same-artifact-python-rollback-v0213-20260430/summary.json`,
+but export rollback/discoverability handoff acceptance remains blocked by
+external sign-off and route-owner manifest flip. External storage sign-off for
+export transfer remains pending until a real verdict is recorded, and the
+route-owner manifest can truthfully flip export storage/artifact ownership only
+after that gate aligns.
 
-This verification maps missing acceptance shape only:
+This verification maps remaining acceptance gates only:
 
 - it does **not** prove export rollback/discoverability handoff acceptance
 - it does **not** prove full Phase E storage/artifact handoff

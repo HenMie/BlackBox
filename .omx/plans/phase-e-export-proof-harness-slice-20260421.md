@@ -191,12 +191,11 @@ evidence-layer collapse, not acceptance of the full handoff.
 
 The follow-up
 `scripts/audit_backend_rust_phase_e_export_rollback_handoff_acceptance.py`
-keeps export rollback/discoverability handoff acceptance remains explicitly
-missing while defining the proof shape for the next real handoff step. The
-published rollback job stays prerequisite-only and distinct from the
-stop-writing artifact; the future proof must use the same accepted export
-artifact after the real export handoff and still require external storage
-sign-off before any route-owner manifest flip.
+now records that the same accepted export artifact is Python-rollback
+discoverable, while export rollback/discoverability handoff acceptance remains
+blocked by external sign-off and route-owner manifest flip. The published
+rollback job stays prerequisite-only and distinct from the stop-writing artifact;
+external storage sign-off is still required before any route-owner manifest flip.
 
 ## Suggested implementation order
 
