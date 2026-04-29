@@ -151,6 +151,24 @@ def test_approval_packet_missing_pending_signoff_state_fails_audit():
     assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
 
 
+def test_phase5_blocker_missing_media_guard_context_fails_audit():
+    module = _load_module()
+    phase5 = (
+        REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+    ).read_text()
+    summary = _summary(
+        module,
+        phase5_blockers=phase5.replace(
+            ", and the Rust upload-composite common byte-signature mismatch guard",
+            "",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["phase5_blockers_ready"] is False
+    assert summary["stop_line"]["cleanup_handoff_missing_primitives_ready"] is False
+
+
 def test_tmp_drill_helper_missing_cleanup_handoff_false_stop_line_fails_audit():
     module = _load_module()
     helper = (REPO_ROOT / "scripts/prepare_backend_rust_tmp_drill_stack.py").read_text()
