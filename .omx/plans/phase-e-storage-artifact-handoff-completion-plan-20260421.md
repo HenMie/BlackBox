@@ -115,14 +115,17 @@ and the route-owner manifest storage/artifact flip.
 
 The follow-on
 `scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
-defines the next backup cleanup-coupled acceptance shape without closing it:
-backup cleanup-coupled handoff acceptance remains explicitly missing until there
-is proof of old cleanup disabled after backup owner transfer,
-rollback/discoverability after the real backup handoff, no duplicate deletion or
-orphaned metadata, and external storage sign-off still pending unless actually
-received. This keeps the accepted backup stop-writing artifact scoped to the
-published rust-only exact-match job and prevents same-date filename evidence
-from being collapsed into cleanup-coupled handoff acceptance.
+now records the same accepted backup artifact rollback/restore probe without
+closing cleanup-coupled acceptance: the same accepted backup artifact is now
+Python-rollback discoverable via `.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`,
+but backup cleanup-coupled handoff acceptance remains blocked by old-cleaner
+disablement, cleanup-window safety, and external sign-off. The remaining proof
+still requires old cleanup disabled after backup owner transfer, no duplicate
+deletion or orphaned metadata across the cleanup window, and external storage
+sign-off still pending unless actually received. This keeps the accepted backup
+stop-writing artifact scoped to the published rust-only exact-match job and
+prevents same-date filename evidence from being collapsed into cleanup-coupled
+handoff acceptance.
 
 ## What remains to finish Phase E truthfully
 
@@ -278,11 +281,14 @@ If continuing immediately, the smallest truthful next slice is:
    as artifact-scoped only, not Phase E-wide ownership transfer
 2. define and audit the backup cleanup-coupled handoff acceptance proof shape:
    `scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
-   keeps backup cleanup-coupled handoff acceptance remains explicitly missing
-   until old cleanup disabled after backup owner transfer,
-   rollback/discoverability after the real backup handoff, no duplicate deletion
-   or orphaned metadata, and external storage sign-off still pending unless
-   actually received
-3. then decide whether the next executable lane is completion-grade
-   rollback/discoverability acceptance for the current published exact-match
-   export/backup evidence or restore/upload/media ownership primitives
+   records that the same accepted backup artifact is now Python-rollback
+   discoverable via `.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`,
+   while backup cleanup-coupled handoff acceptance remains blocked by old-cleaner
+   disablement, cleanup-window safety, and external sign-off until old cleanup
+   disabled after backup owner transfer, no duplicate deletion or orphaned
+   metadata, and external storage sign-off still pending unless actually
+   received all align
+3. next executable lane is now backup old-cleaner disablement / cleanup-window
+   no-duplicate-deletion proof if a truthful live handoff window exists; otherwise
+   continue restore/upload/media ownership primitives without claiming Phase E
+   completion

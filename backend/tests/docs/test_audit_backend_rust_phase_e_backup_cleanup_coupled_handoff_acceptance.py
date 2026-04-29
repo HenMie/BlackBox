@@ -32,6 +32,9 @@ def _summary(module, **overrides):
         "backup_stop_writing_summary": module._read_json(
             module.BACKUP_STOP_WRITING_ACCEPTANCE_AUDIT
         ),
+        "backup_same_artifact_python_rollback_summary": module._read_json(
+            module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT
+        ),
         "backup_plan": module.BACKUP_PLAN.read_text(),
         "completion_plan": module.COMPLETION_PLAN.read_text(),
         "backend_rust_readme": module.BACKEND_RUST_README.read_text(),
@@ -52,23 +55,26 @@ def test_backup_cleanup_coupled_handoff_acceptance_audit_defines_missing_proof_s
         "accepted_boundary": "published rust-only exact-match backup stop-writing acceptance",
         "writer_attribution_job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
         "rollback_discoverability_job_id": "ffa2a505-060b-494a-8b37-a236a1b44f49",
+        "same_artifact_python_rollback_job_id": "c6c83981-d287-4f81-a9f9-2467fbe7297a",
+        "same_artifact_python_rollback_summary": ".omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json",
         "filename": "2026-04-27.tar.gz",
         "size_bytes": 747,
         "release_tag": "v0.2.13",
     }
     assert summary["stop_line"] == {
         "existing_backup_stop_writing_baseline_ready": True,
+        "same_accepted_backup_artifact_rollback_ready": True,
         "cleanup_handoff_prerequisite_docs_ready": True,
         "docs_index_ready": True,
-        "required_proof_shape_all_missing": True,
+        "remaining_proof_shape_truth_ready": True,
         "phase_e_backup_cleanup_coupled_handoff_acceptance_ready": False,
         "backup_cleanup_coupled_handoff_acceptance_shape_ready": True,
     }
-    assert [item["id"] for item in summary["required_proof_shape"]] == [
-        "old_cleanup_disabled_after_backup_owner_transfer",
-        "real_backup_handoff_rollback_discoverability",
-        "no_duplicate_deletion_or_orphaned_metadata",
-        "external_storage_signoff_for_backup_transfer",
+    assert [(item["id"], item["status"]) for item in summary["required_proof_shape"]] == [
+        ("old_cleanup_disabled_after_backup_owner_transfer", "missing"),
+        ("real_backup_handoff_rollback_discoverability", "ready"),
+        ("no_duplicate_deletion_or_orphaned_metadata", "missing"),
+        ("external_storage_signoff_for_backup_transfer", "missing"),
     ]
     assert "not backup cleanup-coupled handoff acceptance" in summary["non_claims"]
     assert summary["phase_e_complete"] is False
@@ -82,6 +88,22 @@ def test_backup_cleanup_coupled_handoff_requires_existing_stop_writing_baseline_
 
     assert summary["checks"]["existing_backup_stop_writing_baseline"][
         "backup_stop_writing_acceptance_is_ready"
+    ] is False
+    assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
+
+
+def test_backup_cleanup_coupled_handoff_requires_same_artifact_python_rollback_probe():
+    module = _load_module()
+    same_artifact = module._read_json(module.BACKUP_SAME_ARTIFACT_PYTHON_ROLLBACK_AUDIT)
+    same_artifact["stop_line"][
+        "same_accepted_backup_artifact_python_rollback_discoverable"
+    ] = False
+    summary = _summary(
+        module, backup_same_artifact_python_rollback_summary=same_artifact
+    )
+
+    assert summary["checks"]["existing_backup_stop_writing_baseline"][
+        "same_accepted_backup_artifact_python_rollback_is_green"
     ] is False
     assert summary["stop_line"]["existing_backup_stop_writing_baseline_ready"] is False
 
@@ -103,8 +125,8 @@ def test_backup_cleanup_coupled_handoff_rejects_collapsed_same_filename_layers()
 def test_backup_cleanup_coupled_handoff_requires_docs_to_name_pending_proof_shape():
     module = _load_module()
     backup_plan = module.BACKUP_PLAN.read_text().replace(
-        "old cleanup disabled after backup owner transfer",
-        "cleanup will be checked later",
+        "same accepted backup artifact is now Python-rollback discoverable via",
+        "backup rollback checks happen later",
         1,
     )
     summary = _summary(module, backup_plan=backup_plan)

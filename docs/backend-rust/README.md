@@ -1140,13 +1140,16 @@ work:
    acceptance, restore/upload/media ownership handoff, cleanup-handoff proof,
    external storage sign-off, Phase E completion, and Python retirement.
 37s5c. `audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py`
-   defines the next backup handoff acceptance shape without closing it: backup
-   cleanup-coupled handoff acceptance remains explicitly missing until old
-   cleanup is disabled after backup owner transfer, rollback/discoverability is
-   proven after the real backup handoff, no duplicate deletion or orphaned
-   metadata is observed, and external storage sign-off still pending unless
-   actually received is resolved. This audit is **not backup cleanup-coupled
-   handoff acceptance**, **not full Phase E storage/artifact handoff**, **not**
+   records the same accepted backup artifact rollback/restore probe without
+   closing backup handoff acceptance: the same accepted backup artifact is now
+   Python-rollback discoverable via `.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`,
+   while backup cleanup-coupled handoff acceptance remains blocked by old-cleaner
+   disablement, cleanup-window safety, and external sign-off. Old cleanup still
+   must be disabled after backup owner transfer, no duplicate deletion or
+   orphaned metadata must be observed across the cleanup window, and external
+   storage sign-off still pending unless actually received remains unresolved.
+   This audit is **not backup cleanup-coupled handoff acceptance**, **not full
+   Phase E storage/artifact handoff**, **not**
    cleanup-handoff proof, **not** external storage sign-off, **not** Phase E
    completion, and **not** Python retirement.
 37s6. `audit_backend_rust_phase_e_batch_b_prep_truth.py` now freezes the next

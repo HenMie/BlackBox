@@ -1740,23 +1740,26 @@ This verification maps Phase E backup stop-writing acceptance only:
 
 Run
 `python3 scripts/audit_backend_rust_phase_e_backup_cleanup_coupled_handoff_acceptance.py --artifacts-dir .omx/artifacts/phase-e-backup-cleanup-coupled-handoff-acceptance-audit`
-to confirm the next proof shape is explicit while still missing. This audit is
-expected to pass when the missing proof shape is indexed, but its summary must
-keep `phase_e_backup_cleanup_coupled_handoff_acceptance_ready=false` until real
-handoff evidence exists. It keeps the accepted backup baseline scoped to the
-published rust-only exact-match backup job
-`c6c83981-d287-4f81-a9f9-2467fbe7297a` and keeps the published rollback job
+to confirm the next proof shape is explicit while still not accepted. This audit
+is expected to pass when the same-artifact Python rollback/restore probe is
+indexed, but its summary must keep
+`phase_e_backup_cleanup_coupled_handoff_acceptance_ready=false` until cleanup
+disablement, cleanup-window safety, and sign-off evidence exist. It keeps the
+accepted backup baseline scoped to the published rust-only exact-match backup
+job `c6c83981-d287-4f81-a9f9-2467fbe7297a` and keeps the published rollback job
 `ffa2a505-060b-494a-8b37-a236a1b44f49` as a distinct evidence layer even though
 both use the date-based `2026-04-27.tar.gz` filename.
 
-This verification defines, but does not close, the missing proof shape:
-backup cleanup-coupled handoff acceptance remains explicitly missing until old
-cleanup disabled after backup owner transfer, rollback/discoverability after
-the real backup handoff, no duplicate deletion or orphaned metadata, and
-external storage sign-off still pending unless actually received are all
-recorded as evidence.
+This verification records that the same accepted backup artifact is now
+Python-rollback discoverable via
+`.omx/artifacts/phase-e-backup-same-artifact-python-rollback-v0213-20260430/summary.json`,
+but backup cleanup-coupled handoff acceptance remains blocked by old-cleaner
+disablement, cleanup-window safety, and external sign-off. The remaining proof
+still requires old cleanup disabled after backup owner transfer, no duplicate
+deletion or orphaned metadata across the cleanup window, and external storage
+sign-off still pending unless actually received.
 
-This verification maps missing acceptance shape only:
+This verification maps remaining acceptance gates only:
 
 - it does **not** prove backup cleanup-coupled handoff acceptance
 - it does **not** prove full Phase E storage/artifact handoff
