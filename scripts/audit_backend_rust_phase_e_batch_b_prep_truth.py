@@ -209,7 +209,8 @@ def audit_sources(
             "asset = await create_media_upload_for_candidate_runtime(",
             "asset.user_id != user.id",
             "Rust media upload created asset owner mismatch",
-            "await _assert_media_list_shadow_matches(user_id=user.id, expected_assets=assets)",
+            "assets = await list_media_assets_for_candidate_runtime(user_id=user.id)",
+            "Rust media list returned asset owner mismatch",
             "asset = await lookup_media_asset_for_candidate_runtime(asset_id=media_id)",
             'storage_path = str(asset["storage_path"])',
             'mime_type = str(asset["mime_type"])',
@@ -232,6 +233,8 @@ def audit_sources(
             "test_delete_media_candidate_write_missing_rust_lookup_stops_before_rust_delete",
             "Candidate write delete uses Rust lookup as the ownership gate.",
             "test_delete_media_candidate_write_user_mismatch_stops_before_rust_delete",
+            "test_list_media_candidate_write_returns_rust_truth_without_python_db_read",
+            "test_list_media_candidate_write_owner_mismatch_returns_502_without_python_db_read",
             "mock_rust_delete.assert_not_awaited()",
             "mock_db.execute.assert_not_awaited()",
         )
@@ -384,23 +387,23 @@ def audit_phase_e_execution_board(content: str) -> dict[str, bool]:
         "keeps_upload_media_stop_lines_explicit": _has_all(
             normalized,
             "#### E4: Upload / media path compatibility",
-            "`/api/v1/media` upload/list/delete 仍全部由 Python router/service 执行",
+            "`/api/v1/media` 仍由 Python router 挂载；candidate_write 下 list/upload/delete 已可走 Rust list/upload/delete helpers",
             "`media.py` 仍负责 MIME detection、dangerous extension rejection、storage path resolution、以及 public route fallback file save/delete；candidate_write 模式现在会把 Python 已检测 MIME + allowed prefixes 交给 Rust",
             "做 metadata guard + relative storage-path materialization",
             "`/_internal/media/file/write` / `/_internal/media/file/delete`",
             "`/_internal/media/upload/delete` 作为 internal file+MediaAsset delete composite prep helper",
             "candidate_write 模式下 user-upload/generated-image branches 可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 并直接使用 Rust 返回的 asset payload（仅做 owner mismatch guard，不再回查 Python DB）",
             "user-upload delete branch 也可调用 Rust file+MediaAsset delete composite prep helper 删除文件并删除可见 asset row",
-            "candidate_write 模式下 public list 可做 Rust MediaAsset list shadow compare，serve/delete 已用 Rust lookup 作 metadata/ownership gate，list 仍返回 Python truth",
+            "candidate_write 模式下 public list 已直接使用 Rust MediaAsset list truth 并做 owner guard，serve/delete 已用 Rust lookup 作 metadata/ownership gate",
             "successful candidate_write serve resolves the Rust lookup storage path without a Python DB read",
             "missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete",
-            "list、fallback DB delete、rollback target、route-family manifest 仍保持 Python owner",
+            "Python fallback upload/delete、fallback DB delete、rollback target、route-family manifest 仍保持 Python owner",
             "`image_gen.py` 仍负责 detached image job create/execute；fallback 仍走 Python `save_file(...)` + `MediaAsset` + `db.add(MessageMedia(...))`",
             "candidate_write branch 现在可调用 Rust upload composite prep helper 写入文件 + `MediaAsset` 并直接使用 Rust 返回的 asset payload（仅做 owner mismatch guard，不再回查 Python DB），并可调用 Rust MessageMedia link prep helper",
             "当前已有 Rust upload/media metadata-guarded storage-path materializer + internal file write/delete prep primitive + internal MediaAsset create/delete/list/lookup prep primitive + internal MessageMedia link prep primitive",
             "user-upload/generated-image candidate_write upload-composite payload-return prep branches、user-upload candidate_write delete-composite prep branch 与 generated-image candidate_write MessageMedia-link prep branch 已接入",
-            "没有 Rust byte-level MIME detection、media public list plus route-family-complete upload/delete owner、public-route-wired `MessageMedia` ownership、generated-image storage owner、或 public route-family owner flip",
-            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + internal file write/delete prep + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link prep + internal upload create/delete composite prep，以及 public list shadow compare plus Rust lookup-gated serve/delete below route-family handoff + successful candidate_write serve resolves the Rust lookup storage path without a Python DB read + missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete + user-upload/generated-image candidate_write upload-composite payload-return prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch",
+            "没有 Rust byte-level MIME detection、media route-family-complete upload/delete/list owner、public-route-wired `MessageMedia` ownership、generated-image storage owner、或 public route-family owner flip",
+            "因此 E4 当前只证明 upload/media metadata guard + storage-path materializer parity prep + internal file write/delete prep + internal MediaAsset create/delete/list/lookup prep + internal MessageMedia link prep + internal upload create/delete composite prep，以及 public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family handoff + successful candidate_write serve resolves the Rust lookup storage path without a Python DB read + missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete + user-upload/generated-image candidate_write upload-composite payload-return prep branches + user-upload candidate_write delete-composite prep branch + generated-image candidate_write MessageMedia-link prep branch",
             "不证明 upload/media runtime/storage ownership handoff、public filesystem boundary handoff、byte-level MIME detection handoff、route-family-complete public-route-wired `MediaAsset` ownership、`MessageMedia` ownership、或 generated-image storage ownership transfer",
         ),
     }
@@ -414,7 +417,7 @@ def audit_readme(content: str) -> dict[str, bool]:
             execution_addendum,
             "`audit_backend_rust_phase_e_batch_b_prep_truth.py`",
             "restore remains Python TaskIQ/runtime plus archive/import closeout",
-            "upload/media remains Python route-family/list and generated-image owner, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
+            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup prep primitives, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only",
             "internal `backup_restore_vector_rebuild_followup` helper",
         ),
         "keeps_batch_b_nonclaims_explicit": _has_all(
@@ -454,7 +457,7 @@ def audit_verification_evidence(content: str) -> dict[str, bool]:
             "user-upload/generated-image candidate_write branches can exercise Rust upload composite creation",
             "user-upload delete can exercise the Rust file+MediaAsset delete composite prep helper",
             "generated-image candidate_write can exercise Rust MessageMedia link prep",
-            "candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership",
+            "candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership",
             "successful candidate_write serve resolves the Rust lookup storage path without a Python DB read",
             "missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete",
             "exposes internal file write/delete, MediaAsset create/delete/list/lookup prep helpers, MessageMedia link, and upload create/delete composite prep helpers",
@@ -530,8 +533,8 @@ def build_summary(
             "restore remains Python TaskIQ/runtime plus archive/import closeout, "
             "repo-local restore ingress compatibility now also exists for a "
             "Rust-compatible archive filename under the normal shipped backup root, "
-            "upload/media remains Python route-family/list and generated-image owner, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust "
-            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list shadow compare plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper, and the only restore-side landed "
+            "upload/media remains Python-mounted route-family/generated-image owner while candidate_write list uses Rust list truth, with candidate_write serve/delete Rust lookup-gated only, with Python byte-level MIME / dangerous-extension validation still gating uploads before Rust, and Rust "
+            "metadata guard + storage-path materializer plus internal file write/delete, MediaAsset create/delete/list/lookup, MessageMedia link, upload create/delete composite prep primitives, candidate_write public list Rust truth with owner guard plus Rust lookup-gated serve/delete below route-family ownership, with regression coverage that successful candidate_write serve resolves the Rust lookup storage path without a Python DB read and missing/user-mismatched candidate_write delete stops at the Rust lookup ownership gate before composite delete, user-upload/generated-image candidate_write upload-composite payload-return prep branches, user-upload candidate_write delete-composite prep branch, and generated-image candidate_write MessageMedia-link prep branch only; those candidate_write branches can exercise the Rust upload composite helper and use its returned asset payload without a Python DB visibility read, user-upload candidate_write can exercise the Rust file+MediaAsset delete composite helper, and generated-image candidate_write can exercise the Rust MessageMedia link prep helper, and the only restore-side landed "
             "Rust slice in this family remains the internal "
             "backup_restore_vector_rebuild_followup helper."
         )

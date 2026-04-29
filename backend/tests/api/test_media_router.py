@@ -65,15 +65,13 @@ async def test_list_media(client, mock_db):
 
 
 @pytest.mark.asyncio
-async def test_list_media_candidate_write_shadow_compare_returns_python_truth_when_parity_matches(
+async def test_list_media_candidate_write_returns_rust_truth_without_python_db_read(
     client,
     mock_db,
 ):
-    """Candidate write shadows Rust MediaAsset list while keeping Python response truth."""
+    """Candidate write delegates media list truth to Rust below route-family handoff."""
     assets = [_make_media_asset(), _make_media_asset(id=uuid.uuid4(), filename="other.jpg")]
-    result = MagicMock()
-    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=assets)))
-    mock_db.execute = AsyncMock(return_value=result)
+    mock_db.execute = AsyncMock()
     rust_assets = [_make_rust_media_asset(asset) for asset in assets]
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
@@ -87,10 +85,11 @@ async def test_list_media_candidate_write_shadow_compare_returns_python_truth_wh
     assert resp.status_code == 200
     assert [item["id"] for item in resp.json()] == [str(asset.id) for asset in assets]
     mock_rust_list.assert_awaited_once_with(user_id=USER_ID)
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_list_media_skips_shadow_compare_when_candidate_write_disabled(
+async def test_list_media_keeps_python_truth_when_candidate_write_disabled(
     client,
     mock_db,
 ):
@@ -111,18 +110,15 @@ async def test_list_media_skips_shadow_compare_when_candidate_write_disabled(
 
 
 @pytest.mark.asyncio
-async def test_list_media_candidate_write_shadow_compare_surfaces_mismatch(
+async def test_list_media_candidate_write_owner_mismatch_returns_502_without_python_db_read(
     client,
     mock_db,
 ):
-    asset = _make_media_asset()
-    result = MagicMock()
-    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[asset])))
-    mock_db.execute = AsyncMock(return_value=result)
-    rust_asset = _make_rust_media_asset(asset, filename="different.png")
+    asset = _make_media_asset(user_id=uuid.UUID("00000000-0000-0000-0000-000000000099"))
+    mock_db.execute = AsyncMock()
+    rust_asset = _make_rust_media_asset(asset)
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
-         patch("app.routers.media.logger.warning") as mock_warning, \
          patch(
              "app.routers.media.list_media_assets_for_candidate_runtime",
              new_callable=AsyncMock,
@@ -131,45 +127,20 @@ async def test_list_media_candidate_write_shadow_compare_surfaces_mismatch(
         resp = await client.get("/api/v1/media")
 
     assert resp.status_code == 502
-    public_detail = resp.json()["detail"]
-    assert public_detail == {
-        "message": "Rust media list shadow mismatch",
-        "reason_code": "rust_shadow_mismatch",
-        "mismatch_count": 1,
-        "mismatched_fields_truncated": False,
-    }
-    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
-    assert shadow_event["event_name"] == "media_list_shadow_compare_failed"
-    assert shadow_event["public_detail"] == public_detail
-    assert shadow_event["internal_detail"] == {
-        "message": "Rust media list shadow mismatch",
-        "reason_code": "rust_shadow_mismatch",
-        "mismatch_count": 1,
-        "mismatched_fields_truncated": False,
-        "mismatched_fields": [
-            {
-                "path": "[0].filename",
-                "python": "test.png",
-                "rust": "different.png",
-            }
-        ],
-    }
+    assert resp.json()["detail"] == "Rust media list returned asset owner mismatch"
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_list_media_candidate_write_shadow_compare_surfaces_transport_error(
+async def test_list_media_candidate_write_transport_error_returns_502_without_python_db_read(
     client,
     mock_db,
 ):
     from app.services.rust_candidate_write import CandidateWriteClientError
 
-    asset = _make_media_asset()
-    result = MagicMock()
-    result.scalars = MagicMock(return_value=MagicMock(all=MagicMock(return_value=[asset])))
-    mock_db.execute = AsyncMock(return_value=result)
+    mock_db.execute = AsyncMock()
 
     with patch("app.routers.media.rust_candidate_write_enabled", return_value=True), \
-         patch("app.routers.media.logger.warning") as mock_warning, \
          patch(
              "app.routers.media.list_media_assets_for_candidate_runtime",
              new_callable=AsyncMock,
@@ -182,19 +153,8 @@ async def test_list_media_candidate_write_shadow_compare_surfaces_transport_erro
         resp = await client.get("/api/v1/media")
 
     assert resp.status_code == 502
-    public_detail = resp.json()["detail"]
-    assert public_detail == {
-        "message": "Rust media list shadow read failed",
-        "reason_code": "rust_shadow_read_error",
-    }
-    shadow_event = mock_warning.call_args.kwargs["extra"]["shadow_event"]
-    assert shadow_event["public_detail"] == public_detail
-    assert shadow_event["internal_detail"] == {
-        "message": "Rust media list shadow read failed",
-        "reason_code": "rust_shadow_read_error",
-        "rust_status_code": 502,
-        "rust_error": "Rust media asset list failed",
-    }
+    assert resp.json()["detail"] == "Rust media asset list failed"
+    mock_db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
