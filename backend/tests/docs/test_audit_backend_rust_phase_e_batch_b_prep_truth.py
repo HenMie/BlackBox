@@ -254,6 +254,23 @@ def test_rust_restore_archive_import_plan_missing_fails_audit():
     assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
 
 
+def test_rust_media_upload_public_gate_missing_fails_audit():
+    module = _load_module()
+    rust_media_upload = (REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs").read_text()
+
+    summary = _summary(
+        module,
+        rust_media_upload=rust_media_upload.replace(
+            "validates_public_route_candidate_upload_gate",
+            "removed_public_route_candidate_upload_gate",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["sources_ready"] is False
+    assert summary["stop_line"]["phase_e_batch_b_prep_truth_ready"] is False
+
+
 def test_media_router_missing_python_truth_regressions_fails_audit():
     module = _load_module()
     router_tests = (REPO_ROOT / "backend/tests/api/test_media_router.py").read_text()

@@ -238,6 +238,7 @@ pub use media_upload::{
     MediaUploadCreateRequest, MediaUploadCreateResponseContract, MediaUploadDeleteRequest,
     MediaUploadDeleteResponseContract, MediaUploadError, create_media_upload, delete_media_upload,
     validate_media_upload_create_request, validate_media_upload_delete_request,
+    validate_media_upload_public_route_candidate,
 };
 pub use memory_table_fill_http_errors::{
     MemoryTableFillHttpErrorCase, MemoryTableFillHttpErrorContracts,

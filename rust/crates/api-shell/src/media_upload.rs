@@ -10,7 +10,7 @@ use crate::media_asset::{
 };
 use crate::media_storage_path::{
     MediaFileDeleteRequest, MediaFileError, MediaFileWriteRequest, delete_media_file,
-    write_media_file,
+    media_relative_storage_path_is_safe, write_media_file,
 };
 use sqlx::PgPool;
 
@@ -115,6 +115,30 @@ fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static st
     None
 }
 
+pub fn validate_media_upload_public_route_candidate(
+    user_id: Uuid,
+    storage_path: &str,
+    mime_type: &str,
+    content_bytes: &[u8],
+) -> Result<(), MediaUploadError> {
+    let expected_prefix = format!("uploads/{user_id}/");
+    if !storage_path.starts_with(&expected_prefix)
+        || !media_relative_storage_path_is_safe(storage_path)
+    {
+        return Err(MediaUploadError::InvalidInput(
+            "Invalid storage path".to_string(),
+        ));
+    }
+    if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(content_bytes)
+        && mime_type != detected_mime_type
+    {
+        return Err(MediaUploadError::InvalidInput(format!(
+            "content_bytes do not match mime_type: {detected_mime_type}"
+        )));
+    }
+    Ok(())
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -128,13 +152,12 @@ pub fn validate_media_upload_create_request(
             "content_bytes length must match file_size".to_string(),
         ));
     }
-    if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(&request.content_bytes)
-        && request.mime_type != detected_mime_type
-    {
-        return Err(MediaUploadError::InvalidInput(format!(
-            "content_bytes do not match mime_type: {detected_mime_type}"
-        )));
-    }
+    validate_media_upload_public_route_candidate(
+        request.user_id,
+        &request.storage_path,
+        &request.mime_type,
+        &request.content_bytes,
+    )?;
 
     let asset_request = MediaAssetCreateRequest {
         user_id: request.user_id,
@@ -224,7 +247,7 @@ pub async fn delete_media_upload(
 mod tests {
     use super::{
         MediaUploadCreateRequest, MediaUploadDeleteRequest, validate_media_upload_create_request,
-        validate_media_upload_delete_request,
+        validate_media_upload_delete_request, validate_media_upload_public_route_candidate,
     };
     use uuid::Uuid;
 
@@ -292,6 +315,34 @@ mod tests {
             error.message(),
             "content_bytes do not match mime_type: application/pdf"
         );
+    }
+
+    #[test]
+    fn validates_public_route_candidate_upload_gate() {
+        let user_id = valid_request().user_id;
+
+        validate_media_upload_public_route_candidate(
+            user_id,
+            "uploads/00000000-0000-0000-0000-000000000123/2026/04/photo.png",
+            "image/png",
+            b"\x89PNG\r\n\x1a\n",
+        )
+        .expect("public route candidate should pass");
+    }
+
+    #[test]
+    fn public_route_candidate_rejects_cross_user_storage_path() {
+        let user_id = valid_request().user_id;
+
+        let error = validate_media_upload_public_route_candidate(
+            user_id,
+            "uploads/00000000-0000-0000-0000-000000000999/2026/04/photo.png",
+            "image/png",
+            b"\x89PNG\r\n\x1a\n",
+        )
+        .expect_err("cross-user path should fail");
+
+        assert_eq!(error.message(), "Invalid storage path");
     }
 
     #[test]
