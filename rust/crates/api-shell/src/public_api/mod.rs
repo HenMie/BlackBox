@@ -19,6 +19,7 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route("/api/v1/auth/register-status", get(auth::register_status))
         .route("/api/v1/data/backup", post(backup::trigger_backup))
         .route("/api/v1/data/export", post(backup::trigger_export))
+        .route("/api/v1/data/restore", post(backup::trigger_restore))
         .route(
             "/api/v1/data/export/{job_id}/download",
             get(backup::download_export),

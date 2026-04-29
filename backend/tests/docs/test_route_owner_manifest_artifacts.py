@@ -136,9 +136,12 @@ def test_manifest_keeps_public_route_owner_narrow_until_explicit_expansion():
 
     assert len(domain_rows) >= 10
     for row in domain_rows:
-        assert row["Traffic mode"] == "production"
         assert row["Rollback target"] == "Python"
         route = row["Route prefix / domain"]
+        if "media/image pipeline" in route:
+            assert row["Traffic mode"] == "production with candidate_write internal helpers"
+        else:
+            assert row["Traffic mode"] == "production"
         if "/api/v1/auth" in route or "backup public-read GET family" in route or "export trigger + download" in route or "backup trigger (`POST /backup`)" in route:
             assert "hybrid" in row["Traffic owner"].lower()
         else:

@@ -18,14 +18,15 @@ use crate::{
     AsyncJobBackupStatusLookupError, AsyncJobBackupStatusLookupPort,
     AsyncJobBackupStatusLookupRequest, AsyncJobBackupStatusResponseContract,
     AsyncJobExportHistoryLookupPort, BackupListLookupPort, BackupListLookupRequest,
-    BackupListResponseContract, CandidateExportStartRequest, CandidateWriteError,
-    CandidateWritePort, ExportDownloadMaterializedDetailContract,
+    BackupListResponseContract, CandidateExportStartRequest, CandidateRestoreStartRequest,
+    CandidateWriteError, CandidateWritePort, ExportDownloadMaterializedDetailContract,
     ExportDownloadMissingFileMaterializedDetailContract, ExportHistoryLookupError,
     ExportHistoryLookupRequest, ExportHistoryResponseContract, ExportStartResponseContract,
-    async_job_backup_job_status_contracts, materialize_async_job_backup_status,
-    materialize_backup_list_response, materialize_export_download_missing_file_detail,
-    materialize_export_download_not_ready_detail, materialize_export_history_response,
-    materialize_export_start_response,
+    RestoreStartResponseContract, async_job_backup_job_status_contracts,
+    materialize_async_job_backup_status, materialize_backup_list_response,
+    materialize_export_download_missing_file_detail, materialize_export_download_not_ready_detail,
+    materialize_export_history_response, materialize_export_start_response,
+    materialize_restore_backup_not_found_detail, materialize_restore_start_response,
 };
 
 fn backup_job_status_lookup_service(
@@ -81,7 +82,7 @@ fn map_backup_list_lookup_error(_: crate::BackupListLookupError) -> ApiError {
     ApiError::internal("Failed to load backup list")
 }
 
-fn map_candidate_write_error(err: CandidateWriteError) -> ApiError {
+fn map_candidate_write_error(err: CandidateWriteError, internal_detail: &'static str) -> ApiError {
     match err {
         CandidateWriteError::OwnershipGate(detail) => ApiError::conflict(detail),
         CandidateWriteError::NotFound(detail) => ApiError::not_found(detail),
@@ -95,7 +96,7 @@ fn map_candidate_write_error(err: CandidateWriteError) -> ApiError {
         | CandidateWriteError::EmbeddingRuntime(_)
         | CandidateWriteError::TextRuntime(_)
         | CandidateWriteError::ArchiveIo(_)
-        | CandidateWriteError::ArchivePath(_) => ApiError::internal("Failed to start export job"),
+        | CandidateWriteError::ArchivePath(_) => ApiError::internal(internal_detail),
     }
 }
 
@@ -107,13 +108,18 @@ pub async fn trigger_export(
     let response = service
         .start_export_runtime(&CandidateExportStartRequest { user_id: user.id })
         .await
-        .map_err(map_candidate_write_error)?;
+        .map_err(|err| map_candidate_write_error(err, "Failed to start export job"))?;
     Ok(Json(materialize_export_start_response(&response.job_id)))
 }
 
 #[derive(Debug, Deserialize)]
 pub struct BackupStartPublicRequest {
     pub target_date: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RestoreStartPublicRequest {
+    pub filename: String,
 }
 
 pub async fn trigger_backup(
@@ -128,11 +134,44 @@ pub async fn trigger_backup(
             target_date: body.target_date,
         })
         .await
-        .map_err(map_candidate_write_error)?;
+        .map_err(|err| map_candidate_write_error(err, "Failed to start backup job"))?;
     Ok(Json(crate::materialize_backup_start_response(
         &response.job_id,
         &response.target_date,
     )))
+}
+
+pub async fn trigger_restore(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Json(body): Json<RestoreStartPublicRequest>,
+) -> Result<Json<RestoreStartResponseContract>, ApiError> {
+    let list_service = backup_list_lookup_service(&state)?;
+    let backups = list_service
+        .load_backup_list(&BackupListLookupRequest { user_id: user.id })
+        .await
+        .map_err(map_backup_list_lookup_error)?;
+    if !backups
+        .iter()
+        .any(|backup| backup.filename == body.filename)
+    {
+        let detail = materialize_restore_backup_not_found_detail();
+        return Err(ApiError {
+            status: StatusCode::from_u16(detail.status_code)
+                .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            detail: detail.detail,
+        });
+    }
+
+    let service = candidate_write_service(&state)?;
+    let response = service
+        .start_restore_runtime(&CandidateRestoreStartRequest {
+            user_id: user.id,
+            filename: body.filename,
+        })
+        .await
+        .map_err(|err| map_candidate_write_error(err, "Failed to start restore job"))?;
+    Ok(Json(materialize_restore_start_response(&response.job_id)))
 }
 
 fn export_archive_path(state: &AppState, user_id: Uuid, job_id: Uuid) -> std::path::PathBuf {
@@ -278,8 +317,8 @@ mod tests {
     use uuid::Uuid;
 
     use super::{
-        BackupStartPublicRequest, download_export, get_backup_list, get_export_history,
-        get_job_status, trigger_backup, trigger_export,
+        BackupStartPublicRequest, RestoreStartPublicRequest, download_export, get_backup_list,
+        get_export_history, get_job_status, trigger_backup, trigger_export, trigger_restore,
     };
     use crate::app::AppState;
     use crate::public_api::middleware::AuthUser;
@@ -582,9 +621,18 @@ mod tests {
 
         async fn start_restore_runtime(
             &self,
-            _request: &CandidateRestoreStartRequest,
+            request: &CandidateRestoreStartRequest,
         ) -> Result<CandidateRestoreStartResponse, CandidateWriteError> {
-            unreachable!("not used in backup public api tests")
+            Ok(CandidateRestoreStartResponse {
+                job_id: if request.filename == "missing.tar.gz" {
+                    "00000000-0000-0000-0000-000000000000".to_string()
+                } else {
+                    "00000000-0000-0000-0000-000000000323".to_string()
+                },
+                status: "pending".to_string(),
+                message: "Restore job started. Your data will be read-only during restore."
+                    .to_string(),
+            })
         }
     }
 
@@ -605,6 +653,12 @@ mod tests {
     fn state_with_backup_start_port() -> AppState {
         let mut state = AppState::test_stub(RuntimeMode::CandidateWrite);
         state.candidate_write = Some(Arc::new(StubCandidateWritePort));
+        state
+    }
+
+    fn state_with_restore_start_port() -> AppState {
+        let mut state = state_with_backup_start_port();
+        state.backup_list_lookup = Some(Arc::new(StubBackupListLookupPort));
         state
     }
 
@@ -766,6 +820,45 @@ mod tests {
                 "target_date": "2026-04-15",
             })
         );
+    }
+
+    #[tokio::test]
+    async fn public_restore_trigger_handler_materializes_public_contract() {
+        let Json(body) = trigger_restore(
+            State(state_with_restore_start_port()),
+            sample_user(),
+            Json(RestoreStartPublicRequest {
+                filename: "2026-02-09.tar.gz".to_string(),
+            }),
+        )
+        .await
+        .expect("restore trigger should start");
+
+        assert_eq!(
+            serde_json::to_value(body).expect("body should serialize"),
+            json!({
+                "job_id": "00000000-0000-0000-0000-000000000323",
+                "status": "pending",
+                "message": "Restore job started. Your data will be read-only during restore.",
+                "warnings": serde_json::Value::Null,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn public_restore_trigger_handler_maps_missing_backup_to_contract() {
+        let err = trigger_restore(
+            State(state_with_restore_start_port()),
+            sample_user(),
+            Json(RestoreStartPublicRequest {
+                filename: "missing.tar.gz".to_string(),
+            }),
+        )
+        .await
+        .expect_err("missing backup should fail");
+
+        assert_eq!(err.status, StatusCode::NOT_FOUND);
+        assert_eq!(err.detail, "Backup not found");
     }
 
     #[tokio::test]

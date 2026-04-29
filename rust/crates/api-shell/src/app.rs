@@ -2592,6 +2592,31 @@ mod tests {
         );
     }
 
+    async fn assert_public_restore_trigger_route_is_registered() {
+        let app = build_router(AppState::test_stub(RuntimeMode::CandidateWrite));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .method(Method::POST)
+                    .uri("/api/v1/data/restore")
+                    .header("authorization", "Bearer test-token")
+                    .header("content-type", "application/json")
+                    .body(Body::from(r#"{\"filename\":\"2026-02-09.tar.gz\"}"#))
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let bytes = to_bytes(response.into_body(), usize::MAX)
+            .await
+            .expect("body bytes");
+        let json: Value = serde_json::from_slice(&bytes).expect("json body");
+        assert_eq!(
+            json,
+            serde_json::json!({ "detail": "database pool not configured" })
+        );
+    }
+
     async fn assert_public_export_download_route_is_registered() {
         let app = build_router(AppState::test_stub(RuntimeMode::ReadOnlyParity));
         let response = app
@@ -2623,6 +2648,11 @@ mod tests {
     #[tokio::test]
     async fn router_registers_public_backup_trigger_route() {
         assert_public_backup_trigger_route_is_registered().await;
+    }
+
+    #[tokio::test]
+    async fn router_registers_public_restore_trigger_route() {
+        assert_public_restore_trigger_route_is_registered().await;
     }
 
     #[tokio::test]
