@@ -370,28 +370,41 @@ def audit_media_route_sources(
 
 
 def audit_route_owner_manifest(content: str) -> dict[str, bool]:
-    normalized = _normalize(content)
     domain_rows = _table_rows(content, "## Domain manifest v0")
     excluded_rows = _table_rows(content, "## Explicitly excluded from Phase 3")
     media_row = next(
         row for row in domain_rows if "/api/v1/media" in row["Route prefix / domain"]
     )
     excluded_reasons = {row["Domain"]: row["Reason"] for row in excluded_rows}
+    media_evidence = media_row["Evidence"]
     return {
-        "manifest_keeps_media_python_owned": (
+        "manifest_keeps_media_python_mounted_with_candidate_helpers": (
             media_row["Traffic owner"] == "Python"
-            and media_row["DB write owner"] == "Python"
+            and media_row["Traffic mode"] == "production with candidate_write internal helpers"
+            and "Rust candidate_write MediaAsset upload/delete helpers plus list truth"
+            in media_row["DB write owner"]
+            and "Python fallback/generated-image runtime" in media_row["DB write owner"]
             and media_row["Job emitter owner"] == "Python"
-            and media_row["Storage / artifact owner"] == "Python"
+            and (
+                media_row["Storage / artifact owner"]
+                == "Python (Rust candidate_write file write/delete prep only; no storage handoff)"
+            )
             and media_row["Rollback target"] == "Python"
+            and _has_all(
+                media_evidence,
+                "backend/app/main.py:73",
+                "backend/app/routers/media.py",
+                "backend/app/services/media.py",
+                "backend/app/services/image_gen.py",
+                "backend/app/services/rust_candidate_write.py",
+                "rust/crates/api-shell/src/media_asset.rs",
+                "rust/crates/api-shell/src/media_upload.rs",
+                "rust/crates/api-shell/src/media_storage_path.rs",
+            )
         ),
         "manifest_keeps_media_excluded_from_phase3": (
             excluded_reasons["media/image pipeline"]
             == "async jobs + storage semantics are wider than first cutover scope"
-        )
-        and _has_all(
-            normalized,
-            "| `/api/v1/media` media/image pipeline | Python | production | Python | Python | n/a | Python | Python |",
         ),
     }
 

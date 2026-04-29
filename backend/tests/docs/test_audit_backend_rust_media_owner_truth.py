@@ -22,6 +22,51 @@ def _load_module():
     return module
 
 
+def _build_summary(module, **overrides):
+    inputs = {
+        "chat_service": (REPO_ROOT / "backend/app/services/chat.py").read_text(),
+        "image_gen_service": (
+            REPO_ROOT / "backend/app/services/image_gen.py"
+        ).read_text(),
+        "media_router": (REPO_ROOT / "backend/app/routers/media.py").read_text(),
+        "media_router_tests": (
+            REPO_ROOT / "backend/tests/api/test_media_router.py"
+        ).read_text(),
+        "media_service": (REPO_ROOT / "backend/app/services/media.py").read_text(),
+        "media_model": (REPO_ROOT / "backend/app/models/media.py").read_text(),
+        "rust_candidate_write": (
+            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
+        ).read_text(),
+        "rust_api_app": (REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
+        "rust_media_storage_path": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
+        ).read_text(),
+        "rust_media_asset": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
+        ).read_text(),
+        "rust_message_media": (
+            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
+        ).read_text(),
+        "rust_media_upload": (
+            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
+        ).read_text(),
+        "route_owner_manifest": (
+            REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md"
+        ).read_text(),
+        "phase5_blockers": (
+            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
+        ).read_text(),
+        "backend_rust_readme": (
+            REPO_ROOT / "docs/backend-rust/README.md"
+        ).read_text(),
+        "verification_evidence": (
+            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
+        ).read_text(),
+    }
+    inputs.update(overrides)
+    return module.build_summary(**inputs)
+
+
 def test_repo_media_owner_truth_audit_is_ready():
     module = _load_module()
 
@@ -124,46 +169,51 @@ def test_chat_service_missing_candidate_write_stop_line_fails_audit():
     assert summary["stop_line"]["media_owner_truth_ready"] is False
 
 
-def test_route_manifest_missing_media_python_owner_fails_audit():
+def test_route_manifest_promoting_media_to_rust_owner_fails_audit():
     module = _load_module()
     manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
 
-    summary = module.build_summary(
-        chat_service=(REPO_ROOT / "backend/app/services/chat.py").read_text(),
-        image_gen_service=(REPO_ROOT / "backend/app/services/image_gen.py").read_text(),
-        media_router=(REPO_ROOT / "backend/app/routers/media.py").read_text(),
-        media_router_tests=(
-            REPO_ROOT / "backend/tests/api/test_media_router.py"
-        ).read_text(),
-        media_service=(REPO_ROOT / "backend/app/services/media.py").read_text(),
-        media_model=(REPO_ROOT / "backend/app/models/media.py").read_text(),
-        rust_candidate_write=(
-            REPO_ROOT / "backend/app/services/rust_candidate_write.py"
-        ).read_text(),
-        rust_api_app=(REPO_ROOT / "rust/crates/api-shell/src/app.rs").read_text(),
-        rust_media_storage_path=(
-            REPO_ROOT / "rust/crates/api-shell/src/media_storage_path.rs"
-        ).read_text(),
-        rust_media_asset=(
-            REPO_ROOT / "rust/crates/api-shell/src/media_asset.rs"
-        ).read_text(),
-        rust_message_media=(
-            REPO_ROOT / "rust/crates/api-shell/src/message_media.rs"
-        ).read_text(),
-        rust_media_upload=(
-            REPO_ROOT / "rust/crates/api-shell/src/media_upload.rs"
-        ).read_text(),
+    summary = _build_summary(
+        module,
         route_owner_manifest=manifest.replace(
-            "| `/api/v1/media` media/image pipeline | Python | production | Python | Python | n/a | Python | Python |",
-            "| `/api/v1/media` media/image pipeline | Rust | production | Rust | Rust | n/a | Rust | Rust |",
+            "| `/api/v1/media` media/image pipeline | Python | production with candidate_write internal helpers |",
+            "| `/api/v1/media` media/image pipeline | Rust | production |",
+            1,
         ),
-        phase5_blockers=(
-            REPO_ROOT / "docs/backend-rust/phase5-decommission-blockers-20260329.md"
-        ).read_text(),
-        backend_rust_readme=(REPO_ROOT / "docs/backend-rust/README.md").read_text(),
-        verification_evidence=(
-            REPO_ROOT / "docs/backend-rust/verification-evidence.md"
-        ).read_text(),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_route_manifest_missing_media_candidate_write_truth_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = _build_summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "hybrid (Rust candidate_write MediaAsset upload/delete helpers plus list truth; Python fallback/generated-image runtime)",
+            "Python",
+            1,
+        ),
+    )
+
+    assert summary["stop_line"]["route_owner_manifest_ready"] is False
+    assert summary["stop_line"]["media_owner_truth_ready"] is False
+
+
+def test_route_manifest_missing_media_rust_helper_evidence_fails_audit():
+    module = _load_module()
+    manifest = (REPO_ROOT / "docs/backend-rust/route-owner-manifest-v0.md").read_text()
+
+    summary = _build_summary(
+        module,
+        route_owner_manifest=manifest.replace(
+            "`rust/crates/api-shell/src/media_upload.rs`, ",
+            "",
+            1,
+        ),
     )
 
     assert summary["stop_line"]["route_owner_manifest_ready"] is False
