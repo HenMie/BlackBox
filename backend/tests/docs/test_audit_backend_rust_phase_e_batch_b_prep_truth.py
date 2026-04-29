@@ -60,7 +60,14 @@ def test_repo_phase_e_batch_b_prep_truth_is_ready():
     module = _load_module()
     summary = _summary(module)
 
-    assert summary["landed_rust_slice"] == "backup_restore_vector_rebuild_followup + media_metadata_guarded_storage_path_materializer + media_file_write_delete_prep + media_asset_create_delete_list_lookup_prep + message_media_link_prep + media_upload_composite_prep"
+    assert summary["landed_rust_slice"] == (
+        "backup_restore_vector_rebuild_followup + "
+        "media_metadata_guarded_storage_path_materializer + "
+        "media_file_write_delete_prep + "
+        "media_asset_create_delete_list_lookup_prep + "
+        "message_media_link_prep + media_upload_composite_prep + "
+        "common_media_upload_byte_signature_mismatch_guard"
+    )
     assert summary["batch_b_scope"] == [
         "restore_runtime_and_import_closeout_remain_python_owned",
         "upload_media_route_file_db_and_generated_image_storage_remain_python_owned",

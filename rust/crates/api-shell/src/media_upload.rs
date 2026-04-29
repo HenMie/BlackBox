@@ -93,6 +93,28 @@ impl From<MediaAssetError> for MediaUploadError {
     }
 }
 
+fn detect_media_mime_type_from_bytes(content_bytes: &[u8]) -> Option<&'static str> {
+    if content_bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some("image/png");
+    }
+    if content_bytes.starts_with(b"\xff\xd8\xff") {
+        return Some("image/jpeg");
+    }
+    if content_bytes.starts_with(b"GIF87a") || content_bytes.starts_with(b"GIF89a") {
+        return Some("image/gif");
+    }
+    if content_bytes.len() >= 12
+        && content_bytes.starts_with(b"RIFF")
+        && &content_bytes[8..12] == b"WEBP"
+    {
+        return Some("image/webp");
+    }
+    if content_bytes.starts_with(b"%PDF-") {
+        return Some("application/pdf");
+    }
+    None
+}
+
 pub fn validate_media_upload_create_request(
     request: &MediaUploadCreateRequest,
 ) -> Result<MediaAssetCreateRequest, MediaUploadError> {
@@ -105,6 +127,13 @@ pub fn validate_media_upload_create_request(
         return Err(MediaUploadError::InvalidInput(
             "content_bytes length must match file_size".to_string(),
         ));
+    }
+    if let Some(detected_mime_type) = detect_media_mime_type_from_bytes(&request.content_bytes) {
+        if request.mime_type != detected_mime_type {
+            return Err(MediaUploadError::InvalidInput(format!(
+                "content_bytes do not match mime_type: {detected_mime_type}"
+            )));
+        }
     }
 
     let asset_request = MediaAssetCreateRequest {
@@ -239,6 +268,30 @@ mod tests {
 
         let error = validate_media_upload_create_request(&request).expect_err("length should fail");
         assert_eq!(error.message(), "content_bytes length must match file_size");
+    }
+
+    #[test]
+    fn accepts_matching_png_signature() {
+        let mut request = valid_request();
+        request.content_bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+
+        validate_media_upload_create_request(&request).expect("matching png should pass");
+    }
+
+    #[test]
+    fn rejects_detected_mime_type_mismatch() {
+        let mut request = valid_request();
+        request.content_bytes = b"%PDF-1.7\n".to_vec();
+        request.file_size = request.content_bytes.len() as i64;
+        request.mime_type = "image/png".to_string();
+
+        let error = validate_media_upload_create_request(&request)
+            .expect_err("mismatched content signature should fail");
+        assert_eq!(
+            error.message(),
+            "content_bytes do not match mime_type: application/pdf"
+        );
     }
 
     #[test]
